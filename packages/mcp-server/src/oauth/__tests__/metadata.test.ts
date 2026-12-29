@@ -9,55 +9,19 @@ import {
 } from '../metadata.js';
 
 describe('buildProtectedResourceMetadata', () => {
-  it('sets resource to the resource identifier exactly', () => {
-    const doc = buildProtectedResourceMetadata({
+  it('names the resource, who signs people in for it, and what a client can ask for there', () => {
+    expect(
+      buildProtectedResourceMetadata({
+        resource: 'https://mcp.example.com/mcp',
+        authorizationServer: 'https://api.example.com',
+      }),
+    ).toEqual({
       resource: 'https://mcp.example.com/mcp',
-      authorizationServers: ['https://tenant.auth0.com/'],
+      authorization_servers: ['https://api.example.com'],
+      scopes_supported: ['accounter:read', 'accounter:write'],
+      // No query-param tokens.
+      bearer_methods_supported: ['header'],
     });
-    expect(doc.resource).toBe('https://mcp.example.com/mcp');
-  });
-
-  it('lists the authorization servers', () => {
-    const doc = buildProtectedResourceMetadata({
-      resource: 'https://mcp.example.com',
-      authorizationServers: ['https://tenant.auth0.com/'],
-    });
-    expect(doc.authorization_servers).toEqual(['https://tenant.auth0.com/']);
-  });
-
-  it('declares header-only bearer methods (no query-param tokens)', () => {
-    const doc = buildProtectedResourceMetadata({
-      resource: 'https://mcp.example.com',
-      authorizationServers: ['https://tenant.auth0.com/'],
-    });
-    expect(doc.bearer_methods_supported).toEqual(['header']);
-  });
-
-  it('names what a client can ask for, when that is known', () => {
-    const doc = buildProtectedResourceMetadata({
-      resource: 'https://mcp.example.com/mcp',
-      authorizationServers: ['https://api.example.com'],
-      scopes: ['accounter:read', 'accounter:write'],
-    });
-    expect(doc.scopes_supported).toEqual(['accounter:read', 'accounter:write']);
-  });
-
-  it('produces a stable document shape', () => {
-    const doc = buildProtectedResourceMetadata({
-      resource: 'https://mcp.example.com',
-      authorizationServers: ['https://tenant.auth0.com/'],
-    });
-    expect(Object.keys(doc).sort()).toEqual([
-      'authorization_servers',
-      'bearer_methods_supported',
-      'resource',
-    ]);
-  });
-
-  it('copies the authorization servers (no shared reference)', () => {
-    const servers = ['https://tenant.auth0.com/'];
-    const doc = buildProtectedResourceMetadata({ resource: 'https://x', authorizationServers: servers });
-    expect(doc.authorization_servers).not.toBe(servers);
   });
 });
 

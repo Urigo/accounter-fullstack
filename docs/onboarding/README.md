@@ -131,9 +131,9 @@ docker compose -f docker/docker-compose.dev.yml up -d db
 POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=accounter POSTGRES_USER=postgres POSTGRES_PASSWORD=postgres POSTGRES_SSL=0 yarn setup
 ```
 
-Run the server and the scraper app with the same variables. To work without Auth0, the server
+Run the server and the scraper app with the same variables. To work without signing in, the server
 accepts `X-Dev-Auth: <user id>` when it is started with `ALLOW_DEV_AUTH=1`, and the client sends it
-when built with `VITE_DEV_AUTH_USER_ID`. This is for a local database only.
+when it runs with `ALLOW_DEV_AUTH=1` and `DEV_AUTH_USER_ID`. This is for a local database only.
 
 The MCP server's tools can be run against that local server: point `GRAPHQL_UPSTREAM_URL` at
 `http://localhost:4000/graphql`. A connector that is already configured in your Claude client most

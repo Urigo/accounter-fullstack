@@ -1,8 +1,6 @@
 import type { Injector } from 'graphql-modules';
-import { resolveCallerAddresses } from '../../auth/helpers/caller-email.helper.js';
 import { AcceptInvitationsProvider } from '../../auth/providers/accept-invitations.provider.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
-import { Auth0ManagementProvider } from '../../auth/providers/auth0-management.provider.js';
 import {
   PendingInvitationsProvider,
   type PendingInvitation,
@@ -85,31 +83,28 @@ export const viewerResolvers: CommonModule.Resolvers = {
         return null;
       }
 
-      const { email, emailVerified, addresses } = await resolveCallerAddresses(
-        injector.get(Auth0ManagementProvider),
-        injector.get(UserAccountsProvider),
-        identity,
-      );
-
-      if (!emailVerified || !email) {
+      const { userId, email } = identity;
+      if (!email) {
+        // None of their logins has an address, as when only a passkey is left. Invitations are
+        // sent to an address, so there is none to look for.
         return {
-          email,
-          emailVerified,
+          email: null,
+          emailVerified: false,
           status: 'EMAIL_UNVERIFIED',
-          // Super-admin operations need a business membership (see `requireSuperAdmin`).
           isSuperAdmin: false,
-          // Says only that an invitation exists, so the screen can point at the link.
-          hasPendingInvitation: await hasPendingInvitation(injector, email ? [email] : []),
+          hasPendingInvitation: false,
           pendingInvitations: [],
         };
       }
 
+      const addresses = await injector.get(UserAccountsProvider).listAddresses(userId);
       const pendingInvitations = await listPendingInvitations(injector, addresses);
 
       return {
         email,
-        emailVerified,
+        emailVerified: true,
         status: 'NO_WORKSPACE',
+        // Super-admin operations need a business membership (see `requireSuperAdmin`).
         isSuperAdmin: false,
         // Asked separately when the list is empty, so a list that failed to load still sends
         // the caller to their invitation link instead of telling them they have none.

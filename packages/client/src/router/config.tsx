@@ -5,7 +5,6 @@ import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layou
 import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';
 import { parseYearSearchParam } from '../helpers/search-params.js';
 import { t } from '../i18n/index.js';
-import { authMode } from '../lib/auth-mode.js';
 import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
@@ -336,20 +335,9 @@ const PageNotFound = lazyScreen(() =>
   import('../components/screens/page-not-found.js').then(m => ({ default: m.PageNotFound })),
 );
 
-// Auth: Accounter's own sign-in screens, or those around Auth0's.
-const LoginPage = lazyScreen(() =>
-  authMode === 'sessions'
-    ? import('../components/sign-in/sign-in-page.js').then(m => ({ default: m.SignInPage }))
-    : import('../components/login-page.js').then(m => ({ default: m.LoginPage })),
-);
-const AuthCallbackPage = lazyScreen(() =>
-  authMode === 'sessions'
-    ? import('../components/sign-in/auth0-bridge-page.js').then(m => ({
-        default: m.Auth0BridgePage,
-      }))
-    : import('../components/screens/auth-callback.js').then(m => ({
-        default: m.AuthCallbackPage,
-      })),
+// Auth
+const SignInPage = lazyScreen(() =>
+  import('../components/sign-in/sign-in-page.js').then(m => ({ default: m.SignInPage })),
 );
 const EmailLinkPage = lazyScreen(() =>
   import('../components/sign-in/email-link-page.js').then(m => ({ default: m.EmailLinkPage })),
@@ -393,32 +381,6 @@ function withSuspense(Component: ComponentType, fallback?: ReactElement) {
   );
 }
 
-/** The public pages that only Accounter's own sessions have. */
-const ownSessionRoutes: RouteObject[] = [
-  {
-    path: ROUTES.SIGN_IN_EMAIL,
-    element: withSuspense(EmailLinkPage),
-    handle: { title: t('Login') },
-  },
-  {
-    path: ROUTES.SIGNED_IN,
-    element: withSuspense(SignedInPage),
-    handle: { title: t('Login') },
-  },
-  {
-    path: ROUTES.CONNECT(),
-    element: withSuspense(ConnectPage),
-    handle: { title: t('Connect an app') },
-  },
-];
-
-/** The person's own account. With Auth0, what is on it is Auth0's to manage. */
-const accountRoute: RouteObject = {
-  path: ROUTES.ACCOUNT.slice(1),
-  element: withSuspense(AccountScreen),
-  handle: { title: t('Your account'), breadcrumb: t('Your account') },
-};
-
 /**
  * Application route configuration
  * Using object-based routes for better type safety and features
@@ -452,17 +414,25 @@ export const routes: RouteObject[] = [
       // Public routes (login, error pages)
       {
         path: ROUTES.LOGIN,
-        element: <PublicOnlyGuard>{withSuspense(LoginPage)}</PublicOnlyGuard>,
+        element: <PublicOnlyGuard>{withSuspense(SignInPage)}</PublicOnlyGuard>,
         handle: {
           title: t('Login'),
         },
       },
       {
-        path: ROUTES.AUTH_CALLBACK,
-        element: withSuspense(AuthCallbackPage),
-        handle: {
-          title: t('Processing Login...'),
-        },
+        path: ROUTES.SIGN_IN_EMAIL,
+        element: withSuspense(EmailLinkPage),
+        handle: { title: t('Login') },
+      },
+      {
+        path: ROUTES.SIGNED_IN,
+        element: withSuspense(SignedInPage),
+        handle: { title: t('Login') },
+      },
+      {
+        path: ROUTES.CONNECT(),
+        element: withSuspense(ConnectPage),
+        handle: { title: t('Connect an app') },
       },
       {
         path: ROUTES.ACCEPT_INVITATION(),
@@ -471,7 +441,6 @@ export const routes: RouteObject[] = [
           title: t('Accept Invitation'),
         },
       },
-      ...(authMode === 'sessions' ? ownSessionRoutes : []),
       // Authenticated but not linked to a business: outside the dashboard shell,
       // so it must not sit under ProtectedRoute (its guard redirects here).
       {
@@ -1128,7 +1097,11 @@ export const routes: RouteObject[] = [
                 element: <Navigate to={`${ROUTES.ADMIN.DASHBOARD}?create=1`} replace />,
               },
 
-              ...(authMode === 'auth0' ? [] : [accountRoute]),
+              {
+                path: ROUTES.ACCOUNT.slice(1),
+                element: withSuspense(AccountScreen),
+                handle: { title: t('Your account'), breadcrumb: t('Your account') },
+              },
 
               // 404 catch-all
               {

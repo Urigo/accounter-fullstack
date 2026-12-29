@@ -42,7 +42,6 @@ function Probe({ enabled }: { enabled: boolean }) {
 
 async function render(roles: Record<string, string>, activeReadScope: string[], enabled = true) {
   const userContext = {
-    username: 'user',
     context: {
       memberships: Object.entries(roles).map(([businessId, role]) => ({ businessId, role })),
       activeReadScope,

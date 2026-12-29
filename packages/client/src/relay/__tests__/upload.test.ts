@@ -7,7 +7,7 @@ import { fetchGraphQL } from '../network.js';
 import { toSentVariables } from '../use-mutation.js';
 
 vi.mock('../../providers/urql.js', () => ({
-  getAuthHeaders: async () => ({}),
+  getAuthHeaders: () => ({}),
   onGraphqlClientReset: () => () => undefined,
   refreshAuth: async () => undefined,
   resolveGraphQLUrl: () => 'http://api.test/graphql',

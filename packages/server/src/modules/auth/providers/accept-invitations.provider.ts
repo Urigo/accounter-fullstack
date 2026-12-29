@@ -1,21 +1,16 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { hashSecret } from '../../../auth/secrets.js';
-import { getLogger, serializeError } from '../../../observability/log.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
-import {
-  normalizeEmail,
-  resolveCallerAddresses,
-  type CallerIdentity,
-} from '../helpers/caller-email.helper.js';
+import { normalizeEmail, type CallerIdentity } from '../helpers/caller-email.helper.js';
 import {
   alreadyAcceptedError,
   alreadyMemberError,
   emailMismatchError,
-  emailNotVerifiedError,
   expiredTokenError,
   invalidTokenError,
+  noEmailAddressError,
   unavailableInvitationError,
 } from '../helpers/invitations.helper.js';
 import type {
@@ -26,11 +21,8 @@ import type {
   ILockOpenInvitationQuery,
   IUpdateInvitationAcceptanceQuery,
 } from '../types.js';
-import { Auth0ManagementProvider } from './auth0-management.provider.js';
 import { deletePlaceholder } from './placeholder-accounts.provider.js';
 import { UserAccountsProvider } from './user-accounts.provider.js';
-
-const { log } = getLogger(import.meta.url);
 
 const getInvitationByToken = sql<IGetInvitationByTokenQuery>`
   SELECT id, email, accepted_at, expires_at
@@ -45,7 +37,7 @@ const getInvitationById = sql<IGetInvitationByIdQuery>`
 `;
 
 const lockOpenInvitation = sql<ILockOpenInvitationQuery>`
-  SELECT id, user_id, business_id, role_id, auth0_user_id
+  SELECT id, user_id, business_id, role_id
   FROM accounter_schema.invitations
   WHERE id = $id!
     AND accepted_at IS NULL
@@ -93,7 +85,6 @@ type AcceptedInvitation = { success: true; businessId: string; roleId: string };
 export class AcceptInvitationsProvider {
   constructor(
     private dbProvider: DBProvider,
-    private auth0ManagementProvider: Auth0ManagementProvider,
     private auditLogsProvider: AuditLogsProvider,
     private accounts: UserAccountsProvider,
   ) {}
@@ -122,16 +113,16 @@ export class AcceptInvitationsProvider {
     caller: CallerIdentity,
   ): Promise<AcceptedInvitation> {
     const invitation = await this.getOpenInvitationByToken(token);
-    const { email, addresses } = await this.resolveAddresses(caller);
+    const addresses = await this.accounts.listAddresses(caller.userId);
     if (!addresses.length) {
-      throw emailNotVerifiedError(normalizeEmail(email));
+      throw noEmailAddressError();
     }
     const invitedEmail = normalizeEmail(invitation.email);
     if (!invitedEmail || !addresses.includes(invitedEmail)) {
-      throw emailMismatchError(invitation.email, addresses[0]);
+      throw emailMismatchError(invitation.email, caller.email ?? addresses[0]);
     }
 
-    const accepted = await this.accept(invitation.id, caller, invitedEmail, 'token');
+    const accepted = await this.accept(invitation.id, caller.userId, 'token');
     if (!accepted) {
       // Someone accepted it, or it expired, a moment ago. Reading it again says which.
       await this.getOpenInvitationByToken(token);
@@ -149,15 +140,15 @@ export class AcceptInvitationsProvider {
    * Where `acceptInvitation` also takes the token, here the *only* proof is the address: the
    * invitation's must be one that was shown to be the caller's.
    *
-   * Every rejection is the same `unavailableInvitationError`: an unverified email, a
-   * wrong recipient, an accepted or expired invitation and an unknown id all look
-   * alike, so the mutation cannot be used to probe for invitation ids or addresses.
+   * Every rejection is the same `unavailableInvitationError`: a wrong recipient, an
+   * accepted or expired invitation and an unknown id all look alike, so the mutation
+   * cannot be used to probe for invitation ids or addresses.
    */
   public async claimInvitation(
     invitationId: string,
     caller: CallerIdentity,
   ): Promise<AcceptedInvitation> {
-    const { addresses } = await this.resolveAddresses(caller);
+    const addresses = await this.accounts.listAddresses(caller.userId);
     if (!addresses.length) {
       throw unavailableInvitationError();
     }
@@ -166,15 +157,11 @@ export class AcceptInvitationsProvider {
     if (!invitation || !invitedEmail || !addresses.includes(invitedEmail)) {
       throw unavailableInvitationError();
     }
-    const accepted = await this.accept(invitation.id, caller, invitedEmail, 'verified_email');
+    const accepted = await this.accept(invitation.id, caller.userId, 'verified_email');
     if (!accepted) {
       throw unavailableInvitationError();
     }
     return accepted;
-  }
-
-  private resolveAddresses(caller: CallerIdentity) {
-    return resolveCallerAddresses(this.auth0ManagementProvider, this.accounts, caller);
   }
 
   private async getOpenInvitationByToken(token: string) {
@@ -198,14 +185,12 @@ export class AcceptInvitationsProvider {
    * Makes the caller a member of the business that invited them, once it is known that the
    * invitation is for them. Null when the invitation is no longer open.
    */
-  private async accept(
+  private accept(
     invitationId: string,
-    caller: CallerIdentity,
-    verifiedEmail: string,
+    userId: string,
     method: InvitationAcceptanceMethod,
   ): Promise<AcceptedInvitation | null> {
-    const userId = await this.accounts.openForCaller(caller, verifiedEmail);
-    const invitation = await this.dbProvider.transaction(async client => {
+    return this.dbProvider.transaction(async client => {
       const [open] = await lockOpenInvitation.run({ id: invitationId }, client);
       if (!open) {
         return null;
@@ -227,7 +212,6 @@ export class AcceptInvitationsProvider {
         {
           ownerId: businessId,
           userId,
-          auth0UserId: caller.auth0UserId ?? undefined,
           action: 'INVITATION_ACCEPTED',
           entity: 'Invitation',
           entityId: id,
@@ -235,19 +219,7 @@ export class AcceptInvitationsProvider {
         },
         client,
       );
-      return open;
+      return { success: true, businessId, roleId };
     });
-    if (!invitation) {
-      return null;
-    }
-
-    if (invitation.auth0_user_id) {
-      await this.auth0ManagementProvider
-        .deleteInvitationUser(invitation.auth0_user_id)
-        .catch(error =>
-          log('error', 'auth0-invitation-user-not-deleted', { error: serializeError(error) }),
-        );
-    }
-    return { success: true, businessId: invitation.business_id, roleId: invitation.role_id };
   }
 }

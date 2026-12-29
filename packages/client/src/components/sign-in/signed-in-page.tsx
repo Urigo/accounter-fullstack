@@ -1,8 +1,8 @@
 import { useEffect, type ReactElement } from 'react';
 import { Link, Navigate } from 'react-router';
-import { useSession } from '../../hooks/use-session.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { t } from '../../i18n/index.js';
+import { opensSignedIn } from '../../lib/cookie-session.js';
 import { ROUTES } from '../../router/routes.js';
 import { Button } from '../ui/button.js';
 import { SignInFrame } from './sign-in-frame.js';
@@ -12,7 +12,6 @@ import { SignInFrame } from './sign-in-frame.js';
  * dialog in another. That page carries on by itself once the server has answered this one.
  */
 export function SignedInPage(): ReactElement {
-  const { status } = useSession();
   const { viewer } = useSessionViewer();
 
   useEffect(() => {
@@ -22,7 +21,7 @@ export function SignedInPage(): ReactElement {
     }
   }, [viewer]);
 
-  if (status === 'signed-out') {
+  if (!opensSignedIn) {
     return <Navigate to={ROUTES.LOGIN} replace />;
   }
 

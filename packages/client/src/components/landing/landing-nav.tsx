@@ -50,12 +50,7 @@ export function LandingNav(): ReactElement {
             {content.nav.otherLanguage}
           </Link>
           <ThemeSwitch />
-          {/*
-            Straight to Auth0, not to /login. An existing user arriving on a new
-            device already knows who they are; the login screen would only be a
-            page with one button on it. On a phone the hero's own Log in link
-            stands in for this one.
-          */}
+          {/* On a phone the hero's own Log in link stands in for this one. */}
           <button
             type="button"
             className={cn(buttonClass('ghost'), 'hidden sm:inline-flex')}

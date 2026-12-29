@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { Route, Routes } from 'react-router';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthApiError, type SignInMethods } from '../../../lib/auth-api.js';
 import { keptReturnTo } from '../../../lib/return-to.js';
 import { ROUTES } from '../../../router/routes.js';
@@ -8,17 +8,14 @@ import { clickOn, control, fillIn } from '../../../test-utils/forms.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { SignInPage } from '../sign-in-page.js';
 
-const { api, passkeys } = vi.hoisted(() => {
-  vi.stubEnv('VITE_AUTH_SESSIONS', '1');
-  return {
-    api: { fetchSignInMethods: vi.fn(), sendSignInLink: vi.fn(), startGoogle: vi.fn() },
-    passkeys: {
-      supportsPasskeys: vi.fn<() => boolean>(),
-      loadPasskeys: vi.fn(async () => ({})),
-      signInWithPasskey: vi.fn(),
-    },
-  };
-});
+const { api, passkeys } = vi.hoisted(() => ({
+  api: { fetchSignInMethods: vi.fn(), sendSignInLink: vi.fn(), startGoogle: vi.fn() },
+  passkeys: {
+    supportsPasskeys: vi.fn<() => boolean>(),
+    loadPasskeys: vi.fn(async () => ({})),
+    signInWithPasskey: vi.fn(),
+  },
+}));
 
 vi.mock('../../../lib/auth-api.js', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -26,8 +23,8 @@ vi.mock('../../../lib/auth-api.js', async importOriginal => ({
 }));
 vi.mock('../../../lib/passkeys.js', () => passkeys);
 
-const EVERY_WAY: SignInMethods = { google: true, email: true, passkey: true, auth0: true };
-const EMAIL_ALONE: SignInMethods = { google: false, email: true, passkey: false, auth0: false };
+const EVERY_WAY: SignInMethods = { google: true, email: true, passkey: true };
+const EMAIL_ALONE: SignInMethods = { google: false, email: true, passkey: false };
 
 const assign = vi.fn<(address: string) => void>();
 
@@ -35,7 +32,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   sessionStorage.clear();
-  vi.stubEnv('VITE_AUTH0_DOMAIN', 'tenant.auth0.example');
   api.fetchSignInMethods.mockResolvedValue(EVERY_WAY);
   api.sendSignInLink.mockResolvedValue(undefined);
   passkeys.supportsPasskeys.mockReturnValue(true);
@@ -46,15 +42,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-afterAll(() => {
-  vi.unstubAllEnvs();
-});
-
 async function open(address = '/login'): Promise<HTMLDivElement> {
   const { container } = renderWithRouter(
     <Routes>
       <Route path={ROUTES.LOGIN} element={<SignInPage />} />
-      <Route path={ROUTES.AUTH_CALLBACK} element={<p>Leaving for Auth0</p>} />
     </Routes>,
     { initialEntries: [address] },
   );
@@ -73,7 +64,6 @@ describe('the ways in', () => {
     expect(control(container, 'Continue with Google')).not.toBeNull();
     expect(control(container, 'Sign in with a passkey')).not.toBeNull();
     expect(control(container, 'Email me a sign-in link')).not.toBeNull();
-    expect(control(container, 'Use the login you had before')).not.toBeNull();
   });
 
   it('leave out what the server does not have, and passkeys in a browser without them', async () => {
@@ -86,12 +76,6 @@ describe('the ways in', () => {
     api.fetchSignInMethods.mockResolvedValue(EVERY_WAY);
     passkeys.supportsPasskeys.mockReturnValue(false);
     expect(control(await open(), 'Sign in with a passkey')).toBeNull();
-  });
-
-  it('leave out the login from before in a build that does not know Auth0', async () => {
-    vi.stubEnv('VITE_AUTH0_DOMAIN', '');
-
-    expect(control(await open(), 'Use the login you had before')).toBeNull();
   });
 
   it('can be asked for again when the server gave no answer', async () => {
@@ -173,15 +157,6 @@ describe('the other ways', () => {
 
     expect(alert(container)).toBe('No passkey was used.');
     expect(assign).not.toHaveBeenCalled();
-  });
-
-  it('open Auth0 for the login from before, and remember where the person was going', async () => {
-    const container = await open('/login?returnTo=%2Freports%2Fvat');
-
-    await clickOn(container, 'Use the login you had before');
-
-    expect(container.textContent).toBe('Leaving for Auth0');
-    expect(keptReturnTo()).toBe('/reports/vat');
   });
 });
 

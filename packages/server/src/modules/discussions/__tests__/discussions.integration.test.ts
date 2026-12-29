@@ -51,7 +51,7 @@ const OWNER_B = makeUUID('business', 'discussions-second-business');
 /** A member of both businesses; A is their primary one, so A is what their requests write to. */
 const MEMBER = makeUUID('user', 'discussions-member');
 const MEMBER_EMAIL = 'discussions-member@example.com';
-/** A member of A with no Auth0 profile and no invitation: no name is known for them. */
+/** A member of A whose account has no name or address, and no invitation: nothing to call them by. */
 const NAMELESS_MEMBER = makeUUID('user', 'discussions-nameless-member');
 /** A member of A who writes and then leaves the business. */
 const FORMER_MEMBER = makeUUID('user', 'discussions-former-member');
@@ -395,7 +395,7 @@ beforeAll(async () => {
               ($6, $2, 'accountant', now())`,
       [MEMBER, OWNER_B, OWNER_A, NAMELESS_MEMBER, EMPLOYEE, MEMBER_OF_B],
     );
-    // No Auth0 here: the member is named by the email they were invited with.
+    // The account has no name: the member is named by the email they were invited with.
     await client.query(
       `INSERT INTO ${qualifyTable('invitations')}
          (business_id, email, role_id, user_id, token_hash, expires_at, accepted_at)

@@ -28,7 +28,7 @@ const EMPTY_STYLES = '\0landing-empty-styles';
 
 /**
  * Leaves out what the HTML has no use for: the stylesheet (the client build has it), and the sign-in
- * hook, which brings Auth0 and the app's route table and does nothing until a button is pressed.
+ * hook, which brings the app's route table and does nothing until a button is pressed.
  */
 function withoutTheBrowser(): Plugin {
   return {

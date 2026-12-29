@@ -73,13 +73,10 @@ describe('GET /health', () => {
 });
 
 describe('GET /.well-known/oauth-protected-resource', () => {
-  async function getMetadata(url: string, vars: Record<string, string> = {}) {
-    for (const [name, value] of Object.entries(vars)) {
-      vi.stubEnv(name, value);
-    }
+  async function getMetadata(url: string) {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com/');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../config/env.js');
     resetEnvCache();
@@ -92,22 +89,13 @@ describe('GET /.well-known/oauth-protected-resource', () => {
     return res;
   }
 
-  it('returns 200 with the config-driven metadata document at the root path', async () => {
-    const res = await getMetadata(PROTECTED_RESOURCE_METADATA_PATH);
+  it.each([
+    ['at the root path', PROTECTED_RESOURCE_METADATA_PATH],
+    ['at the RFC 9728 path-suffixed route', protectedResourceMetadataPath()],
+  ])('returns the config-driven metadata document %s', async (_where, url) => {
+    const res = await getMetadata(url);
 
     expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
-    const body = JSON.parse(res.end.mock.calls.at(-1)?.[0] as string);
-    expect(body.resource).toBe('https://mcp.example.com/mcp');
-    expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
-    expect(body.bearer_methods_supported).toEqual(['header']);
-  });
-
-  it('sends people to Accounter alone, also while tokens of Auth0 still work', async () => {
-    const res = await getMetadata(PROTECTED_RESOURCE_METADATA_PATH, {
-      AUTH_PUBLIC_URL: 'https://api.example.com/',
-      MCP_SERVER_SECRET: 'a-secret-of-at-least-32-characters',
-    });
-
     expect(JSON.parse(res.end.mock.calls.at(-1)?.[0] as string)).toEqual({
       resource: 'https://mcp.example.com/mcp',
       authorization_servers: ['https://api.example.com'],
@@ -115,23 +103,13 @@ describe('GET /.well-known/oauth-protected-resource', () => {
       bearer_methods_supported: ['header'],
     });
   });
-
-  it('serves the same document at the RFC 9728 path-suffixed route', async () => {
-    const res = await getMetadata(protectedResourceMetadataPath());
-
-    expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
-    const body = JSON.parse(res.end.mock.calls.at(-1)?.[0] as string);
-    expect(body.resource).toBe('https://mcp.example.com/mcp');
-    expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
-    expect(body.bearer_methods_supported).toEqual(['header']);
-  });
 });
 
 describe('MCP kill-switch (MCP_ENABLED=0)', () => {
   async function withMcpDisabled(run: () => Promise<void>) {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     vi.stubEnv('MCP_ENABLED', '0');
     const { resetEnvCache } = await import('../config/env.js');
@@ -192,8 +170,8 @@ describe('normalizeRoutePath', () => {
 describe('trailing-slash tolerance on the MCP route', () => {
   async function withMcpEnv(run: () => Promise<void>) {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../config/env.js');
     resetEnvCache();

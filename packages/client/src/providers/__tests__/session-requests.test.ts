@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '../../router/routes.js';
 
 /**
- * What the app sends the API, and what it does when the session is refused, with Accounter's own
- * sessions. `src/__tests__/urql-client.test.ts` has the same for Auth0's tokens.
+ * What the app sends the API, and what it does when the session is refused.
+ * `src/__tests__/urql-client.test.ts` has the rest of what the client is set up to do.
  */
 
 const DANA = { email: 'dana@example.com' };
@@ -34,7 +34,6 @@ async function openPage({ address = '/charges?page=2#row', person = DANA as obje
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv('VITE_AUTH_SESSIONS', '1');
   vi.stubEnv('VITE_GRAPHQL_URL', 'https://api.example.test/graphql');
   vi.stubGlobal('fetch', fetchMock);
   localStorage.clear();
@@ -82,15 +81,13 @@ describe('a request to the API', () => {
     const page = await openPage();
     page.setBusinessScope(['business-1']);
 
-    await expect(page.getAuthHeaders()).resolves.toEqual({ 'x-business-scope': 'business-1' });
+    expect(page.getAuthHeaders()).toEqual({ 'x-business-scope': 'business-1' });
   });
 
   it('is not sent ahead of the page for nobody', async () => {
-    await expect((await openPage()).canSendAuthenticatedRequests()).resolves.toBe(true);
+    expect((await openPage()).canSendAuthenticatedRequests()).toBe(true);
     localStorage.clear();
-    await expect((await openPage({ person: null })).canSendAuthenticatedRequests()).resolves.toBe(
-      false,
-    );
+    expect((await openPage({ person: null })).canSendAuthenticatedRequests()).toBe(false);
   });
 });
 

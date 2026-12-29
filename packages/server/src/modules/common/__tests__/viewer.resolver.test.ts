@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CallerIdentity } from '../../auth/helpers/caller-email.helper.js';
 import { AcceptInvitationsProvider } from '../../auth/providers/accept-invitations.provider.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
-import { Auth0ManagementProvider } from '../../auth/providers/auth0-management.provider.js';
 import {
   PendingInvitationsProvider,
   type PendingInvitation,
@@ -17,8 +16,7 @@ type Options = {
   superAdmin?: boolean | Error;
   pendingInvitation?: boolean | Error;
   pendingInvitations?: PendingInvitation[] | Error;
-  auth0Profile?: { email: string | null; emailVerified: boolean } | null | Error;
-  /** The addresses of the caller's account here. */
+  /** The addresses of the caller's account: by default the one it is known by. */
   addresses?: string[];
 };
 
@@ -38,18 +36,18 @@ async function runResolver(
   const acceptInvitationsProvider = {
     hasPendingInvitation: answer(options.pendingInvitation ?? false),
   };
-  const auth0Management = { getUserEmailById: answer(options.auth0Profile ?? null) };
   const pendingInvitationsProvider = {
     getPendingInvitationsByVerifiedEmails: answer(options.pendingInvitations ?? []),
   };
 
-  const accountsProvider = { listAddresses: answer(options.addresses ?? []) };
+  const accountsProvider = {
+    listAddresses: answer(options.addresses ?? (identity?.email ? [identity.email] : [])),
+  };
 
   const providers = new Map<unknown, unknown>([
     [AuthContextProvider, authProvider],
     [SuperAdminProvider, superAdminProvider],
     [AcceptInvitationsProvider, acceptInvitationsProvider],
-    [Auth0ManagementProvider, auth0Management],
     [PendingInvitationsProvider, pendingInvitationsProvider],
     [UserAccountsProvider, accountsProvider],
   ]);
@@ -72,7 +70,6 @@ async function runResolver(
     result: await resolver(undefined, undefined, { injector }, undefined),
     authProvider,
     acceptInvitationsProvider,
-    auth0Management,
     pendingInvitationsProvider,
   };
 }
@@ -86,9 +83,11 @@ const invitation: PendingInvitation = {
 };
 
 const linkedContext = {
-  authType: 'jwt',
-  user: { email: 'member@example.com', emailVerified: true, auth0UserId: 'auth0|member' },
+  authType: 'session',
+  user: { email: 'member@example.com', emailVerified: true },
 } as unknown as AuthContextValue;
+
+const newcomer: CallerIdentity = { userId: 'user-1', email: 'new@example.com' };
 
 describe('viewer resolver', () => {
   it('reports ACTIVE when the identity resolves to an auth context', async () => {
@@ -123,13 +122,8 @@ describe('viewer resolver', () => {
     expect(result).toMatchObject({ status: 'ACTIVE', isSuperAdmin: false });
   });
 
-  it('reports NO_WORKSPACE for a verified identity with no membership', async () => {
-    const { result } = await runResolver(null, {
-      userId: null,
-      auth0UserId: 'auth0|new-user',
-      email: 'new@example.com',
-      emailVerified: true,
-    });
+  it('reports NO_WORKSPACE for someone with no membership', async () => {
+    const { result } = await runResolver(null, newcomer);
 
     expect(result).toEqual({
       email: 'new@example.com',
@@ -141,57 +135,16 @@ describe('viewer resolver', () => {
     });
   });
 
-  it('reports EMAIL_UNVERIFIED before the email is verified', async () => {
-    const { result } = await runResolver(null, {
-      userId: null,
-      auth0UserId: 'auth0|new-user',
-      email: 'new@example.com',
-      emailVerified: false,
-    });
-
-    expect(result).toEqual({
-      email: 'new@example.com',
-      emailVerified: false,
-      status: 'EMAIL_UNVERIFIED',
-      isSuperAdmin: false,
-      hasPendingInvitation: false,
-      pendingInvitations: [],
-    });
-  });
-
-  it('reports a pending invitation for an unlinked caller, verified or not', async () => {
-    const { result, acceptInvitationsProvider } = await runResolver(
-      null,
-      { userId: null, auth0UserId: 'auth0|invitee', email: 'invitee@example.com', emailVerified: false },
-      { pendingInvitation: true },
-    );
-
-    expect(result).toMatchObject({ status: 'EMAIL_UNVERIFIED', hasPendingInvitation: true });
-    expect(acceptInvitationsProvider.hasPendingInvitation).toHaveBeenCalledWith([
-      'invitee@example.com',
-    ]);
-  });
-
-  it('answers hasPendingInvitation false instead of failing when the lookup fails', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { result } = await runResolver(
-      null,
-      { userId: null, auth0UserId: 'auth0|invitee', email: 'invitee@example.com', emailVerified: false },
-      { pendingInvitation: new Error('db') },
-    );
-
-    expect(result).toMatchObject({ status: 'EMAIL_UNVERIFIED', hasPendingInvitation: false });
-  });
-
-  it('lists invitations waiting for a verified email', async () => {
+  it('lists the invitations for any address of the account', async () => {
     const { result, pendingInvitationsProvider, acceptInvitationsProvider } = await runResolver(
       null,
-      { userId: null, auth0UserId: 'auth0|new-user', email: 'New@Example.com', emailVerified: true },
-      { pendingInvitations: [invitation] },
+      newcomer,
+      { pendingInvitations: [invitation], addresses: ['new@example.com', 'second@example.com'] },
     );
 
     expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmails).toHaveBeenCalledWith([
       'new@example.com',
+      'second@example.com',
     ]);
     expect(result).toMatchObject({
       status: 'NO_WORKSPACE',
@@ -204,11 +157,10 @@ describe('viewer resolver', () => {
 
   it('answers an empty list instead of failing when listing invitations fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { result } = await runResolver(
-      null,
-      { userId: null, auth0UserId: 'auth0|invitee', email: 'invitee@example.com', emailVerified: true },
-      { pendingInvitations: new Error('db'), pendingInvitation: true },
-    );
+    const { result } = await runResolver(null, newcomer, {
+      pendingInvitations: new Error('db'),
+      pendingInvitation: true,
+    });
 
     // The yes/no check still answers, so the screen points at the invitation link
     // instead of saying there is nothing waiting.
@@ -219,127 +171,44 @@ describe('viewer resolver', () => {
     });
   });
 
-  it('never lists invitations for an unverified email', async () => {
-    // The address is unproven, so matching on it would hand a victim's pending
-    // invitation to whoever signed up with their address first. The yes/no hint
-    // stays, so the screen can point at the invitation link.
-    const { result, pendingInvitationsProvider } = await runResolver(
+  it('answers hasPendingInvitation false instead of failing when that check fails too', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result } = await runResolver(null, newcomer, { pendingInvitation: new Error('db') });
+
+    expect(result).toMatchObject({ status: 'NO_WORKSPACE', hasPendingInvitation: false });
+  });
+
+  it('looks for no invitation when the account has no address', async () => {
+    const { result, pendingInvitationsProvider, acceptInvitationsProvider } = await runResolver(
       null,
-      { userId: null, auth0UserId: 'auth0|impostor', email: 'victim@example.com', emailVerified: false },
+      { ...newcomer, email: null },
       { pendingInvitation: true, pendingInvitations: [invitation] },
     );
 
-    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmails).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
-      status: 'EMAIL_UNVERIFIED',
-      hasPendingInvitation: true,
-      pendingInvitations: [],
-    });
-  });
-
-  it('reads the Auth0 profile when the token has an email it does not mark verified', async () => {
-    // The token's email_verified claim can lag behind the profile, or be absent
-    // while email is present; acceptInvitation already consults the profile then.
-    const { result, auth0Management } = await runResolver(
-      null,
-      { userId: null, auth0UserId: 'auth0|invitee', email: 'invitee@example.com', emailVerified: false },
-      {
-        auth0Profile: { email: 'invitee@example.com', emailVerified: true },
-        pendingInvitations: [invitation],
-      },
-    );
-
-    expect(auth0Management.getUserEmailById).toHaveBeenCalledWith('auth0|invitee');
-    expect(result).toMatchObject({
-      status: 'NO_WORKSPACE',
-      emailVerified: true,
-      pendingInvitations: [invitation],
-    });
-  });
-
-  it('does not read the Auth0 profile when the token has a verified email', async () => {
-    const { auth0Management } = await runResolver(null, {
-      userId: null,
-      auth0UserId: 'auth0|invitee',
-      email: 'invitee@example.com',
-      emailVerified: true,
-    });
-
-    expect(auth0Management.getUserEmailById).not.toHaveBeenCalled();
-  });
-
-  it('reads the email from Auth0 when the access token carries none', async () => {
-    const { result, auth0Management } = await runResolver(
-      null,
-      { userId: null, auth0UserId: 'auth0|invitee', email: null, emailVerified: false },
-      {
-        auth0Profile: { email: 'invitee@example.com', emailVerified: true },
-        pendingInvitations: [invitation],
-      },
-    );
-
-    expect(auth0Management.getUserEmailById).toHaveBeenCalledWith('auth0|invitee');
     expect(result).toEqual({
-      email: 'invitee@example.com',
-      emailVerified: true,
-      status: 'NO_WORKSPACE',
-      isSuperAdmin: false,
-      hasPendingInvitation: true,
-      pendingInvitations: [invitation],
-    });
-  });
-
-  it('keeps the token claims when the Auth0 lookup fails', async () => {
-    const { result } = await runResolver(
-      null,
-      { userId: null, auth0UserId: 'auth0|invitee', email: null, emailVerified: false },
-      { auth0Profile: new Error('Auth0 client not initialized') },
-    );
-
-    expect(result).toMatchObject({
       email: null,
+      emailVerified: false,
       status: 'EMAIL_UNVERIFIED',
+      isSuperAdmin: false,
       hasPendingInvitation: false,
       pendingInvitations: [],
     });
+    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmails).not.toHaveBeenCalled();
+    expect(acceptInvitationsProvider.hasPendingInvitation).not.toHaveBeenCalled();
   });
 
-  it('keeps a linked member ACTIVE even when their email is unverified', async () => {
+  it('keeps a member ACTIVE whose account has no address', async () => {
     // Membership decides: the API already serves this caller's data, so routing
-    // them to /welcome would lock out a working account over a claim that is not
-    // enforced anywhere else.
+    // them to /welcome would lock out a working account.
     const { result } = await runResolver(
       {
-        authType: 'jwt',
-        user: { email: 'member@example.com', emailVerified: false },
+        authType: 'session',
+        user: { email: '', emailVerified: false },
       } as unknown as AuthContextValue,
       null,
     );
 
-    expect(result).toMatchObject({ status: 'ACTIVE', emailVerified: false });
-  });
-
-  it('trusts the addresses of an account here, and asks Auth0 nothing', async () => {
-    const { result, auth0Management, pendingInvitationsProvider } = await runResolver(
-      null,
-      { userId: 'user-1', auth0UserId: null, email: 'former@example.com', emailVerified: true },
-      {
-        pendingInvitations: [invitation],
-        addresses: ['former@example.com', 'second@example.com'],
-      },
-    );
-
-    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmails).toHaveBeenCalledWith([
-      'former@example.com',
-      'second@example.com',
-    ]);
-
-    expect(result).toMatchObject({
-      email: 'former@example.com',
-      status: 'NO_WORKSPACE',
-      pendingInvitations: [invitation],
-    });
-    expect(auth0Management.getUserEmailById).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ status: 'ACTIVE', email: null, emailVerified: false });
   });
 
   it('returns null when the request carries no valid credentials', async () => {

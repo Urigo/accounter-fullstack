@@ -26,7 +26,6 @@ vi.mock('@/hooks/use-business-year-range.js', async importOriginal => ({
 
 const userWithScope = (activeReadScope: string[]): UserInfo =>
   ({
-    username: 'user',
     context: { adminBusinessId: activeReadScope[0] ?? '', activeReadScope },
   }) as unknown as UserInfo;
 

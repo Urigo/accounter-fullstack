@@ -5,13 +5,12 @@ const OWNER_BUSINESS_ID = 'business-123';
 
 function ownerAuthContext() {
   return {
-    authType: 'jwt',
+    authType: 'session',
     token: 'owner-token',
     user: {
       userId: 'owner-user-id',
       roleId: 'business_owner',
       email: 'owner@example.com',
-      auth0UserId: 'auth0|owner-user-id',
       permissions: [],
       emailVerified: true,
       permissionsVersion: 1,
@@ -27,7 +26,6 @@ describe('InvitationsProvider', () => {
   let mockDb: { query: ReturnType<typeof vi.fn>; transaction: ReturnType<typeof vi.fn> };
   let mockAuthProvider: { getAuthContext: ReturnType<typeof vi.fn> };
   let mockAuditProvider: { log: ReturnType<typeof vi.fn> };
-  let mockAuth0Provider: { deleteInvitationUser: ReturnType<typeof vi.fn> };
 
   function buildProvider() {
     return new InvitationsProvider(
@@ -36,7 +34,6 @@ describe('InvitationsProvider', () => {
       {} as never, // BusinessUsersProvider (unused by these methods)
       mockAuditProvider as never,
       mockAuthProvider as never,
-      mockAuth0Provider as never,
     );
   }
 
@@ -50,9 +47,6 @@ describe('InvitationsProvider', () => {
     };
     mockAuditProvider = {
       log: vi.fn().mockResolvedValue(undefined),
-    };
-    mockAuth0Provider = {
-      deleteInvitationUser: vi.fn().mockResolvedValue(undefined),
     };
   });
 
@@ -172,23 +166,6 @@ describe('InvitationsProvider', () => {
           ownerId: OWNER_BUSINESS_ID,
           userId: 'owner-user-id',
         }),
-      );
-      expect(mockAuth0Provider.deleteInvitationUser).not.toHaveBeenCalled();
-    });
-
-    it('deletes the Auth0 user of an old invitation too, and is done even when that fails', async () => {
-      mockDb.query
-        .mockResolvedValueOnce({
-          rows: [{ id: 'inv-1', user_id: 'placeholder-user', auth0_user_id: 'auth0|invited' }],
-          rowCount: 1,
-        })
-        .mockResolvedValue({ rows: [], rowCount: 1 });
-      mockAuth0Provider.deleteInvitationUser.mockRejectedValue(new Error('Auth0 is down'));
-      vi.spyOn(process.stdout, 'write').mockReturnValue(true);
-
-      await expect(buildProvider().revokeInvitation('inv-1')).resolves.toBe(true);
-      expect(mockAuth0Provider.deleteInvitationUser).toHaveBeenCalledExactlyOnceWith(
-        'auth0|invited',
       );
     });
 

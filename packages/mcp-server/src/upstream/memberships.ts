@@ -8,8 +8,8 @@
  * may reach, so this is also where a token that ended early is found out: one
  * whose owner disconnected the assistant, or revoked it.
  *
- * This is a {@link MembershipSource} implementation wired into
- * {@link resolveAuthContext}, replacing the default claims source.
+ * This is the {@link MembershipSource} that `mcp/handler.ts` gives to
+ * `resolveAuthContext`.
  */
 
 import {

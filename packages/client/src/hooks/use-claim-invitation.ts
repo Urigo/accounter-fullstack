@@ -30,11 +30,10 @@ const NOTIFICATION_ID = 'claimInvitation';
 export const useClaimInvitation = (): UseClaimInvitation => {
   const { fetching, error, execute } = useApiMutation({
     mutation,
-    // Claiming links a membership and unblocks (or deletes) an Auth0 placeholder
-    // user, so a double-click is worth stopping. Unlike `acceptInvitation`, whose
-    // repeat reports TOKEN_ALREADY_USED, a second claim finds the invitation
-    // already accepted and answers with the deliberately vague "not available for
-    // your account" — alarming wording for someone who just succeeded.
+    // A double-click is worth stopping. Unlike `acceptInvitation`, whose repeat reports
+    // TOKEN_ALREADY_USED, a second claim finds the invitation already accepted and answers with
+    // the deliberately vague "not available for your account" — alarming wording for someone who
+    // just succeeded.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.invitationId}`,
     loadingMessage: t('Joining business'),

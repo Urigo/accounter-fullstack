@@ -4,7 +4,6 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { hashSecret } from '../../../auth/secrets.js';
-import { getLogger, serializeError } from '../../../observability/log.js';
 import type { AuthContext, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -19,11 +18,8 @@ import type {
   IListInvitationsQuery,
 } from '../types.js';
 import { AuthContextProvider } from './auth-context.provider.js';
-import { Auth0ManagementProvider } from './auth0-management.provider.js';
 import { BusinessUsersProvider } from './business-users.provider.js';
 import { deletePlaceholder } from './placeholder-accounts.provider.js';
-
-const { log } = getLogger(import.meta.url);
 
 export const INVITATION_EXPIRATION_DAYS = 7;
 
@@ -66,7 +62,7 @@ const deleteInvitation = sql<IDeleteInvitationQuery>`
   WHERE id = $invitationId
     AND business_id = $ownerId
     AND accepted_at IS NULL
-  RETURNING id, user_id, auth0_user_id;
+  RETURNING id, user_id;
 `;
 
 // One that expired stays until the daily clean-up, and there is room for one per address.
@@ -115,7 +111,6 @@ export class InvitationsProvider {
     private businessUsersProvider: BusinessUsersProvider,
     private auditLogsProvider: AuditLogsProvider,
     private authContextProvider: AuthContextProvider,
-    private auth0ManagementProvider: Auth0ManagementProvider,
   ) {}
 
   private async batchInvitationsByEmails(emails: readonly string[]) {
@@ -237,10 +232,10 @@ export class InvitationsProvider {
     const authContext = await this.requireBusinessOwner();
     const ownerId = authContext.tenant.businessId;
 
-    const revoked = await this.db.transaction(async client => {
+    return this.db.transaction(async client => {
       const [invitation] = await deleteInvitation.run({ invitationId, ownerId }, client);
       if (!invitation) {
-        return null;
+        return false;
       }
 
       await deletePlaceholder(client, { userId: invitation.user_id, businessId: ownerId });
@@ -249,7 +244,6 @@ export class InvitationsProvider {
         {
           ownerId,
           userId: authContext.user.userId,
-          auth0UserId: authContext.user.auth0UserId ?? undefined,
           action: 'INVITATION_REVOKED',
           entity: 'Invitation',
           entityId: invitation.id,
@@ -258,16 +252,8 @@ export class InvitationsProvider {
         client,
       );
 
-      return invitation;
+      return true;
     });
-    if (revoked?.auth0_user_id) {
-      await this.auth0ManagementProvider
-        .deleteInvitationUser(revoked.auth0_user_id)
-        .catch(error =>
-          log('error', 'auth0-invitation-user-not-deleted', { error: serializeError(error) }),
-        );
-    }
-    return !!revoked;
   }
 
   private async requireBusinessOwner(): Promise<ValidatedAuthContext> {

@@ -5,13 +5,12 @@ const OWNER_BUSINESS_ID = 'business-123';
 
 function ownerAuthContext() {
   return {
-    authType: 'jwt',
+    authType: 'session',
     token: 'owner-token',
     user: {
       userId: 'owner-user-id',
       roleId: 'business_owner',
       email: 'owner@example.com',
-      auth0UserId: 'auth0|owner-user-id',
       permissions: [],
       emailVerified: true,
       permissionsVersion: 1,
@@ -26,23 +25,19 @@ function ownerAuthContext() {
 describe('BusinessUsersProvider.listBusinessUsers', () => {
   const row = {
     user_id: 'user-1',
-    auth0_user_id: 'auth0|user-1',
-    email: null,
-    display_name: null,
+    email: 'ada@example.com',
+    display_name: 'Ada Lovelace',
     role_id: 'accountant',
     created_at: new Date('2030-02-01T00:00:00.000Z'),
-    fallback_email: 'invited-1@example.com',
   };
   let mockDb: { query: ReturnType<typeof vi.fn>; transaction: ReturnType<typeof vi.fn> };
   let mockAuthProvider: { getAuthContext: ReturnType<typeof vi.fn> };
-  let mockAuth0Provider: { getUserProfileById: ReturnType<typeof vi.fn> };
   let mockAuditProvider: { log: ReturnType<typeof vi.fn> };
 
   function buildManagementProvider() {
     return new BusinessUsersProvider(
       mockDb as never,
       mockAuthProvider as never,
-      mockAuth0Provider as never,
       mockAuditProvider as never,
     );
   }
@@ -55,9 +50,6 @@ describe('BusinessUsersProvider.listBusinessUsers', () => {
     mockAuthProvider = {
       getAuthContext: vi.fn().mockResolvedValue(ownerAuthContext()),
     };
-    mockAuth0Provider = {
-      getUserProfileById: vi.fn().mockResolvedValue(null),
-    };
     mockAuditProvider = {
       log: vi.fn().mockResolvedValue(undefined),
     };
@@ -67,51 +59,31 @@ describe('BusinessUsersProvider.listBusinessUsers', () => {
     vi.clearAllMocks();
   });
 
-  it('enriches users with Auth0 identity and scopes the query to the caller tenant', async () => {
+  it('names people as their account does, and asks only about the business of the caller', async () => {
     mockDb.query.mockResolvedValueOnce({ rows: [row], rowCount: 1 });
-    mockAuth0Provider.getUserProfileById.mockResolvedValueOnce({
-      email: 'auth0-1@example.com',
-      name: 'Ada Lovelace',
-    });
 
-    const provider = buildManagementProvider();
-    const result = await provider.listBusinessUsers();
-
-    expect(result).toEqual([
+    await expect(buildManagementProvider().listBusinessUsers()).resolves.toEqual([
       {
         id: 'user-1',
-        email: 'auth0-1@example.com',
+        email: 'ada@example.com',
         name: 'Ada Lovelace',
         roleId: 'accountant',
         createdAt: new Date('2030-02-01T00:00:00.000Z'),
       },
     ]);
-
-    // The list query must be scoped to the authenticated owner's business id.
     expect(mockDb.query).toHaveBeenCalledTimes(1);
-    const [, params] = mockDb.query.mock.calls[0];
-    expect(params).toContain(OWNER_BUSINESS_ID);
+    expect(mockDb.query.mock.calls[0][1]).toEqual([OWNER_BUSINESS_ID]);
   });
 
-  it('names people as their account does, without asking Auth0', async () => {
+  it('lists someone nothing is known about too', async () => {
     mockDb.query.mockResolvedValueOnce({
-      rows: [{ ...row, email: 'ada@example.com', display_name: 'Ada Lovelace' }],
+      rows: [{ ...row, email: null, display_name: null }],
       rowCount: 1,
     });
 
     await expect(buildManagementProvider().listBusinessUsers()).resolves.toMatchObject([
-      { email: 'ada@example.com', name: 'Ada Lovelace' },
+      { id: 'user-1', email: '', name: null },
     ]);
-    expect(mockAuth0Provider.getUserProfileById).not.toHaveBeenCalled();
-  });
-
-  it('falls back to the invitation email for someone who never signed in', async () => {
-    mockDb.query.mockResolvedValueOnce({ rows: [{ ...row, auth0_user_id: null }], rowCount: 1 });
-
-    await expect(buildManagementProvider().listBusinessUsers()).resolves.toMatchObject([
-      { email: 'invited-1@example.com', name: null },
-    ]);
-    expect(mockAuth0Provider.getUserProfileById).not.toHaveBeenCalled();
   });
 
   it('rejects non-owners with FORBIDDEN and never queries the database', async () => {
@@ -158,7 +130,7 @@ describe('BusinessUsersProvider: changing who belongs to the business', () => {
           writes.push([text, values]);
           return { rows: members.filter(({ user_id }) => values.includes(user_id)) };
         }
-        return { rows: members.map(member => ({ ...member, auth0_user_id: null })) };
+        return { rows: members };
       }),
       transaction: vi.fn(async (run: (client: unknown) => unknown) => run(db)),
     };
@@ -173,7 +145,6 @@ describe('BusinessUsersProvider: changing who belongs to the business', () => {
           tenant: { ...context.tenant, roleId },
         }),
       } as never,
-      { getUserProfileById: vi.fn() } as never,
       audit as never,
     );
     return { provider, db, writes, audit };
@@ -293,55 +264,29 @@ const B2 = '00000000-0000-4000-8000-0000000000b2';
 
 describe('BusinessUsersProvider.getUserDisplayNamesLoader', () => {
   let mockDb: { query: ReturnType<typeof vi.fn> };
-  let mockAuth0Provider: { getUserProfileById: ReturnType<typeof vi.fn> };
 
   function buildDisplayNameProvider() {
-    return new BusinessUsersProvider(
-      mockDb as never,
-      {} as never,
-      mockAuth0Provider as never,
-      {} as never,
-    );
+    return new BusinessUsersProvider(mockDb as never, {} as never, {} as never);
   }
 
-  function membershipRow(
+  const member = (
     userId: string,
     businessId: string,
-    auth0UserId: string | null,
-    fallbackEmail: string | null = null,
-  ) {
-    return {
-      user_id: userId,
-      business_id: businessId,
-      auth0_user_id: auth0UserId,
-      email: null,
-      display_name: null,
-      fallback_email: fallbackEmail,
-    };
-  }
+    { name = null, email = null }: { name?: string | null; email?: string | null } = {},
+  ) => ({ user_id: userId, business_id: businessId, display_name: name, email });
 
   beforeEach(() => {
     mockDb = { query: vi.fn() };
-    mockAuth0Provider = { getUserProfileById: vi.fn().mockResolvedValue(null) };
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('batches lookups into one query and prefers the Auth0 name, then email', async () => {
+  it('batches lookups into one query and prefers the name, then the address', async () => {
     mockDb.query.mockResolvedValueOnce({
       rows: [
-        membershipRow(U1, B1, 'auth0|user-1'),
-        membershipRow(U2, B1, 'auth0|user-2'),
+        member(U1, B1, { name: 'Ada Lovelace', email: 'ada@example.com' }),
+        member(U2, B1, { email: 'grace@example.com' }),
       ],
       rowCount: 2,
     });
-    mockAuth0Provider.getUserProfileById.mockImplementation(async (auth0UserId: string) =>
-      auth0UserId === 'auth0|user-1'
-        ? { name: 'Ada Lovelace', email: 'ada@example.com' }
-        : { name: null, email: 'grace@example.com' },
-    );
 
     const loader = buildDisplayNameProvider().getUserDisplayNamesLoader;
     const names = await Promise.all([
@@ -354,48 +299,12 @@ describe('BusinessUsersProvider.getUserDisplayNamesLoader', () => {
     expect(mockDb.query).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to the invitation email when Auth0 has nothing', async () => {
-    mockDb.query.mockResolvedValueOnce({
-      rows: [
-        membershipRow(U1, B1, null, 'invited@example.com'),
-        membershipRow(U2, B1, 'auth0|user-2', 'invited-2@example.com'),
-      ],
-      rowCount: 2,
-    });
-
-    const loader = buildDisplayNameProvider().getUserDisplayNamesLoader;
-    await expect(
-      loader.loadMany([
-        { userId: U1, businessId: B1 },
-        { userId: U2, businessId: B1 },
-      ]),
-    ).resolves.toEqual(['invited@example.com', 'invited-2@example.com']);
-    // No Auth0 lookup for a membership without an Auth0 identity.
-    expect(mockAuth0Provider.getUserProfileById).toHaveBeenCalledTimes(1);
-  });
-
-  it('degrades to the invitation email when the Auth0 lookup throws', async () => {
-    mockDb.query.mockResolvedValueOnce({
-      rows: [membershipRow(U1, B1, 'auth0|user-1', 'invited@example.com')],
-      rowCount: 1,
-    });
-    mockAuth0Provider.getUserProfileById.mockRejectedValueOnce(new Error('Auth0 not configured'));
-
-    await expect(
-      buildDisplayNameProvider().getUserDisplayNamesLoader.load({
-        userId: U1,
-        businessId: B1,
-      }),
-    ).resolves.toBe('invited@example.com');
-  });
-
   it('returns null for a user who is not a member of the given business', async () => {
     mockDb.query.mockResolvedValueOnce({
       // user-1 exists, but only in another business.
-      rows: [membershipRow(U1, B2, 'auth0|user-1')],
+      rows: [member(U1, B2, { name: 'Ada Lovelace' })],
       rowCount: 1,
     });
-    mockAuth0Provider.getUserProfileById.mockResolvedValue({ name: 'Ada', email: null });
 
     const loader = buildDisplayNameProvider().getUserDisplayNamesLoader;
     await expect(
@@ -404,13 +313,12 @@ describe('BusinessUsersProvider.getUserDisplayNamesLoader', () => {
         { userId: GONE, businessId: B1 },
       ]),
     ).resolves.toEqual([null, null]);
-    expect(mockAuth0Provider.getUserProfileById).not.toHaveBeenCalled();
   });
 
   it('tells a member with no known name from a non-member, sharing one query with display names', async () => {
     mockDb.query.mockResolvedValueOnce({
-      // user-1 is a member of B1 with no Auth0 identity and no invitation; GONE is no member.
-      rows: [membershipRow(U1, B1, null)],
+      // GONE is no member.
+      rows: [member(U1, B1)],
       rowCount: 1,
     });
 

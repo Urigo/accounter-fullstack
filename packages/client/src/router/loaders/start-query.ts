@@ -20,8 +20,8 @@ import { readLoaderUserContext, rememberedUserContext } from './root-loader.js';
  * Returns null at once, for the loader to return.
  */
 export function startQuery<TCode>(code: Promise<TCode>, start: (code: TCode) => unknown): null {
-  void Promise.all([code, Promise.resolve().then(canSendAuthenticatedRequests)])
-    .then(([loaded, canSend]) => (canSend ? start(loaded) : null))
+  void code
+    .then(loaded => (canSendAuthenticatedRequests() ? start(loaded) : null))
     .catch(() => undefined);
   return null;
 }
@@ -38,16 +38,10 @@ export function startQueryForUser<TCode>(
   code: Promise<TCode>,
   start: (code: TCode, user: UserInfo['context']) => unknown,
 ): null {
-  const remembered = rememberedUserContext();
-  const user = remembered
-    ? Promise.resolve()
-        .then(canSendAuthenticatedRequests)
-        .then(canSend => (canSend ? remembered : null))
-    : readLoaderUserContext();
-  void Promise.all([code, user])
-    .then(([loaded, context]) => (context ? start(loaded, context) : null))
-    .catch(() => undefined);
-  return null;
+  const user = rememberedUserContext() ?? readLoaderUserContext();
+  return startQuery(Promise.all([code, user]), ([loaded, context]) =>
+    context ? start(loaded, context) : null,
+  );
 }
 
 /**

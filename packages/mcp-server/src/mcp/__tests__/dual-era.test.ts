@@ -27,7 +27,7 @@ vi.mock('../../upstream/default-client.js', () => ({ getUpstreamClient: () => ({
 
 const PRINCIPAL: AuthPrincipal = {
   subject: 'user-1',
-  issuer: 'https://tenant.auth0.com/',
+  issuer: 'https://api.example.com',
   audience: 'aud',
   scopes: [],
   email: null,

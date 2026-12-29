@@ -204,6 +204,6 @@ export function signInCommands(connection: LocalConnection) {
     server:
       `${connectionEnvPrefix(connection)} AUTH_PUBLIC_URL=http://localhost:4000 ` +
       'FRONTEND_URL=http://localhost:3001 EMAIL_PROVIDER=console yarn workspace @accounter/server dev',
-    client: 'AUTH_SESSIONS=1 yarn workspace @accounter/client dev',
+    client: 'yarn workspace @accounter/client dev',
   };
 }

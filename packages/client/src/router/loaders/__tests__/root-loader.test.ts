@@ -4,7 +4,7 @@ import { readLoaderUserContext, rememberedUserContext } from '../root-loader.js'
 
 const { readMock, canSendMock, scopeMock } = vi.hoisted(() => ({
   readMock: vi.fn<() => Promise<unknown>>(),
-  canSendMock: vi.fn<() => Promise<boolean>>(),
+  canSendMock: vi.fn<() => boolean>(),
   scopeMock: vi.fn<() => string[]>(),
 }));
 
@@ -35,7 +35,7 @@ describe('the remembered user context', () => {
   beforeEach(() => {
     localStorage.clear();
     canSendMock.mockReset();
-    canSendMock.mockResolvedValue(true);
+    canSendMock.mockReturnValue(true);
     scopeMock.mockReset();
     scopeMock.mockReturnValue([]);
     readMock.mockReset();

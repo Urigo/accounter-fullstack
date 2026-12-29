@@ -222,10 +222,7 @@ POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=accounter_local_app \
 - **Login.** Sign in at your local server with a link to your own address: run it with
   `EMAIL_PROVIDER=console`, which prints the link in the server's log instead of sending it (see
   `packages/server/.env.template`). If that opens `/welcome`, the copy does not know your address:
-  set `email` of your row in `user_accounts`, **in the copy**. To test with Auth0 instead, set
-  `auth0_user_id` of your row in `user_accounts`, **in the copy**, to the ID of your user in your
-  local or dev Auth0 tenant. Do not point the local app at the production Auth0 tenant, and do not
-  add `localhost` callback URLs to the production Auth0 application.
+  set `email` of your row in `user_accounts`, **in the copy**.
 
 ### Tenant isolation
 
@@ -261,8 +258,8 @@ It is safe to run again. The server also logs `db-role-bypasses-rls` at startup 
 a role that skips RLS. Against the dev database that is expected; against a copy it means the
 `POSTGRES_USER` above was not used.
 
-Some admin work needs to see every tenant, such as finding your user to change its `auth0_user_id`
-(see Login above). Do that in `psql` as `postgres`, not through the server.
+Some admin work needs to see every tenant, such as finding your user to set its `email` (see Login
+above). Do that in `psql` as `postgres`, not through the server.
 
 ## Handling the data
 

@@ -17,9 +17,6 @@ cd "$src/packages/client"
 ALLOW_DEV_AUTH=1 \
   DEV_AUTH_USER_ID=00000000-0000-4000-8000-00000000e2e1 \
   GRAPHQL_URL=http://localhost:4000/graphql \
-  AUTH0_DOMAIN='' \
-  AUTH0_AUDIENCE='' \
-  AUTH0_FRONTEND_CLIENT_ID='' \
   yarn vite build --outDir dist-bench
 rm -rf "$out"
 mkdir -p "$(dirname "$out")"

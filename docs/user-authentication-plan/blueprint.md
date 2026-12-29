@@ -1,8 +1,9 @@
 # User Authentication System - Implementation Blueprint (Auth0 Integration)
 
 > **History.** The plan that signing in with Auth0 was built from, kept as the record of how it came
-> to be. Parts were built differently and others have changed since: for how it works now, see
-> [Authentication Architecture](../architecture/authentication.md).
+> to be. Accounter signs people in itself now, and support for Auth0 is gone: see
+> [Authentication Architecture](../architecture/authentication.md) and
+> [Moving off Auth0](../operations/moving-off-auth0.md).
 
 ## Overview
 

@@ -27,11 +27,10 @@ cp packages/server/.env.template packages/server/.env
 cp packages/client/.env.template packages/client/.env
 ```
 
-The root `.env` holds what several packages share (database, Auth0 domain and audience, scraper
-credentials); `packages/server/.env` and `packages/client/.env` hold each app's own settings. Set
-shared values once, in the root `.env`: the package templates list them commented out, because a
-value in a package `.env` overrides the root one for that package only. Each template documents its
-variables.
+The root `.env` holds what several packages share (database, dev auth, scraper credentials);
+`packages/server/.env` and `packages/client/.env` hold each app's own settings. Set shared values
+once, in the root `.env`: the package templates list them commented out, because a value in a
+package `.env` overrides the root one for that package only. Each template documents its variables.
 
 > **Warning:** the root `.env` is for a **local** database only. Never put production credentials,
 > or those of any other deployed database, in it. Codegen, migrations, seeds and every DB-backed
@@ -74,17 +73,8 @@ Or use the VSCode Terminals extension: `fabiospampinato.vscode-terminals` to run
 different terminals.
 
 6. Visit [http://localhost:3001/](http://localhost:3001/) and sign in with a link to your email
-   address. That needs no account anywhere: set `AUTH_SESSIONS=1` in `packages/client/.env`, and in
-   `packages/server/.env`
-
-```sh
-AUTH_PUBLIC_URL=http://localhost:4000
-FRONTEND_URL=http://localhost:3001
-EMAIL_PROVIDER=console
-```
-
-`console` sends nothing: the email, with its link, is in the server's log. To sign in with Auth0 as
-well or instead, see the [Auth0 setup guide](docs/user-authentication-plan/auth0-setup.md).
+   address. That needs no account anywhere, and nothing is sent: with `EMAIL_PROVIDER=console`, as
+   the template has it, the email and its link are in the server's log.
 
 7. Seed the database with your business details. Edit `scripts/seed.ts` with your info, set the
    `SEED_*` variables (bank accounts, cards, currencies; see `.env.template`) in the root `.env`,
@@ -119,13 +109,13 @@ mutation {
 }
 ```
 
-## Local tenant without Auth0
+## Local tenant
 
 `yarn local:tenant` creates a tenant in a local database that is ready to receive a scrape: the
 business with its admin context (the same one `yarn seed:admin-context` creates), an owner user and
 the owner's membership, a scraper-role API key, and the full countries table. It prints the ids, the
 API key (once: only its hash is stored), and the commands that start the server and the client as
-that owner, so neither Auth0 nor a super-admin is needed.
+that owner, so no super-admin is needed.
 
 ```sh
 docker compose -f docker/docker-compose.dev.yml up -d db
@@ -179,9 +169,9 @@ yarn stack down [<name>] --remove-worktree [--force]
   (`SERVER_PORT`) and its client on `3001 + 10 × slot`; a slot whose ports another program holds is
   skipped. The plain `yarn server:dev` and `yarn client:dev` keep 4000 and 3001.
 - **Isolation**: nothing reads the repo `.env`. The server and the client get every setting on their
-  command line: the stack's database and port, dev auth as the tenant's owner, Auth0, Hive and
-  tracing off, and the exchange-rate and price-index syncs off. The data is a fresh local tenant,
-  never a production copy.
+  command line: the stack's database and port, dev auth as the tenant's owner, Hive and tracing off,
+  and the exchange-rate and price-index syncs off. The data is a fresh local tenant, never a
+  production copy.
 - **Database safety**: only the local docker Postgres is used, with no override, and `down` drops
   only `accounter_stack_*` databases that a stack's state lists. `--keep-db` keeps it; `--fresh` on
   `up` starts from an empty one.
@@ -192,15 +182,14 @@ yarn stack down [<name>] --remove-worktree [--force]
 
 ## Authentication
 
-People sign in at Accounter itself, with Google, a passkey or an emailed link, or with Auth0. Each
-is switched on by its own settings, and both can be on at once.
+People sign in at Accounter itself, with Google, a passkey or an emailed link.
 
 - [Architecture](docs/architecture/authentication.md): how each caller is recognized, what it may
-  do, and how to turn sign-in at Accounter on
+  do, and how to set it up
 - [Sign-in runbook](docs/operations/sign-in-runbook.md): someone cannot sign in, ending someone's
   access, changing secrets
-- [Auth0 runbook](docs/operations/auth0-runbook.md) and
-  [setup guide](docs/user-authentication-plan/auth0-setup.md)
+- [Moving off Auth0](docs/operations/moving-off-auth0.md): for a deployment that still signs people
+  in with it
 
 ## Super-Admin & Client Onboarding
 
