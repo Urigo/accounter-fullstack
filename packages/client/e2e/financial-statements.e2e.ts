@@ -364,6 +364,18 @@ test('financial statements document: computed from the ledger, checked, printed 
   await noteForm.getByTestId('add-header-group').click();
   await noteForm.getByLabel('Caption of group 1').fill(WORDING.group);
   await expect(noteForm.getByTestId('header-groups-mismatch')).toHaveCount(0);
+  // The first note trades places with the second.
+  const noteOrder = () =>
+    page
+      .locator('[data-note-key]')
+      .evaluateAll(cards => cards.map(card => card.getAttribute('data-note-key')!));
+  const [firstNote, secondNote, ...otherNotes] = await noteOrder();
+  await noteForm
+    .getByRole('button', { name: /^Move .* down$/ })
+    .first()
+    .click();
+  const reordered = [secondNote!, firstNote!, ...otherNotes];
+  await expect.poll(noteOrder).toEqual(reordered);
   await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
     page.getByTestId('save-settings').click(),
   );
@@ -375,6 +387,11 @@ test('financial statements document: computed from the ledger, checked, printed 
   );
   await expect(document.getByTestId('section-contents')).toContainText(WORDING.balanceSheet);
   await expect(balance.getByTestId('note-heading')).toHaveText(WORDING.note);
+  // The notes print in the order they were moved to, and are numbered by it.
+  const printedOrder = await document
+    .locator('[data-testid^="note-"]:has(> h3)')
+    .evaluateAll(notes => notes.map(note => note.getAttribute('data-testid')!.slice(5)));
+  expect(printedOrder.slice(0, 2)).toEqual(reordered.slice(0, 2));
   const typedNote = document.getByTestId(`note-${noteKey}`);
   await expect(typedNote.locator('h3')).toContainText(new RegExp(`^${WORDING.note} \\d+ - `));
   await expect(typedNote.locator('[data-header-level="groups"] th')).toHaveText([WORDING.group]);
