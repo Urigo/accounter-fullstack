@@ -444,7 +444,7 @@ the note rows takes the shekel. Text and tables that were typed into a note prin
   only, with no item between them that has agorot. The profit before tax and the result hold there,
   and the subtotals above give way.
 - Line 100 of form 6111 is the profit before tax as the sum of lines that the form rounds one by
-  one, so it can still differ.
+  one, so it can still differ. The form rounds each amount as the statements round a profit.
 
 Before a figure is chosen, what the rows under it can add up to is worked out all the way down, with
 the figures that are already fixed as they are. The figure is chosen within that. So the chain is

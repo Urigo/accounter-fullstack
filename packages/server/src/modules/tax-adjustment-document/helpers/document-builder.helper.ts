@@ -7,7 +7,7 @@ import {
   paragraphsOf,
   shownText,
   textVariables,
-  wholeProfit,
+  wholeProfitOfShekels,
   wholeText,
   type TextVariables,
   type ZeroText,
@@ -153,13 +153,6 @@ export type ExactRow = {
   amount: number | null;
 };
 
-/**
- * Whole shekels of an amount in shekels: the one rounding of the document, which the financial
- * statements print the same profit with. Two roundings would part on a half that floating point
- * left a hair short (1,000.4999999999999).
- */
-const wholeOf = (amount: number): number => wholeProfit(amount * 100);
-
 const WHOLE = 1e-6;
 const floorOf = (amount: number): number => Math.floor(amount + WHOLE);
 const fractionOf = (amount: number): number => Math.max(0, amount - floorOf(amount));
@@ -201,11 +194,12 @@ export type PrintedRows = {
  * of the printed figures that make it up. This is the one place the document rounds, so a shared
  * rule for printed documents can replace it.
  *
- * - The profit and the taxable income are each rounded on their own, as the financial statements
- *   print a profit (`wholeProfit`) and as form 6111 rounds: a half goes up, also below zero
- *   (-100.50 is -100). They never move to make the rows add up. Form 6111 can still show another shekel: its line 100 is the sum of
- *   its rounded profit and loss lines, and some of its adjustment lines are rounded apart. The
- *   `form-6111` check compares the two.
+ * - The profit and the taxable income are each rounded on their own (`wholeProfitOfShekels`), with
+ *   the rounding the financial statements print a profit with and form 6111 rounds each amount
+ *   with: a half goes up, also below zero (-100.50 is -100). They never move to make the rows add
+ *   up. Form 6111 can still show another shekel, because it adds up amounts it rounded apart: its
+ *   line 100 is the sum of its profit and loss lines, and some of its adjustments have lines of
+ *   their own. The `form-6111` check compares the two.
  * - The totals of the amounts added and deducted are whole shekels whose difference is exactly
  *   the printed taxable income less the printed profit. Each is its exact total rounded down or
  *   up; of the pairs that fit, the one nearest the exact totals is taken, and of two equally
@@ -243,12 +237,12 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
   const notAddingUp: string[] = [];
   const onItsOwn = (rows: readonly ExactRow[]) => {
     for (const row of rows) {
-      shown.set(row.key, wholeOf(amountOf(row)));
+      shown.set(row.key, wholeProfitOfShekels(amountOf(row)));
     }
   };
 
-  const profit = opening ? wholeOf(amountOf(opening)) : 0;
-  const taxable = total ? wholeOf(amountOf(total)) : 0;
+  const profit = opening ? wholeProfitOfShekels(amountOf(opening)) : 0;
+  const taxable = total ? wholeProfitOfShekels(amountOf(total)) : 0;
   if (opening) {
     shown.set(opening.key, profit);
   }
@@ -655,8 +649,8 @@ function checksOf(
   const lossProblems: string[] = [];
   const { amounts } = input;
   // in whole shekels, as the page prints: thirty agorot below zero is not a loss anyone reads
-  const loss = (amount: number) => wholeOf(amount) < 0;
-  const income = (amount: number) => wholeOf(amount) > 0;
+  const loss = (amount: number) => wholeProfitOfShekels(amount) < 0;
+  const income = (amount: number) => wholeProfitOfShekels(amount) > 0;
   if (loss(amounts.capitalResult)) {
     lossProblems.push(
       `The year has a capital loss of ${exactText(-amounts.capitalResult * 100)}, which is set off against capital gains and securities income only.`,

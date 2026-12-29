@@ -64,6 +64,15 @@ export function wholeProfit(agorot: number): number {
   return Math.floor((agorot + 50 + ROUNDING_EPSILON) / 100) || 0;
 }
 
+/**
+ * `wholeProfit` of an amount in shekels: the one rounding of the tax adjustment document and of form
+ * 6111, so the same amount is the same figure in both and in the statements. `Math.round` alone
+ * parts from them on a half that floating point left a hair short (1,000.4999999999999).
+ */
+export function wholeProfitOfShekels(shekels: number): number {
+  return wholeProfit(shekels * 100);
+}
+
 const withThousands = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /** How zero prints beside a figure: a dash, or the digit. */

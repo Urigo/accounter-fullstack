@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTaxAdjustmentEntries } from '../../../reports/helpers/shaam6111-computation.helper.js';
 import { buildDocument, rateText, type DocumentModel } from '../document-builder.helper.js';
-import { AMOUNTS, documentInput, NO_AMOUNTS, readySettings } from './document-fixture.js';
+import { AMOUNTS, documentInput, form6111Of, NO_AMOUNTS, readySettings } from './document-fixture.js';
 
 const printed = (model: DocumentModel) =>
   model.table.rows.map(row => [row.key, row.kind, row.figure?.text ?? null]);
@@ -710,14 +710,14 @@ describe('buildDocument: the checks', () => {
       [-100.500_000_000_1, -100],
       [-0.500_000_000_1, 0],
     ])('prints one figure for a profit of %d that is also the taxable income', (amount, shown) => {
-      const model = buildDocument(
-        documentInput({
-          amounts: { ...NO_AMOUNTS, profitBeforeTax: amount, taxableIncome: amount },
-        }),
-      );
+      const amounts = { ...NO_AMOUNTS, profitBeforeTax: amount, taxableIncome: amount };
+      const form6111 = form6111Of(amounts);
+      expect(form6111).toMatchObject({ profit: shown, taxableIncome: shown });
+      const model = buildDocument(documentInput({ amounts, form6111 }));
       const figures = model.table.rows.filter(row => row.figure).map(row => row.figure!.shown);
       expect(new Set(figures)).toEqual(new Set([shown]));
-      expect(model.checks.find(check => check.key === 'shown-sums')?.status).toBe('PASS');
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+      expect(check(model, 'form-6111').status).toBe('PASS');
     });
 
     it('adds up when the profit and the taxable income have opposite signs', () => {
