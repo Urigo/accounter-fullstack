@@ -190,6 +190,12 @@ const CHARGES = {
     transactions: [],
     documents: [],
   }),
+  // accounting-only: bank transactions do not belong in it, complete as they are
+  financialWithTransactions: complete({
+    expected: [Transactions],
+    type: 'FINANCIAL',
+    documents: [],
+  }),
   // documents that all total zero, say fees paid in full from prepaid credits: nothing to pay
   zeroAmountDocumentsOnly: complete({
     transactions: [],
@@ -336,7 +342,6 @@ function authContextProvider(): AuthContextProvider {
         tenant: { businessId: OWNER },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],

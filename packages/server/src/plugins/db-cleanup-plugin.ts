@@ -1,4 +1,4 @@
-import { Kind, type DocumentNode } from 'graphql';
+import { getOperationAST, Kind, type DocumentNode } from 'graphql';
 import { isAsyncIterable, Plugin } from 'graphql-yoga';
 import { getLogger, serializeError } from '../observability/log.js';
 import type { AccounterContext, DbRequestState } from '../shared/types/index.js';
@@ -21,6 +21,7 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
         disposed: false,
         requestId: requestIdOf(accounterContext.request),
         operationName: null,
+        operationType: null,
       };
       accounterContext.dbRequest = state;
 
@@ -64,6 +65,8 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
         // Names the operation in DB log lines (leak reclaimed, session killed),
         // so a leak can be traced to the request that caused it.
         state.operationName = args.operationName ?? operationNameOf(args.document) ?? 'anonymous';
+        // Credentials that only read write nothing outside a mutation.
+        state.operationType = operationTypeOf(args.document, args.operationName);
       }
 
       return {
@@ -160,6 +163,13 @@ function operationNameOf(document: DocumentNode | undefined): string | undefined
     }
   }
   return undefined;
+}
+
+function operationTypeOf(
+  document: DocumentNode | undefined,
+  operationName: string | null | undefined,
+): DbRequestState['operationType'] {
+  return (document && getOperationAST(document, operationName)?.operation) ?? null;
 }
 
 async function disposeClients(state: DbRequestState, options?: { whenIdle?: boolean }) {

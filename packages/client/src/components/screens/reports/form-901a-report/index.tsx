@@ -1,10 +1,11 @@
 import { useCallback, useEffect, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
-import { Form901aReportScreenDocument } from '../../../../gql/graphql.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { t } from '../../../../i18n/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import type { Form901aReportQuery } from '../../../../relay/__generated__/Form901aReportQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { ROUTES } from '../../../../router/routes.js';
 import {
   NotRequiredBanner,
@@ -22,9 +23,8 @@ import {
   selectableForm901aYears,
 } from './helpers.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Form901aReportScreen($year: Int!) {
+const form901aReportQuery = graphql`
+  query Form901aReportQuery($year: Int!) {
     report901a(year: $year) {
       id
       year
@@ -36,15 +36,12 @@ import {
         severity
         message
       }
-      ...Form901aSheet
-      ...Form901aIssues
-      ...Form901aCompetitiveness
+      ...FormSheet_report901a
+      ...FormIssues_report
+      ...CompetitivenessNote_report
     }
   }
 `;
-
-// The page shows its own errors inline: skip the client-wide error toast
-const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
 
 /**
  * Form 901א, the annual notice of an industrial preferred enterprise: the official one-page form
@@ -52,7 +49,13 @@ const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
  * year lives in the URL (`?year=`), so the annual audit can link to the year it closes. The report
  * omits `ownerId`: the server reports on the active business.
  */
-export function Form901aReport(): ReactElement {
+export const Form901aReport = (): ReactElement => (
+  <RelayProvider>
+    <Form901aReportScreen />
+  </RelayProvider>
+);
+
+function Form901aReportScreen(): ReactElement {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const yearParam = searchParams.get('year');
@@ -65,11 +68,11 @@ export function Form901aReport(): ReactElement {
     }
   }, [yearParam, year, navigate]);
 
-  const [{ data, fetching, error }] = useQuery({
-    query: Form901aReportScreenDocument,
-    variables: { year },
-    context: QUERY_CONTEXT,
-  });
+  const [{ data, fetching, error }] = useSectionQuery<Form901aReportQuery>(
+    form901aReportQuery,
+    { year },
+    { keepPreviousData: true, quiet: true },
+  );
   const { minYear: firstYear } = useBusinessYearRange();
   // urql keeps the previous result while another year loads: never show one year as another
   const report = data?.report901a.year === year ? data.report901a : undefined;

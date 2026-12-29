@@ -11,7 +11,7 @@ const { fetchMock } = vi.hoisted(() => ({
 vi.mock('../../../relay/section-query.js', () => ({ fetchSectionQuery: fetchMock }));
 
 const { canSendMock } = vi.hoisted(() => ({
-  canSendMock: vi.fn<() => Promise<boolean>>(),
+  canSendMock: vi.fn<() => boolean>(),
 }));
 
 const { landingMock, readContextMock } = vi.hoisted(() => ({
@@ -69,7 +69,7 @@ describe('taxCategoryLoader', () => {
     localStorage.clear();
     fetchMock.mockReset();
     canSendMock.mockReset();
-    canSendMock.mockResolvedValue(true);
+    canSendMock.mockReturnValue(true);
     landingMock.mockReset();
     landingMock.mockReturnValue(null);
     readContextMock.mockReset();

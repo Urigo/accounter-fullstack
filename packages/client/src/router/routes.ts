@@ -14,7 +14,8 @@ import type { DynamicReportFiltersType } from '@/components/reports/dynamic-repo
 import type { TrialBalanceReportFilters } from '@/components/reports/trial-balance-report/trial-balance-report-filters.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/reports/depreciation-report/depreciation-report-filters-utils.js';
 import { TAX_CATEGORIES_USED_IN_YEAR_PARAM } from '@/components/tax-categories/table-state.js';
-import type { ChargeFilter, DepreciationReportFilter } from '@/gql/graphql.js';
+import type { ChargeFilter } from '@/gql/graphql.js';
+import type { DepreciationReportFilter } from '@/gql/schema-types.js';
 import { isObjectEmpty } from '@/helpers/form.js';
 import { t } from '../i18n/index.js';
 
@@ -178,10 +179,10 @@ export const BUSINESS_TABS = [
   'documents',
   'ledger',
   'balance',
+  'charts',
   'security',
   'contracts',
   'integrations',
-  'charts',
   'accounts',
   'admin',
   'admin-config',
@@ -200,10 +201,10 @@ export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
   documents: t('Documents'),
   ledger: t('Ledger'),
   balance: t('Balance'),
+  charts: t('Charts'),
   security: t('Security'),
   contracts: t('Contracts'),
   integrations: t('Integrations'),
-  charts: t('Charts'),
   accounts: t('Accounts'),
   admin: t('Admin'),
   'admin-config': t('Admin Config'),
@@ -256,6 +257,8 @@ export function getFinancialEntityHref({ id, __typename }: FinancialEntityRef): 
 export const ROUTES = {
   /** Public landing page. Logged-out visitors land here; see `LandingRoute`. */
   HOME: '/',
+  /** The landing page in English. Keep in step with `LANDING_PATHS` in `landing-seo.ts`. */
+  HOME_EN: '/en',
   /**
    * First screen inside the app shell. `HOME` is the marketing page now, so
    * anything that means "send the user into the app" points here instead.
@@ -263,7 +266,14 @@ export const ROUTES = {
    */
   APP_HOME: '/charges',
   LOGIN: '/login',
-  AUTH_CALLBACK: '/auth/callback',
+  /** Where an emailed sign-in link leads. The server writes the address: `email.provider.ts`. */
+  SIGN_IN_EMAIL: '/sign-in/email',
+  /** The end of a sign-in made in a tab of its own, for a page that waits in another. */
+  SIGNED_IN: '/signed-in',
+  /** How the signed-in person signs in, where they are signed in, and what acts for them. */
+  ACCOUNT: '/account',
+  /** Where an assistant sends the person to let it into their books. */
+  CONNECT: (uid = ':uid') => `/connect/${uid}`,
   WELCOME: '/welcome',
   ACCEPT_INVITATION: (token = ':token') => `/accept-invitation/${token}`,
   NETWORK_ERROR: '/network-error',
@@ -315,12 +325,6 @@ export const ROUTES = {
     DETAIL: (businessTripId: string) => `/business-trips/${businessTripId}`,
   },
 
-  CHARTS: {
-    ROOT: '/charts',
-    MAIN: '/charts',
-    MONTHLY_INCOME_EXPENSE: '/charts/monthly-income-expense',
-  },
-
   DOCUMENTS: {
     ROOT: '/documents',
     ALL: '/documents',
@@ -344,6 +348,9 @@ export const ROUTES = {
       getReportYearsHref('/reports/profit-and-loss', year, referenceYears),
     TAX: (year?: number, referenceYears?: readonly number[]) =>
       getReportYearsHref('/reports/tax', year, referenceYears),
+    /** The tax adjustment report as the document that is signed: covering letter and table */
+    TAX_DOCUMENT: (year?: number) =>
+      year ? `/reports/tax/document?year=${year}` : '/reports/tax/document',
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
@@ -358,6 +365,12 @@ export const ROUTES = {
      * Like 901א, the year is a query parameter and the owner is the active business.
      */
     FORM_973: (year?: number) => (year ? `/reports/973?year=${year}` : '/reports/973'),
+    /**
+     * The annual financial statements (`components/screens/reports/financial-statements/`).
+     * Like 973, the year is a query parameter and the owner is the active business.
+     */
+    FINANCIAL_STATEMENTS: (year?: number) =>
+      year ? `/reports/financial-statements?year=${year}` : '/reports/financial-statements',
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',

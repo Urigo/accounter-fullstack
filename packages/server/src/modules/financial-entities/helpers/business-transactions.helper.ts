@@ -114,6 +114,10 @@ export function closeProfitLossBalances(
  * Sets the opening balance of every account and adds the accounts that have an opening balance but
  * no movement in the period, by the rule of {@link closeProfitLossBalances}.
  *
+ * With `retainedEarningsAccountId` the prior years' result is part of that account's opening
+ * balance, and the account gets a row even with no balance or movement of its own. Without it the
+ * result is only returned, for a line of its own.
+ *
  * All amounts are local currency, credit minus debit. Mutates and returns `periodSums`.
  */
 export function applyOpeningBalances(
@@ -121,6 +125,7 @@ export function applyOpeningBalances(
   priorSums: Record<string, RawBusinessTransactionsSum>,
   isProfitLossEntity: (entityId: string) => boolean,
   defaultLocalCurrency: Currency,
+  retainedEarningsAccountId: string | null = null,
 ): { sums: Record<string, RawBusinessTransactionsSum>; priorYearsResult: number } {
   for (const sum of Object.values(periodSums)) {
     sum.openingBalance = 0;
@@ -138,5 +143,103 @@ export function applyOpeningBalances(
     periodSums[entityId].openingBalance = openingBalance;
   }
 
+  if (retainedEarningsAccountId) {
+    periodSums[retainedEarningsAccountId] ??=
+      emptyBusinessTransactionsSum(retainedEarningsAccountId);
+    const retainedEarnings = periodSums[retainedEarningsAccountId];
+    retainedEarnings.openingBalance = (retainedEarnings.openingBalance ?? 0) + priorYearsResult;
+  }
+
   return { sums: periodSums, priorYearsResult };
+}
+
+/**
+ * The income transfer (העברת הכנסות) of a period, computed and never posted: every profit and loss
+ * account is closed to zero by a movement opposite to its balance of the period, and the period's
+ * result, the sum of those balances, is credited to retained earnings (debited in a loss). Total
+ * debits and total credits grow by the same amount, so a balanced trial balance stays balanced.
+ *
+ * With `retainedEarningsAccountId` the result is posted on that account's row, which is added when
+ * the account has none. Without it the result is only returned, for a line of its own.
+ *
+ * Only the local currency sums change: the foreign currency sums keep the period's movement.
+ * Amounts are credit minus debit. Mutates and returns `periodSums`.
+ */
+export function transferIncomeToRetainedEarnings(
+  periodSums: Record<string, RawBusinessTransactionsSum>,
+  isProfitLossEntity: (entityId: string) => boolean,
+  defaultLocalCurrency: Currency,
+  retainedEarningsAccountId: string | null = null,
+): { sums: Record<string, RawBusinessTransactionsSum>; periodResult: number } {
+  let periodResult = 0;
+
+  for (const [entityId, sum] of Object.entries(periodSums)) {
+    if (!isProfitLossEntity(entityId)) {
+      continue;
+    }
+    const local = sum[defaultLocalCurrency];
+    const balance = local.total;
+    periodResult += balance;
+    if (balance > 0) {
+      local.debit += balance;
+    } else {
+      local.credit -= balance;
+    }
+    local.total = 0;
+  }
+
+  if (retainedEarningsAccountId) {
+    periodSums[retainedEarningsAccountId] ??=
+      emptyBusinessTransactionsSum(retainedEarningsAccountId);
+    const local = periodSums[retainedEarningsAccountId][defaultLocalCurrency];
+    if (periodResult > 0) {
+      local.credit += periodResult;
+    } else {
+      local.debit -= periodResult;
+    }
+    local.total += periodResult;
+  }
+
+  return { sums: periodSums, periodResult };
+}
+
+/**
+ * The balance one account opens a period with, by the rule every report with opening balances
+ * shares. Amounts are local currency, credit minus debit.
+ *
+ * - A balance-sheet account, or one with no sort code: its balance before the period.
+ * - A profit and loss account: what it accumulated since 1 January of the period's year, so zero
+ *   for a period that starts on 1 January.
+ * - The retained earnings account: its own balance before the period plus the result of the profit
+ *   and loss accounts of the earlier years.
+ *
+ * @param balancesBeforePeriod every account's balance from the records before the period
+ * @param balancesBeforeYear every account's balance from the records before 1 January of the
+ *   period's year; the same balances when the period starts on that day
+ */
+export function accountOpeningBalance(params: {
+  accountId: string;
+  balancesBeforePeriod: ReadonlyMap<string, number>;
+  balancesBeforeYear: ReadonlyMap<string, number>;
+  isProfitLossEntity: (entityId: string) => boolean;
+  retainedEarningsAccountId: string | null;
+}): number {
+  const {
+    accountId,
+    balancesBeforePeriod,
+    balancesBeforeYear,
+    isProfitLossEntity,
+    retainedEarningsAccountId,
+  } = params;
+  const beforePeriod = balancesBeforePeriod.get(accountId) ?? 0;
+  if (isProfitLossEntity(accountId)) {
+    return beforePeriod - (balancesBeforeYear.get(accountId) ?? 0);
+  }
+  if (accountId === retainedEarningsAccountId) {
+    return (
+      beforePeriod +
+      closeProfitLossBalances(balancesBeforeYear, isProfitLossEntity).priorYearsResult
+    );
+  }
+  return beforePeriod;
 }

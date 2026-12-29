@@ -23,8 +23,11 @@ export function setupTargetHref(
       return `${ROUTES.REPORTS.FORM_1214(year)}#company`;
     case 'REPORT_1214_DECLARATIONS':
       return `${ROUTES.REPORTS.FORM_1214(year)}#declarations`;
+    case 'REPORT_1214_PREPARER':
+      return `${ROUTES.REPORTS.FORM_1214(year)}#preparer`;
+    // The details the form asks for among its amount lines
     case 'REPORT_1214_OTHER_DETAILS':
-      return `${ROUTES.REPORTS.FORM_1214(year)}#other-details`;
+      return `${ROUTES.REPORTS.FORM_1214(year)}#amounts`;
     case 'REPORT_1214_SHAREHOLDERS':
       return `${ROUTES.REPORTS.FORM_1214(year)}#shareholders`;
     case 'REPORT_1214_RELATED_COMPANIES':
@@ -49,6 +52,7 @@ export const SETUP_TARGET_LABELS: Record<AnnualAuditSetupTarget, string> = {
   TAX_INCENTIVES: t('Tax incentives'),
   REPORT_1214: t('Form 1214'),
   REPORT_1214_COMPANY: t('1214 company details'),
+  REPORT_1214_PREPARER: t('1214 preparer details'),
   REPORT_1214_DECLARATIONS: t('1214 declarations'),
   REPORT_1214_OTHER_DETAILS: t('1214 other details'),
   REPORT_1214_SHAREHOLDERS: t('Shareholders'),

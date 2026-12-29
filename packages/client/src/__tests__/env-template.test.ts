@@ -11,7 +11,7 @@ import { CLIENT_BUILD_ENV, clientBuildEnvDefines } from '../../build-env.js';
  */
 
 /** Client variables the server reads too, so they also belong in the root template. */
-const SHARED_WITH_ROOT = ['AUTH0_DOMAIN', 'AUTH0_AUDIENCE', 'ALLOW_DEV_AUTH'];
+const SHARED_WITH_ROOT = ['ALLOW_DEV_AUTH'];
 
 const CLIENT_TEMPLATE = new URL('../../.env.template', import.meta.url);
 const ROOT_TEMPLATE = new URL('../../../../.env.template', import.meta.url);
@@ -64,8 +64,8 @@ describe('client .env.template', () => {
 
 describe('clientBuildEnvDefines', () => {
   it('inlines each set variable under its VITE_* name', () => {
-    const defines = clientBuildEnvDefines({ AUTH0_DOMAIN: 'tenant.auth0.com', ALLOW_DEV_AUTH: '1' });
-    expect(defines['import.meta.env.VITE_AUTH0_DOMAIN']).toBe('"tenant.auth0.com"');
+    const defines = clientBuildEnvDefines({ DEV_AUTH_USER_ID: 'user-1', ALLOW_DEV_AUTH: '1' });
+    expect(defines['import.meta.env.VITE_DEV_AUTH_USER_ID']).toBe('"user-1"');
     expect(defines['import.meta.env.VITE_DEV_AUTH']).toBe('"1"');
   });
 
@@ -74,6 +74,6 @@ describe('clientBuildEnvDefines', () => {
   });
 
   it('leaves other unset variables undefined', () => {
-    expect(clientBuildEnvDefines({})['import.meta.env.VITE_AUTH0_AUDIENCE']).toBeUndefined();
+    expect(clientBuildEnvDefines({})['import.meta.env.VITE_DEV_AUTH']).toBeUndefined();
   });
 });

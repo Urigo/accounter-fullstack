@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import type { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { SortCodesProvider } from '../sort-codes.provider.js';
 
 type SortCodeRow = {
@@ -32,7 +33,12 @@ function createProvider(rows: SortCodeRow[] = [], ownerId = 'owner-a') {
   const auditLogsProvider = { log: vi.fn() } as unknown as AuditLogsProvider;
 
   return {
-    provider: new SortCodesProvider(db, adminContextProvider, auditLogsProvider),
+    provider: new SortCodesProvider(
+      db,
+      adminContextProvider,
+      auditLogsProvider,
+      new ClassificationHistoryProvider(db),
+    ),
     db,
     query,
     getVerifiedAdminContext,

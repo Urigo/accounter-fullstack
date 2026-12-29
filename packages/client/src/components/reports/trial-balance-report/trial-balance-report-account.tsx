@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { PanelTopClose, PanelTopOpen } from 'lucide-react';
-import type { TrialBalanceTableFieldsFragment } from '../../../gql/graphql.js';
 import { t } from '../../../i18n/index.js';
+import type { TrialBalanceTable_sums$data } from '../../../relay/__generated__/TrialBalanceTable_sums.graphql.js';
 import { BusinessExtendedInfo } from '../../business-ledger/business-extended-info.js';
 import { Tooltip } from '../../common/index.js';
 import { Button } from '../../ui/button.js';
@@ -9,7 +9,7 @@ import { TableCell, TableRow } from '../../ui/table.js';
 import { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 
 export type ExtendedBusiness = Extract<
-  TrialBalanceTableFieldsFragment,
+  TrialBalanceTable_sums$data,
   { businessTransactionsSum: unknown }
 >['businessTransactionsSum'][number];
 
@@ -74,7 +74,18 @@ export const TrialBalanceReportBusiness = ({
       {(isExtended || isAllOpened) && (
         <TableRow>
           <TableCell colSpan={withOpeningBalances ? 8 : 7}>
-            <BusinessExtendedInfo businessID={record.business?.id} filter={filter} />
+            {/* The card opens as the row does: with an opening balance only when the report has
+                them. The income transfer is computed for the report and is not a ledger record. */}
+            <BusinessExtendedInfo
+              businessID={record.business?.id}
+              filter={filter}
+              showOpeningBalance={withOpeningBalances}
+              note={
+                filter.afterIncomeTransfer
+                  ? t('The account card shows the ledger records, before the income transfer.')
+                  : undefined
+              }
+            />
           </TableCell>
         </TableRow>
       )}

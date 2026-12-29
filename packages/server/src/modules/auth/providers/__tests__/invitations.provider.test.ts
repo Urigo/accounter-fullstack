@@ -5,13 +5,12 @@ const OWNER_BUSINESS_ID = 'business-123';
 
 function ownerAuthContext() {
   return {
-    authType: 'jwt',
+    authType: 'session',
     token: 'owner-token',
     user: {
       userId: 'owner-user-id',
       roleId: 'business_owner',
       email: 'owner@example.com',
-      auth0UserId: 'auth0|owner-user-id',
       permissions: [],
       emailVerified: true,
       permissionsVersion: 1,
@@ -64,12 +63,14 @@ describe('InvitationsProvider', () => {
             email: 'newer@example.com',
             role_id: 'accountant',
             expires_at: new Date('2030-02-01T00:00:00.000Z'),
+            email_sent_at: new Date('2030-01-25T00:00:00.000Z'),
           },
           {
             id: 'inv-1',
             email: 'older@example.com',
             role_id: 'employee',
             expires_at: new Date('2030-01-01T00:00:00.000Z'),
+            email_sent_at: null,
           },
         ],
         rowCount: 2,
@@ -84,12 +85,14 @@ describe('InvitationsProvider', () => {
           email: 'newer@example.com',
           roleId: 'accountant',
           expiresAt: new Date('2030-02-01T00:00:00.000Z'),
+          emailSentAt: new Date('2030-01-25T00:00:00.000Z'),
         },
         {
           id: 'inv-1',
           email: 'older@example.com',
           roleId: 'employee',
           expiresAt: new Date('2030-01-01T00:00:00.000Z'),
+          emailSentAt: null,
         },
       ]);
 
@@ -129,7 +132,9 @@ describe('InvitationsProvider', () => {
       mockDb.query
         // deleteInvitation
         .mockResolvedValueOnce({ rows: [{ id: 'inv-1', user_id: 'placeholder-user' }], rowCount: 1 })
-        // deletePendingInvitationPlaceholder
+        // deletePlaceholderMembership
+        .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+        // deletePlaceholderAccount
         .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 
       const provider = buildProvider();
@@ -146,6 +151,11 @@ describe('InvitationsProvider', () => {
       const [, placeholderParams] = mockDb.query.mock.calls[1];
       expect(placeholderParams).toContain('placeholder-user');
       expect(placeholderParams).toContain(OWNER_BUSINESS_ID);
+
+      // Its account goes with it, unless something else still uses it.
+      const [accountQuery, accountParams] = mockDb.query.mock.calls[2];
+      expect(accountQuery).toContain('DELETE FROM accounter_schema.user_accounts');
+      expect(accountParams).toEqual(['placeholder-user']);
 
       expect(mockAuditProvider.log).toHaveBeenCalledTimes(1);
       expect(mockAuditProvider.log.mock.calls[0][0]).toEqual(

@@ -1,5 +1,7 @@
-import type { BenefitedIntangibleAssetKind } from '@/gql/graphql.js';
-import type { BenefitedIntangibleAssetInput } from '@/gql/schema-types.js';
+import type {
+  BenefitedIntangibleAssetInput,
+  BenefitedIntangibleAssetKind,
+} from '@/gql/schema-types.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { t } from '../../../i18n/index.js';
 

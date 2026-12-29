@@ -215,4 +215,121 @@ describe('reconcileLedgerWithLock', () => {
     expect(target.map(r => r.invoice_date)).toEqual(['2025-05-01', '2025-05-01']);
     expect(target[0]).toMatchObject({ debit_entity1: BANK, credit_entity1: EXPENSE });
   });
+
+  describe('storno mark in the description', () => {
+    const frozen = () =>
+      record('2025-05-01', EXPENSE, BANK, 100, { locked: true, description: 'Office rent' });
+    const changed = () =>
+      record('2025-05-01', OTHER_EXPENSE, BANK, 100, { description: 'Office rent' });
+
+    it('marks the reversal and the re-posting dated after the lock', () => {
+      const { target } = reconcileLedgerWithLock([frozen()], [changed()], LOCK);
+
+      expect(target.map(r => r.description)).toEqual([
+        'Storno: Office rent',
+        'Storno correction: Office rent',
+      ]);
+    });
+
+    it('marks them in a reopened period too', () => {
+      const reopened = '2024-12-31' as TimelessDateString;
+
+      const { target } = reconcileLedgerWithLock([frozen()], [changed()], reopened);
+
+      expect(target.map(r => [r.invoice_date, r.description])).toEqual([
+        ['2025-05-01', 'Storno: Office rent'],
+        ['2025-05-01', 'Storno correction: Office rent'],
+      ]);
+    });
+
+    it('marks records that have no description', () => {
+      const { target } = reconcileLedgerWithLock(
+        [record('2025-05-01', EXPENSE, BANK, 100, { locked: true })],
+        [record('2025-05-01', OTHER_EXPENSE, BANK, 100)],
+        LOCK,
+      );
+
+      expect(target.map(r => r.description)).toEqual(['Storno', 'Storno correction']);
+    });
+
+    it('marks a record generated for the locked period with nothing to reverse', () => {
+      const generated = record('2025-11-15', EXPENSE, BANK, 70, { description: 'Late invoice' });
+
+      const { target } = reconcileLedgerWithLock([], [generated], LOCK);
+
+      expect(target[0].description).toBe('Storno correction: Late invoice');
+    });
+
+    it('leaves a record of the open period as generated', () => {
+      const added = record('2026-03-01', EXPENSE, BANK, 40, { description: 'Payment' });
+
+      const { target } = reconcileLedgerWithLock(
+        [frozen()],
+        [{ ...frozen(), locked: false }, added],
+        LOCK,
+      );
+
+      expect(target).toEqual([added]);
+    });
+
+    it('leaves a later record of a reopened period as generated', () => {
+      const reopened = '2024-12-31' as TimelessDateString;
+      const added = record('2025-08-01', EXPENSE, BANK, 40, { description: 'Payment' });
+
+      const { target } = reconcileLedgerWithLock(
+        [frozen()],
+        [{ ...frozen(), locked: false }, added],
+        reopened,
+      );
+
+      expect(target).toEqual([added]);
+    });
+
+    it('is settled once stored, and stays settled after the marked records are frozen', () => {
+      const generated = [changed()];
+      let stored = regenerate([frozen()], generated, LOCK);
+      expect(isSettled(stored, generated, LOCK)).toBe(true);
+
+      const nextLock = '2026-12-31' as TimelessDateString;
+      stored = lock(stored, nextLock);
+      expect(reconcileLedgerWithLock(stored, generated, nextLock).target).toEqual([]);
+    });
+
+    it('marks an open correction that was stored before the mark existed', () => {
+      const unmarked = [
+        record('2026-01-01', BANK, EXPENSE, 100, { description: 'Office rent' }),
+        record('2026-01-01', OTHER_EXPENSE, BANK, 100, { description: 'Office rent' }),
+      ];
+
+      expect(isSettled([frozen(), ...unmarked], [changed()], LOCK)).toBe(false);
+    });
+
+    it('accepts a frozen correction that was stored before the mark existed', () => {
+      const nextLock = '2026-12-31' as TimelessDateString;
+      const unmarked = [
+        record('2026-01-01', BANK, EXPENSE, 100, { description: 'Office rent', locked: true }),
+        record('2026-01-01', OTHER_EXPENSE, BANK, 100, {
+          description: 'Office rent',
+          locked: true,
+        }),
+      ];
+
+      const { target } = reconcileLedgerWithLock([frozen(), ...unmarked], [changed()], nextLock);
+
+      expect(target).toEqual([]);
+    });
+
+    it('does not stack marks when a frozen storno is itself reversed', () => {
+      const nextLock = '2026-12-31' as TimelessDateString;
+      const stored = lock(regenerate([frozen()], [changed()], LOCK), nextLock);
+      const original = [record('2025-05-01', EXPENSE, BANK, 100, { description: 'Office rent' })];
+
+      const { target } = reconcileLedgerWithLock(stored, original, nextLock);
+
+      expect(target.map(r => r.description).sort()).toEqual([
+        'Storno: Office rent',
+        'Storno: Office rent',
+      ]);
+    });
+  });
 });

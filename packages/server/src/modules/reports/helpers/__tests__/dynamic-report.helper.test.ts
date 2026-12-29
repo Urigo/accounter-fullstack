@@ -81,6 +81,46 @@ describe('parseTemplate', () => {
   });
 });
 
+describe('parseTemplate: a branch splitting its accounts by side', () => {
+  const branches = (oppositeSide: unknown) => [
+    {
+      id: 'suppliers',
+      parent: '0',
+      text: 'Suppliers',
+      droppable: true,
+      data: { nodeType: 'synthetic-branch', isOpen: true, oppositeSide },
+    },
+    {
+      id: 'advances',
+      parent: '0',
+      text: 'Advances to suppliers',
+      droppable: true,
+      data: { nodeType: 'synthetic-branch', isOpen: true },
+    },
+  ];
+
+  it('keeps the side and the branch the accounts move to', () => {
+    const result = parseTemplate(
+      JSON.stringify(branches({ side: 'debit', branchId: 'advances' })),
+    );
+    expect(result[0].data.oppositeSide).toEqual({ side: 'debit', branchId: 'advances' });
+  });
+
+  it('rejects a side other than debit or credit', () => {
+    expect(() =>
+      parseTemplate(JSON.stringify(branches({ side: 'both', branchId: 'advances' }))),
+    ).toThrow();
+  });
+
+  it('rejects unknown keys in the rule', () => {
+    expect(() =>
+      parseTemplate(
+        JSON.stringify(branches({ side: 'credit', branchId: 'advances', threshold: 10 })),
+      ),
+    ).toThrow();
+  });
+});
+
 describe('validateTemplate', () => {
   it('does not throw for a sort-code-branch node carrying a sortCode field', () => {
     const nodes = [

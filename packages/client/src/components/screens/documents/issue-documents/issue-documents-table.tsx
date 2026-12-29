@@ -7,10 +7,10 @@ import { useQuery } from 'urql';
 import { ROUTES } from '@/router/routes.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/fragment-masking.js';
 import {
-  BillingCycle,
   MonthlyDocumentsDraftsDocument,
   NewDocumentDraftFragmentDoc,
 } from '../../../../gql/graphql.js';
+import { BillingCycle } from '../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../helpers/index.js';
 import { useGetOpenContracts } from '../../../../hooks/use-get-all-contracts.js';
 import { useIssueMonthlyDocuments } from '../../../../hooks/use-issue-monthly-documents.js';

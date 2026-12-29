@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
-import { Form901aSheetFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { cn } from '../../../../lib/utils.js';
+import type { FormSheet_report901a$key } from '../../../../relay/__generated__/FormSheet_report901a.graphql.js';
 import {
   Blank,
   CheckBox,
@@ -23,9 +23,8 @@ import {
 } from '../tax-form-print-kit/index.js';
 import { buildFormTable, headerBoxes, type BlankLine, type FormLine } from './helpers.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form901aSheet on Report901a {
+const reportFragment = graphql`
+  fragment FormSheet_report901a on Report901a {
     id
     year
     header {
@@ -101,7 +100,7 @@ function MarketRow({
 }
 
 type Props = {
-  data: FragmentType<typeof Form901aSheetFragmentDoc>;
+  data: FormSheet_report901a$key;
 };
 
 /**
@@ -111,7 +110,7 @@ type Props = {
  * approval are left blank to be signed by hand.
  */
 export function Form901aSheet({ data }: Props): ReactElement {
-  const report = getFragmentData(Form901aSheetFragmentDoc, data);
+  const report = useFragment(reportFragment, data);
   const { header } = report;
   const table = buildFormTable(report.rows, report.total.raw);
   const boxes = headerBoxes(header);

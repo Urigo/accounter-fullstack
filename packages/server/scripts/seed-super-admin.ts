@@ -6,13 +6,13 @@ loadEnvFiles(['.env', '../../.env']);
 const { Client } = pg;
 
 async function main() {
-  const auth0UserId = process.env['AUTH0_USER_ID'];
+  const email = process.env['SUPER_ADMIN_EMAIL']?.trim().toLowerCase();
   const note = process.env['NOTE'] ?? null;
 
-  if (!auth0UserId) {
-    console.error('❌ AUTH0_USER_ID env var is required');
+  if (!email) {
+    console.error('❌ Say who: the address they sign in with');
     console.error(
-      '   Usage: AUTH0_USER_ID=auth0|xxx yarn workspace @accounter/server seed:super-admin',
+      '   Usage: SUPER_ADMIN_EMAIL=ops@example.com yarn workspace @accounter/server seed:super-admin',
     );
     process.exit(1);
   }
@@ -29,13 +29,26 @@ async function main() {
   await client.connect();
 
   try {
-    await client.query(
-      `INSERT INTO accounter_schema.super_admins (auth0_user_id, note)
-       VALUES ($1, $2)
-       ON CONFLICT (auth0_user_id) DO NOTHING`,
-      [auth0UserId, note],
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT id FROM accounter_schema.user_accounts WHERE email = $1`,
+      [email],
     );
-    console.log(`✅ Super admin seeded: ${auth0UserId}`);
+    const [account, ...others] = rows;
+    if (!account) {
+      throw new Error('Nobody has signed in with this address yet. They have to do that first.');
+    }
+    if (others.length > 0) {
+      throw new Error(
+        `Several accounts have this address: ${rows.map(({ id }) => id).join(', ')}. See "Registering a Super-Admin" in docs/super-user/super-admin-runbook.md.`,
+      );
+    }
+    await client.query(
+      `INSERT INTO accounter_schema.super_admins (user_id, note)
+       VALUES ($1, $2)
+       ON CONFLICT DO NOTHING`,
+      [account.id, note],
+    );
+    console.log(`✅ Super admin seeded: ${email}`);
   } finally {
     await client.end();
   }

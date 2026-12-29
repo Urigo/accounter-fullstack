@@ -7,7 +7,7 @@ import type { ToolAuthPolicy, ToolDefinition } from '../registry.js';
 function authContext(memberships: Array<{ memberBusinessId: string; roleId: string }>): McpAuthContext {
   const principal: AuthPrincipal = {
     subject: 'user-1',
-    issuer: 'https://tenant.auth0.com/',
+    issuer: 'https://api.example.com',
     audience: 'aud',
     // Coarse OAuth transport scopes only — business roles are never read from
     // the token, they ride on the memberships resolved upstream (spec §6.4/§7.1).

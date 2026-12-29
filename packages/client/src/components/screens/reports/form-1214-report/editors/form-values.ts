@@ -6,6 +6,21 @@ import { t } from '../../../../../i18n/index.js';
  */
 
 /** The outcome of turning a draft into mutation input: the value, or why it cannot be saved. */
+/**
+ * Whether any field under a part of react-hook-form's `dirtyFields` is dirty. A save sends a
+ * profile block only when its own fields were edited: a block that is sent is replaced whole, so
+ * sending an untouched one would write back a value someone else changed since the page loaded.
+ */
+export function hasDirtyField(dirty: unknown): boolean {
+  if (dirty === true) {
+    return true;
+  }
+  if (dirty === null || typeof dirty !== 'object') {
+    return false;
+  }
+  return Object.values(dirty).some(hasDirtyField);
+}
+
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export const parsed = <T>(value: T): ParseResult<T> => ({ ok: true, value });

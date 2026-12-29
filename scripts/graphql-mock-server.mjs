@@ -1,13 +1,9 @@
-/* eslint-disable no-undef */
-
-/* oxlint-disable no-console */
-
 /**
  * Auto-mocked GraphQL server for frontend-only development.
  *
  * Serves the generated root schema.graphql on the same port/path the client
  * targets in dev (http://localhost:4000/graphql), with every field resolved
- * to plausible fake data. No DB, no Auth0, no backend build required.
+ * to plausible fake data. No DB, no sign-in, no backend build required.
  *
  * Usage:
  *   yarn mock:server            # or: node scripts/graphql-mock-server.mjs
@@ -71,6 +67,14 @@ const mocks = {
   ValidationData: () => ({ missingInfo: ['DESCRIPTION', 'TAGS'] }),
   UserContext: () => ({ activeReadScope: [MOCK_BUSINESS_ID] }),
   Viewer: () => ({ isSuperAdmin: process.env.MOCK_SUPER_ADMIN !== '0' }),
+  // Open requests, so the super-admin dashboard's Requests tab has rows to approve or decline.
+  WorkspaceRequest: () => ({
+    email: 'founder@example.com',
+    status: 'PENDING',
+    declineReason: null,
+    decidedAt: null,
+    businessId: null,
+  }),
   BusinessMembership: () => ({ businessId: MOCK_BUSINESS_ID, role: ROLE }),
   // Payroll: months are `YYYY-MM` strings, which the default string mock is not.
   Worker: () => nextWorker(),

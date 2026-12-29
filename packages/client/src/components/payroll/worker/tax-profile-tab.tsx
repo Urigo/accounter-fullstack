@@ -1,12 +1,7 @@
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
-import { useQuery } from 'urql';
-import {
-  AcademicDegreeKind,
-  MaritalStatus,
-  OtherIncomeKind,
-  PayrollWorkerCreditPointsDocument,
-} from '../../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import { AcademicDegreeKind, MaritalStatus, OtherIncomeKind } from '../../../gql/schema-types.js';
 import {
   formatMonth,
   formatNumber,
@@ -18,6 +13,12 @@ import {
 import { useAddEmployeeTaxProfile } from '../../../hooks/use-payroll-worker-mutations.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { t } from '../../../i18n/index.js';
+import type {
+  TaxProfileTab_worker$data,
+  TaxProfileTab_worker$key,
+} from '../../../relay/__generated__/TaxProfileTab_worker.graphql.js';
+import type { TaxProfileTabCreditPointsQuery } from '../../../relay/__generated__/TaxProfileTabCreditPointsQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
@@ -29,11 +30,57 @@ import { Switch } from '../../ui/switch.js';
 import { Textarea } from '../../ui/textarea.js';
 import { YearStepper } from '../period-pickers.js';
 import { Cell, ListEditor } from './list-editor.js';
-import type { TaxProfileVersion } from './types.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollWorkerCreditPoints($id: UUID!, $year: Int!) {
+const workerFragment = graphql`
+  fragment TaxProfileTab_worker on Worker {
+    id
+    taxProfiles {
+      id
+      taxYear
+      effectiveFrom
+      maritalStatus
+      spouseHasIncome
+      singleParent
+      children {
+        birthDate
+        inCustody
+        receivesChildAllowance
+        disabled
+      }
+      disabled
+      newImmigrantSince
+      returningResidentSince
+      dischargedSoldierRelease
+      militaryServiceMonths
+      degrees {
+        kind
+        completedOn
+      }
+      eligibleTown
+      eligibleTownSince
+      paysAlimony
+      mainEmployer
+      hasOtherIncome
+      otherIncomeKind
+      coordinationCertificates {
+        reference
+        validFrom
+        validTo
+        taxRate
+        creditPointsHere
+        ceilingAmount
+      }
+      authorityCreditPoints
+      signedAt
+      notes
+    }
+  }
+`;
+
+type TaxProfileVersion = TaxProfileTab_worker$data['taxProfiles'][number];
+
+const creditPointsQuery = graphql`
+  query TaxProfileTabCreditPointsQuery($id: UUID!, $year: Int!) {
     worker(id: $id) {
       id
       payslips(year: $year) {
@@ -70,14 +117,14 @@ const OTHER_INCOME_LABELS: Record<OtherIncomeKind, string> = {
 };
 
 type Props = {
-  workerId: string;
-  profiles: TaxProfileVersion[];
+  worker: TaxProfileTab_worker$key;
   canEdit: boolean;
   onChange: () => void;
 };
 
 /** Form 101 facts per tax year, and the credit points they give. */
-export function TaxProfileTab({ workerId, profiles, canEdit, onChange }: Props): ReactElement {
+export function TaxProfileTab({ worker, canEdit, onChange }: Props): ReactElement {
+  const { id: workerId, taxProfiles: profiles } = useFragment(workerFragment, worker);
   const [year, setYear] = useState(new Date().getFullYear());
   const [adding, setAdding] = useState(false);
   const versions = useMemo(
@@ -89,16 +136,16 @@ export function TaxProfileTab({ workerId, profiles, canEdit, onChange }: Props):
   );
   const previousYear = useMemo(
     () =>
-      [...profiles]
+      profiles
         .filter(profile => profile.taxYear < year)
         .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0],
     [profiles, year],
   );
-  const [{ data: creditData }] = useQuery({
-    query: PayrollWorkerCreditPointsDocument,
-    variables: { id: workerId, year },
-  });
-  const latestPayslip = [...(creditData?.worker?.payslips ?? [])].sort((a, b) =>
+  const [{ data: creditData }] = useSectionQuery<TaxProfileTabCreditPointsQuery>(
+    creditPointsQuery,
+    { id: workerId, year },
+  );
+  const latestPayslip = creditData?.worker?.payslips.toSorted((a, b) =>
     b.month.localeCompare(a.month),
   )[0];
   const current = versions[0];

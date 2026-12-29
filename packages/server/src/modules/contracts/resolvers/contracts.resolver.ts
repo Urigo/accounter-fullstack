@@ -4,6 +4,8 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { normalizeDocumentType } from '../../documents/resolvers/common.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
 import {
+  contractAnnualValue,
+  contractIssueBlocker,
   normalizeBillingCycle,
   normalizeProduct,
   normalizeSubscriptionPlan,
@@ -122,6 +124,8 @@ export const contractsResolvers: ContractsModule.Resolvers = {
           remarks: input.remarks,
           startDate: input.startDate,
           operationsLimit: input.operationsLimit?.toString(),
+          clearRemarks: input.clearFields?.includes('REMARKS') ?? false,
+          clearMsCloud: input.clearFields?.includes('MS_CLOUD') ?? false,
         };
         return await injector.get(ContractsProvider).updateContract(params);
       } catch (e) {
@@ -174,5 +178,13 @@ export const contractsResolvers: ContractsModule.Resolvers = {
     plan: dbContract => normalizeSubscriptionPlan(dbContract.plan), //SubscriptionPlan!
     msCloud: dbContract => dbContract.ms_cloud, //URL
     operationsLimit: dbContract => BigInt(dbContract.operations_count), //Int
+    annualValue: dbContract =>
+      formatFinancialAmount(contractAnnualValue(dbContract), dbContract.currency),
+    issueBlocker: async (dbContract, _, { injector }) => {
+      const client = await injector
+        .get(ClientsProvider)
+        .getClientByIdLoader.load(dbContract.client_id);
+      return contractIssueBlocker(dbContract, client?.integrations);
+    },
   },
 };

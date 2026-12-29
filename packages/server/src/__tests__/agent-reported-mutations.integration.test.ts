@@ -10,6 +10,7 @@ import { BusinessTripExpensesProvider } from '../modules/business-trips/provider
 import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -36,7 +37,8 @@ const unbuiltPackageStub = vi.hoisted(
 vi.mock('@accounter/green-invoice-graphql', unbuiltPackageStub);
 vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
 
-const id = (kind: string, name = kind) => makeUUID(kind, `agent-feedback-${name}`);
+// Not `agent-feedback-…`: the test of that module runs at the same time, and has a user of that name.
+const id = (kind: string, name = kind) => makeUUID(kind, `agent-reported-${name}`);
 
 const OWNER_ID = makeUUID('business', 'Admin Business');
 const USER = id('user');
@@ -145,6 +147,7 @@ beforeAll(async () => {
   });
   await insert('businesses', { id: CLIENT, country: 'ISR', owner_id: OWNER_ID });
   await insert('clients', { business_id: CLIENT, owner_id: OWNER_ID });
+  await ensureUserAccount(db.getPool(), USER);
   await insert('business_users', {
     user_id: USER,
     business_id: OWNER_ID,
@@ -396,5 +399,59 @@ describe('createContract', () => {
         data.createContract.id,
       ]),
     ).toEqual([{ is_active: true }]);
+  });
+});
+
+describe('updateContract', () => {
+  const CREATE = /* GraphQL */ `
+    mutation ($input: CreateContractInput!) {
+      createContract(input: $input) {
+        id
+        annualValue {
+          raw
+        }
+        issueBlocker
+      }
+    }
+  `;
+  const UPDATE = /* GraphQL */ `
+    mutation ($id: UUID!, $input: UpdateContractInput!) {
+      updateContract(contractId: $id, input: $input) {
+        remarks
+        msCloud
+      }
+    }
+  `;
+
+  it('empties the fields it is told to, and keeps those that are null', async () => {
+    const { data } = await execute(CREATE, {
+      input: {
+        clientId: CLIENT,
+        purchaseOrders: [],
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        amount: { raw: 100, currency: 'USD' },
+        documentType: 'PROFORMA',
+        billingCycle: 'MONTHLY',
+        isActive: true,
+        remarks: 'Net 30',
+        msCloud: 'https://example.com/contract',
+      },
+    });
+    expect(data.createContract).toMatchObject({
+      annualValue: { raw: 1200 },
+      issueBlocker: 'CLIENT_NOT_IN_GREEN_INVOICE',
+    });
+    const update = async (input: object) => {
+      const { data: updated, errors } = await execute(UPDATE, {
+        id: data.createContract.id,
+        input,
+      });
+      expect(errors).toBeUndefined();
+      return { ...updated.updateContract, msCloud: updated.updateContract.msCloud && 'kept' };
+    };
+    expect(await update({ remarks: null })).toEqual({ remarks: 'Net 30', msCloud: 'kept' });
+    expect(await update({ clearFields: ['REMARKS'] })).toEqual({ remarks: null, msCloud: 'kept' });
+    expect(await update({ clearFields: ['MS_CLOUD'] })).toEqual({ remarks: null, msCloud: null });
   });
 });

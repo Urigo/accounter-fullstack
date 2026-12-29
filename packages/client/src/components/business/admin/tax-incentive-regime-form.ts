@@ -1,5 +1,5 @@
-import type { DevelopmentArea } from '@/gql/graphql.js';
 import type {
+  DevelopmentArea,
   TaxIncentiveApprovalAuthority,
   TaxIncentiveApprovalStatus,
   TaxIncentiveRegimeInput,

@@ -311,6 +311,7 @@ export const TaxCategories = (): ReactElement => {
         </div>
       </div>,
     );
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `table` is a fresh object on every render (see above)
   }, [setFiltersContext, pageIndex, pageSize, pageCount, usedInYear, handleUsedInYearChange]);
 
   useEffect(() => {

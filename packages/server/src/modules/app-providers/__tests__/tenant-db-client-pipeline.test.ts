@@ -32,7 +32,7 @@ let aborted: boolean;
 
 function makeClient(): TenantAwareDBClient {
   const authContext = {
-    authType: 'jwt',
+    authType: 'session',
     token: 'token',
     user: { userId: 'user-1', roleId: 'admin', email: 'a@b.c', permissions: [] },
     tenant: { businessId: 'business-1', roleId: 'admin' },

@@ -22,7 +22,7 @@ describe('TenantAwareDBClient DI Integration', () => {
     @Injectable()
     class MockAuthContextProvider {
       getAuthContext = vi.fn().mockResolvedValue({
-        authType: 'jwt',
+        authType: 'session',
         tenant: { businessId: 'business-1' },
         user: { userId: 'user-1', role: 'admin' },
       });

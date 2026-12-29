@@ -198,7 +198,7 @@ export default gql`
     OTHER
   }
 
-  " Some pages of a document's file, from documentFilePages " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a slice of one file; the document is the argument
+  " Some pages of a document's file, from documentFilePages "
   type DocumentFilePages {
     " The pages, in order. Empty when fromPage is past the end of the file "
     pages: [DocumentFilePage!]!
@@ -208,7 +208,7 @@ export default gql`
     totalPages: Int
   }
 
-  " One page of a document's file " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- identified by document and page; no single id
+  " One page of a document's file "
   type DocumentFilePage {
     " Page number, from 1 "
     page: Int!
@@ -234,7 +234,6 @@ export default gql`
     " URL of the original file (PDF or image). To look at what is in it, use Query.documentFilePages "
     file: URL
     " the specific type of the document"
-    # eslint-disable-next-line @graphql-eslint/no-typename-prefix
     documentType: DocumentType
     " whether a person has reviewed the document; every updateDocument call sets it to true "
     isReviewed: Boolean
@@ -490,7 +489,7 @@ export default gql`
   " result type for updateDocument "
   union UpdateDocumentResult = UpdateDocumentSuccessfulResult | CommonError
 
-  " result type for updateDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for updateDocument"
   type UpdateDocumentSuccessfulResult {
     " the document as it is after the update "
     document: Document
@@ -498,7 +497,7 @@ export default gql`
     deletedChargeId: UUID
   }
 
-  " result type for deleteDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for deleteDocument"
   type DeleteDocumentResult {
     " always true: a failed delete is raised as an error "
     success: Boolean!
@@ -545,7 +544,7 @@ export default gql`
   " result type for insertDocument "
   union InsertDocumentResult = InsertDocumentSuccessfulResult | CommonError
 
-  " result type for insertDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for insertDocument"
   type InsertDocumentSuccessfulResult {
     " the new document "
     document: Document
@@ -554,7 +553,7 @@ export default gql`
   " result type for reprocessDocumentOcr and batchReprocessDocumentsOcr "
   union ReprocessDocumentOcrResult = ReprocessDocumentOcrSuccessfulResult | CommonError
 
-  " result type for reprocessDocumentOcr" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for reprocessDocumentOcr"
   type ReprocessDocumentOcrSuccessfulResult {
     " the document as it is after the pass "
     document: Document
@@ -565,7 +564,7 @@ export default gql`
   " result type for createDocumentUploadTarget "
   union CreateDocumentUploadTargetResult = DocumentUploadTarget | CommonError
 
-  " where and how to upload one local file directly to file storage; see createDocumentUploadTarget " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a one-off signed upload, not a stored record
+  " where and how to upload one local file directly to file storage; see createDocumentUploadTarget "
   type DocumentUploadTarget {
     " the address to POST the file to, as multipart/form-data "
     uploadUrl: String!
@@ -581,7 +580,7 @@ export default gql`
     curlCommand: String!
   }
 
-  " one form field of a direct upload " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a name-value pair
+  " one form field of a direct upload "
   type DocumentUploadField {
     name: String!
     value: String!
@@ -590,7 +589,7 @@ export default gql`
   " result type for uploadDocument "
   union UploadDocumentResult = UploadDocumentSuccessfulResult | CommonError
 
-  " result type for uploadDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for uploadDocument"
   type UploadDocumentSuccessfulResult {
     " the stored document "
     document: Document

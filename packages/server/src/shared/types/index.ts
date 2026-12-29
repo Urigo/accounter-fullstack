@@ -124,6 +124,8 @@ export type DbRequestState = {
   requestId: string;
   /** The GraphQL operation being executed, for DB log lines. */
   operationName: string | null;
+  /** What kind of operation it is; null before execution. See `TenantAwareDBClient.mayWrite`. */
+  operationType: 'query' | 'mutation' | 'subscription' | null;
 };
 
 /**

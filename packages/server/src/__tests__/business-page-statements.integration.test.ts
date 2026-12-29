@@ -20,6 +20,7 @@ import { TestDatabase } from './helpers/db-setup.js';
 import { clientQuery, extra, fewestStatements } from './helpers/statement-count.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -251,7 +252,11 @@ const PAGE_QUERIES: PageQuery[] = [
   },
   {
     name: 'BusinessExtendedInfoQuery',
-    variables: s => ({ filters: { businessIDs: [s.id], ownerIds: [ADMIN_ID] } }),
+    // as the page asks: all years (no from date, so no opening balance to compute)
+    variables: s => ({
+      filters: { businessIDs: [s.id], ownerIds: [ADMIN_ID] },
+      withOpening: true,
+    }),
     budget: 11,
   },
   // The balance report, narrowed to the supplier: its figures, what is behind them, and the same
@@ -354,6 +359,7 @@ beforeAll(async () => {
        ON CONFLICT DO NOTHING`,
       [ADMIN_ID],
     );
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,

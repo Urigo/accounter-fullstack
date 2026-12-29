@@ -60,6 +60,8 @@
   "Depreciation record with id {0} not found": "רשומת פחת עם מזהה {0} לא נמצאה",
   "Unable to convert depreciation disposal {0}": "לא ניתן להמיר את מימוש הנכס {0}",
   "Depreciation category with id {0} not found": "קטגוריית פחת עם מזהה {0} לא נמצאה",
+  "The first tax year must be a year from 2000 to 2100.": "שנת המס הראשונה חייבת להיות בין 2000 ל-2100.",
+  "The ledger is locked until {0}, so the accumulated depreciation account of a depreciation category cannot change from {1}. Start it from {2} or later, or reopen the ledger first.": "הנהלת החשבונות נעולה עד {0}, ולכן לא ניתן לשנות את חשבון הפחת שנצבר של קטגוריית פחת החל מ-{1}. התחילו אותו משנת {2} ואילך, או פתחו תחילה את הנהלת החשבונות מחדש.",
   "Unable to compute depreciation disposal {0}": "לא ניתן לחשב את מימוש הנכס {0}",
   "The depreciation record belongs to a different business": "רשומת הפחת שייכת לעסק אחר",
   "Charge with id {0} not found": "חיוב עם מזהה {0} לא נמצא",
@@ -79,8 +81,6 @@
   "The disposal is dated {0}, in the locked period ({1}), and can't be deleted": "תאריך המימוש הוא {0}, בתקופה הנעולה ({1}), ולכן לא ניתן למחוק אותו",
   "Error updating depreciation record": "שגיאה בעדכון רשומת הפחת",
   "Error inserting depreciation record": "שגיאה בהוספת רשומת הפחת",
-  "Error updating depreciation category": "שגיאה בעדכון קטגוריית הפחת",
-  "Error inserting depreciation category": "שגיאה בהוספת קטגוריית הפחת",
   "Error calculating amount for depreciation record id {0}": "שגיאה בחישוב הסכום של רשומת הפחת עם מזהה {0}",
   "Tax category with id {0} not found": "קטגוריית מס עם מזהה {0} לא נמצאה",
   "Conversion charges must have at least two ledger records": "בחיובי המרה חייבות להיות לפחות שתי פקודות יומן",
@@ -302,7 +302,6 @@
   "Recovery reserve charge description must include valid year (2000 - current year)": "התיאור של חיוב עתודת הבראה חייב לכלול שנה תקינה (2000 - השנה הנוכחית)",
   "Revaluation charge must include user description with designated date": "חיוב הערכה מחדש חייב לכלול תיאור משתמש עם התאריך המיועד",
   "Revaluation charge description must include designated date in yyyy-mm-dd format": "התיאור של חיוב הערכה מחדש חייב לכלול את התאריך המיועד בתבנית yyyy-mm-dd",
-  "No foreign accounts or tax categories to revalue found": "לא נמצאו חשבונות במטבע חוץ או קטגוריות מס להערכה מחדש",
   "Failed to get bank movements": "טעינת התנועות בחשבונות הבנק נכשלה",
   "Failed to get accounts transaction-based balance": "חישוב יתרת החשבונות לפי התנועות נכשל",
   "No exchange rate found for date {0}, currency \"{1}\"": "לא נמצא שער חליפין לתאריך {0}, מטבע \"{1}\"",
@@ -393,5 +392,9 @@
   "rate of {0}": "שער מ-{0}",
   "(cost rates of {0})": "(שערי עלות מ-{0})",
   "(cost rate of {0})": "(שער עלות מ-{0})",
-  "The ledger cannot be locked until {0}: {1} charge(s) dated up to it are not ready ({2} with no ledger, {3} whose ledger differs from what the charge would generate now, {4} whose ledger fails to generate). Regenerate or fix them and lock again; the annual audit screen, step 8 (Lock Ledger), lists them. To lock anyway, give a written reason (overrideReason), which is logged.": "לא ניתן לנעול את הנהלת החשבונות עד {0}: {1} חיובים עם תאריך עד למועד זה אינם מוכנים ({2} ללא פקודות יומן, {3} שפקודות היומן שלהם שונות ממה שהחיוב היה מפיק כעת, {4} שהפקת פקודות היומן שלהם נכשלת). הפיקו אותם מחדש או תקנו אותם ונעלו שוב; מסך הביקורת השנתית, בשלב 8 (נעילת הנהלת חשבונות), מפרט אותם. כדי לנעול בכל זאת, ציינו סיבה בכתב (overrideReason), שתתועד ביומן."
+  "The ledger cannot be locked until {0}: {1} charge(s) dated up to it are not ready ({2} with no ledger, {3} whose ledger differs from what the charge would generate now, {4} whose ledger fails to generate). Regenerate or fix them and lock again; the annual audit screen, step 8 (Lock Ledger), lists them. To lock anyway, give a written reason (overrideReason), which is logged.": "לא ניתן לנעול את הנהלת החשבונות עד {0}: {1} חיובים עם תאריך עד למועד זה אינם מוכנים ({2} ללא פקודות יומן, {3} שפקודות היומן שלהם שונות ממה שהחיוב היה מפיק כעת, {4} שהפקת פקודות היומן שלהם נכשלת). הפיקו אותם מחדש או תקנו אותם ונעלו שוב; מסך הביקורת השנתית, בשלב 8 (נעילת הנהלת חשבונות), מפרט אותם. כדי לנעול בכל זאת, ציינו סיבה בכתב (overrideReason), שתתועד ביומן.",
+  "A depreciation expense account cannot be the accumulated depreciation account of a depreciation category.": "חשבון הוצאות פחת אינו יכול לשמש כחשבון הפחת שנצבר של קטגוריית פחת.",
+  "The cost account of a fixed asset cannot be the accumulated depreciation account of a depreciation category.": "חשבון העלות של רכוש קבוע אינו יכול לשמש כחשבון הפחת שנצבר של קטגוריית פחת.",
+  "The ledger could not be generated because of an unexpected error": "לא ניתן היה ליצור את הנהלת החשבונות בגלל שגיאה בלתי צפויה",
+  "The generated ledger does not balance": "הנהלת החשבונות שנוצרה אינה מאוזנת"
 }

@@ -249,4 +249,30 @@ export const notes: readonly Note[] = [
       'are positional: one entry per input, each a success or a CommonError. Several mutations ' +
       'write in more than one step, so after an error read the data again before retrying.',
   },
+  {
+    id: 'financial-statements',
+    title: 'Annual financial statements: how templates, settings and the printed document fit',
+    body:
+      'The annual financial statements (דוחות כספיים) of a business and year are built on every ' +
+      'read from three things. The dynamic report templates of the balance sheet and of the ' +
+      'profit and loss say which accounts sit under which heading. The settings ' +
+      '(financialStatementsSettings, saved with saveFinancialStatementsSettings) hold the layout: ' +
+      'rows linked to template headings, notes, texts and who signs. The ledger gives the ' +
+      'amounts, the same sums the dynamic report shows. annualFinancialStatements returns the ' +
+      'document with the prior year beside it and its checks. A failing check names the account, ' +
+      'row or note to fix in the settings, the template or the books; then read again.',
+  },
+  {
+    id: 'financial-statements-finalizing',
+    title: 'Finalizing financial statements, and where the prior-year figures come from',
+    body:
+      'finalizeAnnualFinancialStatements stores the document of a year as its final copy ' +
+      '(annualFinancialStatements with version FINAL), which later changes to the books or the ' +
+      'settings do not touch; differsFromFinal on the draft says when they have. The prior-year ' +
+      'figure of a row is, in this order: the override in the settings (with a footnote when ' +
+      'it has a remark), the figure the final copy of the prior year printed for the same row key, or ' +
+      'the books when that year is not finalized (priorSource BOOKS, and the prior-year check ' +
+      'fails). So finalize the years in order, earliest first. A year that has not ended is ' +
+      'refused unless a reason is given, as a year with a failing check is.',
+  },
 ];

@@ -109,6 +109,10 @@ const config: CodegenConfig = {
           AdminBusiness: '../modules/financial-entities/types.js#IGetAllAdminBusinessesResult',
           AdminContextInfo: '../modules/admin-context/types.js#AdminContext',
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
+          AnnualAuditOpeningBalanceCheck:
+            '../modules/annual-audit/types.js#AnnualAuditOpeningBalanceCheckProto',
+          AnnualAuditOpeningBalanceDifference:
+            '../modules/annual-audit/types.js#AnnualAuditOpeningBalanceDifferenceProto',
           AnnualAuditSetupCheck: '../modules/annual-audit/types.js#AnnualAuditSetupCheckProto',
           AnnualAuditSetupChecks: '../modules/annual-audit/types.js#AnnualAuditSetupChecksProto',
           BalanceReport: '../modules/reports/types.js#BalanceReportProto',
@@ -183,6 +187,8 @@ const config: CodegenConfig = {
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
           DepreciationCategory:
             '../modules/depreciation/types.js#IGetAllDepreciationCategoriesResult',
+          DepreciationCategoryAccount:
+            '../modules/depreciation/types.js#IGetDepreciationCategoryAccountsByOwnerIdsResult',
           DepreciationRecord: '../modules/depreciation/types.js#IGetDepreciationRecordsByIdsResult',
           DepreciationDisposal:
             '../modules/depreciation/types.js#IGetDepreciationDisposalsByIdsResult',
@@ -215,7 +221,6 @@ const config: CodegenConfig = {
           ForeignSecuritiesFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
           GreenInvoiceClient: 'string',
-          IncomeExpenseChartMonthData: '../modules/charts/types.js#MonthDataProto',
           InternalTransferCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           InviteEmployeePayload: '../modules/payroll/types.js#InviteEmployeePayloadProto',
           WorkerSelfServicePayload: '../modules/payroll/types.js#WorkerSelfServicePayloadProto',
@@ -224,6 +229,7 @@ const config: CodegenConfig = {
           IssuedDocumentInfo: '../modules/documents/types.js#IssuedDocumentInfoProto',
           LedgerBalanceUnbalancedEntity: '../shared/types#LedgerBalanceUnbalancedEntityProto',
           LedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
+          MyAccount: '../modules/auth/types.js#MyAccountProto',
           MyPayroll: '../modules/payroll/types.js#MyPayrollProto',
           PayrollAudit: '../modules/payroll/types.js#PayrollAuditProto',
           PayrollAuditFinding: '../modules/payroll/types.js#PayrollAuditFindingProto',
@@ -267,6 +273,7 @@ const config: CodegenConfig = {
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           FinancialChargesGenerationResult:
             '../modules/charges/types.js#FinancialChargesGenerationResultProto',
+          YearEndFinancialChargeSlot: '../modules/charges/types.js#YearEndFinancialChargeSlotProto',
           Salary: '../modules/salaries/types.js#IGetAllSalaryRecordsResult',
           VacationReserveSchedule:
             '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveScheduleProto',

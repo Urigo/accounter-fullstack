@@ -72,7 +72,6 @@ vi.mock('../../financial-entity/sections/balance-section.js', () => ({
 }));
 
 const userContext = {
-  username: 'user',
   context: {
     adminBusinessId: 'admin-business',
     memberships: [{ businessId: 'owner-1', role: 'business_owner' }],
@@ -80,7 +79,6 @@ const userContext = {
 } as unknown as UserInfo;
 
 const employeeContext = {
-  username: 'user',
   context: {
     adminBusinessId: 'admin-business',
     memberships: [{ businessId: 'owner-1', role: 'employee' }],

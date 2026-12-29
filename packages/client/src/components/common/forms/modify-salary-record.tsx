@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type ReactElement } from 'react';
+import { useContext, useEffect, useMemo, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import {
   useForm,
@@ -7,15 +7,7 @@ import {
   type Path,
   type SubmitHandler,
 } from 'react-hook-form';
-import { toast } from 'sonner';
-import { useQuery } from 'urql';
-import {
-  AllEmployeesByEmployerDocument,
-  AllPensionFundsDocument,
-  AllTrainingFundsDocument,
-  Currency,
-} from '../../../gql/graphql.js';
-import type { SalaryRecordInput } from '../../../gql/schema-types.js';
+import { Currency, type SalaryRecordInput } from '../../../gql/schema-types.js';
 import {
   relevantDataPicker,
   UUID_REGEX,
@@ -23,11 +15,20 @@ import {
   type TimelessDateString,
 } from '../../../helpers/index.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
+import { useGetEmployees } from '../../../hooks/use-get-employees.js';
+import { useGetFunds } from '../../../hooks/use-get-funds.js';
 import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-context.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
+import {
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { FormPanelForm, FormSection, FULL_ROW } from '../form-panel/index.js';
 import { CurrencyInput } from '../index.js';
@@ -42,6 +43,8 @@ type Props = {
   isModifying?: boolean;
 };
 
+const toOption = ({ id, name }: { id: string; name: string }) => ({ value: id, label: name });
+
 export const ModifySalaryRecord = ({
   isNewInsert = true,
   defaultValues,
@@ -50,29 +53,24 @@ export const ModifySalaryRecord = ({
   isModifying,
 }: Props): ReactElement => {
   const { selectableBusinesses: businesses, fetching: fetchingBusinesses } = useGetBusinesses();
-  const [{ data: pensionFundsData, fetching: fetchingPensionFunds, error: pensionFundsError }] =
-    useQuery({
-      query: AllPensionFundsDocument,
-    });
   const { userContext } = useContext(UserContext);
-  const [{ data: trainingFundsData, fetching: fetchingTrainingFunds, error: trainingFundsError }] =
-    useQuery({
-      query: AllTrainingFundsDocument,
-    });
-  const [{ data: employeesData, fetching: employeesFetching, error: employeesError }] = useQuery({
-    query: AllEmployeesByEmployerDocument,
-    variables: {
-      employerId: userContext?.context.adminBusinessId ?? '',
-    },
-  });
-
-  const [pensionFunds, setPensionFunds] = useState<Array<{ value: string; label: string }>>([]);
-  const [trainingFunds, setTrainingFunds] = useState<Array<{ value: string; label: string }>>([]);
-  const [employees, setEmployees] = useState<Array<{ value: string; label: string }>>([]);
+  const { pensionFunds, trainingFunds, fetching: fetchingFunds } = useGetFunds();
+  const { employees, fetching: employeesFetching } = useGetEmployees();
+  const pensionFundOptions = useMemo(() => pensionFunds.map(toOption), [pensionFunds]);
+  const trainingFundOptions = useMemo(() => trainingFunds.map(toOption), [trainingFunds]);
+  const employeeOptions = useMemo(
+    () =>
+      employees
+        // stands for several employees paid together in old records
+        .filter(({ name }) => !name.toLocaleLowerCase().includes('batched'))
+        .map(toOption),
+    [employees],
+  );
 
   const defaultMonth = defaultValues?.month ?? month;
   const formManager = useForm<SalaryRecordInput>({
     defaultValues: {
+      ...(isNewInsert ? { jobPercentage: 100 } : {}),
       ...defaultValues,
       month: defaultMonth,
     },
@@ -85,66 +83,6 @@ export const ModifySalaryRecord = ({
   } = formManager;
 
   useEffect(() => {
-    if (pensionFundsError) {
-      toast.error(t('Error'), {
-        description: t('Oh no!, we have an error fetching pension funds! 🤥'),
-      });
-    }
-  }, [pensionFundsError]);
-  useEffect(() => {
-    if (trainingFundsError) {
-      toast.error(t('Error'), {
-        description: t('Oh no!, we have an error fetching training funds! 🤥'),
-      });
-    }
-  }, [trainingFundsError]);
-  useEffect(() => {
-    if (employeesError) {
-      toast.error(t('Error'), {
-        description: t('Oh no!, we have an error employees! 🤥'),
-      });
-    }
-  }, [employeesError]);
-
-  useEffect(() => {
-    if (pensionFundsData?.allPensionFunds?.length) {
-      setPensionFunds(
-        pensionFundsData.allPensionFunds
-          .map(fund => ({
-            value: fund.id,
-            label: fund.name,
-          }))
-          .sort((a, b) => (a.label > b.label ? 1 : -1)),
-      );
-    }
-  }, [pensionFundsData, setTrainingFunds]);
-  useEffect(() => {
-    if (trainingFundsData?.allTrainingFunds?.length) {
-      setTrainingFunds(
-        trainingFundsData.allTrainingFunds
-          .map(fund => ({
-            value: fund.id,
-            label: fund.name,
-          }))
-          .sort((a, b) => (a.label > b.label ? 1 : -1)),
-      );
-    }
-  }, [trainingFundsData, setTrainingFunds]);
-  useEffect(() => {
-    if (employeesData?.employeesByEmployerId.length) {
-      setEmployees(
-        employeesData.employeesByEmployerId
-          .filter(employee => !employee.name.toLocaleLowerCase().includes('batched'))
-          .map(employee => ({
-            value: employee.id,
-            label: employee.name,
-          }))
-          .sort((a, b) => (a.label > b.label ? 1 : -1)),
-      );
-    }
-  }, [employeesData, setTrainingFunds]);
-
-  useEffect(() => {
     if (!defaultValues?.employer && userContext?.context.adminBusinessId) {
       setValue('employer', userContext.context.adminBusinessId);
     }
@@ -155,15 +93,6 @@ export const ModifySalaryRecord = ({
     const dataToUpdate = isNewInsert
       ? data
       : relevantDataPicker(data, dirtySalaryRecordFields as MakeBoolean<typeof data>);
-    if (
-      isNewInsert &&
-      (!dataToUpdate?.directPaymentAmount ||
-        !dataToUpdate?.employeeId ||
-        !dataToUpdate?.employer ||
-        !dataToUpdate?.month)
-    ) {
-      return;
-    }
 
     if (dataToUpdate && Object.keys(dataToUpdate).length > 0) {
       if (!isNewInsert) {
@@ -201,7 +130,7 @@ export const ModifySalaryRecord = ({
           control={control}
           name="employeeId"
           label={t('Employee')}
-          options={employees}
+          options={employeeOptions}
           disabled={employeesFetching}
           required
         />
@@ -284,8 +213,8 @@ export const ModifySalaryRecord = ({
           control={control}
           name="pensionFundId"
           label={t('Pension Fund')}
-          options={pensionFunds}
-          disabled={fetchingPensionFunds}
+          options={pensionFundOptions}
+          disabled={fetchingFunds}
           fullRow
         />
         <SalaryAmountField
@@ -328,8 +257,8 @@ export const ModifySalaryRecord = ({
           control={control}
           name="trainingFundId"
           label={t('Training Fund')}
-          options={trainingFunds}
-          disabled={fetchingTrainingFunds}
+          options={trainingFundOptions}
+          disabled={fetchingFunds}
           fullRow
         />
         <SalaryAmountField
@@ -382,7 +311,16 @@ export const ModifySalaryRecord = ({
       </FormSection>
 
       <FormSection title={t('Work, vacation and sick days')}>
-        <SalaryNumberField control={control} name="workDays" label={t('Work Days')} fullRow />
+        <SalaryNumberField
+          control={control}
+          name="jobPercentage"
+          label={t('Job %')}
+          description={t('0 for a worker paid by the hour')}
+          suffix="%"
+        />
+        <SalaryNumberField control={control} name="workDays" label={t('Work Days')} />
+        <SalaryNumberField control={control} name="hours" label={t('Hours Worked')} />
+        <SalaryAmountField control={control} name="hourlyRate" label={t('Hourly Rate')} />
         <SalaryNumberField
           control={control}
           name="vacationDaysAccrued"
@@ -427,6 +365,8 @@ type SalaryFieldProps = {
   control: Control<SalaryRecordInput>;
   name: Exclude<Path<SalaryRecordInput>, 'month'>;
   label: string;
+  /** what to know when filling it in, under the control */
+  description?: string;
   required?: boolean;
   fullRow?: boolean;
 };
@@ -436,6 +376,7 @@ function SalaryField({
   control,
   name,
   label,
+  description,
   required,
   fullRow,
   children,
@@ -451,6 +392,7 @@ function SalaryField({
         <FormItem className={fullRow ? FULL_ROW : undefined}>
           <FormLabel>{label}</FormLabel>
           {children(field as ControllerRenderProps<SalaryRecordInput>)}
+          {description && <FormDescription>{description}</FormDescription>}
           <FormMessage />
         </FormItem>
       )}

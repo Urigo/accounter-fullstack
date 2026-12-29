@@ -1,14 +1,13 @@
 import type { ReactElement } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { Form901aIssuesFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { t } from '../../../../i18n/index.js';
+import type { FormIssues_report$key } from '../../../../relay/__generated__/FormIssues_report.graphql.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { formatFormAmount, formatFormPercent, FormIssues } from '../tax-form-print-kit/index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form901aIssues on Report901a {
+const reportFragment = graphql`
+  fragment FormIssues_report on Report901a {
     id
     unattributedRevenue {
       raw
@@ -27,7 +26,7 @@ import { formatFormAmount, formatFormPercent, FormIssues } from '../tax-form-pri
 export const UNATTRIBUTED_REVENUE_CODE = 'UNATTRIBUTED_REVENUE';
 
 type Props = {
-  data: FragmentType<typeof Form901aIssuesFragmentDoc>;
+  data: FormIssues_report$key;
 };
 
 /**
@@ -36,8 +35,8 @@ type Props = {
  * only.
  */
 export function Form901aIssues({ data }: Props): ReactElement | null {
-  const { issues, unattributedRevenue, unattributedSharePercent } = getFragmentData(
-    Form901aIssuesFragmentDoc,
+  const { issues, unattributedRevenue, unattributedSharePercent } = useFragment(
+    reportFragment,
     data,
   );
   // The unattributed revenue has its own callout above, with the amount and share: the server's

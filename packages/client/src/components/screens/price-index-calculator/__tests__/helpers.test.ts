@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PriceIndexMode } from '../../../../gql/graphql.js';
+import { PriceIndexMode } from '../../../../gql/schema-types.js';
 import {
   calculatorInputSchema,
   defaultCalculatorInput,

@@ -27,31 +27,35 @@ WITH
           lr.debit_entity1,
           lr.credit_entity1,
           (
-            CASE WHEN fc1.sort_code IN $$revenueSortCodes THEN COALESCE(lr.credit_local_amount1, 0) ELSE 0 END
-            + CASE WHEN fc2.sort_code IN $$revenueSortCodes THEN COALESCE(lr.credit_local_amount2, 0) ELSE 0 END
-            - CASE WHEN fd1.sort_code IN $$revenueSortCodes THEN COALESCE(lr.debit_local_amount1, 0) ELSE 0 END
-            - CASE WHEN fd2.sort_code IN $$revenueSortCodes THEN COALESCE(lr.debit_local_amount2, 0) ELSE 0 END
+            CASE WHEN sc.fc1 IN $$revenueSortCodes THEN COALESCE(lr.credit_local_amount1, 0) ELSE 0 END
+            + CASE WHEN sc.fc2 IN $$revenueSortCodes THEN COALESCE(lr.credit_local_amount2, 0) ELSE 0 END
+            - CASE WHEN sc.fd1 IN $$revenueSortCodes THEN COALESCE(lr.debit_local_amount1, 0) ELSE 0 END
+            - CASE WHEN sc.fd2 IN $$revenueSortCodes THEN COALESCE(lr.debit_local_amount2, 0) ELSE 0 END
           ) AS amount_local,
           (
-            CASE WHEN fc1.sort_code IN $$revenueSortCodes THEN COALESCE(lr.credit_foreign_amount1, 0) ELSE 0 END
-            + CASE WHEN fc2.sort_code IN $$revenueSortCodes THEN COALESCE(lr.credit_foreign_amount2, 0) ELSE 0 END
-            - CASE WHEN fd1.sort_code IN $$revenueSortCodes THEN COALESCE(lr.debit_foreign_amount1, 0) ELSE 0 END
-            - CASE WHEN fd2.sort_code IN $$revenueSortCodes THEN COALESCE(lr.debit_foreign_amount2, 0) ELSE 0 END
+            CASE WHEN sc.fc1 IN $$revenueSortCodes THEN COALESCE(lr.credit_foreign_amount1, 0) ELSE 0 END
+            + CASE WHEN sc.fc2 IN $$revenueSortCodes THEN COALESCE(lr.credit_foreign_amount2, 0) ELSE 0 END
+            - CASE WHEN sc.fd1 IN $$revenueSortCodes THEN COALESCE(lr.debit_foreign_amount1, 0) ELSE 0 END
+            - CASE WHEN sc.fd2 IN $$revenueSortCodes THEN COALESCE(lr.debit_foreign_amount2, 0) ELSE 0 END
           ) AS amount_foreign
         FROM
           accounter_schema.ledger_records lr
-          LEFT JOIN accounter_schema.financial_entities fc1 ON fc1.id = lr.credit_entity1
-          LEFT JOIN accounter_schema.financial_entities fc2 ON fc2.id = lr.credit_entity2
-          LEFT JOIN accounter_schema.financial_entities fd1 ON fd1.id = lr.debit_entity1
-          LEFT JOIN accounter_schema.financial_entities fd2 ON fd2.id = lr.debit_entity2
+          -- the sort code each side had in the tax year of the record, not the one it has now
+          CROSS JOIN LATERAL (
+            SELECT
+              accounter_schema.financial_entity_sort_code_at(lr.credit_entity1, EXTRACT(YEAR FROM lr.invoice_date)::INTEGER) AS fc1,
+              accounter_schema.financial_entity_sort_code_at(lr.credit_entity2, EXTRACT(YEAR FROM lr.invoice_date)::INTEGER) AS fc2,
+              accounter_schema.financial_entity_sort_code_at(lr.debit_entity1, EXTRACT(YEAR FROM lr.invoice_date)::INTEGER) AS fd1,
+              accounter_schema.financial_entity_sort_code_at(lr.debit_entity2, EXTRACT(YEAR FROM lr.invoice_date)::INTEGER) AS fd2
+          ) sc
         WHERE
           lr.owner_id = $ownerId
           AND lr.invoice_date BETWEEN $fromDate AND $toDate
           AND (
-            fc1.sort_code IN $$revenueSortCodes
-            OR fc2.sort_code IN $$revenueSortCodes
-            OR fd1.sort_code IN $$revenueSortCodes
-            OR fd2.sort_code IN $$revenueSortCodes
+            sc.fc1 IN $$revenueSortCodes
+            OR sc.fc2 IN $$revenueSortCodes
+            OR sc.fd1 IN $$revenueSortCodes
+            OR sc.fd2 IN $$revenueSortCodes
           )
       ) r
     -- a net-zero record (a reclass between two revenue sort codes) is no revenue at all

@@ -63,7 +63,7 @@ export const BusinessTripsRow = ({
       (data.businessTrip.uncategorizedTransactions?.length ||
         data?.businessTrip.summary?.errors?.length)
     );
-  }, [data]);
+  }, [data, shouldValidate]);
 
   const indicatorUp = isError || trip?.accountantApproval !== 'APPROVED';
 

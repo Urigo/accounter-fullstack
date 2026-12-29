@@ -35,7 +35,6 @@ vi.mock('../../../ledger-table/index.js', () => ({
 
 const userWithScope = (activeReadScope: string[]): UserInfo =>
   ({
-    username: 'user',
     context: { adminBusinessId: activeReadScope[0] ?? '', activeReadScope },
   }) as unknown as UserInfo;
 

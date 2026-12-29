@@ -30,6 +30,8 @@ export default gql`
     includeRevaluation: Boolean
     " default false. Only businessTransactionsSumFromLedgerRecords honours it, and only together with fromDate: adds each account's opening balance at fromDate and closing balance at toDate, for a year-end trial balance. Balance-sheet accounts open at their balance from the records before fromDate, so an account with no movement in the period still gets a row. Profit and loss accounts (sort codes 800 to 999) open at zero, and their result from before fromDate is returned as priorYearsResult. Costs a second pass over every earlier ledger record "
     includeOpeningBalances: Boolean
+    " default false: the trial balance before the income transfer (העברת הכנסות), where profit and loss accounts show the period's balances. True gives the trial balance after it. Only businessTransactionsSumFromLedgerRecords honours it. Nothing is posted in the ledger: every profit and loss account (sort codes 800 to 999) is closed to zero by a movement opposite to its balance of the period, added to its debit or credit, and the period's result is credited to the retained earnings account (debited in a loss), so total debits still equal total credits. The transfer is in the local currency only: foreignCurrenciesSum keeps the period's own movement. The result is returned as periodResult "
+    afterIncomeTransfer: Boolean
   }
 
   " the two families of financial entity that can sit on a ledger record "
@@ -45,25 +47,29 @@ export default gql`
     | BusinessTransactionsSumFromLedgerRecordsSuccessfulResult
     | CommonError
 
-  " result type for businessTransactionsSumFromLedgerRecords" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for businessTransactionsSumFromLedgerRecords"
   type BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
     " one entry per financial entity, in no particular order "
     businessTransactionsSum: [BusinessTransactionSum!]!
-    " the retained earnings of the earlier periods: the result of the profit and loss accounts (sort codes 800 to 999) from before fromDate, credit minus debit, local currency. Their opening balances are zero, so this line keeps the trial balance balanced. Null unless includeOpeningBalances was set with fromDate "
+    " the retained earnings of the earlier periods: the result of the profit and loss accounts (sort codes 800 to 999) from before fromDate, credit minus debit, local currency. Their opening balances are zero, so this amount keeps the trial balance balanced. When retainedEarningsAccount is set it is already part of that account's openingBalance and closingBalance, so do not add it again; otherwise it is a line of its own. Null unless includeOpeningBalances was set with fromDate "
     priorYearsResult: FinancialAmount
+    " the result of the period that the income transfer moved from the profit and loss accounts to retained earnings: profit positive, loss negative, local currency. When retainedEarningsAccount is set it is already in that account's credit (debit in a loss), total and closingBalance, so do not add it again; otherwise it is a line of its own. Null unless afterIncomeTransfer was set "
+    periodResult: FinancialAmount
+    " the retained earnings account (יתרת עודפים) of the business, when its row carries priorYearsResult and periodResult: the account chosen in the business settings (retainedEarningsTaxCategory). Null when neither amount was asked for, when no account is chosen or it has a profit and loss sort code, when the records summed are not those of that one business (ownerIds names another business or several, or is omitted while the caller can read several), and when businessIDs or type narrow the report to some accounts; the amounts are then lines of their own "
+    retainedEarningsAccount: FinancialEntity
   }
 
-  " ledger totals of one financial entity " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " ledger totals of one financial entity "
   type BusinessTransactionSum {
     " the business or tax category the totals belong to "
     business: FinancialEntity!
-    " sum of the amounts on the credit side of its ledger records, local currency "
+    " sum of the amounts on the credit side of its ledger records, local currency. With afterIncomeTransfer it includes the computed transfer "
     credit: FinancialAmount!
-    " sum of the amounts on the debit side of its ledger records, local currency "
+    " sum of the amounts on the debit side of its ledger records, local currency. With afterIncomeTransfer it includes the computed transfer "
     debit: FinancialAmount!
-    " credit minus debit, local currency "
+    " credit minus debit, local currency. With afterIncomeTransfer it is zero for a profit and loss account "
     total: FinancialAmount!
-    " the balance at fromDate (credit minus debit, local currency): zero for profit and loss accounts. Null unless includeOpeningBalances was set with fromDate "
+    " the balance at fromDate (credit minus debit, local currency): zero for profit and loss accounts, and for the retained earnings account (retainedEarningsAccount) its own balance plus priorYearsResult. Null unless includeOpeningBalances was set with fromDate "
     openingBalance: FinancialAmount
     " the balance at toDate: openingBalance plus total (credit minus debit, local currency). Null unless includeOpeningBalances was set with fromDate "
     closingBalance: FinancialAmount
@@ -73,7 +79,7 @@ export default gql`
     ledgerFingerprint: String!
   }
 
-  " ledger totals of one financial entity in one foreign currency " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " ledger totals of one financial entity in one foreign currency "
   type ForeignCurrencySum {
     " sum of the credit amounts in this currency "
     credit: FinancialAmount!
@@ -89,13 +95,15 @@ export default gql`
     | BusinessTransactionsFromLedgerRecordsSuccessfulResult
     | CommonError
 
-  " result type for businessTransactionsFromLedgerRecords" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for businessTransactionsFromLedgerRecords"
   type BusinessTransactionsFromLedgerRecordsSuccessfulResult {
     " one entry per ledger record side, grouped by charge and not in invoiceDate order. Charges come by the earlier of their earliest document date and earliest transaction event date, oldest first; charges with neither date come last, ties go by charge id, and the entries of one charge are in invoiceDate order "
     businessTransactions: [BusinessTransaction!]!
+    " the balance the account opens the period with, for an account card (credit minus debit, local currency), from the ledger records dated before fromDate. A balance sheet account, or one with no sort code: its balance before fromDate. A profit and loss account (sort codes 800 to 999): what it accumulated since 1 January of fromDate's year, so zero when fromDate is 1 January. The retained earnings account of the business settings: its own balance plus the result of the profit and loss accounts of the earlier years. Null unless the filters name exactly one account in businessIDs and a fromDate, and the movements belong to one business: ownerIds names one, or is omitted while the caller can read only one. Computed only when selected "
+    openingBalance: FinancialAmount
   }
 
-  " one side of a ledger record, seen from the financial entity that sits on it " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " one side of a ledger record, seen from the financial entity that sits on it "
   type BusinessTransaction {
     " amount in the local currency: positive when the entity is credited, negative when it is debited "
     amount: FinancialAmount!

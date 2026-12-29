@@ -1,12 +1,10 @@
 import type { ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import {
-  DepreciationReportCostRefundsFragmentDoc,
-  type DepreciationRefundMode,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { type DepreciationRefundMode } from '../../../../gql/schema-types.js';
 import { formatTimelessDate } from '../../../../helpers/dates.js';
 import { formatStringifyAmount } from '../../../../helpers/numbers.js';
+import type { DepreciationCostRefundsTable_records$key } from '../../../../relay/__generated__/DepreciationCostRefundsTable_records.graphql.js';
 import { ROUTES } from '../../../../router/routes.js';
 import {
   Table,
@@ -19,9 +17,8 @@ import {
 import { useReportLabels, type LabelKey, type ReportLang } from './i18n.js';
 import { Ltr } from './ltr.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment DepreciationReportCostRefunds on DepreciationReportRecord {
+const recordsFragment = graphql`
+  fragment DepreciationCostRefundsTable_records on DepreciationReportRecord @relay(plural: true) {
     id
     chargeId
     description
@@ -49,7 +46,7 @@ const REFUND_MODE_LABEL_KEYS: Record<DepreciationRefundMode, LabelKey> = {
 };
 
 type Props = {
-  records: FragmentType<typeof DepreciationReportCostRefundsFragmentDoc>[];
+  records: DepreciationCostRefundsTable_records$key;
   lang: ReportLang;
 };
 
@@ -59,8 +56,8 @@ type Props = {
  */
 export const DepreciationCostRefundsTable = ({ records, lang }: Props): ReactElement | null => {
   const t = useReportLabels(lang);
-  const rows = records
-    .map(record => getFragmentData(DepreciationReportCostRefundsFragmentDoc, record))
+  const assets = useFragment(recordsFragment, records);
+  const rows = assets
     .flatMap(record => record.costRefunds.map(refund => ({ record, refund })))
     .sort((a, b) => a.refund.disposalDate.localeCompare(b.refund.disposalDate));
 

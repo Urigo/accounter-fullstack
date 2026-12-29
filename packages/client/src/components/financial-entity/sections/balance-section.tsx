@@ -30,13 +30,22 @@ function balanceFilter(ownerIds: string[] | undefined, range: EntityYearRange | 
   return { ownerIds, fromDate: range?.fromDate, toDate: range?.toDate };
 }
 
+/** An opening balance belongs to one business's books: with several in scope there is none. */
+function withOpeningBalance(ownerIds: string[] | undefined): boolean {
+  return ownerIds?.length === 1;
+}
+
 /** Fetches the section for a year range (null for all years) before it opens. */
 export function prefetchBalanceSection(
   entityId: string,
   ownerIds: string[] | undefined,
   range: EntityYearRange | null,
 ): Promise<void> | null {
-  return prefetchBusinessExtendedInfo(entityId, balanceFilter(ownerIds, range));
+  return prefetchBusinessExtendedInfo(
+    entityId,
+    balanceFilter(ownerIds, range),
+    withOpeningBalance(ownerIds),
+  );
 }
 
 interface Props {
@@ -53,6 +62,8 @@ interface Props {
   minYear?: number;
   /** The last year the filter offers, instead of the current year */
   maxYear?: number;
+  /** Draws the movements over time above the table; for a business, not for a tax category */
+  showChart?: boolean;
 }
 
 /**
@@ -60,8 +71,9 @@ interface Props {
  * change of it is a search-only navigation (the screen's loader is not rerun), so the table
  * refetches itself through its own query variables.
  *
- * A year shows that year's movements only: the running balance starts at zero, with no opening
- * balance. The Ledger tab matches a record by its invoice date OR its value date, while the balance
+ * A year shows that year's movements after the account's opening balance: the running balance
+ * starts from it. With several businesses in scope there is no opening balance, and it starts at
+ * zero. The Ledger tab matches a record by its invoice date OR its value date, while the balance
  * uses the invoice date only, so the two can differ for records at a year boundary.
  */
 export function BalanceSection({
@@ -70,12 +82,14 @@ export function BalanceSection({
   defaultYear,
   minYear,
   maxYear,
+  showChart,
 }: Props): ReactElement {
   const ownerIds = useOwnerScopeIds();
 
   const { year, setYear, range, ...bounds } = useEntityYear(defaultYear, { minYear, maxYear });
 
   const filter = useMemo(() => balanceFilter(ownerIds, range), [ownerIds, range]);
+  const withOpening = withOpeningBalance(ownerIds);
 
   return (
     <Card>
@@ -85,7 +99,9 @@ export function BalanceSection({
           <CardDescription>
             {year === 'all'
               ? t('Balance overview of all years')
-              : t('Movements in {year} (opening balance not included)', { year })}
+              : withOpening
+                ? t('Movements in {year}, after the opening balance', { year })
+                : t('Movements in {year} (opening balance not included)', { year })}
           </CardDescription>
         </div>
         <div className="flex items-end gap-2">
@@ -108,7 +124,12 @@ export function BalanceSection({
       </CardHeader>
       <CardContent>
         <div className="rounded-md border">
-          <BusinessExtendedInfo businessID={entityId} filter={filter} />
+          <BusinessExtendedInfo
+            businessID={entityId}
+            filter={filter}
+            showOpeningBalance={withOpening}
+            showChart={showChart}
+          />
         </div>
       </CardContent>
     </Card>

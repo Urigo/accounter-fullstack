@@ -1,17 +1,15 @@
 import type { ReactElement } from 'react';
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
-import {
-  Shaam6111ValidationIssuesFragmentDoc,
-  Shaam6111ValidationSeverity,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import { Shaam6111ValidationSeverity } from '../../../../gql/schema-types.js';
 import { direction, t } from '../../../../i18n/index.js';
 import { serverText } from '../../../../i18n/server-text.js';
+import type { ValidationIssues_validation$key } from '../../../../relay/__generated__/ValidationIssues_validation.graphql.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Shaam6111ValidationIssues on Shaam6111Validation {
+/** Read by the report too, which shows the header warnings on their own tab. */
+export const validationIssuesFragment = graphql`
+  fragment ValidationIssues_validation on Shaam6111Validation {
     isValid
     issues {
       severity
@@ -22,7 +20,7 @@ import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 `;
 
 type Props = {
-  validation: FragmentType<typeof Shaam6111ValidationIssuesFragmentDoc>;
+  validation: ValidationIssues_validation$key;
 };
 
 /**
@@ -30,7 +28,7 @@ type Props = {
  * such as ledger balances that never reach the report because their entity has no IRS code.
  */
 export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
-  const { isValid, issues } = getFragmentData(Shaam6111ValidationIssuesFragmentDoc, validation);
+  const { isValid, issues } = useFragment(validationIssuesFragment, validation);
   const errors = issues.filter(issue => issue.severity === Shaam6111ValidationSeverity.Error);
   const warnings = issues.filter(issue => issue.severity === Shaam6111ValidationSeverity.Warning);
   const notes = issues.filter(issue => issue.severity === Shaam6111ValidationSeverity.Info);

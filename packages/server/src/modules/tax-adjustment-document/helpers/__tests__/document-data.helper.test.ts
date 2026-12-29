@@ -1,0 +1,48 @@
+import type { Injector } from 'graphql-modules';
+import { describe, expect, it, vi } from 'vitest';
+import { loadDocumentInput } from '../document-data.helper.js';
+import { readySettings } from './document-fixture.js';
+
+const DONATIONS_WARNING = 'The donations of 2025 earn no tax credit';
+
+vi.mock('../../../reports/helpers/company-identity.helper.js', () => ({
+  loadCompanyIdentity: async () => ({ companyName: 'Example Ltd', fileNumber: '500000000' }),
+}));
+vi.mock('../../../reports/helpers/shaam6111.helper.js', () => ({
+  getShaam6111Data: async () => {
+    throw new Error('not part of this test');
+  },
+}));
+vi.mock('../../../reports/helpers/annual-tax-data.helper.js', () => {
+  const line = { amount: 0, records: [] };
+  return {
+    loadAnnualTaxData: async () => ({
+      profitLoss: { profitBeforeTax: line },
+      researchAndDevelopmentAddBack: 0,
+      taxAmounts: {
+        fines: line,
+        untaxableGifts: line,
+        reserves: line,
+        nontaxableLinkage: line,
+        securitiesFairValue: line,
+        donations: { amount: 150, records: [] },
+        specialTaxableIncome: line,
+        securitiesCapitalResult: line,
+        unsummarisedBusinessTrips: ['Example trip'],
+        yearEndBusinessTripsLeftOut: [],
+        donationsTaxCredit: { warnings: [DONATIONS_WARNING] },
+      },
+    }),
+  };
+});
+
+describe('loadDocumentInput', () => {
+  it("passes on all the tax report's warnings, of business trips and of donations", async () => {
+    const { warnings } = await loadDocumentInput({} as Injector, {
+      ownerId: 'owner',
+      year: 2025,
+      settings: readySettings(2025),
+    });
+    expect(warnings).toEqual([expect.stringContaining('Example trip'), DONATIONS_WARNING]);
+  });
+});

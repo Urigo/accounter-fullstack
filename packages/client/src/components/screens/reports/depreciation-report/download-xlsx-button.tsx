@@ -1,20 +1,18 @@
 import { useCallback, useRef, useState, type ReactElement } from 'react';
 import { FileSpreadsheet } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useClient } from 'urql';
-import {
-  DepreciationReportXlsxDocument,
-  type DepreciationReportFilter,
-} from '../../../../gql/graphql.js';
+import { type DepreciationReportFilter } from '../../../../gql/schema-types.js';
 import { base64ToBytes, downloadFile } from '../../../../helpers/files.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
+import type { DownloadXlsxButtonQuery } from '../../../../relay/__generated__/DownloadXlsxButtonQuery.graphql.js';
+import { fetchCompleteAnswer } from '../../../../relay/fetch-complete-answer.js';
 import { Button } from '../../../ui/button.js';
 import { Spinner } from '../../../ui/spinner.js';
 import type { TranslateFn } from './i18n.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DepreciationReportXlsx($filters: DepreciationReportFilter!) {
+const downloadXlsxButtonQuery = graphql`
+  query DownloadXlsxButtonQuery($filters: DepreciationReportFilter!) {
     depreciationReportXlsx(filters: $filters) {
       id
       fileName
@@ -34,7 +32,6 @@ type Props = {
 
 /** Downloads the depreciation report as a form 1342 XLSX workbook, generated on click */
 export function DepreciationXlsxDownloadButton({ filters, disabled, t }: Props): ReactElement {
-  const client = useClient();
   const [fetching, setFetching] = useState(false);
   // guards a double click that lands before the disabled state re-renders
   const inFlight = useRef(false);
@@ -46,32 +43,26 @@ export function DepreciationXlsxDownloadButton({ filters, disabled, t }: Props):
     inFlight.current = true;
     setFetching(true);
     try {
-      const { data, error } = await client
-        .query(
-          DepreciationReportXlsxDocument,
-          { filters },
-          // This button reports its own failure (one toast, not two). The workbook carries a
-          // generation stamp and reflects the current books, so it is never served from a cache.
-          { ...SUPPRESS_ERROR_TOAST_CONTEXT, requestPolicy: 'network-only' },
-        )
-        .toPromise();
-      const file = data?.depreciationReportXlsx;
-      if (error || !file) {
-        toast.error(t('exportForm1342XlsxFailed'), {
-          // the GraphQL message, without urql's "[GraphQL] " / "[Network] " prefix
-          description:
-            error?.graphQLErrors[0]?.message ?? error?.networkError?.message ?? error?.message,
-        });
-        return;
+      // Asked for on each click: the file reflects the current books.
+      const data = await fetchCompleteAnswer<DownloadXlsxButtonQuery>(downloadXlsxButtonQuery, {
+        filters,
+      });
+      const file = data.depreciationReportXlsx;
+      if (!file) {
+        throw new Error(t('exportForm1342XlsxFailed'));
       }
       downloadFile(
         new File([base64ToBytes(file.encodedContent)], file.fileName, { type: file.mimeType }),
       );
+    } catch (error) {
+      toast.error(t('exportForm1342XlsxFailed'), {
+        description: requestErrorMessage(error as Error),
+      });
     } finally {
       inFlight.current = false;
       setFetching(false);
     }
-  }, [client, filters, t]);
+  }, [filters, t]);
 
   return (
     <Button variant="outline" onClick={download} disabled={disabled || fetching}>

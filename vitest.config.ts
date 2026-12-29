@@ -144,9 +144,10 @@ export default defineConfig({
       {
         test: {
           name: 'demo-seed',
-          // The second entry checks that the migrations are current before the seed runs. It
-          // exports `setup()`, which vitest calls for a `globalSetup` module only. Listed under
-          // `setupFiles`, as it used to be, the file was imported and the check never ran.
+          // The second entry prepares the demo seed's own database and checks that its migrations
+          // are current before the seed runs. It exports `setup()`, which vitest calls for a
+          // `globalSetup` module only. Listed under `setupFiles`, as it used to be, the file was
+          // imported and the check never ran.
           globalSetup: ['./scripts/vitest-global-setup.ts', './scripts/vitest-demo-seed-setup.ts'],
           include: ['packages/server/src/demo-fixtures/__tests__/seed-and-validate.test.ts'],
         },

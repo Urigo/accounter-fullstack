@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey, type KeyObject } from 'jose';
 
 /**
- * Bearer token extraction and Auth0 access-token verification.
+ * Bearer token extraction and access-token verification.
  *
  * Tokens are only ever read from the `Authorization: Bearer <token>` header —
  * never from query params (spec §6.5). Raw token values are never logged.
@@ -32,7 +32,7 @@ export interface AuthPrincipal {
   issuer: string;
   /** Audience claim (`aud`). */
   audience: string | string[] | undefined;
-  /** Granted scopes, parsed from the `scope` string and/or `permissions`. */
+  /** Granted scopes, parsed from the `scope` string. */
   scopes: readonly string[];
   /** Email claim, when present. */
   email: string | null;
@@ -64,25 +64,9 @@ export class TokenVerificationError extends Error {
   }
 }
 
-/** Parse space-delimited `scope` and array `permissions` into a scope list. */
-function parseScopes(payload: JWTPayload): string[] {
-  const scopes = new Set<string>();
-  if (typeof payload.scope === 'string') {
-    for (const scope of payload.scope.split(' ')) {
-      if (scope.trim()) {
-        scopes.add(scope.trim());
-      }
-    }
-  }
-  const permissions = (payload as { permissions?: unknown }).permissions;
-  if (Array.isArray(permissions)) {
-    for (const permission of permissions) {
-      if (typeof permission === 'string' && permission.trim()) {
-        scopes.add(permission.trim());
-      }
-    }
-  }
-  return [...scopes];
+/** Parse the space-delimited `scope` into a scope list. */
+function parseScopes({ scope }: JWTPayload): string[] {
+  return typeof scope === 'string' ? [...new Set(scope.split(' ').filter(Boolean))] : [];
 }
 
 /** Map a verified JWT payload to an {@link AuthPrincipal}. */
@@ -105,6 +89,8 @@ export function toPrincipal(payload: JWTPayload): AuthPrincipal {
 export interface VerifyOptions {
   issuer: string;
   audience: string;
+  /** The `typ` the token's header must have: an ID token is signed with the same keys. */
+  typ: string;
 }
 
 /**
@@ -146,13 +132,12 @@ export async function verifyAccessTokenWithKey(
   options: VerifyOptions,
 ): Promise<AuthPrincipal> {
   try {
-    const verifyOptions = { issuer: options.issuer, audience: options.audience };
     // jose has separate overloads for a static key vs. a key-resolver function;
     // branch so the correct one is selected.
     const { payload } =
       typeof key === 'function'
-        ? await jwtVerify(token, key, verifyOptions)
-        : await jwtVerify(token, key, verifyOptions);
+        ? await jwtVerify(token, key, { ...options })
+        : await jwtVerify(token, key, { ...options });
     return toPrincipal(payload);
   } catch (error) {
     if (error instanceof TokenVerificationError) {

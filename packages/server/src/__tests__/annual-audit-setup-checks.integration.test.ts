@@ -9,6 +9,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -200,6 +201,7 @@ async function createOwner() {
       [USER_ID, OWNER_ID],
       [OUTSIDER_ID, OUTSIDER_BUSINESS_ID],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, 'business_owner')`,
@@ -338,5 +340,48 @@ describe('annualAuditSetupChecks', () => {
     );
     expect(json.errors?.length).toBeGreaterThan(0);
     expect(json.data?.annualAuditSetupChecks ?? null).toBeNull();
+  });
+});
+
+describe('the opening balance check of step 3', () => {
+  it('is not read for a caller outside the business', async () => {
+    const json = await executeRaw<{ annualAuditOpeningBalanceCheck: { id: string } | null }>(
+      /* GraphQL */ `
+        query AnnualAuditOpeningBalanceCheckOutsider($ownerId: UUID!, $year: Int!) {
+          annualAuditOpeningBalanceCheck(ownerId: $ownerId, year: $year) {
+            id
+          }
+        }
+      `,
+      { ownerId: OWNER_ID, year: YEAR },
+      outsiderYoga,
+    );
+    expect(json.errors?.length).toBeGreaterThan(0);
+    expect(json.data?.annualAuditOpeningBalanceCheck ?? null).toBeNull();
+  });
+
+  it('takes no explanation from a caller outside the business', async () => {
+    const json = await executeRaw<{ setAnnualAuditOpeningBalanceExplanation: { id: string } }>(
+      /* GraphQL */ `
+        mutation AnnualAuditOpeningBalanceExplanationOutsider(
+          $input: SetAnnualAuditOpeningBalanceExplanationInput!
+        ) {
+          setAnnualAuditOpeningBalanceExplanation(input: $input) {
+            id
+          }
+        }
+      `,
+      {
+        input: {
+          ownerId: OWNER_ID,
+          year: YEAR,
+          entityId: OWNER_ID,
+          explanation: 'Written from outside',
+        },
+      },
+      outsiderYoga,
+    );
+    expect(json.errors?.length).toBeGreaterThan(0);
+    expect(json.data?.setAnnualAuditOpeningBalanceExplanation ?? null).toBeNull();
   });
 });

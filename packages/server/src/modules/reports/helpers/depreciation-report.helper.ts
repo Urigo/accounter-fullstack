@@ -15,7 +15,11 @@ import { DepreciationProvider } from '../../depreciation/providers/depreciation.
 
 export { calculateDepreciation };
 
-/** The yearly depreciation of `ownerId`'s assets, split by depreciation type */
+/**
+ * The yearly depreciation of `ownerId`'s assets, split by depreciation type, and the same total
+ * split by depreciation category (`yearlyAmountsByCategory`, for the accumulated depreciation
+ * account of each asset group)
+ */
 export async function calculateDepreciationAmount(
   injector: Injector,
   year: number,
@@ -31,6 +35,7 @@ export async function calculateDepreciationAmount(
   let rndDepreciationYearlyAmount = 0;
   let gnmDepreciationYearlyAmount = 0;
   let marketingDepreciationYearlyAmount = 0;
+  const amountByCategory = new Map<string, number>();
 
   await Promise.all(
     depreciationRecords.map(async record => {
@@ -74,6 +79,10 @@ export async function calculateDepreciationAmount(
         default:
           throw new GraphQLError(`Unknown depreciation record type ${record.type}`);
       }
+      amountByCategory.set(
+        record.category,
+        (amountByCategory.get(record.category) ?? 0) + yearlyDepreciationAmount,
+      );
     }),
   );
 
@@ -85,5 +94,9 @@ export async function calculateDepreciationAmount(
     gnmDepreciationYearlyAmount,
     marketingDepreciationYearlyAmount,
     totalDepreciationYearlyAmount,
+    yearlyAmountsByCategory: [...amountByCategory.entries()].map(([categoryId, amount]) => ({
+      categoryId,
+      amount,
+    })),
   };
 }

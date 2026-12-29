@@ -1,22 +1,22 @@
 import { useMemo, type ReactElement } from 'react';
-import { TrialBalanceTableFieldsFragmentDoc } from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { formatStringifyAmount } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
+import type { TrialBalanceTable_sums$key } from '../../../relay/__generated__/TrialBalanceTable_sums.graphql.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { DownloadCSV } from './download-csv.js';
 import {
   groupTrialBalance,
+  retainedEarningsLines,
   trialBalanceTotals,
   unclassifiedAccountsWithOpening,
 } from './trial-balance-groups.js';
 import type { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 import { TrialBalanceReportGroup } from './trial-balance-report-group.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment TrialBalanceTableFields on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
+const sumsFragment = graphql`
+  fragment TrialBalanceTable_sums on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
     businessTransactionsSum {
       business {
         id
@@ -52,30 +52,42 @@ import { TrialBalanceReportGroup } from './trial-balance-report-group.js';
       formatted
       raw
     }
+    periodResult {
+      raw
+    }
+    retainedEarningsAccount {
+      id
+    }
   }
 `;
 
 export type { SortCodeGroup } from './trial-balance-groups.js';
 
 type Props = {
-  data: FragmentType<typeof TrialBalanceTableFieldsFragmentDoc>;
+  data: TrialBalanceTable_sums$key;
   filter: TrialBalanceReportFilters;
   isAllOpened: boolean;
 };
 
 export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactElement => {
-  const { businessTransactionsSum, priorYearsResult } = getFragmentData(
-    TrialBalanceTableFieldsFragmentDoc,
-    data,
-  );
+  const sums = useFragment(sumsFragment, data);
+  const { businessTransactionsSum, priorYearsResult } = sums;
   const withOpeningBalances = !!priorYearsResult;
+  // On the retained earnings account's row when the business has one set: no lines of their own.
+  const lines = useMemo(
+    () => retainedEarningsLines(sums),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the three fields are all it reads
+    [sums.retainedEarningsAccount, sums.priorYearsResult, sums.periodResult],
+  );
   const sortCodesGroups = useMemo(
     () =>
       groupTrialBalance(businessTransactionsSum, {
         includeZeroedAccounts: !!filter.isShowZeroedAccounts,
-        includeZeroBalanceWithMovement: false,
+        // After the income transfer every income and expense account is at zero: keep the ones
+        // that moved, or the transfer's own debits and credits have no rows to stand on.
+        includeZeroBalanceWithMovement: !!filter.afterIncomeTransfer,
       }),
-    [businessTransactionsSum, filter.isShowZeroedAccounts],
+    [businessTransactionsSum, filter.isShowZeroedAccounts, filter.afterIncomeTransfer],
   );
   // the CSV keeps every account that had movement, whatever the screen hides
   const csvGroups = useMemo(
@@ -88,10 +100,7 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
   );
   // From the CSV's groups, not the screen's: an account that opened with a balance and closed at
   // zero is hidden on screen, and without it the opening, debit and credit totals don't balance.
-  const totals = useMemo(
-    () => trialBalanceTotals(csvGroups, priorYearsResult?.raw),
-    [csvGroups, priorYearsResult?.raw],
-  );
+  const totals = useMemo(() => trialBalanceTotals(csvGroups, lines), [csvGroups, lines]);
   const unclassified = useMemo(
     () => unclassifiedAccountsWithOpening(businessTransactionsSum),
     [businessTransactionsSum],
@@ -127,7 +136,8 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
             <TableHead>
               <DownloadCSV
                 data={csvGroups}
-                priorYearsResult={priorYearsResult?.raw}
+                withOpening={withOpeningBalances}
+                lines={lines}
                 fromDate={filter.fromDate ?? undefined}
                 toDate={filter.toDate ?? undefined}
               />
@@ -145,13 +155,27 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
               withOpeningBalances={withOpeningBalances}
             />
           ))}
-          {priorYearsResult && (
+          {lines.priorYearsResult != null && (
             <TableRow className="bg-gray-100">
               <TableCell colSpan={3}>{t('Retained earnings (prior years)')}</TableCell>
-              <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
+              <TableCell>{formatStringifyAmount(lines.priorYearsResult)}</TableCell>
               <TableCell />
               <TableCell />
-              <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
+              <TableCell>{formatStringifyAmount(lines.priorYearsResult)}</TableCell>
+              <TableCell />
+            </TableRow>
+          )}
+          {lines.periodResult != null && (
+            <TableRow className="bg-gray-100">
+              <TableCell colSpan={3}>{t('Retained earnings (income transfer)')}</TableCell>
+              {withOpeningBalances && <TableCell />}
+              <TableCell>
+                {lines.periodResult < 0 && formatStringifyAmount(-lines.periodResult)}
+              </TableCell>
+              <TableCell>
+                {lines.periodResult > 0 && formatStringifyAmount(lines.periodResult)}
+              </TableCell>
+              <TableCell>{formatStringifyAmount(lines.periodResult)}</TableCell>
               <TableCell />
             </TableRow>
           )}

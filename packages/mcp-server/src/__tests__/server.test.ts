@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROTECTED_RESOURCE_METADATA_PATH } from '../oauth/metadata.js';
+import { PROTECTED_RESOURCE_METADATA_PATH, protectedResourceMetadataPath } from '../oauth/metadata.js';
 
 // Silence structured log output during server tests.
 vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -73,33 +73,43 @@ describe('GET /health', () => {
 });
 
 describe('GET /.well-known/oauth-protected-resource', () => {
-  it('returns 200 with the config-driven metadata document', async () => {
+  async function getMetadata(url: string) {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com/');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../config/env.js');
     resetEnvCache();
 
     const res = mockRes();
-    await requestHandler(mockReq({ method: 'GET', url: PROTECTED_RESOURCE_METADATA_PATH }), res);
-
-    expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
-    const body = JSON.parse(res.end.mock.calls.at(-1)?.[0] as string);
-    expect(body.resource).toBe('https://mcp.example.com');
-    expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
-    expect(body.bearer_methods_supported).toEqual(['header']);
+    await requestHandler(mockReq({ method: 'GET', url }), res);
 
     vi.unstubAllEnvs();
     resetEnvCache();
+    return res;
+  }
+
+  it.each([
+    ['at the root path', PROTECTED_RESOURCE_METADATA_PATH],
+    ['at the RFC 9728 path-suffixed route', protectedResourceMetadataPath()],
+  ])('returns the config-driven metadata document %s', async (_where, url) => {
+    const res = await getMetadata(url);
+
+    expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
+    expect(JSON.parse(res.end.mock.calls.at(-1)?.[0] as string)).toEqual({
+      resource: 'https://mcp.example.com/mcp',
+      authorization_servers: ['https://api.example.com'],
+      scopes_supported: ['accounter:read', 'accounter:write'],
+      bearer_methods_supported: ['header'],
+    });
   });
 });
 
 describe('MCP kill-switch (MCP_ENABLED=0)', () => {
   async function withMcpDisabled(run: () => Promise<void>) {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     vi.stubEnv('MCP_ENABLED', '0');
     const { resetEnvCache } = await import('../config/env.js');
@@ -126,12 +136,14 @@ describe('MCP kill-switch (MCP_ENABLED=0)', () => {
       await requestHandler(mockReq({ method: 'POST', url: '/mcp' }), mcpPost);
       expect(mcpPost.writeHead).toHaveBeenCalledWith(404, { 'Content-Type': 'application/json' });
 
-      const meta = mockRes();
-      await requestHandler(
-        mockReq({ method: 'GET', url: PROTECTED_RESOURCE_METADATA_PATH }),
-        meta,
-      );
-      expect(meta.writeHead).toHaveBeenCalledWith(404, { 'Content-Type': 'application/json' });
+      for (const metadataRoute of [
+        PROTECTED_RESOURCE_METADATA_PATH,
+        protectedResourceMetadataPath(),
+      ]) {
+        const meta = mockRes();
+        await requestHandler(mockReq({ method: 'GET', url: metadataRoute }), meta);
+        expect(meta.writeHead).toHaveBeenCalledWith(404, { 'Content-Type': 'application/json' });
+      }
     });
   });
 });
@@ -158,8 +170,8 @@ describe('normalizeRoutePath', () => {
 describe('trailing-slash tolerance on the MCP route', () => {
   async function withMcpEnv(run: () => Promise<void>) {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../config/env.js');
     resetEnvCache();

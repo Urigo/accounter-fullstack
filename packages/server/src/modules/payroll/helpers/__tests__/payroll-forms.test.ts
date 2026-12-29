@@ -8,6 +8,7 @@ import {
   validatePayslip,
   validatePensionDepositFile,
 } from '@accounter/israeli-payroll-forms';
+import { recordedFormMonths } from '../form106-salary-records.helper.js';
 import { calculateWorkerMonth, emptyYtdState, type PayslipResult } from '../payroll-engine.js';
 import {
   bituachLeumiFileData,
@@ -25,6 +26,7 @@ import {
   renderPayrollForm,
   type RunWorker,
 } from '../payroll-forms.js';
+import type { SalaryHistoryRow } from '../ytd-state.helper.js';
 import {
   employer,
   formWorker,
@@ -157,14 +159,53 @@ describe('form101FormData', () => {
     expect(() => validateForm101(data)).not.toThrow();
     expect(data.exemptions).toMatchObject({
       israeliResident: true,
-      spouseWithoutIncome: true,
-      childrenInCustody: { bornInTaxYear: 1, age3: 1 },
-      childrenNotInCustody: { age6To17: 1 },
+      childrenNotInCustody: { bornInTaxYear: 1, age3: 1, age6To17: 1 },
       childrenWithDisabilities: { count: 1 },
       academicDegree: { kind: 'academic-degree', completionYear: 2020 },
       dischargedSoldier: { serviceStart: '2023-01-31', serviceEnd: '2025-01-31' },
     });
     expect(data.employee).toMatchObject({ maritalStatus: 'married', gender: 'male' });
+    // section 5 is only for a spouse of retirement age, disabled or blind: the employee ticks it
+    expect(data.exemptions.spouseWithoutIncome).toBeUndefined();
+  });
+
+  it.each([
+    { who: 'a married father', gender: 'male', maritalStatus: 'MARRIED', allowance: true, section: 8 },
+    { who: 'a married mother', gender: 'female', maritalStatus: 'MARRIED', allowance: false, section: 7 },
+    { who: 'a single father without the allowance', gender: 'male', maritalStatus: 'SINGLE', allowance: false, section: 8 },
+    { who: 'a divorced father with the allowance', gender: 'male', maritalStatus: 'DIVORCED', allowance: true, section: 7 },
+    { who: 'a separated mother without the allowance', gender: 'female', maritalStatus: 'SEPARATED', allowance: false, section: 8 },
+  ])('claims the child of $who in section $section', ({ gender, maritalStatus, allowance, section }) => {
+    const { exemptions } = form101FormData({
+      employer: employer(),
+      worker: formWorker({ gender }),
+      year: 2026,
+      taxProfile: taxProfile({
+        maritalStatus,
+        children: [
+          { birthDate: '2024-05-01', inCustody: true, receivesChildAllowance: allowance, disabled: false },
+        ],
+      }),
+    });
+    const counts = { age1To2: 1 };
+    expect(exemptions.childrenInCustody).toEqual(section === 7 ? counts : undefined);
+    expect(exemptions.childrenNotInCustody).toEqual(section === 8 ? counts : undefined);
+  });
+
+  it('claims a child who does not live with a married mother in section 8', () => {
+    const { exemptions } = form101FormData({
+      employer: employer(),
+      worker: formWorker({ gender: 'female' }),
+      year: 2026,
+      taxProfile: taxProfile({
+        children: [
+          { birthDate: '2024-05-01', inCustody: true, receivesChildAllowance: true, disabled: false },
+          { birthDate: '2016-05-01', inCustody: false, receivesChildAllowance: false, disabled: false },
+        ],
+      }),
+    });
+    expect(exemptions.childrenInCustody).toEqual({ age1To2: 1 });
+    expect(exemptions.childrenNotInCustody).toEqual({ age6To17: 1 });
   });
 });
 
@@ -179,6 +220,64 @@ describe('form106FormData and form126FormData', () => {
       payslips.reduce((sum, p) => sum + p.incomeTax, 0),
       2,
     );
+  });
+
+  it('gives the same Form 106 when some months come from salary records', () => {
+    const rowOf = (payslip: PayslipResult): SalaryHistoryRow => ({
+      month: payslip.month,
+      base_salary: payslip.components.base,
+      global_additional_hours: null,
+      bonus: null,
+      gift: null,
+      recovery: null,
+      vacation_takeout: null,
+      travel_and_subsistence: null,
+      tax_amount: payslip.incomeTax,
+      social_security_amount_employee: payslip.nationalInsuranceEmployee,
+      social_security_amount_employer: payslip.nationalInsuranceEmployer,
+      health_payment_amount: payslip.healthInsurance,
+      pension_employee_amount: payslip.pensionEmployee,
+      pension_employee_percentage: 6,
+      pension_employer_amount: payslip.pensionEmployer,
+      pension_employer_percentage: 6.5,
+      compensations_employer_amount: payslip.severance,
+      training_fund_employee_amount: payslip.trainingFundEmployee,
+      training_fund_employee_percentage: 2.5,
+      training_fund_employer_amount: payslip.trainingFundEmployer,
+      training_fund_employer_percentage: 7.5,
+      zkufot: payslip.imputedIncome,
+      vacation_days_balance: null,
+      sickness_days_balance: null,
+    });
+    // a wage above the training fund ceiling, so part of the deposit is taxed
+    const year = yearOfPayslips(12, { terms: { baseSalary: 20_000 } });
+    const formOf = (byRun: readonly PayslipResult[]) =>
+      form106FormData({
+        employer: employer(),
+        worker: formWorker(),
+        year: 2026,
+        payslips: byRun,
+        recordedMonths: recordedFormMonths({
+          year: 2026,
+          rows: year.map(rowOf),
+          payslips: byRun,
+          startDate: '2024-01-01',
+          creditPointsOfMonth: month => year.find(p => p.month === month)!.creditPoints,
+        }),
+      });
+
+    const fromRuns = formOf(year);
+    expect(fromRuns.payments.trainingFundTaxableExcess).toBeGreaterThan(0);
+    // no payroll run at all, and runs only in the middle of the year
+    for (const form of [formOf([]), formOf(year.slice(3, 8))]) {
+      expect(() => validateForm106(form)).not.toThrow();
+      expect(form.monthsWorked).toEqual(fromRuns.monthsWorked);
+      for (const part of ['payments', 'deductions', 'credits'] as const) {
+        for (const [line, amount] of Object.entries(fromRuns[part] as Record<string, number>)) {
+          expect((form[part] as Record<string, number>)[line], line).toBeCloseTo(amount, 2);
+        }
+      }
+    }
   });
 
   it('builds a Form 126 with a record for every month', () => {

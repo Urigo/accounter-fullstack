@@ -6,9 +6,11 @@ import react from '@vitejs/plugin-react';
 import { loadEnvFiles } from '../migrations/src/env-files.js';
 import { clientBuildEnvDefines } from './build-env.js';
 import { hebrewDictionary } from './hebrew-dictionary.js';
+import { landingHeadPlugin } from './landing-head.js';
 import { preconnectHints } from './preconnect-hints.js';
 import { preloadRouteChunks } from './preload-route-chunks.js';
 import { relayCompiler } from './relay-compiler-plugin.js';
+import { securityHeaders } from './security-headers.js';
 import { splitGraphqlDocuments } from './split-graphql-documents.js';
 
 // Fills `process.env` for `clientBuildEnvDefines`: `packages/client/.env` first, then the root `.env`.
@@ -32,7 +34,10 @@ export default defineConfig({
     splitGraphqlDocuments(),
     // The Hebrew interface text, loaded before the app and only in Hebrew.
     hebrewDictionary(path.resolve(import.meta.dirname, './src/i18n/he')),
-    // The API and Auth0 are other hosts: their connections open while the app's code downloads.
+    // What search engines and link previews read about the landing page, in the HTML of each
+    // language's address, with `robots.txt` and `sitemap.xml`.
+    landingHeadPlugin(),
+    // The API is another host: the connection to it opens while the app's code downloads.
     preconnectHints(),
     // All Charges is where the app opens: its chunks download with the page, not after it. The
     // business and tax category pages also wait for their chunks (and the Relay code in them)
@@ -48,10 +53,19 @@ export default defineConfig({
           path: '/tax-categories/:taxCategoryId',
           module: 'src/components/screens/tax-categories/tax-category.tsx',
         },
+        {
+          path: '/businesses/contracts',
+          module: 'src/components/screens/businesses/clients/contracts/contracts.tsx',
+        },
       ],
       // Every signed-in page waits for the user context, read by a chunk that brings Relay.
-      { except: ['/', '/login'], module: 'src/providers/signed-in-user-provider.tsx' },
+      {
+        except: ['/', '/en', '/login', '/sign-in/email'],
+        module: 'src/providers/signed-in-user-provider.tsx',
+      },
     ),
+    // What a page may load, connect to and be shown in: `_headers` in the build.
+    securityHeaders(),
   ],
   resolve: {
     alias: {

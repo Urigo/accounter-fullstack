@@ -4,7 +4,7 @@ import { errorToasts, recordErrorToasts, trackUrqlOperations } from './helpers.j
 /**
  * Saves made through the app's own forms, on records these tests create: each is shown once it is
  * saved, is still there after a reload, raises no error, and goes out through Relay. Saves on
- * charges are in `all-charges.e2e.ts` and `vat-report.e2e.ts`.
+ * charges are in `all-charges.e2e.ts` and `vat-report.e2e.ts`, payroll's in `payroll.e2e.ts`.
  */
 
 /** Unique, so that a second run against the same database finds its own records. */
@@ -137,19 +137,6 @@ test('a deposit: added, then renamed without losing its dates', async ({ page })
   await expect(dialog(page).getByRole('textbox').nth(1)).toHaveValue('2026-03-05');
 });
 
-test('a worker: added', async ({ page }) => {
-  await page.goto('/workers');
-  await main(page).getByRole('button', { name: 'Add worker' }).click();
-  await dialog(page).getByRole('textbox', { name: 'First name' }).fill('Worker');
-  await dialog(page).getByRole('textbox', { name: 'Last name' }).fill(run);
-  await dialog(page).getByRole('textbox', { name: 'Start date' }).fill('2026-01-01');
-  await saves(page, 'UsePayrollWorkerMutationsCreateWorkerMutation', () =>
-    dialog(page).getByRole('button', { name: 'Add worker' }).click(),
-  );
-  await page.goto('/workers');
-  await expect(main(page).getByText(`Worker ${run}`)).toBeVisible();
-});
-
 test('a business: added', async ({ page }) => {
   const name = `business ${run}`;
   await page.goto('/businesses');
@@ -160,4 +147,73 @@ test('a business: added', async ({ page }) => {
   );
   await page.goto('/businesses');
   await expect(main(page).getByText(name)).toBeVisible();
+});
+
+test('a report template: an unsaved branch outlives a comment, is saved, and the template is deleted', async ({
+  page,
+}) => {
+  const name = `template ${run}`;
+  const report = main(page);
+  const addBranch = async (branch: string): Promise<void> => {
+    await report.getByRole('button', { name: 'Add Branch', exact: true }).last().click();
+    await dialog(page).getByRole('textbox').fill(branch);
+    await dialog(page).getByRole('button', { name: 'Create' }).click();
+    await expect(report.getByText(branch, { exact: true })).toBeVisible();
+  };
+  const choose = async (template: string, action: string): Promise<void> => {
+    await report.getByRole('button', { name: template, exact: true }).click();
+    await page.getByRole('menuitem', { name: action }).click();
+  };
+
+  await page.goto('/reports/dynamic-report');
+  await report.getByRole('switch', { name: 'Edit Mode' }).click();
+  await addBranch('First branch');
+  await choose('No template', 'Save as new');
+  await dialog(page).getByRole('textbox').fill(name);
+  await saves(page, 'UseInsertDynamicReportTemplateMutation', () =>
+    dialog(page).getByRole('button', { name: 'Save', exact: true }).click(),
+  );
+  await expect(report.getByText('First branch', { exact: true })).toBeVisible();
+
+  // The answer to the comment, and the threads read again after it, must not start the draft over.
+  await addBranch('Unsaved branch');
+  await report
+    .getByRole('button', { name: /^Add a comment on First branch/ })
+    .first()
+    .click();
+  await page.locator('textarea').fill('Why this branch?');
+  // Closing the panel keeps what was typed, and the row says that it was not sent
+  await page.keyboard.press('Escape');
+  await expect(
+    report.getByRole('img', { name: 'A comment not sent yet', exact: true }),
+  ).toBeVisible();
+  await report
+    .getByRole('button', { name: /^Add a comment on First branch/ })
+    .first()
+    .click();
+  await expect(page.locator('textarea')).toHaveValue('Why this branch?');
+  await saves(page, 'UseAddDynamicReportCommentMutation', () =>
+    page.getByRole('button', { name: 'Send', exact: true }).click(),
+  );
+  await expect(page.getByRole('list', { name: 'Messages' })).toContainText('Why this branch?');
+  await page.keyboard.press('Escape');
+  await expect(report.getByText('Unsaved branch', { exact: true })).toBeVisible();
+
+  await saves(page, 'UseUpdateDynamicReportTemplateMutation', () => choose(name, 'Resave'));
+  await page.reload();
+  await expect(report.getByText('First branch', { exact: true })).toBeVisible();
+  await expect(report.getByText('Unsaved branch', { exact: true })).toBeVisible();
+
+  await choose(name, 'Select template');
+  await dialog(page)
+    .getByRole('row')
+    .filter({ hasText: name })
+    .locator('button:has(svg.lucide-trash-2)')
+    .click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toContainText('Its discussion thread will be deleted with it.');
+  await saves(page, 'UseDeleteDynamicReportTemplateMutation', () =>
+    confirm.getByRole('button', { name: 'Delete' }).click(),
+  );
+  await expect(dialog(page).getByRole('row').filter({ hasText: name })).toHaveCount(0);
 });

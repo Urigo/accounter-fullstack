@@ -5,6 +5,7 @@ import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { copyAdminContext } from '../../../__tests__/helpers/admin-context-builder.js';
 import { TestDatabase } from '../../../__tests__/helpers/db-setup.js';
+import { ensureUserAccount } from '../../../__tests__/helpers/seed-helpers.js';
 import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../../../environment.js';
@@ -181,6 +182,9 @@ beforeAll(async () => {
         [id],
       );
       await copyAdminContext(client, SEEDED_ADMIN_ID, id);
+    }
+    for (const userId of USERS) {
+      await ensureUserAccount(client, userId);
     }
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)

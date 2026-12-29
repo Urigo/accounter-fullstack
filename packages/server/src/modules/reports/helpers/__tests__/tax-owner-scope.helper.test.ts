@@ -8,6 +8,8 @@ import type { SortCodeTaxTreatment } from '../../../sort-codes/helpers/tax-treat
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { calculateYearTax } from '../tax.helper.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 /*
  * #5207: one user, two businesses in one read scope, with different settings. The tax computation
@@ -82,6 +84,8 @@ function sessionOf(active: Owner) {
   );
   const getCorporateTaxesByDateLoader = { load: vi.fn(async () => TAX_RATES[active]) };
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {
@@ -103,7 +107,10 @@ function sessionOf(active: Owner) {
         getCorporateTaxByCorporateIdAndDate: async (owner: Owner) => TAX_RATES[owner],
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates }],
+    [
+      BusinessTripsProvider,
+      { getBusinessTripsByDates, getUndatedBusinessTripsWithLedgerByDates: async () => [], getBusinessTripsCrossingDates: async () => [] },
+    ],
     // read with no owner filter: the tax-excluded categories of both businesses
     [
       TaxCategoriesProvider,

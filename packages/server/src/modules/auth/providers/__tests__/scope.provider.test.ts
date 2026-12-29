@@ -19,7 +19,7 @@ function buildProvider(authContext: AuthContext | null, adminByOwnerId: Record<s
 }
 
 const authContext: AuthContext = {
-  authType: 'jwt',
+  authType: 'session',
   tenant: { businessId: 'b-1' },
   memberships: [
     { businessId: 'b-1', roleId: 'owner' },

@@ -21,7 +21,7 @@ class FakePoolClient extends EventEmitter {
 }
 
 const authContext: AuthContext = {
-  authType: 'jwt',
+  authType: 'session',
   token: 'token',
   user: {
     userId: 'user-123',
@@ -226,6 +226,40 @@ describe('TenantAwareDBClient connection-leak safeguards', () => {
     await expect(client.query('SELECT 2')).rejects.toThrow('already disposed');
   });
 
+  it.each([
+    ['read', 'SELECT * FROM charges'],
+    ['write', 'UPDATE charges SET a = 1'],
+  ])('hands the connection back after a %s that outlasted the wait to dispose', async (_, slow) => {
+    vi.useFakeTimers();
+    const client = buildClient(poolClient);
+    await client.query('SELECT 1');
+    let finish!: () => void;
+    const started = new Promise<void>(resolve => {
+      poolClient.query.mockImplementation(async (text: string) => {
+        if (text === slow) {
+          resolve();
+          await new Promise<void>(done => {
+            finish = done;
+          });
+        }
+        return { rows: [], rowCount: 0 };
+      });
+    });
+
+    const running = client.query(slow);
+    await started;
+    const disposal = client.dispose();
+    await vi.advanceTimersByTimeAsync(5000);
+    await disposal;
+    // The statement is still using it.
+    expect(poolClient.release).not.toHaveBeenCalled();
+
+    finish();
+    await running;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(poolClient.release).toHaveBeenCalledTimes(1);
+  });
+
   it('hands the connection back for long external work, then reopens on demand', async () => {
     const client = buildClient(poolClient, requestContext({ executionInFlight: true }));
     await client.query('SELECT 1');
@@ -356,6 +390,33 @@ describe('TenantAwareDBClient connection-leak safeguards', () => {
       expect.objectContaining({ msg: 'db-client-outside-live-request' }),
     );
     stdout.mockRestore();
+  });
+
+  it('hands back a connection that arrives after the client was disposed', async () => {
+    // Under a saturated pool a read can wait in pool.connect() for seconds. If
+    // the request ends meanwhile, dispose() finds no connection to release and
+    // only marks the client disposed — so the one that arrives later must not
+    // be kept, or it stays checked out until Postgres ends the session. The
+    // watchdog would not help: it only calls dispose() again.
+    let grant!: (connection: PoolClient) => void;
+    const dbProvider = {
+      pool: { connect: () => new Promise<PoolClient>(resolve => (grant = resolve)) },
+    } as unknown as DBProvider;
+    const authContextProvider = {
+      getAuthContext: () => Promise.resolve(authContext),
+    } as AuthContextProvider;
+    const client = new TenantAwareDBClient(dbProvider, authContextProvider, requestContext());
+
+    const pending = client.query('SELECT 1');
+    await vi.waitFor(() => expect(grant).toBeDefined());
+
+    await client.dispose();
+    grant(poolClient as unknown as PoolClient);
+
+    await expect(pending).rejects.toThrow('already disposed');
+    expect(poolClient.release).toHaveBeenCalledTimes(1);
+    expect(poolClient.query).not.toHaveBeenCalled();
+    expect(getTenantDbClientStats().holdingConnection).toBe(0);
   });
 
   it('keeps a long transaction alive while its callback queries the raw connection', async () => {

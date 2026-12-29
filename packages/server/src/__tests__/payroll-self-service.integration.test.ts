@@ -8,6 +8,8 @@ import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { withReadOnlyAccess } from './helpers/read-only-access.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -200,6 +202,15 @@ const PAYROLL_FORM = /* GraphQL */ `
     }
   }
 `;
+const YEAR_FORM = /* GraphQL */ `
+  query YearForm($workerId: UUID, $form: PayrollFormKind!, $year: Int!) {
+    payrollForm(workerId: $workerId, form: $form, year: $year) {
+      fileName
+      encodedContent
+      warnings
+    }
+  }
+`;
 const UPDATE_WORKER = /* GraphQL */ `
   mutation UpdateWorker($id: UUID!) {
     updateWorker(id: $id, input: { notes: "changed" }) {
@@ -314,6 +325,10 @@ async function resetPayrollState() {
       ALL_BUSINESSES,
     ]);
     await client.query(
+      `DELETE FROM ${qualifyTable('payroll_employer_settings')} WHERE owner_id = ANY($1)`,
+      [ALL_BUSINESSES],
+    );
+    await client.query(
       `UPDATE ${qualifyTable('employees')}
        SET payslip_consent_at = NULL, payslip_consent_method = NULL
        WHERE business_id = ANY($1)`,
@@ -396,6 +411,7 @@ beforeAll(async () => {
       [EMPLOYEE_C_USER, OWNER_ID, 'employee'],
       [OTHER_OWNER_USER, OTHER_OWNER_ID, 'business_owner'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
@@ -495,8 +511,24 @@ describe('payroll self-service', () => {
   });
 
   it('links an invited employee to their worker record on first use', async () => {
-    const data = await execute<MyPayrollData>(EMPLOYEE_C_USER, MY_PAYROLL);
+    const linkedUser = () =>
+      withSuperuserClient(async client => {
+        const { rows } = await client.query<{ user_id: string | null }>(
+          `SELECT user_id FROM ${qualifyTable('employees')} WHERE business_id = $1`,
+          [WORKER_C],
+        );
+        return rows[0].user_id;
+      });
+    const readMyPayroll = () => execute<MyPayrollData>(EMPLOYEE_C_USER, MY_PAYROLL);
+
+    // Access that only reads finds the record as well, and leaves the link for later.
+    const read = await withReadOnlyAccess(readMyPayroll);
+    expect(read.myPayroll?.worker).toMatchObject({ id: WORKER_C, hasLogin: true });
+    expect(await linkedUser()).toBeNull();
+
+    const data = await readMyPayroll();
     expect(data.myPayroll?.worker).toMatchObject({ id: WORKER_C, hasLogin: true });
+    expect(await linkedUser()).toBe(EMPLOYEE_C_USER);
   });
 
   it("stores submitted days on the caller's own record, awaiting approval", async () => {
@@ -639,6 +671,59 @@ describe('payroll self-service', () => {
     expect(
       await errorCode(EMPLOYEE_A_USER, PAYROLL_FORM, { workerId: WORKER_B, year: 2026, month: 1 }),
     ).toBe('FORBIDDEN');
+  });
+
+  it('gives an employee their yearly forms once the deduction file number is set', async () => {
+    // the year was paid outside payroll runs: Form 106 has only salary records to go by
+    await withSuperuserClient(async client => {
+      await client.query(
+        `UPDATE ${qualifyTable('employees')}
+         SET national_id = '000000018', birth_date = '1990-05-10', gender = 'female'
+         WHERE business_id = $1`,
+        [WORKER_A],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('employee_tax_profiles')}
+           (owner_id, employee_id, tax_year, effective_from, marital_status)
+         VALUES ($1, $2, 2025, '2025-01', 'SINGLE')`,
+        [OWNER_ID, WORKER_A],
+      );
+      for (const month of ['2025-01', '2025-02']) {
+        await client.query(
+          `INSERT INTO ${qualifyTable('salaries')}
+             (owner_id, employer, employee_id, month, direct_payment_amount, base_salary, tax_amount,
+              pension_employee_amount, pension_employee_percentage)
+           VALUES ($1, $1, $2, $3, 8000, 10000, 500, 600, 6)`,
+          [OWNER_ID, WORKER_A, month],
+        );
+      }
+    });
+    const forms = ['FORM_101', 'FORM_106'].map(form => ({ workerId: WORKER_A, form, year: 2025 }));
+    for (const variables of forms) {
+      expect(await errorCode(EMPLOYEE_A_USER, YEAR_FORM, variables)).toBe(
+        'PAYROLL_EMPLOYER_SETTINGS_MISSING',
+      );
+    }
+
+    await withSuperuserClient(client =>
+      client.query(
+        `INSERT INTO ${qualifyTable('payroll_employer_settings')} (owner_id, deduction_file_number)
+         VALUES ($1, '912345678')`,
+        [OWNER_ID],
+      ),
+    );
+    for (const variables of forms) {
+      const { payrollForm } = await execute<{
+        payrollForm: { encodedContent: string; warnings: string[] };
+      }>(EMPLOYEE_A_USER, YEAR_FORM, variables);
+      expect(Buffer.from(payrollForm.encodedContent, 'base64').subarray(0, 5).toString()).toBe(
+        '%PDF-',
+      );
+      expect(payrollForm.warnings).toEqual([]);
+    }
+    expect(await errorCode(EMPLOYEE_A_USER, YEAR_FORM, { ...forms[1], workerId: WORKER_B })).toBe(
+      'FORBIDDEN',
+    );
   });
 
   it('lets the accountant read workers but not change them', async () => {

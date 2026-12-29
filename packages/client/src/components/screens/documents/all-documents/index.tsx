@@ -125,6 +125,7 @@ export const DocumentsReport = (): ReactElement => {
         />
       </div>,
     );
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `table` is a fresh object on every render (see above)
   }, [
     fetching,
     filter,

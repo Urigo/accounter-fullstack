@@ -1,6 +1,6 @@
 import { subYears } from 'date-fns';
 import { z } from 'zod';
-import { PriceIndexMode } from '../../../gql/graphql.js';
+import { PriceIndexMode } from '../../../gql/schema-types.js';
 import { formatMonthYear } from '../../../helpers/dates.js';
 import {
   formatStringifyAmount,

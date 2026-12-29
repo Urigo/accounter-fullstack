@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactElement } from 'react';
+import { Suspense, type ReactElement } from 'react';
 import {
   ArrowLeftRight,
   Building2,
@@ -37,10 +37,13 @@ import { BalanceSection } from '../financial-entity/sections/balance-section.js'
 import { LazyEntityChargesSection } from '../financial-entity/sections/charges-section-loader.js';
 import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
 import { useEntityTabPrefetches } from '../financial-entity/use-entity-tab-prefetches.js';
+import { useOwnerScopeIds } from '../financial-entity/use-owner-scope-ids.js';
 import { prefetchAll } from '../financial-entity/use-prefetch-tabs.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { AdminBusinessSection } from './admin/admin-business-section.js';
+import { DepreciationCategoryAccountsSection } from './admin/depreciation-category-accounts-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
+import { EquitySettingsSection } from './admin/equity-settings-section.js';
 import {
   FinancialAccountsSection,
   prefetchFinancialAccountsSection,
@@ -49,6 +52,7 @@ import { SecuritiesSettingsSection } from './admin/securities-settings-section.j
 import { TaxIncentivesSection } from './admin/tax-incentives-section.js';
 import { BusinessHeader } from './business-header.js';
 import { getBusinessRoles, isBusinessTabEnabled } from './business-tabs.js';
+import { ChartsSection, prefetchChartsSection } from './charts/charts-section.js';
 import { ContractsSection, prefetchContractsSection } from './client/contracts-section.js';
 import { IntegrationsSection } from './client/integrations-section.js';
 import { ConfigurationsSection } from './configurations-section.js';
@@ -56,11 +60,6 @@ import { ContactInfoSection } from './contact-info-section.js';
 import { DocumentsSection, prefetchDocumentsSection } from './documents-section.js';
 import { prefetchSecuritySection, SecuritySection } from './security-section.js';
 import { prefetchTransactionsSection, TransactionsSection } from './transactions-section.js';
-
-/** The charts carry the chart library (about 320 KB): loaded when the tab opens, not with the page. */
-const ChartsSection = lazy(() =>
-  import('./client/charts-section.js').then(module => ({ default: module.ChartsSection })),
-);
 
 const entityFragment = graphql`
   fragment Business_entity on Business {
@@ -96,6 +95,7 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
   const business = useFragment(entityFragment, entity);
 
   const roles = getBusinessRoles(business);
+  const ownerIds = useOwnerScopeIds();
   const prefetch = useEntityTabPrefetches(business.id, 'all');
 
   const tabs: EntityTab<BusinessTab>[] = [
@@ -156,8 +156,16 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
           entityId={business.id}
           fullscreenHref={ROUTES.BUSINESSES.DETAIL_LEDGER(business.id)}
           defaultYear="all"
+          showChart
         />
       ),
+    },
+    {
+      value: 'charts',
+      prefetch: () => prefetchChartsSection(business.id, roles.has('client'), ownerIds),
+      label: BUSINESS_TAB_LABELS.charts,
+      icon: TrendingUp,
+      content: <ChartsSection businessId={business.id} isClient={roles.has('client')} />,
     },
     {
       value: 'security',
@@ -187,19 +195,6 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
       ),
     },
     {
-      value: 'charts',
-      label: BUSINESS_TAB_LABELS.charts,
-      icon: TrendingUp,
-      enabled: isBusinessTabEnabled('charts', roles),
-      // Reachable by a link only: it has never had a trigger.
-      listed: false,
-      content: (
-        <Suspense fallback={<AccounterBarSpinner />}>
-          <ChartsSection />
-        </Suspense>
-      ),
-    },
-    {
       value: 'accounts',
       prefetch: () => prefetchFinancialAccountsSection(business.id),
       label: BUSINESS_TAB_LABELS.accounts,
@@ -217,6 +212,8 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
           <AdminBusinessSection business={business} refetchBusiness={refetchBusiness} />
           <SecuritiesSettingsSection adminBusinessId={business.id} />
           <DepreciationSettingsSection adminBusinessId={business.id} />
+          <DepreciationCategoryAccountsSection adminBusinessId={business.id} />
+          <EquitySettingsSection adminBusinessId={business.id} />
           <TaxIncentivesSection adminBusinessId={business.id} />
         </div>
       ),

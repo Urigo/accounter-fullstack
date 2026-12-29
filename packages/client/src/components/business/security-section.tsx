@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Label } from '@/components/ui/label.js';
@@ -28,6 +28,7 @@ import {
   SecurityExecutionsTable,
 } from '../securities/security-executions-table.js';
 import { SecurityHeading } from '../securities/security-heading.js';
+import { SecurityPriceCard } from '../securities/security-price-card.js';
 import { SecurityPricesCard } from '../securities/security-prices-card.js';
 
 /** The two groups a security is held in, as `isTradable` true and false */
@@ -82,6 +83,8 @@ const securitySectionQuery = graphql`
           id
           amount {
             formatted
+            raw
+            currency
           }
           coveredQuantity
           unknownCostQuantity
@@ -167,6 +170,10 @@ export function SecuritySection({ businessId }: Props): ReactElement {
     useUpdateSecurityBusinessTradability();
 
   const history = data?.securityBusinessHistory;
+  const trades = useMemo(
+    () => (history?.executions ?? []).map(({ execution }) => execution),
+    [history],
+  );
   // The export is what the table shows: the executions of the account picked, oldest first.
   const createExecutionsFile = useCallback(async () => {
     const { security, executions = [], accounts = [] } = history ?? {};
@@ -266,6 +273,14 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           </div>
         </CardContent>
       </Card>
+
+      <SecurityPriceCard
+        businessId={businessId}
+        since={position.historyStartDate ?? null}
+        enteredPrices={security.prices}
+        trades={trades}
+        costBasis={position.costBasis ?? null}
+      />
 
       <SecurityPricesCard
         businessId={businessId}

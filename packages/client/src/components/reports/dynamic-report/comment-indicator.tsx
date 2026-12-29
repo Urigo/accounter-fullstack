@@ -16,6 +16,8 @@ export type RowComments = {
   own?: ThreadSummary;
   /** Open threads anywhere below this row (branches only). */
   openBelow: number;
+  /** Text was written and not sent: on this row, or on rows below it (branches only). */
+  unsent?: 'here' | 'below';
   /** The side sheet is showing this row's thread. */
   isActive: boolean;
   /** A ghost row: its thread can be read, but nothing can be started on it. */
@@ -60,10 +62,30 @@ function WithTooltip({ tip, children }: { tip: string; children: ReactElement })
  *   and muted once resolved;
  * - a branch with no thread of its own but open threads below shows a small dot;
  * - any other row shows an "add comment" button on hover or focus, so every node can start one.
+ * A row with text that was written and not sent, or above one, carries an amber dot on top of it.
  * Ghost rows show their thread read-only and offer nothing to start.
  */
 export function CommentIndicator({ comments }: { comments: RowComments }): ReactElement | null {
-  const { own, openBelow, isActive, readOnly, onOpen } = comments;
+  const button = <CommentButton comments={comments} />;
+  if (!comments.unsent) return button;
+  const label =
+    comments.unsent === 'here' ? t('A comment not sent yet') : t('A comment not sent yet below');
+  return (
+    <span className="relative inline-flex">
+      {button}
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        data-comment-unsent={comments.unsent}
+        className="pointer-events-none absolute -end-0.5 -top-0.5 size-2 rounded-full bg-amber-500"
+      />
+    </span>
+  );
+}
+
+function CommentButton({ comments }: { comments: RowComments }): ReactElement | null {
+  const { own, openBelow, unsent, isActive, readOnly, onOpen } = comments;
 
   if (own) {
     const tip = own.isOpen
@@ -130,7 +152,9 @@ export function CommentIndicator({ comments }: { comments: RowComments }): React
         'hover:bg-muted hover:text-foreground',
         'focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         // Stays visible while its (empty) thread is open, so the sheet points back at its row.
-        isActive ? 'bg-sky-100 text-sky-700 opacity-100' : 'opacity-0 group-hover:opacity-100',
+        isActive && 'bg-sky-100 text-sky-700',
+        // So does the one of a row whose text was not sent, under its mark.
+        isActive || unsent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
       )}
     >
       <MessageSquarePlus className="size-3.5" aria-hidden />

@@ -1723,8 +1723,11 @@ uses the repository root as working directory.
   Consequences: the input model is one type for all years; a property or code a year's layout does
   not have is rejected for that year (`input.shape`, `input.unknownCode`), and
   `fewMembersCompany62A` absent is `field.required` from 2025. `src/model/codes.generated.ts` holds
-  the code unions of the newest year. The turnover threshold printed at 834 (₪256,410) is
-  informational only (not validated).
+  the code unions of the newest year. The turnover threshold printed at 834 is a property of the
+  year's layout, `YearLayout.form6111TurnoverThreshold` (₪256,410 in 2024 and in 2025): the layout
+  generator reads it from the name of the 834 row in `fields.csv` and fails when the row names no
+  amount. The package does not validate against it; a caller that knows the turnover reads it from
+  the layout.
 
 - **Adding a year** (when SHAAM publishes its specification):
   1. Save the PDF to `documentation/specifications/1214-<year>.pdf`.
@@ -1732,7 +1735,8 @@ uses the repository root as working directory.
   3. Copy `layout/<prev>/` to `layout/<year>/`, then
      `python3 documentation/tools/extract_layout.py diff /tmp/raw.json documentation/layout/<year>`
      and reconcile every difference in the CSVs (add `key`/`kind`/`values` for new fields/codes; the
-     "שינויים ב-<year>" column marks what changed).
+     "שינויים ב-<year>" column marks what changed). Check the amount in the name of the 834 row
+     against the PDF: it becomes the year's `form6111TurnoverThreshold`.
   4. `yarn workspace @accounter/opcn1214-generator generate:layout`; register the year in
      `registry.ts`; add what the year added to the input model (`input.ts`, the year's schema in
      `schema.ts`, the normalizer) and to the table above.
@@ -1763,7 +1767,7 @@ phase noted, and this table updated with the outcome.
 | A-14 | 9999@143 foreign appendix                                      | Length 2, "1 – if a foreign appendix exists"                                                                                       | `01` / `00`                                                                                                                                                                                                                              | P3 — verified (CP-3, 2026-11-17)                                                                          |
 | A-15 | Dividend rights total                                          | "dividend rights of all shareholders should add up to 100%"                                                                        | Enforced (E) only when at least one shareholder states dividend rights                                                                                                                                                                   | —                                                                                                         |
 | A-16 | Country table completeness                                     | Appendix is "an initial table; follow official publications for updates"                                                           | Unknown codes rejected; update `countries.csv` when SHAAM publishes changes                                                                                                                                                              | P3                                                                                                        |
-| A-17 | 834 turnover threshold                                         | Label includes "above ₪256,410"                                                                                                    | Not validated (the package has no turnover input)                                                                                                                                                                                        | —                                                                                                         |
+| A-17 | 834 turnover threshold                                         | Label includes "above ₪256,410"                                                                                                    | Not validated (the package has no turnover input); exposed as `YearLayout.form6111TurnoverThreshold` (§14)                                                                                                                               | —                                                                                                         |
 | A-18 | 3065/3066 withholding status for 2025                          | Values describe January–June / July–December **2024**                                                                              | Interpreted as the halves of the report's tax year Confirmed by the 2025 spec: same values, the text names the halves of 2025                                                                                                            | 2025 spec                                                                                                 |
 | A-19 | Phone-prefix field types                                       | 493/503 alphanumeric; 822 numeric — same value list                                                                                | Follow each field's type for padding (` 02` vs `002` for a 2-digit prefix)                                                                                                                                                               | P1                                                                                                        |
 | A-20 | Absent optional yes/no                                         | Not stated                                                                                                                         | `0`                                                                                                                                                                                                                                      | P1                                                                                                        |

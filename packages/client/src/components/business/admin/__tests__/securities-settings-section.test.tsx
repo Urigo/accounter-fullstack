@@ -136,7 +136,6 @@ const securitiesContext = {
 
 function userInfo(role: string, activeReadScope = ['owner']): UserInfo {
   return {
-    username: 'user',
     context: {
       memberships: [
         { businessId: 'owner', role },

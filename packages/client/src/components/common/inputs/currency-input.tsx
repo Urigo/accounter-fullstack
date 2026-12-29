@@ -20,44 +20,9 @@ import {
 } from '../../ui/command.js';
 import { Label } from '../../ui/label.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { NumberInput } from './number-input.js';
 
 const CURRENCIES = Object.values(Currency);
-
-type CurrencyCodeProps = {
-  label?: string;
-  error?: string;
-  value?: string;
-  onChange?: (value: string) => void;
-  disabled?: boolean;
-  name?: string;
-  form?: string;
-};
-
-export const CurrencyCodeInput = forwardRef<HTMLButtonElement, CurrencyCodeProps>(
-  function CurrencyCodeInput({ label, value, onChange, disabled, name, form }) {
-    // Portal into the surrounding modal layer when there is one — see `usePortalContainer`.
-    const portalContainer = usePortalContainer();
-    return (
-      <div className="bottom-0 mt-6">
-        {label && <Label className="sr-only">{label}</Label>}
-        <Select value={value} onValueChange={onChange} disabled={disabled} name={name} form={form}>
-          <SelectTrigger>
-            <SelectValue placeholder={t('Currency')} />
-          </SelectTrigger>
-          <SelectContent container={portalContainer}>
-            {CURRENCIES.map(currency => (
-              <SelectItem key={currency} value={currency}>
-                {currency}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-    );
-  },
-);
 
 type CurrencyCodeFieldProps = {
   name?: string;

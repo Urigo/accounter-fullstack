@@ -158,6 +158,30 @@ function codesByRecord(sources: LayoutSources): Map<string, CodeData[]> {
   return result;
 }
 
+/** The key of declaration 834 in fields.csv, whose printed name carries the year's threshold. */
+const FORM_6111_OBLIGATION_KEY = 'declarations.form6111Obligation';
+
+/**
+ * YearLayout.form6111TurnoverThreshold: the amount the form prints in the name of declaration 834
+ * ("המחזור מכלל העסקים הוא מעל 256,410 ₪"). A year whose 834 row names no amount fails here, so a
+ * new year cannot be added without its threshold.
+ */
+function form6111TurnoverThreshold(sources: LayoutSources): number {
+  const rows = sources.fields.filter(row => column(row, 'key') === FORM_6111_OBLIGATION_KEY);
+  const [row] = rows;
+  if (!row || rows.length > 1) {
+    throw new Error(
+      `fields.csv: expected one "${FORM_6111_OBLIGATION_KEY}" row, got ${rows.length}`,
+    );
+  }
+  const printed = /מעל\s+(\d{1,3}(?:,\d{3})*)\s*₪/.exec(column(row, 'nameHe'));
+  const amount = printed ? Number(printed[1]!.replaceAll(',', '')) : Number.NaN;
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw csvError(row, 'nameHe names no turnover threshold ("... מעל <amount> ₪")');
+  }
+  return amount;
+}
+
 /** Parses countries.csv into [key, Hebrew name] pairs, in file order (keys via `countryKey`). */
 function countryEntries(sources: LayoutSources): Array<[string, string]> {
   const entries = sources.countries.map((row): [string, string] => {
@@ -272,6 +296,7 @@ import type { YearLayout } from '../types.js';
 export const LAYOUT_${year} = {
   taxYear: ${year},
   records: ${toLiteral(records)},
+  form6111TurnoverThreshold: ${form6111TurnoverThreshold(sources)},
   countries: new Map<string, string>(${toLiteral(countryEntries(sources))}),
   limits: ${toLiteral(LIMITS)},
 } as const satisfies YearLayout;

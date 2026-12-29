@@ -23,7 +23,7 @@ export interface SaveAsNewTemplateDialogRef {
 
 type Props = {
   setSelectedTemplateName: (name: string | null) => void;
-  refetchAllTemplates: (opts?: { requestPolicy: 'network-only' }) => void;
+  refetchAllTemplates: () => void;
   setIsDirty: (dirty: boolean) => void;
   setCurrentTemplate: (template: Template | null) => void;
   reportTree: FlatNode<CustomData>[];
@@ -80,7 +80,7 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
         });
         setSelectedTemplateName(result.name);
         setIsDirty(false);
-        refetchAllTemplates({ requestPolicy: 'network-only' });
+        refetchAllTemplates();
       }
       setSaveAsDialogOpen(false);
       setSaveAsName('');

@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DepreciationReportXlsxQuery } from '../../../../../gql/graphql.js';
+import type { DownloadXlsxButtonQuery$data } from '../../../../../relay/__generated__/DownloadXlsxButtonQuery.graphql.js';
 import { DepreciationXlsxDownloadButton } from '../download-xlsx-button.js';
 import { t } from '../i18n.js';
 
@@ -13,7 +13,9 @@ const { queryMock, downloadFileMock, toastErrorMock } = vi.hoisted(() => ({
   toastErrorMock: vi.fn(),
 }));
 
-vi.mock('urql', () => ({ useClient: () => ({ query: queryMock }) }));
+vi.mock('../../../../../relay/fetch-complete-answer.js', () => ({
+  fetchCompleteAnswer: queryMock,
+}));
 vi.mock('sonner', () => ({ toast: { error: toastErrorMock } }));
 vi.mock('../../../../../helpers/files.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../../../helpers/files.js')>()),
@@ -23,8 +25,13 @@ vi.mock('../../../../../helpers/files.js', async importOriginal => ({
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const filters = { year: 2025, financialEntityId: 'business-1' };
 
-function resolveQuery(result: { data?: DepreciationReportXlsxQuery; error?: unknown }): void {
-  queryMock.mockReturnValue({ toPromise: () => Promise.resolve(result) });
+function resolveQuery(result: DownloadXlsxButtonQuery$data | Error): void {
+  queryMock.mockImplementation(async () => {
+    if (result instanceof Error) {
+      throw result;
+    }
+    return result;
+  });
 }
 
 let container: HTMLDivElement;
@@ -57,23 +64,17 @@ describe('DepreciationXlsxDownloadButton', () => {
   it('fetches the workbook for the current filters and downloads it decoded', async () => {
     const content = 'PK\u0003\u0004 workbook bytes';
     resolveQuery({
-      data: {
-        depreciationReportXlsx: {
-          id: 'file-1',
-          fileName: '1342_depreciation_2025.xlsx',
-          mimeType: XLSX_MIME,
-          encodedContent: btoa(content),
-        },
+      depreciationReportXlsx: {
+        id: 'file-1',
+        fileName: '1342_depreciation_2025.xlsx',
+        mimeType: XLSX_MIME,
+        encodedContent: btoa(content),
       },
     });
 
     await renderAndClick();
 
-    expect(queryMock).toHaveBeenCalledWith(
-      expect.anything(),
-      { filters },
-      expect.objectContaining({ requestPolicy: 'network-only' }),
-    );
+    expect(queryMock).toHaveBeenCalledWith(expect.anything(), { filters });
     expect(downloadFileMock).toHaveBeenCalledTimes(1);
     const file = downloadFileMock.mock.calls[0][0];
     expect(file.name).toBe('1342_depreciation_2025.xlsx');
@@ -83,7 +84,7 @@ describe('DepreciationXlsxDownloadButton', () => {
   });
 
   it('shows a toast and downloads nothing when the query fails', async () => {
-    resolveQuery({ error: { graphQLErrors: [{ message: 'Year is required' }] } });
+    resolveQuery(new Error('Year is required'));
 
     await renderAndClick();
 
@@ -94,7 +95,7 @@ describe('DepreciationXlsxDownloadButton', () => {
   });
 
   it('ignores a second click while the export is in flight', async () => {
-    resolveQuery({ error: { graphQLErrors: [{ message: 'x' }] } });
+    resolveQuery(new Error('x'));
     act(() =>
       root.render(<DepreciationXlsxDownloadButton filters={filters} t={key => t('en', key)} />),
     );

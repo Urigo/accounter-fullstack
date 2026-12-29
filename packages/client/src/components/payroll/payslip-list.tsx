@@ -1,10 +1,11 @@
 import { Fragment, useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronRight, FileDown } from 'lucide-react';
-import { PayrollFormKind, type PayrollPayslipFieldsFragmentDoc } from '../../gql/graphql.js';
-import type { FragmentType } from '../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import { PayrollFormKind } from '../../gql/schema-types.js';
 import { formatIls, formatMonth, splitMonth } from '../../helpers/payroll.js';
 import { useDownloadPayrollForm } from '../../hooks/use-download-payroll-form.js';
 import { t } from '../../i18n/index.js';
+import type { PayslipList_payslips$key } from '../../relay/__generated__/PayslipList_payslips.graphql.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import {
@@ -18,20 +19,23 @@ import {
 } from '../ui/table.js';
 import { PayslipView } from './payslip-view.js';
 
-export type PayslipListItem = FragmentType<typeof PayrollPayslipFieldsFragmentDoc> & {
-  id: string;
-  month: string;
-  gross: number;
-  net: number;
-  employerCost: number;
-  incomeTax: number;
-  warnings: string[];
-};
+const payslipsFragment = graphql`
+  fragment PayslipList_payslips on Payslip @relay(plural: true) {
+    id
+    month
+    gross
+    net
+    employerCost
+    incomeTax
+    warnings
+    ...PayslipView_payslip
+  }
+`;
 
 type Props = {
   /** whose payslips: for the PDF download */
   workerId: string | null;
-  payslips: PayslipListItem[];
+  payslips: PayslipList_payslips$key;
   /** an employee does not see the employer's cost */
   showEmployerCost?: boolean;
 };
@@ -40,7 +44,9 @@ type Props = {
 export function PayslipList({ workerId, payslips, showEmployerCost = true }: Props): ReactElement {
   const [open, setOpen] = useState<string | null>(null);
   const { downloading, downloadForm } = useDownloadPayrollForm();
-  const sorted = [...payslips].sort((a, b) => b.month.localeCompare(a.month));
+  const sorted = useFragment(payslipsFragment, payslips).toSorted((a, b) =>
+    b.month.localeCompare(a.month),
+  );
   const columns = showEmployerCost ? 7 : 6;
 
   const download = (month: string): void => {
@@ -142,7 +148,7 @@ export function PayslipList({ workerId, payslips, showEmployerCost = true }: Pro
                   {isOpen && (
                     <TableRow>
                       <TableCell colSpan={columns} className="whitespace-normal">
-                        <PayslipView data={payslip} />
+                        <PayslipView payslip={payslip} />
                       </TableCell>
                     </TableRow>
                   )}

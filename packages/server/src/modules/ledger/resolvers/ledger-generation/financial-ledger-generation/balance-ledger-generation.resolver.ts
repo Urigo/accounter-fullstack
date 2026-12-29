@@ -31,7 +31,7 @@ export const generateLedgerRecordsForBalance: LedgerGenerator = async (
       });
     });
 
-    await Promise.all([expensesLedgerPromise]);
+    await expensesLedgerPromise;
 
     if (insertLedgerRecordsIfNotExists) {
       await storeInitialGeneratedRecords(charge.id, ledgerEntries, injector);

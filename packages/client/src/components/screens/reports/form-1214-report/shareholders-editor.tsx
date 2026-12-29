@@ -26,11 +26,13 @@ import {
   isDividendTotalComplete,
   MAX_SHAREHOLDERS,
   moveShareholderRow,
+  payrollSalariesOfRows,
   rowToShareholderInput,
   sameShareholderRows,
   shareholderToRow,
   validateShareholderRows,
   type NumericField,
+  type PayrollSalaries,
   type ShareholderData,
   type ShareholderRow,
   type ShareholderRowErrors,
@@ -41,23 +43,59 @@ type Props = {
   /** The business the report is of. Only its own businesses can be linked to a shareholder. */
   ownerId: string;
   /** The saved shareholders of the year, in report order. */
-  shareholders: ShareholderData[];
+  shareholders: readonly ShareholderData[];
 };
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
+const amountFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
-const NUMERIC_COLUMNS: Array<{ field: NumericField; label: string; widthClass: string }> = [
-  { field: 'dividendRightsPercent', label: t('Dividend %'), widthClass: 'w-24' },
-  { field: 'votingRightsPercent', label: t('Voting %'), widthClass: 'w-24' },
-  { field: 'otherRightsPercent', label: t('Other rights %'), widthClass: 'w-24' },
-  { field: 'salaryMonths1To9', label: t('Salary 1-9'), widthClass: 'w-28' },
-  { field: 'salaryMonths10To12', label: t('Salary 10-12'), widthClass: 'w-28' },
-  { field: 'otherPayments', label: t('Other payments'), widthClass: 'w-28' },
+const NUMERIC_COLUMNS: Array<{
+  field: NumericField;
+  /** The column's name, for the accessible names of its inputs. */
+  label: string;
+  /** The column's heading on the printed form. */
+  labelHe: string;
+  widthClass: string;
+}> = [
+  {
+    field: 'dividendRightsPercent',
+    label: t('Dividend %'),
+    labelHe: 'זכות לדיבידנד (3)',
+    widthClass: 'w-24',
+  },
+  { field: 'votingRightsPercent', label: t('Voting %'), labelHe: 'זכות הצבעה', widthClass: 'w-24' },
+  {
+    field: 'otherRightsPercent',
+    label: t('Other rights %'),
+    labelHe: 'זכויות אחרות',
+    widthClass: 'w-24',
+  },
+  {
+    field: 'salaryMonths1To9',
+    label: t('Salary 1-9'),
+    labelHe: 'משכורת לחודשים ינואר-ספטמבר',
+    widthClass: 'w-28',
+  },
+  {
+    field: 'salaryMonths10To12',
+    label: t('Salary 10-12'),
+    labelHe: 'משכורת לחודשים אוקטובר-דצמבר',
+    widthClass: 'w-28',
+  },
+  {
+    field: 'otherPayments',
+    label: t('Other payments'),
+    labelHe: 'תשלומים אחרים (5)',
+    widthClass: 'w-28',
+  },
 ];
 
 /**
  * The shareholders of the year (form 1214 records 1020), edited locally and saved as a whole list:
- * the list order is the report order. Format typos, repeated IDs and more than 99 rows are caught
+ * the list order is the report order. A salary left blank is filled by the report from the
+ * shareholder's payroll (the gross salary of its salary records), shown in the blank cell; a typed
+ * salary replaces it. The payroll figures belong to the saved list (its rows, their order, ID
+ * numbers and business links): once any of those changes, none is shown until the list is saved. Format typos, repeated IDs and more than 99 rows are caught
  * here, before the round trip: Save then shows every error and focuses the first instead of
  * sending. The generator reports the rest (the 100% dividend total among them) in the validation
  * panel.
@@ -103,6 +141,10 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
   }, [dirty, setDirty]);
   useEffect(() => () => setDirty(SECTION, false), [setDirty]);
 
+  const payrollSalaries = useMemo(
+    () => payrollSalariesOfRows(rows, shareholders),
+    [rows, shareholders],
+  );
   const rowErrors = useMemo(() => validateShareholderRows(rows), [rows]);
   const hasErrors = hasShareholderRowErrors(rowErrors);
   const visibleErrors = rows.map((row, index) =>
@@ -244,26 +286,36 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead className="w-8">#</TableHead>
-                <TableHead>{t('ID number')}</TableHead>
-                <TableHead>{t('Full name')}</TableHead>
-                <TableHead>{t('Controlling')}</TableHead>
-                {NUMERIC_COLUMNS.slice(0, 3).map(column => (
-                  <TableHead key={column.field} className="text-end">
-                    {column.label}
-                  </TableHead>
-                ))}
-                <TableHead>{t('Material')}</TableHead>
-                {NUMERIC_COLUMNS.slice(3).map(column => (
-                  <TableHead key={column.field} className="text-end">
-                    {column.label}
-                  </TableHead>
-                ))}
-                <TableHead>{t('Business')}</TableHead>
-                <TableHead>
+              {/* The form's two heading rows: three of its columns are grouped twice */}
+              <TableRow className="[&>th]:h-auto [&>th]:py-2 [&>th]:align-bottom [&>th]:whitespace-normal">
+                <TableHead rowSpan={2} className="w-8">
+                  #
+                </TableHead>
+                <TableHead rowSpan={2}>מספר זהות / תיק</TableHead>
+                <TableHead rowSpan={2}>שם מלא</TableHead>
+                <TableHead rowSpan={2} className="max-w-24">
+                  נישום בעל שליטה בחברה (2)
+                </TableHead>
+                <TableHead colSpan={3} className="border-b text-center">
+                  זכויות באחוזים בהון מניות המקנות
+                </TableHead>
+                <TableHead rowSpan={2} className="max-w-24">
+                  נישום בעל מניות מהותי (4)
+                </TableHead>
+                <TableHead colSpan={3} className="border-b text-center">
+                  סכומים ששולמו לבעלי מניות
+                </TableHead>
+                <TableHead rowSpan={2}>{t('Business')}</TableHead>
+                <TableHead rowSpan={2}>
                   <span className="sr-only">{t('Actions')}</span>
                 </TableHead>
+              </TableRow>
+              <TableRow className="[&>th]:h-auto [&>th]:py-2 [&>th]:align-bottom [&>th]:whitespace-normal">
+                {NUMERIC_COLUMNS.map(column => (
+                  <TableHead key={column.field} className="max-w-28 text-end">
+                    {column.labelHe}
+                  </TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -274,6 +326,7 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
                   index={index}
                   rowCount={rows.length}
                   errors={visibleErrors[index]}
+                  payrollSalaries={payrollSalaries[index]}
                   disabled={busy}
                   businesses={ownBusinesses}
                   fetchingBusinesses={fetchingBusinesses}
@@ -307,6 +360,13 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
           {t(
             'The dividend rights add up to {total}%, not 100%. You can still save; the validation panel reports it.',
             { total: numberFormat.format(dividendTotal) },
+          )}
+        </p>
+      )}
+      {payrollSalaries.some(salaries => salaries !== undefined) && (
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'A salary from payroll is the gross salary, without imputed benefits (זקיפות שווי). The form reports those under Other payments, which payroll does not fill: type it.',
           )}
         </p>
       )}
@@ -352,6 +412,8 @@ type RowProps = {
   index: number;
   rowCount: number;
   errors: ShareholderRowErrors;
+  /** What payroll paid the shareholder, which the report uses for a salary left blank. */
+  payrollSalaries: PayrollSalaries | undefined;
   disabled: boolean;
   businesses: Array<{ value: string; label: string }>;
   fetchingBusinesses: boolean;
@@ -366,6 +428,7 @@ function ShareholderEditorRow({
   index,
   rowCount,
   errors,
+  payrollSalaries,
   disabled,
   businesses,
   fetchingBusinesses,
@@ -383,20 +446,51 @@ function ShareholderEditorRow({
   const businessLinkedOutsideList =
     !!row.businessId && !businesses.some(business => business.value === row.businessId);
 
-  const numericCell = ({ field, label, widthClass }: (typeof NUMERIC_COLUMNS)[number]) => (
-    <TableCell key={field}>
-      <CellInput
-        value={row[field]}
-        error={errors[field]}
-        label={t('{label}, {row}', { label, row: rowLabel })}
-        className={cn(widthClass, 'text-end')}
-        inputMode="decimal"
-        disabled={disabled}
-        onChange={value => onChange({ [field]: value })}
-        onBlur={() => onBlur(field)}
-      />
-    </TableCell>
-  );
+  const numericCell = ({ field, label, widthClass }: (typeof NUMERIC_COLUMNS)[number]) => {
+    const payroll = (payrollSalaries as Partial<Record<NumericField, number>> | undefined)?.[field];
+    const text = row[field].trim();
+    const cellLabel = t('{label}, {row}', { label, row: rowLabel });
+    return (
+      <TableCell key={field} className="align-top">
+        <CellInput
+          value={row[field]}
+          error={errors[field]}
+          label={cellLabel}
+          className={cn(widthClass, 'text-end')}
+          inputMode="decimal"
+          placeholder={payroll === undefined ? undefined : amountFormat.format(payroll)}
+          disabled={disabled}
+          onChange={value => onChange({ [field]: value })}
+          onBlur={() => onBlur(field)}
+        />
+        {payroll !== undefined && payroll >= 0 && text === '' && (
+          <p className="mt-1 text-end text-xs text-muted-foreground">{t('From payroll')}</p>
+        )}
+        {payroll !== undefined && payroll < 0 && text === '' && (
+          // the form takes no negative salary: the report files nothing and blocks the file
+          <p className="mt-1 text-end text-xs text-red-600">
+            {t('Negative in payroll: type the salary')}
+          </p>
+        )}
+        {payroll !== undefined && payroll >= 0 && text !== '' && Number(text) !== payroll && (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="mt-1 h-auto w-full justify-end p-0 text-xs"
+            aria-label={t('Use the payroll salary of {amount} for {cell}', {
+              amount: amountFormat.format(payroll),
+              cell: cellLabel,
+            })}
+            disabled={disabled}
+            onClick={() => onChange({ [field]: '' })}
+          >
+            {t('Payroll: {amount}', { amount: amountFormat.format(payroll) })}
+          </Button>
+        )}
+      </TableCell>
+    );
+  };
 
   return (
     <TableRow>
@@ -519,6 +613,7 @@ type CellInputProps = {
   label: string;
   className?: string;
   inputMode?: 'numeric' | 'decimal';
+  placeholder?: string;
   maxLength?: number;
   dir?: 'auto';
   disabled: boolean;

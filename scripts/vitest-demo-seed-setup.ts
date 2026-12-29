@@ -1,9 +1,14 @@
 import { Pool } from 'pg';
 import { ALLOW_DEMO_SEED_ENV } from '../packages/migrations/src/local-db-guard.js';
+import { runMigrationsIfNeeded } from '../packages/server/src/__tests__/helpers/db-migrations.js';
+import {
+  ensureTestDatabase,
+  withTestDatabaseSetupLock,
+} from '../packages/server/src/__tests__/helpers/ensure-test-database.js';
 import { checkLatestMigration } from '../packages/server/src/__tests__/helpers/migration-verification.js';
 import {
   assertTestDatabaseIsLocal,
-  TEST_DATABASE_NAME,
+  DEMO_SEED_TEST_DATABASE_NAME,
   testDbConfig,
   testDbSchema,
 } from '../packages/server/src/__tests__/helpers/test-db-config.js';
@@ -11,13 +16,14 @@ import {
 /**
  * Global setup of the `demo-seed` vitest project, run after `vitest-global-setup.ts`.
  *
- * The demo seed assumes the schema is at the latest migration. When it is not, the seed fails
- * somewhere in the middle with a constraint or column error that says nothing about the cause.
- * This checks first and leaves a flag for `seed-and-validate.test.ts`, which then fails with
- * a pointer to the cause instead of starting the seed.
+ * The demo seed has a database of its own (`DEMO_SEED_TEST_DATABASE_NAME`), because it empties the
+ * domain tables and leaves a demo company behind. This creates that database when it is missing and
+ * migrates it, as the setup before it does for the database of the other tests.
  *
- * The setup that runs before this one creates the test database and migrates it, so a stale
- * schema here means that step did not get through, and its own warning says why.
+ * The seed assumes the schema is at the latest migration. When it is not, the seed fails
+ * somewhere in the middle with a constraint or column error that says nothing about the cause.
+ * So this checks afterwards and leaves a flag for `seed-and-validate.test.ts`, which then fails
+ * with a pointer to the cause instead of starting the seed.
  *
  * The flag is an environment variable because this runs in the main vitest process and the
  * test runs in a worker, which inherits the environment.
@@ -38,21 +44,34 @@ export async function setup() {
     return;
   }
 
-  const pool = new Pool(testDbConfig);
+  const database = DEMO_SEED_TEST_DATABASE_NAME;
+  const pool = new Pool({ ...testDbConfig, database });
 
   try {
+    try {
+      if (await ensureTestDatabase(database)) {
+        console.log(`[test-setup] Created the demo seed's test database "${database}"`);
+      }
+      // One run at a time: the migration runner takes no lock of its own.
+      await withTestDatabaseSetupLock(() => runMigrationsIfNeeded(pool, database), { database });
+    } catch (error) {
+      // The check below then finds the schema missing or stale, and sets the flag.
+      console.warn(
+        `[test-setup] Failed to prepare the demo seed's test database "${database}":`,
+        error instanceof Error ? error.message : error,
+      );
+    }
+
     const result = await checkLatestMigration(pool, testDbSchema);
 
     if (!result.isLatest) {
       console.warn(`WARNING: ${result.errorMessage}`);
-      console.warn(
-        `  The test setup migrates "${TEST_DATABASE_NAME}" before this check runs, so it did not`,
-      );
+      console.warn(`  The test setup migrates "${database}" before this check runs, so it did not`);
       console.warn(`  get there: see the [test-setup] lines above. To migrate it by hand:`);
       // The command names the server this check just used, not only the database.
       // `migration:run` takes the host and port from the shell, or from the root .env when the
       // shell does not set them, and this run's target may have come from neither.
-      const target = `POSTGRES_HOST=${testDbConfig.host} POSTGRES_PORT=${testDbConfig.port} POSTGRES_DB=${TEST_DATABASE_NAME}`;
+      const target = `POSTGRES_HOST=${testDbConfig.host} POSTGRES_PORT=${testDbConfig.port} POSTGRES_DB=${database}`;
       console.warn(`    ${target} yarn workspace @accounter-helper/migrations migration:run`);
       console.warn(`  Demo-seed tests will fail.`);
 

@@ -7,6 +7,7 @@ import {
   DepositTimelineProvider,
   type DepositTimelineResult,
 } from '../../../../bank-deposits/providers/deposit-timeline.provider.js';
+import { ledgerErrorTextForUser } from '../../../helpers/ledger-error-text.helper.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
@@ -83,7 +84,9 @@ export const generateLedgerRecordsForBankDepositsRevaluation: LedgerGenerator = 
           .depositTimelineLoader.load(deposit.id);
       } catch (e) {
         // one failing deposit must not block the others' year-end revaluation
-        errors.add(`Deposit "${deposit.name}": ${e instanceof Error ? e.message : String(e)}`);
+        errors.add(
+          `Deposit "${deposit.name}": ${ledgerErrorTextForUser(e, { chargeId: charge.id, depositId: deposit.id })}`,
+        );
         return;
       }
       const yearEnd = timeline.yearEnds.find(step => step.date === revaluationDate);

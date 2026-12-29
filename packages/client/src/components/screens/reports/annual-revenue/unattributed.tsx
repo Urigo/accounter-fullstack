@@ -3,16 +3,16 @@
 import { useState, type ReactElement } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { Card } from '@/components/ui/card.js';
-import { AnnualRevenueReportRecordFragmentDoc, Currency } from '@/gql/graphql.js';
-import type { FragmentType } from '@/gql/index.js';
+import { Currency } from '@/gql/graphql.js';
 import { t } from '../../../../i18n/index.js';
+import type { Record_annualRevenueRecord$key } from '../../../../relay/__generated__/Record_annualRevenueRecord.graphql.js';
 import { AnnualRevenueRecord } from './record.js';
 import { formatCurrency } from './utils.js';
 
 type UnattributedProps = {
   revenueIls: number;
   revenueUsd: number;
-  records: Array<{ id: string; data: FragmentType<typeof AnnualRevenueReportRecordFragmentDoc> }>;
+  records: Array<{ id: string; data: Record_annualRevenueRecord$key }>;
 };
 
 /** Revenue that is part of the total but has no single customer to attribute it to. */

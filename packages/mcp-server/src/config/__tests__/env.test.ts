@@ -6,8 +6,8 @@ import { EnvValidationError, loadEnv, parseEnv } from '../env.js';
 
 const validEnv: NodeJS.ProcessEnv = {
   MCP_PUBLIC_BASE_URL: 'https://mcp.example.com',
-  AUTH0_ISSUER_URL: 'https://tenant.auth0.com/',
-  AUTH0_AUDIENCE: 'https://api.accounter.example',
+  AUTH_PUBLIC_URL: 'https://api.example.com',
+  MCP_SERVER_SECRET: 'a-secret-of-at-least-32-characters',
   GRAPHQL_UPSTREAM_URL: 'http://localhost:4000/graphql',
 };
 
@@ -21,8 +21,11 @@ describe('parseEnv — valid configuration', () => {
     // Writes are off unless an operator opts in, so upgrading a running
     // deployment never silently grants the model write access.
     expect(config.server.writeToolsEnabled).toBe(false);
-    expect(config.auth0.issuerUrl).toBe('https://tenant.auth0.com/');
-    expect(config.auth0.audience).toBe('https://api.accounter.example');
+    expect(config.auth).toEqual({
+      issuerUrl: 'https://api.example.com',
+      jwksUrl: 'https://api.example.com/oauth/jwks',
+      serverSecret: 'a-secret-of-at-least-32-characters',
+    });
     expect(config.upstream.graphqlUrl).toBe('http://localhost:4000/graphql');
     expect(config.upstream.timeoutMs).toBe(10_000);
     expect(config.rateLimit.raw).toBe('');
@@ -33,27 +36,10 @@ describe('parseEnv — valid configuration', () => {
     expect(config.server.publicBaseUrl).toBe('https://mcp.example.com');
   });
 
-  it('normalizes issuer urls to include a trailing slash', () => {
-    const config = parseEnv({ ...validEnv, AUTH0_ISSUER_URL: 'https://tenant.auth0.com' });
-    expect(config.auth0.issuerUrl).toBe('https://tenant.auth0.com/');
-  });
-
-  it('derives the JWKS url from the issuer when not provided', () => {
-    const config = parseEnv(validEnv);
-    expect(config.auth0.jwksUrl).toBe('https://tenant.auth0.com/.well-known/jwks.json');
-  });
-
-  it('derives the JWKS url from a slashless issuer', () => {
-    const config = parseEnv({ ...validEnv, AUTH0_ISSUER_URL: 'https://tenant.auth0.com' });
-    expect(config.auth0.jwksUrl).toBe('https://tenant.auth0.com/.well-known/jwks.json');
-  });
-
-  it('honors an explicit JWKS url override', () => {
-    const config = parseEnv({
-      ...validEnv,
-      AUTH0_JWKS_URL: 'https://tenant.auth0.com/custom/jwks.json',
-    });
-    expect(config.auth0.jwksUrl).toBe('https://tenant.auth0.com/custom/jwks.json');
+  it('writes the issuer as the API does, whatever follows the host', () => {
+    // Another spelling would refuse every token: the `iss` of a token is compared as text.
+    const config = parseEnv({ ...validEnv, AUTH_PUBLIC_URL: 'https://API.example.com/' });
+    expect(config.auth.issuerUrl).toBe('https://api.example.com');
   });
 
   it('coerces numeric vars and parses the tool allowlist', () => {
@@ -100,8 +86,8 @@ describe('parseEnv — invalid configuration', () => {
       expect(error).toBeInstanceOf(EnvValidationError);
       const report = (error as EnvValidationError).report;
       expect(report).toContain('MCP_PUBLIC_BASE_URL');
-      expect(report).toContain('AUTH0_ISSUER_URL');
-      expect(report).toContain('AUTH0_AUDIENCE');
+      expect(report).toContain('AUTH_PUBLIC_URL');
+      expect(report).toContain('MCP_SERVER_SECRET');
       expect(report).toContain('GRAPHQL_UPSTREAM_URL');
     }
   });
@@ -120,11 +106,22 @@ describe('parseEnv — invalid configuration', () => {
     expect(() => parseEnv({ ...validEnv, MCP_SERVER_PORT: '70000' })).toThrow(EnvValidationError);
   });
 
-  it('rejects an empty audience', () => {
-    expect(() => parseEnv({ ...validEnv, AUTH0_AUDIENCE: '   ' })).not.toThrow();
-    // whitespace is a non-empty string at the schema level; emptiness is only
-    // enforced against the literal empty string.
-    expect(() => parseEnv({ ...validEnv, AUTH0_AUDIENCE: '' })).toThrow(EnvValidationError);
+});
+
+describe('parseEnv — where people sign in', () => {
+  it.each([
+    ['no address', { AUTH_PUBLIC_URL: undefined }],
+    ['an empty address', { AUTH_PUBLIC_URL: '' }],
+    ['no secret', { MCP_SERVER_SECRET: undefined }],
+    ['an empty secret', { MCP_SERVER_SECRET: '' }],
+    ['a short secret', { MCP_SERVER_SECRET: 'short' }],
+  ])('refuses %s', (_what, vars) => {
+    expect(() => parseEnv({ ...validEnv, ...vars })).toThrow(EnvValidationError);
+  });
+
+  it('ignores what a server that used Auth0 may still have set', () => {
+    const left = { AUTH0_ISSUER_URL: 'https://tenant.auth0.com/', AUTH0_AUDIENCE: 'an-audience' };
+    expect(parseEnv({ ...validEnv, ...left })).toEqual(parseEnv(validEnv));
   });
 });
 

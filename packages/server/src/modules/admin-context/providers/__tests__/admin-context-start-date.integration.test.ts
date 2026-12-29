@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { LedgerRecordsLockProvider } from '../../../ledger/providers/ledger-records-lock.provider.js';
+import { LedgerYearEndBalancesProvider } from '../../../ledger/providers/ledger-year-end-balances.provider.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { seedAdminOnce } from '../../../../__tests__/helpers/db-fixtures.js';
@@ -31,7 +32,6 @@ function createMockAuthContextProvider(businessId: string): AuthContextProvider 
         tenant: { businessId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -52,6 +52,7 @@ function createProviders() {
       dbClient,
       new AuditLogsProvider(dbClient),
       new LedgerRecordsLockProvider(dbClient),
+    new LedgerYearEndBalancesProvider(dbClient),
     ),
     adminBusinesses: new AdminBusinessesProvider(dbClient),
   };

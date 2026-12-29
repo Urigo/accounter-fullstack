@@ -11,6 +11,7 @@ import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider
 import { Currency } from '../../../../shared/enums.js';
 import { LockedPeriodUseProvider } from '../locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../tax-categories.provider.js';
+import { ClassificationHistoryProvider } from '../classification-history.provider.js';
 
 /**
  * A securities account's tax categories against a real database: next to its usual (tradable) tax
@@ -36,7 +37,6 @@ function createProvider(): TaxCategoriesProvider {
         tenant: { businessId: OWNER },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -54,6 +54,7 @@ db,
 adminContextProvider,
 new AuditLogsProvider(db),
 new LockedPeriodUseProvider(adminContextProvider),
+new ClassificationHistoryProvider(db),
 );
 }
 

@@ -9,7 +9,6 @@ const ROLE_OF_TAB: Partial<Record<BusinessTab, BusinessRole>> = {
   security: 'security',
   contracts: 'client',
   integrations: 'client',
-  charts: 'client',
   accounts: 'admin',
   admin: 'admin',
   'admin-config': 'admin',

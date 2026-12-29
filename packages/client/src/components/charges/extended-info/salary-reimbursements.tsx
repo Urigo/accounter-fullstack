@@ -3,15 +3,12 @@ import { Trash2 } from 'lucide-react';
 import { graphql } from 'react-relay';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { useQuery } from 'urql';
-import {
-  SalaryChargeReimbursementsDocument,
-  type SalaryChargeReimbursementsQuery,
-} from '../../../gql/graphql.js';
 import { formatIls } from '../../../helpers/payroll.js';
 import { t } from '../../../i18n/index.js';
+import type { SalaryReimbursementsQuery } from '../../../relay/__generated__/SalaryReimbursementsQuery.graphql.js';
 import type { SalaryReimbursementsReimburseExpenseWithSalaryMutation } from '../../../relay/__generated__/SalaryReimbursementsReimburseExpenseWithSalaryMutation.graphql.js';
 import type { SalaryReimbursementsRemoveSalaryReimbursementMutation } from '../../../relay/__generated__/SalaryReimbursementsRemoveSalaryReimbursementMutation.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { useMutation, type MutationNode } from '../../../relay/use-mutation.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PayrollErrorAlert } from '../../payroll/payroll-error.js';
@@ -20,42 +17,47 @@ import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SalaryChargeReimbursements($chargeId: UUID!) {
-    charge(chargeId: $chargeId) {
-      id
-      __typename
-      ... on SalaryCharge {
-        reimbursements {
+/** The fields shown here, for the query below and the one of the whole section (`salaries-info.tsx`). */
+export const salaryReimbursementsFragment = graphql`
+  fragment SalaryReimbursements_charge on Charge {
+    __typename
+    ... on SalaryCharge {
+      reimbursements {
+        id
+        employee {
           id
-          employee {
-            id
-            name
-          }
-          reimbursedCharge {
-            id
-            userDescription
-          }
-          amount {
-            raw
-          }
+          name
         }
-        reimbursementSuggestions {
-          employee {
-            id
-            name
-          }
-          charge {
-            id
-            userDescription
-            minDocumentsDate
-          }
-          owed {
-            raw
-          }
+        reimbursedCharge {
+          id
+          userDescription
+        }
+        amount {
+          raw
         }
       }
+      reimbursementSuggestions {
+        employee {
+          id
+          name
+        }
+        charge {
+          id
+          userDescription
+          minDocumentsDate
+        }
+        owed {
+          raw
+        }
+      }
+    }
+  }
+`;
+
+const reimbursementsQuery = graphql`
+  query SalaryReimbursementsQuery($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      ...SalaryReimbursements_charge @relay(mask: false)
     }
   }
 `;
@@ -87,7 +89,7 @@ const removeSalaryReimbursementMutation: MutationNode<SalaryReimbursementsRemove
 `;
 
 type SalaryChargeData = Extract<
-  SalaryChargeReimbursementsQuery['charge'],
+  SalaryReimbursementsQuery['response']['charge'],
   { __typename: 'SalaryCharge' }
 >;
 type Suggestion = SalaryChargeData['reimbursementSuggestions'][number];
@@ -108,10 +110,11 @@ export function SalaryChargeReimbursements({
   /** called after a refund is recorded or removed, so the reconciliation can refresh */
   onChanged?: () => void;
 }): ReactElement | null {
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: SalaryChargeReimbursementsDocument,
-    variables: { chargeId },
-  });
+  const [{ data, fetching, error }, refetch] = useSectionQuery<SalaryReimbursementsQuery>(
+    reimbursementsQuery,
+    { chargeId },
+    { quiet: true },
+  );
   const [{ fetching: linking }, reimburse] = useMutation(reimburseExpenseWithSalaryMutation);
   const [{ fetching: removing }, remove] = useMutation(removeSalaryReimbursementMutation);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
@@ -128,7 +131,7 @@ export function SalaryChargeReimbursements({
   }
 
   const changed = () => {
-    refetch({ requestPolicy: 'network-only' });
+    void refetch();
     onChanged?.();
   };
 

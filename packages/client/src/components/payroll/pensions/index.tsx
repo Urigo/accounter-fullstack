@@ -1,10 +1,12 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Link, useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
-import { PayrollPensionOverviewDocument } from '../../../gql/graphql.js';
-import { formatIls } from '../../../helpers/payroll.js';
+import { formatIls, parsePayrollYear } from '../../../helpers/payroll.js';
 import { t, tc } from '../../../i18n/index.js';
+import type { PensionsQuery } from '../../../relay/__generated__/PensionsQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -22,40 +24,27 @@ import {
 } from '../../ui/table.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { YearStepper } from '../period-pickers.js';
-import { DepositsTable, type PensionOverviewWorker } from './deposits-table.js';
+import { DepositsTable } from './deposits-table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollPensionOverview($year: Int!) {
+const pensionsQuery = graphql`
+  query PensionsQuery($year: Int!) {
     pensionOverview(year: $year) {
-      id
-      year
       workers {
         worker {
           id
           name
         }
         pensionAccount {
-          id
           fundId
           fundName
           policyNumber
-          employeeRate
-          employerRate
-          severanceRate
-          section14
         }
         trainingFundAccount {
-          id
           fundId
           fundName
-          policyNumber
-          employeeRate
-          employerRate
         }
         months {
           month
-          source
           pensionFundId
           trainingFundId
           pensionEmployee
@@ -63,7 +52,6 @@ import { DepositsTable, type PensionOverviewWorker } from './deposits-table.js';
           severance
           trainingFundEmployee
           trainingFundEmployer
-          total
         }
         totals {
           pensionEmployee
@@ -74,6 +62,7 @@ import { DepositsTable, type PensionOverviewWorker } from './deposits-table.js';
           total
         }
         missingMonths
+        ...DepositsTable_worker
       }
       totals {
         pensionEmployee
@@ -87,6 +76,8 @@ import { DepositsTable, type PensionOverviewWorker } from './deposits-table.js';
   }
 `;
 
+type PensionOverviewWorker = PensionsQuery['response']['pensionOverview']['workers'][number];
+
 type FundTotal = {
   fundId: string;
   name: string;
@@ -98,7 +89,7 @@ type FundTotal = {
 };
 
 /** Sums of deposits per fund, from the months' fund ids; names come from the workers' accounts. */
-export function totalsPerFund(workers: PensionOverviewWorker[]): FundTotal[] {
+function totalsPerFund(workers: readonly PensionOverviewWorker[]): FundTotal[] {
   const names = new Map<string, string>();
   for (const { pensionAccount, trainingFundAccount } of workers) {
     if (pensionAccount?.fundId && pensionAccount.fundName) {
@@ -161,18 +152,22 @@ export function totalsPerFund(workers: PensionOverviewWorker[]): FundTotal[] {
   );
 }
 
-function parseYear(value: string | null): number {
-  const year = Number(value);
-  return Number.isInteger(year) && year > 1990 && year < 2100 ? year : new Date().getFullYear();
+export function Pensions(): ReactElement {
+  return (
+    <RelayProvider>
+      <PensionsScreen />
+    </RelayProvider>
+  );
 }
 
-export function Pensions(): ReactElement {
+function PensionsScreen(): ReactElement {
   const [searchParams, setSearchParams] = useSearchParams();
-  const year = parseYear(searchParams.get('year'));
-  const [{ data, fetching, error }] = useQuery({
-    query: PayrollPensionOverviewDocument,
-    variables: { year },
-  });
+  const year = parsePayrollYear(searchParams.get('year'));
+  const [{ data, fetching, error }] = useSectionQuery<PensionsQuery>(
+    pensionsQuery,
+    { year },
+    { quiet: true },
+  );
   const [open, setOpen] = useState<Set<string>>(new Set());
   const overview = data?.pensionOverview;
   const workers = useMemo(() => overview?.workers ?? [], [overview?.workers]);

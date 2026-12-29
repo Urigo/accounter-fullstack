@@ -1,14 +1,14 @@
 import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
-import { TaxReportDocument } from '../../../gql/graphql.js';
-import {
-  dedupeFragments,
-  parseYearListSearchParam,
-  parseYearSearchParam,
-} from '../../../helpers/index.js';
+import { FileSignature } from 'lucide-react';
+import { graphql } from 'react-relay';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
+import { parseYearListSearchParam, parseYearSearchParam } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
+import type { TaxReportQuery } from '../../../relay/__generated__/TaxReportQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import {
   getReportYearsSearchParams,
   REPORT_REFERENCE_YEAR_PARAM,
@@ -18,18 +18,14 @@ import {
 import { PrintToPdfButton } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
+import { Button } from '../../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportCommentaryRow } from '../shared/report-commentary-row.js';
+import { TaxReportXlsxButton } from '../shared/report-xlsx-button.js';
 import { TaxReportFilter } from './tax-report-filters.js';
 
-// Hoisted, matching `vat-monthly-report/index.tsx`: `dedupeFragments` builds a new
-// `DocumentNode` on every call, so doing it inline re-printed and re-hashed the
-// document on each render just to arrive at the same operation key.
-const taxReportQuery = dedupeFragments(TaxReportDocument);
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query TaxReport($reportYear: Int!, $referenceYears: [Int!]!) {
+const taxReportQuery = graphql`
+  query TaxReportQuery($reportYear: Int!, $referenceYears: [Int!]!) {
     taxReport(reportYear: $reportYear, referenceYears: $referenceYears) {
       id
       report {
@@ -39,13 +35,13 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         researchAndDevelopmentExpensesByRecords {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         researchAndDevelopmentExpensesForTax {
           formatted
@@ -54,17 +50,18 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         untaxableGifts {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         businessTripsExcessExpensesAmount {
           formatted
         }
+        warnings
         salaryExcessExpensesAmount {
           formatted
         }
@@ -72,19 +69,26 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         nontaxableLinkage {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
+        }
+        donations {
+          amount {
+            raw
+            formatted
+          }
+          ...ReportCommentaryRow_commentary
         }
         securitiesFairValue {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         adjustedProfit {
           formatted
@@ -97,9 +101,16 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         specialTaxRate
+        donationsTaxCredit {
+          formatted
+        }
+        uncreditedDonations {
+          raw
+          formatted
+        }
         annualTaxExpense {
           formatted
         }
@@ -158,6 +169,7 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
         businessTripsExcessExpensesAmount {
           formatted
         }
+        warnings
         salaryExcessExpensesAmount {
           formatted
         }
@@ -168,6 +180,12 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
         }
         nontaxableLinkage {
           amount {
+            formatted
+          }
+        }
+        donations {
+          amount {
+            raw
             formatted
           }
         }
@@ -187,9 +205,16 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         specialTaxRate
+        donationsTaxCredit {
+          formatted
+        }
+        uncreditedDonations {
+          raw
+          formatted
+        }
         annualTaxExpense {
           formatted
         }
@@ -235,7 +260,13 @@ export const TaxReportYearRedirect = (): ReactElement => {
   return <Navigate replace to={ROUTES.REPORTS.TAX(year, referenceYears)} />;
 };
 
-export const TaxReport = (): ReactElement => {
+export const TaxReport = (): ReactElement => (
+  <RelayProvider>
+    <TaxReportScreen />
+  </RelayProvider>
+);
+
+const TaxReportScreen = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -281,13 +312,14 @@ export const TaxReport = (): ReactElement => {
   );
 
   // fetch data
-  const [{ data, fetching }] = useQuery({
-    query: taxReportQuery,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<TaxReportQuery>(
+    taxReportQuery,
+    {
       reportYear: year,
       referenceYears,
     },
-  });
+    { keepPreviousData: true },
+  );
 
   useEffect(() => {
     setFiltersContext(
@@ -305,11 +337,26 @@ export const TaxReport = (): ReactElement => {
   const yearlyReports = data?.taxReport;
   const report = yearlyReports?.report;
   const referenceYearsData = yearlyReports?.reference ?? [];
+  // most years have none: the line shows only when one of the years has
+  const hasDonations = [...(report ? [report] : []), ...referenceYearsData].some(
+    yearReport => yearReport.donations.amount.raw !== 0,
+  );
 
   return (
     <PageLayout
       title={t('Tax Report')}
-      headerActions={<PrintToPdfButton filename={`tax_report_${year}`} />}
+      headerActions={
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to={ROUTES.REPORTS.TAX_DOCUMENT(year)} data-testid="tax-document-link">
+              <FileSignature className="size-4" />
+              {t('Document to sign')}
+            </Link>
+          </Button>
+          <TaxReportXlsxButton year={year} referenceYears={referenceYears} />
+          <PrintToPdfButton filename={`tax_report_${year}`} />
+        </div>
+      }
     >
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
@@ -334,6 +381,17 @@ export const TaxReport = (): ReactElement => {
                       )}
                 </div>
               ))}
+          {report &&
+            [report, ...referenceYearsData].flatMap(yearReport =>
+              yearReport.warnings.map(warning => (
+                <div
+                  key={`${yearReport.year}-${warning}`}
+                  className="rounded-md border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-900"
+                >
+                  {serverText(warning)}
+                </div>
+              )),
+            )}
           {report && (
             <Table className="text-base">
               <TableHeader>
@@ -468,6 +526,23 @@ export const TaxReport = (): ReactElement => {
                   )}
                   commentaryData={report.nontaxableLinkage}
                 />
+                {hasDonations && (
+                  <ReportCommentaryRow
+                    dataRow={button => (
+                      <TableRow data-testid="tax-report-donations">
+                        <TableCell>{t('Donations')}</TableCell>
+                        <TableCell>{report.donations.amount.formatted}</TableCell>
+                        <TableHead>{button}</TableHead>
+                        {referenceYearsData.map(report => (
+                          <TableCell key={report.year}>
+                            {report.donations.amount.formatted}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    )}
+                    commentaryData={report.donations}
+                  />
+                )}
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
@@ -611,6 +686,42 @@ export const TaxReport = (): ReactElement => {
                     <TableCell />
                     {referenceYearsData.map(report => (
                       <TableCell key={report.year}>{report.capitalLossOffset.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
+                {hasDonations && (
+                  <TableRow data-testid="tax-report-donations-credit">
+                    <TableCell>
+                      {t('Tax Credit for Donations (Section 46)')}
+                      <div className="max-w-sm text-xs whitespace-normal text-muted-foreground">
+                        {t(
+                          'At the special tax rate, already taken off the annual tax. All booked donations are taken as given to approved institutions: check the receipts.',
+                        )}{' '}
+                        {t(
+                          'The year-end tax charge uses losses carried from earlier years first, so the credit it books can be smaller.',
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>{report.donationsTaxCredit.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.donationsTaxCredit.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.uncreditedDonations.raw > 0,
+                ) && (
+                  <TableRow data-testid="tax-report-uncredited-donations">
+                    <TableCell>{t('Donations With No Tax Credit This Year')}</TableCell>
+                    <TableCell>{report.uncreditedDonations.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>
+                        {report.uncreditedDonations.formatted}
+                      </TableCell>
                     ))}
                     <TableCell />
                   </TableRow>

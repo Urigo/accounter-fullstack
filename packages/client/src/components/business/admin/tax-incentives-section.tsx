@@ -41,8 +41,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import type { DevelopmentArea } from '@/gql/graphql.js';
 import type {
+  DevelopmentArea,
   TaxIncentiveApprovalAuthority,
   TaxIncentiveApprovalStatus,
   TaxIncentiveRegimeType,

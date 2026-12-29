@@ -4,6 +4,7 @@ import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestDatabase } from '../../../__tests__/helpers/db-setup.js';
+import { ensureUserAccount } from '../../../__tests__/helpers/seed-helpers.js';
 import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../../../environment.js';
@@ -50,7 +51,7 @@ const OWNER_B = makeUUID('business', 'discussions-second-business');
 /** A member of both businesses; A is their primary one, so A is what their requests write to. */
 const MEMBER = makeUUID('user', 'discussions-member');
 const MEMBER_EMAIL = 'discussions-member@example.com';
-/** A member of A with no Auth0 profile and no invitation: no name is known for them. */
+/** A member of A whose account has no name or address, and no invitation: nothing to call them by. */
 const NAMELESS_MEMBER = makeUUID('user', 'discussions-nameless-member');
 /** A member of A who writes and then leaves the business. */
 const FORMER_MEMBER = makeUUID('user', 'discussions-former-member');
@@ -381,6 +382,9 @@ beforeAll(async () => {
       `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id) VALUES ($1, $1)`,
       [OWNER_B],
     );
+    for (const userId of [MEMBER, NAMELESS_MEMBER, EMPLOYEE, MEMBER_OF_B]) {
+      await ensureUserAccount(client, userId);
+    }
     // The most recently updated membership is the primary one: A.
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id, updated_at)
@@ -391,7 +395,7 @@ beforeAll(async () => {
               ($6, $2, 'accountant', now())`,
       [MEMBER, OWNER_B, OWNER_A, NAMELESS_MEMBER, EMPLOYEE, MEMBER_OF_B],
     );
-    // No Auth0 here: the member is named by the email they were invited with.
+    // The account has no name: the member is named by the email they were invited with.
     await client.query(
       `INSERT INTO ${qualifyTable('invitations')}
          (business_id, email, role_id, user_id, token_hash, expires_at, accepted_at)
@@ -1059,6 +1063,7 @@ async function addFormerMemberToA() {
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
       FORMER_MEMBER,
     ]);
+    await ensureUserAccount(client, FORMER_MEMBER);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'accountant')`,

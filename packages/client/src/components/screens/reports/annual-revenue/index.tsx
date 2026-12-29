@@ -1,14 +1,15 @@
-'use client';
-
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Download } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { Button } from '@/components/ui/button.js';
 import { Card } from '@/components/ui/card.js';
-import { AnnualRevenueReportScreenDocument, Currency } from '../../../../gql/graphql.js';
+import { Currency } from '../../../../gql/graphql.js';
 import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
 import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
+import type { AnnualRevenueQuery } from '../../../../relay/__generated__/AnnualRevenueQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { YearPickerInput } from '../../../common/inputs/year-picker-input.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -16,9 +17,8 @@ import { AnnualRevenueCountry } from './country.js';
 import { AnnualRevenueUnattributed } from './unattributed.js';
 import { formatCurrency } from './utils.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualRevenueReportScreen($filters: AnnualRevenueReportFilter!) {
+const annualRevenueQuery = graphql`
+  query AnnualRevenueQuery($filters: AnnualRevenueReportFilter!) {
     annualRevenueReport(filters: $filters) {
       id
       year
@@ -56,7 +56,7 @@ import { formatCurrency } from './utils.js';
             }
           }
         }
-        ...AnnualRevenueReportCountry
+        ...Country_annualRevenueCountry
       }
       unattributedRevenueLocal {
         raw
@@ -76,7 +76,7 @@ import { formatCurrency } from './utils.js';
         revenueDefaultForeign {
           raw
         }
-        ...AnnualRevenueReportRecord
+        ...Record_annualRevenueRecord
       }
     }
   }
@@ -86,18 +86,25 @@ import { formatCurrency } from './utils.js';
 const csvField = (value: string | null | undefined): string =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
-export const AnnualRevenueReport = (): ReactElement => {
+export const AnnualRevenueReport = (): ReactElement => (
+  <RelayProvider>
+    <AnnualRevenueReportScreen />
+  </RelayProvider>
+);
+
+const AnnualRevenueReportScreen = (): ReactElement => {
   const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
   const { minDate, maxDate } = useReportYearBounds({ keepYears: [year] });
 
-  const [{ data, fetching }] = useQuery({
-    query: AnnualRevenueReportScreenDocument,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<AnnualRevenueQuery>(
+    annualRevenueQuery,
+    {
       filters: {
         year,
       },
     },
-  });
+    { keepPreviousData: true },
+  );
 
   const { setFiltersContext } = useContext(FiltersContext);
 
@@ -139,14 +146,14 @@ export const AnnualRevenueReport = (): ReactElement => {
           `${csvField(country.name)},,,,TOTAL,${country.revenueLocal.raw.toFixed(2)},${country.revenueDefaultForeign.raw.toFixed(2)}`,
         );
         country.clients
-          .sort((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
+          .toSorted((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
           .map(client => {
             if (client.records && client.records.length > 0) {
               rows.push(
                 `${csvField(country.name)},${csvField(client.name)},,,TOTAL,${client.revenueLocal.raw.toFixed(2)},${client.revenueDefaultForeign.raw.toFixed(2)}`,
               );
               client.records
-                .sort((a, b) => a.date.localeCompare(b.date))
+                .toSorted((a, b) => a.date.localeCompare(b.date))
                 .map(record => {
                   rows.push(
                     `${csvField(country.name)},${csvField(client.name)},${record.chargeId},${record.date},${csvField(record.description)},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
