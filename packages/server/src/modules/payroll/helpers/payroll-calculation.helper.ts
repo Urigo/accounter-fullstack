@@ -5,7 +5,7 @@ import type {
 } from '../providers/employee-facts.provider.js';
 import type { MonthInputsRow } from '../providers/month-inputs.provider.js';
 import type { WorkerRow } from '../providers/workers.provider.js';
-import { pickEffective, yearOf, type YearMonth } from './month.helper.js';
+import { monthOfDate, pickEffective, yearOf, type YearMonth } from './month.helper.js';
 import type {
   BenefitInKind,
   EngineFund,
@@ -240,4 +240,33 @@ export function diffAgainstPrevious(
       previousEmployerCost: before?.employerCost ?? null,
     };
   });
+}
+
+/** A month of a worker. */
+export interface MonthOfWorker {
+  workerId: string;
+  month: YearMonth;
+}
+
+/** A month, and the workers on a payroll it is listed for. */
+export interface WorkersOfMonth {
+  month: YearMonth;
+  workerIds: string[];
+  /** whether they are everyone on the payroll who was employed in the month */
+  allWorkers: boolean;
+}
+
+/** Months of a payroll's workers, by month: the oldest first. */
+export function workersByMonth(
+  list: readonly MonthOfWorker[],
+  payroll: readonly Pick<EngineWorkerMonth, 'startDate'>[],
+): WorkersOfMonth[] {
+  return [...Map.groupBy(list, ({ month }) => month)]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, listed]) => ({
+      month,
+      workerIds: listed.map(({ workerId }) => workerId),
+      allWorkers:
+        listed.length === payroll.filter(({ startDate }) => monthOfDate(startDate) <= month).length,
+    }));
 }
