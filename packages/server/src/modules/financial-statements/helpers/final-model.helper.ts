@@ -111,15 +111,16 @@ export function parseStoredModel(raw: unknown): StatementsModel | null {
   return parsed.success ? parsed.data : null;
 }
 
-const printedFigure = (shown: Figure | null): string | null => shown?.text ?? null;
+/** A printed figure by where it is in the document: the section, the row and the column. */
+type FigureText = (slot: string, figure: Figure) => string;
 
-const printedRow = (shown: ModelRow) => ({
+const printedRow = (shown: ModelRow, section: string, textOf: FigureText) => ({
   key: shown.key,
   kind: shown.kind,
   label: shown.label,
   noteNumber: shown.noteNumber,
-  current: printedFigure(shown.current),
-  prior: printedFigure(shown.prior),
+  current: shown.current && textOf(`${section}/${shown.key}/current`, shown.current),
+  prior: shown.prior && textOf(`${section}/${shown.key}/prior`, shown.prior),
   footnote: shown.footnote,
 });
 
@@ -128,7 +129,12 @@ const printedRow = (shown: ModelRow) => ({
  * figures as text, the notes, the contents, the auditor's report, the approval and the footnotes.
  * The checks, the exact amounts and where the figures came from are not printed.
  */
-export function printedContentOf(model: StatementsModel) {
+export function printedContentOf(
+  model: StatementsModel,
+  textOf: FigureText = (_slot, figure) => figure.text,
+) {
+  const rowsOf = (rows: readonly ModelRow[], section: string) =>
+    rows.map(shown => printedRow(shown, section, textOf));
   return {
     year: model.year,
     periodEnd: model.periodEnd,
@@ -137,20 +143,20 @@ export function printedContentOf(model: StatementsModel) {
     hasComparatives: model.hasComparatives,
     titles: model.titles,
     contents: model.contents,
-    balanceSheet: model.balanceSheet.rows.map(printedRow),
-    profitAndLoss: model.profitAndLoss.rows.map(printedRow),
+    balanceSheet: rowsOf(model.balanceSheet.rows, 'balanceSheet'),
+    profitAndLoss: rowsOf(model.profitAndLoss.rows, 'profitAndLoss'),
     retainedEarnings: model.retainedEarnings && {
       title: model.retainedEarnings.title,
-      rows: model.retainedEarnings.rows.map(printedRow),
+      rows: rowsOf(model.retainedEarnings.rows, 'retainedEarnings'),
     },
     notes: model.notes.map(note => ({
       ...note,
-      blocks: note.blocks.map(noteBlock =>
+      blocks: note.blocks.map((noteBlock, index) =>
         noteBlock.type === 'breakdown'
           ? {
               type: noteBlock.type,
-              rows: noteBlock.rows.map(printedRow),
-              total: printedRow(noteBlock.total),
+              rows: rowsOf(noteBlock.rows, `note/${note.key}/${index}`),
+              total: printedRow(noteBlock.total, `note/${note.key}/${index}/total`, textOf),
             }
           : noteBlock,
       ),
@@ -184,9 +190,35 @@ export function finalizeConflict(
     : 'finalized';
 }
 
-/** Whether the document as computed now prints differently from the copy that was finalized. */
+/** Whether a whole number of shekels is a rounding of an amount in shekels: under a shekel away. */
+const isRoundingOf = (figure: Figure): boolean => Math.abs(figure.shown - figure.exact) < 1;
+
+/**
+ * Whether the document as computed now says something else than the copy that was finalized: a
+ * row, a label, a figure, a note, the contents, the auditor's report, the approval or a footnote.
+ *
+ * A figure that only prints the other whole shekel beside the same amount is not a change. The
+ * whole shekels of a document are decided by the rounding of the version that computed it
+ * (`statements-rounding.helper.ts`), so a copy that was finalized by a version that rounded each
+ * figure on its own can print 1,350 where the same books now print 1,351. Nothing in the books or
+ * the settings changed there, and finalizing again is not asked for.
+ */
 export function differsFromFinal(live: StatementsModel, final: StatementsModel): boolean {
-  return !isDeepStrictEqual(printedContentOf(live), printedContentOf(final));
+  const printedThen = new Map<string, Figure>();
+  const then = printedContentOf(final, (slot, figure) => {
+    printedThen.set(slot, figure);
+    return figure.text;
+  });
+  const now = printedContentOf(live, (slot, figure) => {
+    const figureThen = printedThen.get(slot);
+    return figureThen &&
+      figureThen.exact === figure.exact &&
+      isRoundingOf(figureThen) &&
+      isRoundingOf(figure)
+      ? figureThen.text
+      : figure.text;
+  });
+  return !isDeepStrictEqual(now, then);
 }
 
 /**

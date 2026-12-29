@@ -29,6 +29,12 @@ import {
   isFinancialChargeKindConfigured,
 } from '../helpers/generate-financial-charge.helper.js';
 import { assessSecuritiesFairValueCharge } from '../helpers/securities-fair-value-charge-status.helper.js';
+import {
+  isYearEndFinancialChargeSlotLocked,
+  yearEndFinancialChargeSlotAssessment,
+  yearEndFinancialChargeSlotOfCharge,
+  yearEndFinancialChargeSlots,
+} from '../helpers/year-end-charge-slot.helper.js';
 import type {
   ChargesModule,
   FinancialChargesGenerationResultProto,
@@ -46,12 +52,13 @@ function financialChargesResult(
   {
     ownerId,
     adminContext,
-    year,
+    date,
   }: {
     /** The business the charges are of, with its own admin context */
     ownerId: string;
     adminContext: AdminContext;
-    year: number;
+    /** The date the charges were looked up for */
+    date: TimelessDateString;
   },
   {
     registered,
@@ -67,7 +74,8 @@ function financialChargesResult(
     id,
     ownerId,
     adminContext,
-    year,
+    year: Number(date.substring(0, 4)),
+    date,
     securitiesFairValueCharge: registered.securitiesFairValue ?? null,
     securitiesFairValueChargeRequired:
       !!adminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
@@ -121,11 +129,7 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
 
       return financialChargesResult(
         `${year}-financial-charges`,
-        {
-          ownerId: reportOwnerId,
-          adminContext: targetAdminContext,
-          year: Number(year.substring(0, 4)),
-        },
+        { ownerId: reportOwnerId, adminContext: targetAdminContext, date: year },
         existing,
       );
     },
@@ -198,7 +202,7 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
 
       return financialChargesResult(
         `${yearEnd}-financial-charges`,
-        { ownerId: targetId, adminContext, year: Number(yearEnd.substring(0, 4)) },
+        { ownerId: targetId, adminContext, date: yearEnd },
         {
           registered,
           unassigned,
@@ -295,6 +299,44 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         throw errorSimplifier('Failed to check the securities fair value charge', error);
       }
     },
+    slots: ({ ownerId, adminContext, date, ...charges }, { kinds }) =>
+      yearEndFinancialChargeSlots(
+        ownerId,
+        adminContext,
+        date,
+        {
+          revaluation: charges.revaluationCharge ?? undefined,
+          bankDepositsRevaluation: charges.bankDepositsRevaluationCharge ?? undefined,
+          taxExpenses: charges.taxExpensesCharge ?? undefined,
+          depreciation: charges.depreciationCharge ?? undefined,
+          recoveryReserve: charges.recoveryReserveCharge ?? undefined,
+          vacationReserve: charges.vacationReserveCharge ?? undefined,
+          securitiesFairValue: charges.securitiesFairValueCharge ?? undefined,
+        },
+        kinds
+          ? kinds.flatMap(value => financialChargeKindOfValue(value) ?? [])
+          : FINANCIAL_CHARGE_KINDS,
+      ),
+  },
+  YearEndFinancialChargeSlot: {
+    id: ({ ownerId, kind, period }) => `${ownerId}-${period}-${kind}-slot`,
+    kind: ({ kind }) => FINANCIAL_CHARGE_KIND_VALUES[kind],
+    period: ({ period }) => period,
+    charge: ({ charge }) => charge,
+    required: ({ required }) => required,
+    locked: (slot, _, { injector }) => isYearEndFinancialChargeSlotLocked(slot, injector),
+    status: async (slot, _, context, info) =>
+      (await yearEndFinancialChargeSlotAssessment(slot, context, info)).status,
+    failureReasons: async (slot, _, context, info) =>
+      (await yearEndFinancialChargeSlotAssessment(slot, context, info)).failureReasons,
+    generatedWithErrors: async (slot, _, context, info) =>
+      (await yearEndFinancialChargeSlotAssessment(slot, context, info)).generatedWithErrors,
+    differsByRoundingOnly: async (slot, _, context, info) =>
+      (await yearEndFinancialChargeSlotAssessment(slot, context, info)).roundingOnly,
+    surplusRecordsCount: async (slot, _, context, info) =>
+      (await yearEndFinancialChargeSlotAssessment(slot, context, info)).surplusRecordsCount,
+    missingRecordsCount: async (slot, _, context, info) =>
+      (await yearEndFinancialChargeSlotAssessment(slot, context, info)).missingRecordsCount,
   },
   SecuritiesFairValueChargeStatus: {
     id: ({ chargeId }) => `${chargeId}-securities-fair-value-status`,
@@ -320,6 +362,8 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
       })) === ChargeTypeEnum.Financial,
     ...commonChargeFields,
     type: () => 'FINANCIAL',
+    yearEndSlot: (DbCharge, _, { injector }) =>
+      yearEndFinancialChargeSlotOfCharge(injector, DbCharge),
     vat: () => null,
     totalAmount: () => null,
     property: () => false,

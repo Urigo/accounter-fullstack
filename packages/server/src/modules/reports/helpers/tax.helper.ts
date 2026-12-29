@@ -1,8 +1,10 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { differenceInTimelessDays } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
+import { BusinessTripAttendeesProvider } from '../../business-trips/providers/business-trips-attendees.provider.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { businessTripSummary } from '../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { BusinessTripProto } from '../../business-trips/types.js';
@@ -236,11 +238,40 @@ export async function calculateTaxAmounts(
       toDate: `${year}-12-31` as TimelessDateString,
       ownerId,
     });
-  const [taxRateVariables, businessTrips, undatedBusinessTrips] = await Promise.all([
-    taxRateVariablesPromise,
-    businessTripsPromise,
-    undatedBusinessTripsPromise,
-  ]);
+  // trips that cross the start or the end of the year: the year gets the part of its days
+  const yearEndBusinessTripsPromise = injector
+    .get(BusinessTripsProvider)
+    .getBusinessTripsCrossingDates({
+      fromDate: `${year}-01-01` as TimelessDateString,
+      toDate: `${year}-12-31` as TimelessDateString,
+      ownerId,
+    })
+    .then(trips =>
+      Promise.all(
+        trips.map(async (trip): Promise<YearEndBusinessTrip> => {
+          const [summary, attendees] = await Promise.all([
+            businessTripSummary(injector, trip as BusinessTripProto),
+            injector
+              .get(BusinessTripAttendeesProvider)
+              .getBusinessTripsAttendeesByBusinessTripIdLoader.load(trip.id),
+          ]);
+          return {
+            name: trip.name ?? trip.id,
+            excessExpenses:
+              summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0,
+            hasErrors: !!summary.errors?.length,
+            attendees: attendees ?? [],
+          };
+        }),
+      ),
+    );
+  const [taxRateVariables, businessTrips, undatedBusinessTrips, yearEndBusinessTrips] =
+    await Promise.all([
+      taxRateVariablesPromise,
+      businessTripsPromise,
+      undatedBusinessTripsPromise,
+      yearEndBusinessTripsPromise,
+    ]);
 
   if (!taxRateVariables) {
     throw new GraphQLError('No tax rate for year');
@@ -384,6 +415,16 @@ export async function calculateTaxAmounts(
     }
   }
 
+  // A trip that crosses the year end adds the part of its days in this year. A year whose ledger
+  // is locked was reported without it and stays so: the part is only named.
+  const yearEnd = yearEndBusinessTripParts(
+    yearEndBusinessTrips,
+    year,
+    !!ownerAdminContext.ledgerLock && ownerAdminContext.ledgerLock >= `${year}-12-31`,
+  );
+  businessTripsExcessExpensesAmount += yearEnd.amount;
+  unsummarisedBusinessTrips.push(...yearEnd.unsummarised);
+
   const businessTripsExcludedFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
       return (
@@ -487,6 +528,7 @@ export async function calculateTaxAmounts(
     donations,
     businessTripsExcessExpensesAmount,
     unsummarisedBusinessTrips,
+    yearEndBusinessTripsLeftOut: yearEnd.leftOut,
     salaryExcessExpensesAmount,
     reserves,
     nontaxableLinkage,
@@ -514,6 +556,124 @@ export function unsummarisedBusinessTripsWarning(
   }
   const names = tripNames.join(', ');
   return `The excess expenses of ${year} may be too low: these business trips could not be summarised in full, so their excess expenses may be missing: ${names}. Complete the trips' attendees, dates and expenses`;
+}
+
+/** A trip that has days in the tax year and days in another one. */
+export type YearEndBusinessTrip = {
+  name: string;
+  /** The excess expenses of the whole trip, as its summary computes them */
+  excessExpenses: number;
+  /** The summary reported a problem: the excess may lack a part */
+  hasErrors: boolean;
+  attendees: ReadonlyArray<{
+    arrival: TimelessDateString | null;
+    departure: TimelessDateString | null;
+  }>;
+};
+
+/**
+ * The share of a trip's days that fall in `year`, from 0 to 1. A day counts once per attendee who
+ * is on the trip that day, from arrival to departure inclusive, as the trip summary counts days
+ * for the daily ceilings. An attendee without both dates has no days.
+ */
+export function businessTripDaysShareInYear(
+  attendees: YearEndBusinessTrip['attendees'],
+  year: number,
+): number {
+  const yearStart = `${year}-01-01` as TimelessDateString;
+  const yearEnd = `${year}-12-31` as TimelessDateString;
+  let days = 0;
+  let daysInYear = 0;
+  for (const { arrival, departure } of attendees) {
+    if (!arrival || !departure || departure < arrival) {
+      continue;
+    }
+    days += differenceInTimelessDays(departure, arrival) + 1;
+    const from = arrival > yearStart ? arrival : yearStart;
+    const to = departure < yearEnd ? departure : yearEnd;
+    if (to >= from) {
+      daysInYear += differenceInTimelessDays(to, from) + 1;
+    }
+  }
+  return days === 0 ? 0 : daysInYear / days;
+}
+
+/**
+ * What the trips that cross the year end add to the excess expenses of `year`.
+ *
+ * The ceilings are applied to the whole trip, as for any trip (the trip summary), and the trip's
+ * excess is then divided between its years by its days in each (`businessTripDaysShareInYear`).
+ * Dividing the expenses themselves by their dates would compare each year's payments with that
+ * year's days, and a trip is seldom paid for on the days it is taken: flights are bought ahead and
+ * a card is debited weeks later.
+ *
+ * `locked`: the ledger of the year is locked. The year was reported without these trips, so its
+ * part is left out of the amount and listed in `leftOut` for a warning.
+ */
+export function yearEndBusinessTripParts(
+  trips: ReadonlyArray<YearEndBusinessTrip>,
+  year: number,
+  locked: boolean,
+): {
+  amount: number;
+  leftOut: Array<{ name: string; amount: number }>;
+  unsummarised: string[];
+} {
+  let amount = 0;
+  const leftOut: Array<{ name: string; amount: number }> = [];
+  const unsummarised: string[] = [];
+  for (const trip of trips) {
+    const share = businessTripDaysShareInYear(trip.attendees, year);
+    if (share === 0) {
+      continue;
+    }
+    if (trip.hasErrors) {
+      unsummarised.push(trip.name);
+    }
+    const part = trip.excessExpenses * share;
+    if (part === 0) {
+      continue;
+    }
+    if (locked) {
+      leftOut.push({ name: trip.name, amount: part });
+    } else {
+      amount += part;
+    }
+  }
+  return { amount, leftOut, unsummarised };
+}
+
+/**
+ * The warning the tax report and the annual forms show for a locked year that has trips crossing
+ * its end: their part of the excess expenses is not in the year's amount. `null` when there is
+ * none.
+ */
+export function yearEndBusinessTripsLeftOutWarning(
+  year: number,
+  leftOut: ReadonlyArray<{ name: string; amount: number }> | undefined,
+): string | null {
+  if (!leftOut?.length) {
+    return null;
+  }
+  const total = Math.round(leftOut.reduce((sum, trip) => sum + trip.amount, 0));
+  const names = leftOut.map(trip => trip.name).join(', ');
+  return `The excess expenses of ${year} leave out ${total} of business trips that cross the year end: ${names}. This is the trips' excess expenses for their days in ${year}. The ledger of ${year} is locked, so the year stays as it was reported: decide with the accountant whether to amend it`;
+}
+
+/** Every warning about the business trips behind a year's excess expenses, for the reports. */
+export function businessTripsExcessExpensesWarnings(
+  year: number,
+  taxAmounts:
+    | {
+        unsummarisedBusinessTrips?: readonly string[];
+        yearEndBusinessTripsLeftOut?: ReadonlyArray<{ name: string; amount: number }>;
+      }
+    | undefined,
+): string[] {
+  return [
+    unsummarisedBusinessTripsWarning(year, taxAmounts?.unsummarisedBusinessTrips),
+    yearEndBusinessTripsLeftOutWarning(year, taxAmounts?.yearEndBusinessTripsLeftOut),
+  ].filter(warning => warning !== null);
 }
 
 /**

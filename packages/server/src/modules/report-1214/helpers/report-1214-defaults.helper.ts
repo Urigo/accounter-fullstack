@@ -1,4 +1,9 @@
-import type { Declarations, MainFormInputCode } from '@accounter/opcn1214-generator';
+import {
+  getLayout,
+  supportedTaxYears,
+  type Declarations,
+  type MainFormInputCode,
+} from '@accounter/opcn1214-generator';
 import type {
   Report1214AmountProto,
   Report1214IssueProto,
@@ -143,14 +148,15 @@ export function defaultAmountIssues(
 }
 
 /**
- * The turnover above which a company must file form 6111, as form 1214 prints it next to
- * declaration 834 ("המחזור מכלל העסקים הוא מעל ₪"), by tax year. A test checks each entry against
- * the text of the year's layout.
+ * The turnover (₪, without VAT) above which a company must file form 6111 in a tax year, as form
+ * 1214 of that year prints it next to declaration 834. The tax authority sets it and it is the
+ * same for every company, so it is a property of the year's form layout in
+ * `@accounter/opcn1214-generator`, not data of a business. `undefined` for a year the generator has
+ * no layout of: there is no form of that year to print one.
  */
-export const FORM_6111_TURNOVER_THRESHOLDS: Readonly<Record<number, number>> = Object.freeze({
-  2024: 256_410,
-  2025: 256_410,
-});
+export function form6111TurnoverThreshold(year: number): number | undefined {
+  return supportedTaxYears().includes(year) ? getLayout(year).form6111TurnoverThreshold : undefined;
+}
 
 type Form6111Obligation = NonNullable<Declarations['form6111Obligation']>;
 
@@ -162,7 +168,7 @@ export function form6111ObligationFromTurnover(
   turnover: number | undefined,
   year: number,
 ): Extract<Form6111Obligation, 'obliged' | 'notObliged'> | undefined {
-  const threshold = FORM_6111_TURNOVER_THRESHOLDS[year];
+  const threshold = form6111TurnoverThreshold(year);
   if (threshold === undefined || turnover === undefined || !Number.isFinite(turnover)) {
     return undefined;
   }
@@ -189,7 +195,7 @@ export function applyForm6111ObligationDefault(
   if (fromTurnover === undefined) {
     return [];
   }
-  const threshold = FORM_6111_TURNOVER_THRESHOLDS[year]!;
+  const threshold = form6111TurnoverThreshold(year)!;
   const stored = declarations.form6111Obligation;
   if (stored == null) {
     declarations.form6111Obligation = fromTurnover;

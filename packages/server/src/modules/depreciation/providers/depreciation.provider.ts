@@ -18,6 +18,7 @@ import type {
   IGetDepreciationRecordsByDatesParams,
   IGetDepreciationRecordsByDatesQuery,
   IGetDepreciationRecordsByIdsQuery,
+  IGetUsedDepreciationCategoryIdsQuery,
   IInsertDepreciationRecordParams,
   IInsertDepreciationRecordQuery,
   IReplaceDepreciationRecordsChargeIdParams,
@@ -60,6 +61,11 @@ const getDepreciationRecordsActivatedBy = sql<IGetDepreciationRecordsActivatedBy
   WHERE d.activation_date <= $date
     AND d.owner_id = $ownerId
   ORDER BY d.activation_date, d.id;`;
+
+const getUsedDepreciationCategoryIds = sql<IGetUsedDepreciationCategoryIdsQuery>`
+  SELECT DISTINCT d.category
+  FROM accounter_schema.depreciation d
+  WHERE d.owner_id = $ownerId;`;
 
 const replaceDepreciationRecordsChargeId = sql<IReplaceDepreciationRecordsChargeIdQuery>`
   UPDATE accounter_schema.depreciation
@@ -198,6 +204,20 @@ export class DepreciationProvider {
     return records;
   }
 
+  private usedCategoryIds: Promise<Set<string>> | undefined;
+
+  /**
+   * The categories the business being written to has an asset in. Read once per operation, so a
+   * list of categories asks once however long it is.
+   */
+  public getUsedCategoryIds(): Promise<Set<string>> {
+    this.usedCategoryIds ??= this.adminContextProvider
+      .getVerifiedAdminContext()
+      .then(({ ownerId }) => getUsedDepreciationCategoryIds.run({ ownerId }, this.db))
+      .then(rows => new Set(rows.map(row => row.category)));
+    return this.usedCategoryIds;
+  }
+
   public updateDepreciationRecord(params: IUpdateDepreciationRecordParams) {
     this.clearCache();
     return updateDepreciationRecord.run(params, this.db);
@@ -228,6 +248,7 @@ export class DepreciationProvider {
   }
 
   public clearCache() {
+    this.usedCategoryIds = undefined;
     this.getDepreciationRecordByIdLoader.clearAll();
     this.getDepreciationRecordsByChargeIdLoader.clearAll();
   }

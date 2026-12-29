@@ -336,7 +336,8 @@ describe('a row that moves by its net', () => {
     const model = buildStatements(input({ settings: netted('net'), sums: priorFlips }));
     // 2025 stays whole, netted; 2024 moves whole
     expect(rowOf(model, 'suppliers')).toMatchObject({
-      current: { exact: 1450.5, text: '1,451' },
+      // beside retained earnings of 1,950.50 that print 1,951, under a total of 4,851
+      current: { exact: 1450.5, text: '1,450' },
       prior: { exact: 0, text: '-' },
     });
     expect(rowOf(model, 'debtors.advances')).toMatchObject({

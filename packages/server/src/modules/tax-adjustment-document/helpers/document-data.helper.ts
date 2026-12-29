@@ -3,7 +3,7 @@ import { getLogger, serializeError } from '../../../observability/log.js';
 import { loadAnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
 import { loadCompanyIdentity } from '../../reports/helpers/company-identity.helper.js';
 import { getShaam6111Data } from '../../reports/helpers/shaam6111.helper.js';
-import { unsummarisedBusinessTripsWarning } from '../../reports/helpers/tax.helper.js';
+import { businessTripsExcessExpensesWarnings } from '../../reports/helpers/tax.helper.js';
 import type { DocumentInput } from './document-builder.helper.js';
 import type { DocumentSettings } from './settings.helper.js';
 
@@ -16,7 +16,8 @@ const { log } = getLogger(import.meta.url);
  *   takes its adjustment lines from and form 1214 its taxable income;
  * - the company: `loadCompanyIdentity`, the name and file number of the financial statements and
  *   of form 1214;
- * - the tax report's warning about business trips that could not be summarised;
+ * - the tax report's warnings about the business trips behind the excess expenses: trips that
+ *   could not be summarised, and trips crossing the year end whose part a locked year leaves out;
  * - lines 100 and 500 of the year's form 6111, to compare the printed figures with.
  *
  * The year is the caller's to validate (2000 to 2100).
@@ -32,7 +33,6 @@ export async function loadDocumentInput(
       loadAnnualTaxData(injector, ownerId, year),
       loadForm6111Figures(injector, ownerId, year),
     ]);
-  const warning = unsummarisedBusinessTripsWarning(year, taxAmounts.unsummarisedBusinessTrips);
   return {
     ownerId,
     year,
@@ -58,7 +58,7 @@ export async function loadDocumentInput(
       specialTaxRate: taxAmounts.specialTaxRate,
       capitalResult: taxAmounts.securitiesCapitalResult.amount,
     },
-    warnings: warning ? [warning] : [],
+    warnings: businessTripsExcessExpensesWarnings(year, taxAmounts),
     form6111,
   };
 }

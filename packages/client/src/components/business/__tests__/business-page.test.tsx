@@ -49,7 +49,7 @@ vi.mock('../../financial-entity/sections/balance-section.js', () => ({
 }));
 vi.mock('../security-section.js', () => ({ SecuritySection: stub('security') }));
 vi.mock('../client/contracts-section.js', () => ({ ContractsSection: stub('contracts') }));
-vi.mock('../client/charts-section.js', () => ({ ChartsSection: stub('charts') }));
+vi.mock('../charts/charts-section.js', () => ({ ChartsSection: stub('charts') }));
 vi.mock('../admin/depreciation-category-accounts-section.js', () => ({
   DepreciationCategoryAccountsSection: stub('depreciation-category-accounts'),
 }));
@@ -95,6 +95,7 @@ const PLAIN_TABS = [
   'Documents',
   'Ledger',
   'Balance',
+  'Charts',
 ];
 
 /** Records the live query string so tests can assert what the page wrote. */
@@ -137,7 +138,7 @@ function businessData(flags: Flags = {}): Business_entity$key {
   });
 }
 
-/** Lets the tabs that load their code on demand (Charges, Charts) finish loading it. */
+/** Lets the tabs that load their code on demand (Charges) finish loading it. */
 const loadLazyTabs = () =>
   act(async () => {
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -232,6 +233,7 @@ describe('Business page', () => {
         entityId: 'business-1',
         fullscreenHref: '/businesses/business-1/ledger',
         defaultYear: 'all',
+        showChart: true,
       });
     });
 
@@ -273,12 +275,11 @@ describe('Business page', () => {
       ]);
     });
 
-    it('shows the charts content on a client even though it has no trigger', async () => {
-      render('/businesses/business-1?tab=charts', { client: true });
-      await loadLazyTabs();
+    it.each([true, false])('tells the charts whether the business is a client: %s', client => {
+      render('/businesses/business-1?tab=charts', { client });
 
-      expect(mountedSections()).toEqual(['charts']);
-      expect(triggerLabels()).not.toContain('Charts');
+      const call = sectionPropsMock.mock.calls.find(([name]) => name === 'charts');
+      expect(call![1]).toEqual({ businessId: 'business-1', isClient: client });
     });
 
     it.each(ALL_TABS)('mounts the $tab content for ?tab=$tab', async ({ tab, sections }) => {

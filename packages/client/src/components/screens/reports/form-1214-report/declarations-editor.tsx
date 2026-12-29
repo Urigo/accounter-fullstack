@@ -99,9 +99,6 @@ const DECLARATIONS: Record<string, DeclarationText> = Object.fromEntries(
 
 const REQUIRED_KEYS: ReadonlySet<string> = new Set(REQUIRED_DECLARATIONS.map(item => item.key));
 
-/** The turnover above which form 6111 is due, as the form of each tax year prints it. */
-const FORM_6111_TURNOVER_THRESHOLD: Record<number, string> = { 2025: '256,410' };
-
 const FORM_6111_LABELS: Record<Report1214Form6111Obligation, string> = {
   [Report1214Form6111Obligation.Obliged]: 'חייב בטופס 6111',
   [Report1214Form6111Obligation.NotObliged]: 'לא חייב',
@@ -445,11 +442,17 @@ export function Form1214DeclarationsEditor({
   declarations,
   qualifyingCompany,
   regimeDefaults,
+  turnoverThreshold,
 }: {
   declarations: DeclarationsValue | null | undefined;
   qualifyingCompany?: object | null;
   /** What the tax incentive regimes say about item 9; the report uses it where no answer is saved. */
   regimeDefaults?: RegimeDeclarationDefaults | null;
+  /**
+   * The turnover above which form 6111 is due in the report's tax year, as the year's form prints
+   * it. Absent for a year whose form is not supported yet.
+   */
+  turnoverThreshold?: number | null;
 }): ReactElement {
   const { year, refresh } = useForm1214Report();
   const defaults = useMemo<PartAFormState>(
@@ -509,7 +512,8 @@ export function Form1214DeclarationsEditor({
     }
   };
 
-  const threshold = FORM_6111_TURNOVER_THRESHOLD[year];
+  // as the form prints it: 256,410
+  const threshold = turnoverThreshold?.toLocaleString('en-US');
   const qualifyingField = (path: string, yesLabel?: string): ReactElement => (
     <BlockField
       control={control}

@@ -5,7 +5,10 @@ import {
 } from '@accounter/opcn1214-generator';
 import type { AnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
 import { excessExpensesAddBack } from '../../reports/helpers/shaam6111-computation.helper.js';
-import { unsummarisedBusinessTripsWarning } from '../../reports/helpers/tax.helper.js';
+import {
+  unsummarisedBusinessTripsWarning,
+  yearEndBusinessTripsLeftOutWarning,
+} from '../../reports/helpers/tax.helper.js';
 import type {
   Report1214AmountProto,
   Report1214IssueProto,
@@ -20,6 +23,7 @@ export const REPORT_1214_AMOUNT_RULES = {
   computedInvalid: 'accounter.amounts.computedInvalid',
   /** warning: business trips could not be summarised, so the excess expenses (072) may be too low. */
   excessExpensesIncomplete: 'accounter.amounts.excessExpensesIncomplete',
+  excessExpensesYearEndTripsLeftOut: 'accounter.amounts.excessExpensesYearEndTripsLeftOut',
   /** info: the stored override of 072 differs from the excess expenses the books compute. */
   excessExpensesOverridden: 'accounter.amounts.excessExpensesOverridden',
   /** warning: 014 says 012 is greater than 072, and the report's amounts say otherwise. */
@@ -168,6 +172,19 @@ export function excessExpensesIssues(
       path,
       code: EXCESS_EXPENSES_CODE,
       message: unsummarised,
+    });
+  }
+  const leftOut = yearEndBusinessTripsLeftOutWarning(
+    year,
+    tax?.taxAmounts.yearEndBusinessTripsLeftOut,
+  );
+  if (leftOut && excessExpenses) {
+    issues.push({
+      ruleId: REPORT_1214_AMOUNT_RULES.excessExpensesYearEndTripsLeftOut,
+      severity: 'warning',
+      path,
+      code: EXCESS_EXPENSES_CODE,
+      message: leftOut,
     });
   }
 

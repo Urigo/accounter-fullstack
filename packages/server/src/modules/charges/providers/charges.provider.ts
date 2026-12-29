@@ -1420,6 +1420,16 @@ export class ChargesProvider {
     return getYearEndFinancialChargesByChargeIds.run({ chargeIds: [...chargeIds] }, this.db);
   }
 
+  /** The year-end slot a charge fills, if any: one query for the charges of a list */
+  public yearEndFinancialChargeByChargeIdLoader = new DataLoader(
+    async (chargeIds: readonly string[]) =>
+      findByKeys(
+        chargeIds,
+        await this.getYearEndFinancialChargesByChargeIds(chargeIds),
+        row => row.charge_id,
+      ),
+  );
+
   /**
    * Registers `chargeId` as the year-end financial charge of a slot, on `client` when given.
    * Returns false, and writes nothing, when the slot is taken or the charge already fills one.
@@ -1429,6 +1439,7 @@ export class ChargesProvider {
     client?: PoolClient,
   ): Promise<boolean> {
     const rows = await insertYearEndFinancialCharge.run(params, client ?? this.db);
+    this.yearEndFinancialChargeByChargeIdLoader.clear(params.chargeId);
     return rows.length > 0;
   }
 
@@ -1535,5 +1546,6 @@ export class ChargesProvider {
   public clearCache() {
     this.getChargeByIdLoader.clearAll();
     this.getMissingInfoByChargeIdLoader.clearAll();
+    this.yearEndFinancialChargeByChargeIdLoader.clearAll();
   }
 }

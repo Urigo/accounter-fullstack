@@ -103,8 +103,29 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
       ({ id }) => !accountTaxCategoryIds.has(id),
     );
 
+    // Nothing held in a foreign currency and nothing flagged: there is nothing to revalue, and the
+    // ledger is the charge's misc expenses alone, usually empty. Not an error: the revaluation is
+    // a charge every year-end needs, and such a business would never be able to finish its own
     if (foreignAccounts.length === 0 && revaluedTaxCategories.length === 0) {
-      throw new Error('No foreign accounts or tax categories to revalue found');
+      const ledgerEntries = (await generateMiscExpensesLedger(charge, injector)).map(entry => ({
+        ...entry,
+        ownerId: charge.owner_id,
+      }));
+      if (insertLedgerRecordsIfNotExists) {
+        await storeInitialGeneratedRecords(charge.id, ledgerEntries, injector);
+      }
+      return {
+        records: ledgerProtoToRecordsConverter(ledgerEntries),
+        charge,
+        balance: {
+          isBalanced: true,
+          unbalancedEntities: [],
+          balanceSum: 0,
+          financialEntities: [],
+        },
+        errors: [],
+        missingSecuritiesTaxCategories: [],
+      };
     }
 
     const cumulativeDate = revaluationDate;

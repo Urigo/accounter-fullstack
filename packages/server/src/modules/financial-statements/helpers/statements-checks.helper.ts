@@ -793,16 +793,27 @@ function checkNotesReviewed({ computation, presentation }: Context): ModelCheck 
 }
 
 function checkShownSums({ computation, presentation }: Context): ModelCheck {
-  const { settings } = computation.input;
-  const problems: string[] = [];
-  /** @param terms how many figures were added up: each can be half a shekel off, as the sum can */
+  const { settings, year: currentYear } = computation.input;
+  // What this document rounds must add up. A prior column that prints the figures of the
+  // finalized statements, or overrides, prints them as they are, and is listed for information.
+  const failures: string[] = [];
+  const priorWarnings: string[] = [];
+  const isAsPresented = (year: number): boolean =>
+    year !== currentYear && presentation.priorIsPresented;
+  /** @param terms how many figures were added up */
   const compare = (label: string, year: number, parts: number, figure: number, terms: number) => {
-    // A larger gap is not rounding. The books cannot produce one; the prior-year check names it.
-    if (parts !== figure && Math.abs(parts - figure) <= terms) {
-      problems.push(
-        `"${label}" in ${year}: the printed rows add up to ${wholeText(parts)} and the printed figure is ${wholeText(figure)}, a difference of ${wholeText(Math.abs(parts - figure))}.`,
-      );
+    if (parts === figure) {
+      return;
     }
+    // A larger gap in a column that is printed as it is, is not rounding: the prior-year check
+    // names it.
+    if (isAsPresented(year) && Math.abs(parts - figure) > terms) {
+      return;
+    }
+    const problems = isAsPresented(year) ? priorWarnings : failures;
+    problems.push(
+      `"${label}" in ${year}: the printed rows add up to ${wholeText(parts)} and the printed figure is ${wholeText(figure)}, a difference of ${wholeText(Math.abs(parts - figure))}.`,
+    );
   };
 
   for (const column of presentation.printedColumns) {
@@ -839,6 +850,44 @@ function checkShownSums({ computation, presentation }: Context): ModelCheck {
     }
   }
 
+  // A figure that prints in two places prints the same in both: the retained earnings in the
+  // balance sheet and at the end of the movement, the result in the profit and loss and in the
+  // movement. Compared where the exact amounts are the same; the other checks name them otherwise.
+  const { retainedEarnings } = settings;
+  if (retainedEarnings && computation.claims.balanceSheet && computation.claims.profitAndLoss) {
+    const rowLabel = (statement: StatementKey, key: string): string =>
+      settings.statements[statement].find(row => row.key === key)?.label ?? key;
+    for (const exact of presentation.columns) {
+      const column = presentation.printedColumns.find(({ year }) => year === exact.year);
+      if (!column?.roll || !exact.roll) {
+        continue;
+      }
+      const problems = isAsPresented(exact.year) ? priorWarnings : failures;
+      const balance = column.shown('balanceSheet', retainedEarnings.balanceSheetKey);
+      const balanceExact = exact.balanceSheet?.amounts.get(retainedEarnings.balanceSheetKey) ?? 0;
+      if (
+        balance !== null &&
+        exact.roll.closing !== null &&
+        sameAmount(exact.roll.closing, balanceExact) &&
+        balance !== column.roll.closing
+      ) {
+        problems.push(
+          `In ${exact.year} the retained earnings movement prints a closing balance of ${wholeText(column.roll.closing)}, and the balance sheet prints ${wholeText(balance)} for "${rowLabel('balanceSheet', retainedEarnings.balanceSheetKey)}".`,
+        );
+      }
+      const result = column.shown('profitAndLoss', retainedEarnings.profitKey);
+      const resultAsCredit =
+        result === null
+          ? null
+          : asCredit(settings.statements.profitAndLoss, retainedEarnings.profitKey, result);
+      if (resultAsCredit !== null && resultAsCredit !== column.roll.profit) {
+        problems.push(
+          `In ${exact.year} the retained earnings movement prints a result of ${wholeText(column.roll.profit)}, and the profit and loss statement prints ${wholeText(resultAsCredit)} for "${rowLabel('profitAndLoss', retainedEarnings.profitKey)}".`,
+        );
+      }
+    }
+  }
+
   const items = itemsOf(computation);
   for (const note of presentation.printedNotes) {
     for (const block of note.blocks) {
@@ -862,14 +911,29 @@ function checkShownSums({ computation, presentation }: Context): ModelCheck {
     }
   }
 
+  if (failures.length > 0) {
+    return {
+      key: 'shown-sums',
+      status: 'FAIL',
+      message:
+        'Some printed figures do not add up to their printed total, and rounding could not make them: the amounts themselves do not add up, or a figure that is fixed stands in the way.',
+      details: [...failures, ...priorWarnings],
+    };
+  }
+  if (priorWarnings.length > 0) {
+    return {
+      key: 'shown-sums',
+      status: 'INFO',
+      message:
+        'Some prior-year figures do not add up to their printed total: they are printed as the finalized statements or the overrides have them, and are not rounded again.',
+      details: priorWarnings,
+    };
+  }
   return {
     key: 'shown-sums',
-    status: problems.length > 0 ? 'INFO' : 'PASS',
-    message:
-      problems.length > 0
-        ? 'Some printed figures do not add up to their printed total, because each figure is rounded on its own.'
-        : 'Every printed total equals the sum of its printed rows.',
-    details: problems,
+    status: 'PASS',
+    message: 'Every printed total equals the sum of its printed rows.',
+    details: [],
   };
 }
 
