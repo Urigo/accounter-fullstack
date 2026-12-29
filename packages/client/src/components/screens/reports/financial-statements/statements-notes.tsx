@@ -4,9 +4,9 @@ import { cn } from '../../../../lib/utils.js';
 import type { StatementsNotes_statements$key } from '../../../../relay/__generated__/StatementsNotes_statements.graphql.js';
 import {
   boldRuns,
-  isBoldLine,
   isFigureCell,
   keepAbbreviationStops,
+  leadsIntoNext,
   noteHeading,
   rowBreakClasses,
   rowClasses,
@@ -57,19 +57,26 @@ const notesFragment = graphql`
   }
 `;
 
+const isTable = (blockType: string | undefined): boolean =>
+  blockType === 'FinancialStatementsTableBlock' ||
+  blockType === 'FinancialStatementsBreakdownBlock';
+
 /**
  * A paragraph of a note's text. It is plain text: only `**…**` is read, as bold, and built as
  * elements, so nothing a person typed is ever taken for markup. Every paragraph is right to left
  * whatever it starts with, as the document is, so a paragraph that opens with a Latin word or a
  * number still reads from the right, and the full stop of a Latin abbreviation stays after it. A
- * paragraph that is all bold is a sub-heading, and stays
- * with the paragraph under it in print.
+ * sub-heading, a line that ends with a colon and the paragraph over a table (`overTable`) are not
+ * left at the foot of a printed page without what is under them.
  */
-function NoteParagraph({ text }: { text: string }): ReactElement {
+function NoteParagraph({ text, overTable }: { text: string; overTable: boolean }): ReactElement {
   return (
     <p
       dir="rtl"
-      className={cn('whitespace-pre-line text-justify', isBoldLine(text) && 'break-after-avoid')}
+      className={cn(
+        'whitespace-pre-line text-justify',
+        (overTable || leadsIntoNext(text)) && 'break-after-avoid',
+      )}
     >
       {boldRuns(keepAbbreviationStops(text)).map((run, at) =>
         // A run has no identity but its place
@@ -102,7 +109,14 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
                 return (
                   <div key={index} data-block="text" className="space-y-2">
                     {block.paragraphs.map((paragraph, at) => (
-                      <NoteParagraph key={at} text={paragraph} />
+                      <NoteParagraph
+                        key={at}
+                        text={paragraph}
+                        overTable={
+                          at === block.paragraphs.length - 1 &&
+                          isTable(note.blocks[index + 1]?.__typename)
+                        }
+                      />
                     ))}
                   </div>
                 );
