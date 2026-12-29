@@ -12,6 +12,7 @@ import {
   cssString,
   hebrewLongDate,
   keepAbbreviationStops,
+  runningHeaderText,
 } from './document-format.js';
 import { StatementTable } from './statement-table.js';
 import { StatementsNotes } from './statements-notes.js';
@@ -137,8 +138,12 @@ function DocumentSection({
               {DOCUMENT_CAPTIONS.draft}
             </span>
           )}
-          <p className="text-base font-bold">{company}</p>
-          <h3 className="text-base font-bold underline underline-offset-4">{title}</h3>
+          <p className="text-base font-bold" data-testid="section-company">
+            <bdi dir={textDirection(company, 'rtl')}>{company}</bdi>
+          </p>
+          <h3 className="text-base font-bold underline underline-offset-4">
+            <bdi dir={textDirection(title, 'rtl')}>{title}</bdi>
+          </h3>
           {subtitle !== undefined && <p className="font-bold">{subtitle}</p>}
         </header>
       )}
@@ -157,7 +162,7 @@ function IntegralNotesLine({ line }: { line: string | null | undefined }): React
   }
   return (
     <p dir="rtl" className="mt-6 break-before-avoid text-xs" data-testid="integral-notes-line">
-      {line}
+      <bdi dir={textDirection(line, 'rtl')}>{line}</bdi>
     </p>
   );
 }
@@ -214,7 +219,7 @@ export function StatementsDocument({
   // The running header of the printed pages: the company's name, handed to the page rule
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty(COMPANY_PROPERTY, cssString(company.name));
+    root.style.setProperty(COMPANY_PROPERTY, cssString(runningHeaderText(company.name)));
     return () => {
       root.style.removeProperty(COMPANY_PROPERTY);
     };
@@ -264,7 +269,9 @@ export function StatementsDocument({
                 {DOCUMENT_CAPTIONS.registrationNumber} <bdi>{company.registrationNumber}</bdi>
               </p>
             )}
-            <p className="mt-8 text-2xl font-bold">{titles.document}</p>
+            <p className="mt-8 text-2xl font-bold" data-testid="cover-title">
+              <bdi dir={textDirection(titles.document, 'rtl')}>{titles.document}</bdi>
+            </p>
             <p className="text-lg">{asOfYearEnd(year)}</p>
             {draft && (
               <p
@@ -281,7 +288,7 @@ export function StatementsDocument({
           <ol className="mx-auto flex max-w-[120mm] list-inside list-decimal flex-col gap-2">
             {contents.map(entry => (
               <li key={entry.key} data-contents-key={entry.key}>
-                {entry.title}
+                <bdi dir={textDirection(entry.title, 'rtl')}>{entry.title}</bdi>
               </li>
             ))}
           </ol>
@@ -382,7 +389,9 @@ export function StatementsDocument({
               data-dividend-in-brackets={retainedEarnings.dividendInBrackets}
             >
               <h3 className="mb-3 text-center font-bold underline underline-offset-4">
-                {retainedEarnings.title}
+                <bdi dir={textDirection(retainedEarnings.title, 'rtl')}>
+                  {retainedEarnings.title}
+                </bdi>
               </h3>
               <StatementTable
                 testId="retained-earnings"

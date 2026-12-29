@@ -68,7 +68,12 @@ type TextAreaFieldProps = {
   testId?: string;
 };
 
-/** A labelled text of several lines that prints in the statements: right to left, as they are. */
+/**
+ * A labelled text of several lines that prints in the statements: right to left, as they are,
+ * unless all of it is in English. A text box has one direction, while the document sets each
+ * paragraph by its own letters: an English paragraph between Hebrew ones prints left to right and
+ * shows here right to left.
+ */
 export function TextAreaField({
   label,
   value,

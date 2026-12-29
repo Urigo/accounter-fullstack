@@ -103,7 +103,8 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
       {notes.map(note => (
         <section key={note.key} data-testid={`note-${note.key}`} className="space-y-2">
           <h3 className="break-after-avoid font-bold underline underline-offset-2">
-            {noteHeading(titles.note, note.number, note.title)}
+            {noteHeading(titles.note, note.number)}
+            <bdi dir={textDirection(note.title, 'rtl')}>{note.title}</bdi>
           </h3>
           {note.blocks.map((block, index) => {
             switch (block.__typename) {
