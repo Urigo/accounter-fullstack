@@ -4,7 +4,7 @@ export default gql`
   " represent a single bank account"
   type BankFinancialAccount implements FinancialAccount {
     id: UUID!
-    " the name given to the account; when none is stored, the bank number and the account number joined by a dash "
+    " the name given to the account; when none is stored, the bank number and the account number joined by a dash, or the account number alone when the bank details are missing "
     name: String!
     number: String!
     type: FinancialAccountType!
