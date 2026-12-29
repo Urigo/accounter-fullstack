@@ -6,7 +6,8 @@ import {
   type Report1322Sale,
 } from '../form-1322.helper.js';
 import { buildForm1325Row, type SoldLot } from '../form-1325.helper.js';
-import { CellOverrides, cellKind, parseCellValue } from '../report-1322-cells.helper.js';
+import { parseCellValue } from '../../../reports/helpers/typed-cells.helper.js';
+import { CellOverrides, cellKind } from '../report-1322-cells.helper.js';
 import { typedCells } from './typed-cells.js';
 
 /* All values are made up. */

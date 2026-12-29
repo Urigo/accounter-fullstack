@@ -26,7 +26,10 @@ import {
   isDividendInKindDistribution,
   tryToSecurityTradeType,
 } from '../../foreign-securities/helpers/security-execution-enums.helper.js';
-import { getSecurityLocality } from '../../foreign-securities/helpers/security-locality.helper.js';
+import {
+  getIssuerCountryCode,
+  getSecurityLocality,
+} from '../../foreign-securities/helpers/security-locality.helper.js';
 import { getWithheldTaxParts } from '../../foreign-securities/helpers/security-withheld-tax.helper.js';
 import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityEventDatesProvider } from '../../foreign-securities/providers/security-event-dates.provider.js';
@@ -95,6 +98,8 @@ export type SemiAnnualSale = SemiAnnualSaleFigures & {
   quantity: number;
   cost: number | null;
   nominalGain: number | null;
+  /** The foreign tax withheld on it, in ILS; null when it could not be converted */
+  foreignTaxWithheld: number | null;
   error: string | null;
 };
 
@@ -103,6 +108,8 @@ export type SemiAnnualIncomeItem = SemiAnnualIncomeFigures & {
   chargeId: string;
   date: TimelessDateString;
   security: string | null;
+  /** The country of the security's issuer (alpha-2); null when it is not known */
+  issuerCountry: string | null;
   description: string | null;
 };
 
@@ -221,6 +228,7 @@ export async function collectHalfDisposals(
             inflationaryAmount: gain.inflationaryAmount,
             realGain: gain.realGain,
             israeliTaxWithheld: withheld.israeli * gain.saleRate,
+            foreignTaxWithheld: withheld.foreign * gain.saleRate,
             error: null,
           };
         }
@@ -267,6 +275,7 @@ async function fallbackFigures(
     realGain: null;
     cost: null;
     nominalGain: null;
+    foreignTaxWithheld: number | null;
   }
 > {
   const empty = { cost: null, nominalGain: null, realGain: null, inflationaryAmount: 0 } as const;
@@ -278,26 +287,30 @@ async function fallbackFigures(
   const rate =
     currency && eventDate ? await rateOn(injector, currency, localCurrency, eventDate) : null;
   const proceeds = currency ? getDisposalProceeds(row, currency) : null;
-  const israeliTaxWithheld = rate == null ? 0 : getWithheldTaxParts(row).israeli * rate;
+  const withheld = getWithheldTaxParts(row);
+  const taxes = {
+    israeliTaxWithheld: rate == null ? 0 : withheld.israeli * rate,
+    foreignTaxWithheld: withheld.foreign === 0 ? 0 : rate == null ? null : withheld.foreign * rate,
+  };
 
   if (proceeds != null && rate != null) {
-    return { ...empty, consideration: proceeds * rate, israeliTaxWithheld };
+    return { ...empty, consideration: proceeds * rate, ...taxes };
   }
   const bankShekels = Math.abs(Number(row.trade_gross_value_nis) || 0);
   if (localCurrency === Currency.Ils && bankShekels > 0) {
-    if (rate == null && getWithheldTaxParts(row).israeli !== 0) {
+    if (rate == null && withheld.israeli !== 0) {
       issues.push({
         message: `The Israeli tax withheld on ${describeSecurity(row)} on ${row.trade_date} could not be converted to ${localCurrency}, so it is not credited`,
         executionId: row.id,
       });
     }
-    return { ...empty, consideration: bankShekels, israeliTaxWithheld };
+    return { ...empty, consideration: bankShekels, ...taxes };
   }
   issues.push({
     message: `The consideration of ${describeSecurity(row)} on ${row.trade_date} could not be worked out, so the turnover leaves it out`,
     executionId: row.id,
   });
-  return { ...empty, consideration: 0, israeliTaxWithheld };
+  return { ...empty, consideration: 0, ...taxes };
 }
 
 type IncomeBucketCategories = {
@@ -324,7 +337,12 @@ const INCOME_KIND_LABEL: Record<SecuritiesIncomeKind, string> = {
  */
 export async function collectHalfSecuritiesIncome(
   injector: Injector,
-  params: { ownerId: string; period: SemiAnnualPeriod; adminContext: AdminContext },
+  params: {
+    ownerId: string;
+    // form 1323 passes a whole year
+    period: Pick<SemiAnnualPeriod, 'fromDate' | 'toDate'>;
+    adminContext: AdminContext;
+  },
 ): Promise<{ income: SemiAnnualIncomeItem[]; issues: SemiAnnualIssue[] }> {
   const { ownerId, period, adminContext } = params;
   const { taxCategories } = adminContext.foreignSecurities;
@@ -371,7 +389,7 @@ export async function collectHalfSecuritiesIncome(
   ]);
   if (records.length >= INCOME_RECORDS_LIMIT) {
     issues.push({
-      message: `The half has more than ${INCOME_RECORDS_LIMIT} dividend and interest ledger records; only the first ${INCOME_RECORDS_LIMIT} are counted`,
+      message: `The period has more than ${INCOME_RECORDS_LIMIT} dividend and interest ledger records; only the first ${INCOME_RECORDS_LIMIT} are counted`,
     });
   }
 
@@ -427,6 +445,7 @@ export async function collectHalfSecuritiesIncome(
       chargeId: record.charge_id,
       date: record.invoice_date,
       security: execution ? describeSecurity(execution) : null,
+      issuerCountry: execution ? getIssuerCountryCode(execution) : null,
       description: record.description,
       gross,
       foreignTaxWithheld: split.foreign,
@@ -457,7 +476,7 @@ export async function collectHalfSecuritiesIncome(
     issues.push({
       message: categoryUnset
         ? `The ${INCOME_KIND_LABEL[kind]} of ${security} on ${execution.trade_date} is left out: its income tax category is not set in the securities settings`
-        : `No ledger record in the half books the ${INCOME_KIND_LABEL[kind]} of ${security} paid on ${execution.trade_date} — its charge's ledger may not be generated, or its cash came in after the half`,
+        : `No ledger record of the period books the ${INCOME_KIND_LABEL[kind]} of ${security} paid on ${execution.trade_date} — its charge's ledger may not be generated, or its cash came in after the period`,
       executionId: execution.id,
     });
   }

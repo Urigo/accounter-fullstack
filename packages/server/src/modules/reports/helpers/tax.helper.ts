@@ -525,7 +525,16 @@ export async function calculateTaxAmounts(
   // client already use for the rate of that "special" income)
   const regularTaxRate = Number(taxRateVariables.original_tax_rate) / 100;
 
-  const currentTaxWith = (foreignTaxOf: (kind: ForeignTaxOnIncome) => number) =>
+  const securitiesIncomeWith = (foreignTaxOf: (kind: ForeignTaxOnIncome) => number) =>
+    foreignTaxWithheld.income.map((income, index) => ({
+      kind: income.kind,
+      income: securitiesIncomeAmounts[index],
+      foreignTax: foreignTaxOf(income),
+      withholdingTaxCategoryId: income.withholdingTaxCategoryId,
+    }));
+  const currentTaxWith = (
+    securitiesIncomeForeignTax: ReturnType<typeof securitiesIncomeWith>,
+  ) =>
     computeCurrentTax({
       taxableIncomeAmount,
       taxRate,
@@ -533,16 +542,16 @@ export async function calculateTaxAmounts(
       specialTaxRate: regularTaxRate,
       capitalResultAmount: securitiesCapitalResult.amount,
       capitalLossOffsetRoom: securitiesIncome.amount,
-      securitiesIncomeForeignTax: foreignTaxWithheld.income.map((kind, index) => ({
-        income: securitiesIncomeAmounts[index],
-        foreignTax: foreignTaxOf(kind),
-        withholdingTaxCategoryId: kind.withholdingTaxCategoryId,
-      })),
+      securitiesIncomeForeignTax,
     });
-  const correctTax = currentTaxWith(kind => kind.foreignTax);
+  const correctSecuritiesIncome = securitiesIncomeWith(kind => kind.foreignTax);
+  const correctTax = currentTaxWith(correctSecuritiesIncome);
   // A locked year was reported with everything on the withholding categories credited as foreign
   // tax, and stays so: what it would be is only named
-  const currentTax = yearLocked ? currentTaxWith(kind => kind.balance) : correctTax;
+  const securitiesIncomeForeignTax = yearLocked
+    ? securitiesIncomeWith(kind => kind.balance)
+    : correctSecuritiesIncome;
+  const currentTax = yearLocked ? currentTaxWith(securitiesIncomeForeignTax) : correctTax;
   const lockedForeignTaxCredit: LockedForeignTaxCredit | null = yearLocked
     ? { reported: currentTax, corrected: correctTax }
     : null;
@@ -586,6 +595,8 @@ export async function calculateTaxAmounts(
     specialTaxRate: regularTaxRate,
     securitiesCapitalResult,
     ...currentTax,
+    /** The foreign securities income by kind, with the tax on it that the foreign tax credit counts */
+    securitiesIncomeForeignTax,
     /** The year's tax after the credit for donations; before the foreign tax credit */
     currentTaxExpense: currentTax.currentTaxExpense - donationsTaxCredit.credit,
     donationsTaxCredit,

@@ -363,6 +363,11 @@ export const ROUTES = {
      */
     FORMS_1322: (year?: number) => (year ? `/reports/1322?year=${year}` : '/reports/1322'),
     /**
+     * Form 1323, income from abroad (`components/screens/reports/form-1323-report/`).
+     * Like 1214, the year is a query parameter and the owner is the active business.
+     */
+    FORM_1323: (year?: number) => (year ? `/reports/1323?year=${year}` : '/reports/1323'),
+    /**
      * Form 1344, losses carried forward (`components/screens/reports/form-1344-report/`).
      * Like 1214, the year is a query parameter and the owner is the active business.
      */

@@ -214,6 +214,7 @@ describe('collectHalfDisposals', () => {
     expect(figures.inflationaryAmount).toBeCloseTo(35, 6);
     expect(figures.realGain).toBeCloseTo(425, 6);
     expect(figures.israeliTaxWithheld).toBeCloseTo(36, 6);
+    expect(figures.foreignTaxWithheld).toBe(0);
     expect(figures.error).toBeNull();
   });
 
@@ -453,6 +454,7 @@ describe('collectHalfSecuritiesIncome', () => {
       chargeId: 'charge',
       date: '2025-04-01',
       security: 'MOCK (US0000000001)',
+      issuerCountry: 'US',
       gross: 3700,
     });
     expect(income[0].foreignTaxWithheld).toBeCloseTo(555, 6);
@@ -505,7 +507,7 @@ describe('collectHalfSecuritiesIncome', () => {
     expect(issues).toEqual([
       expect.objectContaining({
         executionId: 'dividend-execution',
-        message: expect.stringContaining('No ledger record in the half books the dividend'),
+        message: expect.stringContaining('No ledger record of the period books the dividend'),
       }),
     ]);
   });
@@ -653,7 +655,7 @@ describe('collectHalfSecuritiesIncome', () => {
       expect(issues).toEqual([
         expect.objectContaining({
           executionId: 'in-kind-execution',
-          message: expect.stringContaining('No ledger record in the half books the dividend'),
+          message: expect.stringContaining('No ledger record of the period books the dividend'),
         }),
       ]);
     });
@@ -721,7 +723,7 @@ describe('collectHalfSecuritiesIncome', () => {
       }),
       expect.objectContaining({
         executionId: 'local-dividend-execution',
-        message: expect.stringContaining('No ledger record in the half books the dividend'),
+        message: expect.stringContaining('No ledger record of the period books the dividend'),
       }),
     ]);
   });

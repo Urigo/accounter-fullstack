@@ -1,4 +1,5 @@
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import type { TypedCell } from '../../reports/helpers/typed-cells.helper.js';
 import {
   buildForms1322,
   type ForeignAssetRule,
@@ -7,12 +8,7 @@ import {
   type WithholdingRule,
 } from './form-1322.helper.js';
 import type { Form1325Row } from './form-1325.helper.js';
-import {
-  CellOverrides,
-  partsOfCellId,
-  saleCellId,
-  type TypedCell,
-} from './report-1322-cells.helper.js';
+import { CellOverrides, partsOfCellId, saleCellId } from './report-1322-cells.helper.js';
 import type { Report1322Input } from './report-1322-input.helper.js';
 import {
   describeChange,
