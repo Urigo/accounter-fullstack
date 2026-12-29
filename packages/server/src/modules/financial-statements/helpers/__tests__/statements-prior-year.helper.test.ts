@@ -285,7 +285,7 @@ describe('the prior year from the finalized statements', () => {
     loss.profitAndLoss.rows.find(row => row.key === 'netProfit')!.current = figure(-5, -5, '(5)');
     const shown = buildStatements(input({ priorFinal: loss }));
     const row = rowOf(shown, 'netProfit');
-    expect([row.label, row.current?.text, row.prior?.text]).toEqual(['רווח לתקופה', '1,350', '(5)']);
+    expect([row.label, row.current?.text, row.prior?.text]).toEqual(['רווח לתקופה', '1,351', '(5)']);
   });
 
   it('is not used when the settings turn the comparatives off, and the opening is still checked', () => {
@@ -418,9 +418,9 @@ describe('prior-year overrides', () => {
   it('does not put down to rounding a gap that rounding cannot explain', () => {
     const details = checkOf(model, 'shown-sums').details.filter(detail => detail.includes('2024'));
     expect(details).toEqual([]);
-    // the books of 2025 still round as they did
-    expect(checkOf(model, 'shown-sums').details).toContain(
-      '"רווח לפני מיסים" in 2025: the printed rows add up to 1,601 and the printed figure is 1,600, a difference of 1.',
+    // and the year itself adds up
+    expect(checkOf(model, 'shown-sums').details.filter(detail => detail.includes('2025'))).toEqual(
+      [],
     );
   });
 
@@ -490,6 +490,51 @@ describe('differsFromFinal', () => {
     // 1,000.49 still prints as 1,000
     live.balanceSheet.rows.find(row => row.key === 'capital')!.current!.exact = 1000.49;
     expect(differsFromFinal(live, final)).toBe(false);
+  });
+
+  it('is false for a copy that was finalized when each figure was rounded on its own', () => {
+    // 100.40 and 200.40 under 300.80: the copy printed 100 and 200 under 301, and the same books
+    // now print 100 and 201
+    const sums = sumsOf([
+      { year: 2025, debit: 'bank', credit: 'supplierA', amount: 100.4 },
+      { year: 2025, debit: 'bank', credit: 'capital', amount: 200.4 },
+    ]);
+    const live = buildStatements(input({ sums }));
+    const old = clone(live);
+    let reprinted = 0;
+    const eachOnItsOwn = (figure: Figure | null): void => {
+      const shown = Math.sign(figure?.exact ?? 0) * Math.round(Math.abs(figure?.exact ?? 0));
+      if (figure && figure.shown !== shown) {
+        figure.shown = shown;
+        figure.text = shown.toLocaleString('en-US');
+        reprinted++;
+      }
+    };
+    for (const row of [
+      ...old.balanceSheet.rows,
+      ...old.profitAndLoss.rows,
+      ...(old.retainedEarnings?.rows ?? []),
+      ...old.notes.flatMap(note =>
+        note.blocks.flatMap(noteBlock =>
+          noteBlock.type === 'breakdown' ? [...noteBlock.rows, noteBlock.total] : [],
+        ),
+      ),
+    ]) {
+      eachOnItsOwn(row.current);
+      eachOnItsOwn(row.prior);
+    }
+    expect(reprinted).toBeGreaterThan(0);
+    expect(differsFromFinal(live, old)).toBe(false);
+    // a real change of the same size is still one: the books moved by 0.20
+    const moved = buildStatements(
+      input({
+        sums: sumsOf([
+          { year: 2025, debit: 'bank', credit: 'supplierA', amount: 100.4 },
+          { year: 2025, debit: 'bank', credit: 'capital', amount: 200.6 },
+        ]),
+      }),
+    );
+    expect(differsFromFinal(moved, old)).toBe(true);
   });
 
   it('is true when a figure prints differently', () => {
