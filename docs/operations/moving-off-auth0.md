@@ -59,23 +59,32 @@ is how such a person is recognised.
 
 **If nobody can sign in,** set the variables of the [last step](#4-update).
 
-**If someone signs in and sees no business,** the address they came with leads to no account. That
-happens to people who had a password at Auth0, when neither their account nor their invitation has
-that address. Find their account. These are the members who never signed in at Accounter, and have
-no address there:
+**If someone signs in and sees no business,** the address they came with leads to a new, empty
+account. That can happen to people who had a password at Auth0, when nothing here shows that the
+address is theirs. Find the account that has their business. These are the members who have not
+signed in at Accounter itself yet:
 
 ```sql
-SELECT ua.id AS user_id, ua.auth0_user_id, bu.business_id, bu.role_id
+SELECT ua.id AS user_id, bu.business_id, bu.role_id, ua.auth0_user_id, (
+  SELECT ui.email FROM accounter_schema.user_identities ui
+  WHERE ui.user_id = ua.id AND ui.provider = 'AUTH0'
+  ORDER BY ui.last_used_at DESC
+  LIMIT 1
+) AS address_at_auth0
 FROM accounter_schema.user_accounts ua
 JOIN accounter_schema.business_users bu ON bu.user_id = ua.id
 WHERE ua.email IS NULL
-  AND ua.opened_at IS NULL
-  AND NOT ua.is_placeholder;
+  AND NOT ua.is_placeholder
+  AND NOT EXISTS (
+    SELECT 1 FROM accounter_schema.user_identities ui
+    WHERE ui.user_id = ua.id AND ui.provider <> 'AUTH0' AND ui.removed_at IS NULL
+  )
+  AND NOT EXISTS (SELECT 1 FROM accounter_schema.user_passkeys p WHERE p.user_id = ua.id);
 ```
 
-Auth0 shows the address behind each `auth0_user_id`, under User Management → Users. Make sure that
-the mailbox is still theirs: whoever reads it gets the account. Then set it, and a link sent there
-opens their account:
+Where `address_at_auth0` is empty, Auth0 shows the address behind the `auth0_user_id`, under User
+Management → Users. Make sure that the mailbox is still theirs: whoever reads it gets the account.
+Then set it. They sign out, and the next link sent there opens the account with their business:
 
 ```sql
 UPDATE accounter_schema.user_accounts

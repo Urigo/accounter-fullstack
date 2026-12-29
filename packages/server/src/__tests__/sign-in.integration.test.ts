@@ -695,6 +695,14 @@ describe('someone who was here when people signed in with Auth0', () => {
     return rows[0].id;
   }
 
+  const acceptedInvitation = (userId: string, email: string) =>
+    pool().query(
+      `INSERT INTO ${qualifyTable('invitations')}
+         (user_id, business_id, email, role_id, token_hash, expires_at, accepted_at)
+       VALUES ($1, $2, $3, 'employee', $4, NOW(), NOW())`,
+      [userId, BUSINESS_ID, email, randomUUID()],
+    );
+
   it('gets back to their account with Google, whatever address it has now', async () => {
     const email = newEmail();
     const userId = await memberFromBefore(`google-oauth2|${email}`);
@@ -715,14 +723,39 @@ describe('someone who was here when people signed in with Auth0', () => {
   it('gets back to it with a link to the address they were invited at, if they had a password', async () => {
     const email = newEmail();
     const userId = await memberFromBefore(`auth0|${email}`);
-    await pool().query(
-      `INSERT INTO ${qualifyTable('invitations')}
-         (user_id, business_id, email, role_id, token_hash, expires_at, accepted_at)
-       VALUES ($1, $2, $3, 'employee', $4, NOW(), NOW())`,
-      [userId, BUSINESS_ID, email, randomUUID()],
-    );
+    await acceptedInvitation(userId, email);
 
     const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    expect(await accountOf(browser)).toBe(`account:${userId}`);
+    expect(await viewerOf(browser)).toMatchObject({ email, status: 'ACTIVE' });
+  });
+
+  it('gets back to it when an operator sets their address, if it was never shown to be theirs', async () => {
+    const email = newEmail();
+    const userId = await memberFromBefore(`auth0|${email}`);
+    await acceptedInvitation(userId, email);
+    // What a sign-in with a password left behind, while the server still took Auth0's word for it.
+    await pool().query(
+      `UPDATE ${qualifyTable('user_accounts')} SET opened_at = NOW() WHERE id = $1`,
+      [userId],
+    );
+    await pool().query(
+      `INSERT INTO ${qualifyTable('user_identities')} (user_id, provider, subject, email)
+       VALUES ($1, 'AUTH0', $2, $3)`,
+      [userId, `auth0|${email}`, email],
+    );
+
+    // The link opens an account of its own, without a business.
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    expect(await accountOf(browser)).not.toBe(`account:${userId}`);
+
+    // The step in `docs/operations/moving-off-auth0.md`
+    await pool().query(
+      `UPDATE ${qualifyTable('user_accounts')} SET email = LOWER($2) WHERE id = $1 AND email IS NULL`,
+      [userId, email],
+    );
     await signInByEmail(app, browser, email);
     expect(await accountOf(browser)).toBe(`account:${userId}`);
     expect(await viewerOf(browser)).toMatchObject({ email, status: 'ACTIVE' });
