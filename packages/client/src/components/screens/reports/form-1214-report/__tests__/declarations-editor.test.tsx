@@ -2,8 +2,10 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  BOOK_ANSWERED_DECLARATIONS,
   OPTIONAL_YES_NO_DECLARATIONS,
   REQUIRED_DECLARATIONS,
+  type BookDeclarationAnswers,
   type DeclarationsValue,
 } from '../profile-forms.js';
 
@@ -38,7 +40,11 @@ import { Form1214ReportProvider } from '../report-context.js';
 const YEAR = 2025;
 /** The printed form's wording of an item, which names its yes/no group. */
 function wording(key: string): string {
-  const item = [...REQUIRED_DECLARATIONS, ...OPTIONAL_YES_NO_DECLARATIONS].find(
+  const item = [
+    ...REQUIRED_DECLARATIONS,
+    ...OPTIONAL_YES_NO_DECLARATIONS,
+    ...BOOK_ANSWERED_DECLARATIONS,
+  ].find(
     candidate => candidate.key === key,
   );
   if (!item) {
@@ -411,6 +417,77 @@ describe('Form1214DeclarationsEditor', () => {
       expect(hasText(HINT)).toBe(false);
     });
   });
+
+  describe.each(BOOK_ANSWERED_DECLARATIONS.map(({ key, field }) => ({ key, field })))(
+    'item $field from the books',
+    ({ key }) => {
+      const label = wording(key);
+      const chosen = () => OPTIONS.filter(name => option(label, name).dataset.state === 'on');
+      const note = () => group(label).parentElement?.parentElement?.textContent ?? '';
+
+      function renderWithBooks(
+        declarations: DeclarationsValue | null,
+        answerOfBooks: boolean | null,
+      ): void {
+        const bookAnswers: BookDeclarationAnswers = { [key]: answerOfBooks };
+        act(() =>
+          root.render(
+            <Form1214ReportProvider year={YEAR} refresh={refresh} setDirty={setDirty}>
+              <Form1214DeclarationsEditor declarations={declarations} bookAnswers={bookAnswers} />
+            </Form1214ReportProvider>,
+          ),
+        );
+      }
+
+      it('follows the books while no answer is saved, and stays clean', () => {
+        for (const [books, text] of [
+          [true, 'From the books: yes.'],
+          [false, 'From the books: no.'],
+          [null, 'The books cannot answer this item.'],
+        ] as const) {
+          renderWithBooks(null, books);
+          expect(chosen()).toEqual(['Not answered']);
+          expect(option(label, 'Not answered').textContent).toBe('Follow the books');
+          expect(note()).toContain(text);
+          expect(button('Save').disabled).toBe(true);
+        }
+      });
+
+      it('saves an answer against the books, either way, and says so', async () => {
+        updateMock.mockResolvedValue(true);
+        for (const [books, choice, saved, text] of [
+          [true, 'No', false, 'Answered by hand. The books say yes.'],
+          [false, 'Yes', true, 'Answered by hand. The books say no.'],
+        ] as const) {
+          updateMock.mockClear();
+          renderWithBooks(null, books);
+          answer(label, choice);
+          expect(note()).toContain(text);
+          await act(async () => button('Save').click());
+          expect(updateMock.mock.calls[0]?.[0].input.declarations).toEqual({ [key]: saved });
+          answer(label, 'Not answered');
+        }
+      });
+
+      it('shows a saved answer as given by hand, and can go back to the books', async () => {
+        renderWithBooks({ [key]: false }, true);
+        expect(chosen()).toEqual(['No']);
+        expect(note()).toContain('Answered by hand. The books say yes.');
+        answer(label, 'Not answered');
+        updateMock.mockResolvedValue(true);
+        await act(async () => button('Save').click());
+        expect(updateMock.mock.calls[0]?.[0].input.declarations).toBeNull();
+      });
+
+      it('does not claim a difference when the books agree or cannot tell', () => {
+        for (const books of [true, null]) {
+          renderWithBooks({ [key]: true }, books);
+          expect(note()).toContain('Answered by hand.');
+          expect(note()).not.toContain('The books say');
+        }
+      });
+    },
+  );
 
   it('clears its dirty mark when it unmounts', () => {
     render(null);
