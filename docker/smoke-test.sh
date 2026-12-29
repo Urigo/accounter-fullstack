@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts the server and MCP server images next to an empty throwaway Postgres, and checks that each
-# answers its health check, runs unprivileged and stops cleanly. Needs only Docker.
+# answers its health check, runs unprivileged and stops cleanly. Signing in is on, as it is on a
+# deployed server. Needs only Docker.
 #
 #   sh docker/smoke-test.sh <server image> <mcp-server image>
 set -eu
@@ -48,9 +49,15 @@ check_stops() {
   echo "ok   stops on SIGTERM"
 }
 
+# A secret for this run only.
+new_secret() {
+  docker run --rm --entrypoint node "$server_image" -p 'crypto.randomBytes(32).toString("hex")'
+}
+
 docker network create "$run" > /dev/null
-# Required by the server; a random one for this run only.
-encryption_key=$(docker run --rm --entrypoint node "$server_image" -p 'crypto.randomBytes(32).toString("hex")')
+encryption_key=$(new_secret)
+# The two servers share it: the MCP server proves itself to the API with it.
+mcp_secret=$(new_secret)
 docker run -d --name "$run-db" --network "$run" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=accounter \
   postgres:18-alpine > /dev/null
 
@@ -59,15 +66,18 @@ docker run -d --name "$run-server" --network "$run" \
   -e POSTGRES_HOST="$run-db" -e POSTGRES_PORT=5432 -e POSTGRES_DB=accounter \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_SSL=0 \
   -e CREDENTIALS_ENCRYPTION_KEY="$encryption_key" \
+  -e AUTH_PUBLIC_URL=https://api.example.test -e FRONTEND_URL=https://app.example.test \
+  -e MCP_RESOURCE_URL=https://mcp.example.test/mcp -e MCP_SERVER_SECRET="$mcp_secret" \
   "$server_image" > /dev/null
 wait_for "$run-server" http://localhost:4000/ready
+wait_for "$run-server" http://localhost:4000/auth/config
 check_unprivileged "$run-server"
 check_stops "$run-server"
 
 echo "mcp-server"
 docker run -d --name "$run-mcp" --network "$run" \
-  -e MCP_PUBLIC_BASE_URL=https://mcp.example.test -e AUTH0_ISSUER_URL=https://auth.example.test/ \
-  -e AUTH0_AUDIENCE=https://api.example.test -e GRAPHQL_UPSTREAM_URL=http://server.example.test/graphql \
+  -e MCP_PUBLIC_BASE_URL=https://mcp.example.test -e AUTH_PUBLIC_URL=https://api.example.test \
+  -e MCP_SERVER_SECRET="$mcp_secret" -e GRAPHQL_UPSTREAM_URL=http://server.example.test/graphql \
   "$mcp_image" > /dev/null
 wait_for "$run-mcp" http://localhost:3100/health
 check_unprivileged "$run-mcp"
