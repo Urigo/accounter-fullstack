@@ -83,7 +83,7 @@ describe('WorkspaceRequestsProvider.requestWorkspace', () => {
 
     expect(error).toMatchObject({ extensions: { code: 'EMAIL_NOT_VERIFIED' } });
     expect((error as Error).message).toContain('no email address');
-    expect((error as Error).message).toContain('account page');
+    expect((error as Error).message).toContain('sign in with your email address');
     expect(query).not.toHaveBeenCalled();
   });
 

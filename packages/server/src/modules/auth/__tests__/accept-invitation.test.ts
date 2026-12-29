@@ -81,7 +81,7 @@ describe('acceptInvitation and claimInvitation', () => {
     ],
     ['TOKEN_EXPIRED', expiredTokenError(), /expired/],
     ['TOKEN_ALREADY_USED', alreadyAcceptedError(), /already been used/],
-    ['EMAIL_NOT_VERIFIED', noEmailAddressError(), /Add the address it was sent to/],
+    ['EMAIL_NOT_VERIFIED', noEmailAddressError(), /Sign in with the address it was sent to/],
   ])('pass %s on with a message that says what to do', async (code, error, message) => {
     invitations.acceptInvitation.mockRejectedValue(error);
     await expect(accept('token-1')).rejects.toMatchObject({
