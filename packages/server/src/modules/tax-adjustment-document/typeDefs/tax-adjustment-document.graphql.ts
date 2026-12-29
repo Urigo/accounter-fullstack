@@ -156,7 +156,7 @@ export default gql`
     table: TaxAdjustmentDocumentTable!
     " who signs under the table, and when "
     signature: TaxAdjustmentDocumentSignature!
-    " the checks of the document: letter-reviewed (a person reviewed the letter and the table's captions for this year), letter-text (the letter has a text and every variable has a value), stale-dates (no text names a year or a date that is not the report's), signing (the signer of the letter, the signatories and both dates are set), company (the company has a name), report-warnings (the tax report has no warnings for the year), loss-presentation (no capital loss, and no loss at one tax rate beside income at the other, which this page would net although the tax is not computed on them together), form-6111 (the printed profit and taxable income are lines 100 and 500 of the year's form 6111, which rounds its lines its own way and has lines this page does not print, such as donations), adds-up (the profit with the printed adjustments comes to the tax report's taxable income) and shown-sums (every printed total equals the sum of the printed figures that make it up). A FAIL is something to fix before the document is signed "
+    " the checks of the document: letter-reviewed (a person reviewed the letter and the table's captions for this year), letter-text (the letter has a text and every variable has a value), stale-dates (no text names a year or a date that is not the report's), signing (the signer of the letter, the signatories and both dates are set), company (the company has a name), report-warnings (the tax report has no warnings for the year), loss-presentation (no capital loss, and no loss at one tax rate beside income at the other, which this page would net although the tax is not computed on them together), form-6111 (the printed profit and taxable income are lines 100 and 500 of the year's form 6111, which rounds its lines its own way and may hold manual amounts), adds-up (the profit with the printed adjustments comes to the tax report's taxable income) and shown-sums (every printed total equals the sum of the printed figures that make it up). A FAIL is something to fix before the document is signed "
     checks: [TaxAdjustmentDocumentCheck!]!
   }
 
@@ -198,7 +198,7 @@ export default gql`
 
   " A line of the tax adjustment table "
   type TaxAdjustmentDocumentRow {
-    " the line's key, the same every year: profit, addHeading, deductHeading, an adjustment (rndByRecords, rndForTax, fines, untaxableGifts, businessTripsExcess, salaryExcess, reserves, nontaxableLinkage, securitiesFairValue), addTotal, deductTotal, taxableIncome, splitHeading, incomeAtTaxRate or incomeAtSpecialTaxRate "
+    " the line's key, the same every year: profit, addHeading, deductHeading, an adjustment (rndByRecords, rndForTax, fines, untaxableGifts, businessTripsExcess, salaryExcess, reserves, nontaxableLinkage, donations, securitiesFairValue), addTotal, deductTotal, taxableIncome, splitHeading, incomeAtTaxRate or incomeAtSpecialTaxRate "
     key: String!
     " what kind of line it is "
     kind: TaxAdjustmentDocumentRowKind!

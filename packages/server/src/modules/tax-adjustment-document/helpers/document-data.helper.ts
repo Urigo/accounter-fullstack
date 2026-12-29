@@ -16,8 +16,9 @@ const { log } = getLogger(import.meta.url);
  *   takes its adjustment lines from and form 1214 its taxable income;
  * - the company: `loadCompanyIdentity`, the name and file number of the financial statements and
  *   of form 1214;
- * - the tax report's warnings about the business trips behind the excess expenses: trips that
- *   could not be summarised, and trips crossing the year end whose part a locked year leaves out;
+ * - the tax report's warnings: about the business trips behind the excess expenses (trips that
+ *   could not be summarised, and trips crossing the year end whose part a locked year leaves out),
+ *   and about donations that earn no tax credit;
  * - lines 100 and 500 of the year's form 6111, to compare the printed figures with.
  *
  * The year is the caller's to validate (2000 to 2100).
@@ -52,21 +53,26 @@ export async function loadDocumentInput(
       reserves: taxAmounts.reserves.amount,
       nontaxableLinkage: taxAmounts.nontaxableLinkage.amount,
       securitiesFairValue: taxAmounts.securitiesFairValue.amount,
+      // what `getShaam6111Data` gives line 183
+      donations: taxAmounts.donations.amount,
       taxableIncome: taxAmounts.taxableIncomeAmount,
       taxRate: taxAmounts.taxRate,
       specialTaxableIncome: taxAmounts.specialTaxableIncome.amount,
       specialTaxRate: taxAmounts.specialTaxRate,
       capitalResult: taxAmounts.securitiesCapitalResult.amount,
     },
-    warnings: businessTripsExcessExpensesWarnings(year, taxAmounts),
+    warnings: [
+      ...businessTripsExcessExpensesWarnings(year, taxAmounts),
+      ...taxAmounts.donationsTaxCredit.warnings,
+    ],
     form6111,
   };
 }
 
 /**
  * Lines 100 (profit) and 500 (taxable income) of the year's form 6111, or null when the form
- * cannot be computed. A
- * form that cannot be computed does not stop the document: the check that compares the two says so.
+ * cannot be computed. A form that cannot be computed does not stop the document: the check that
+ * compares the two says so.
  */
 async function loadForm6111Figures(
   injector: Injector,
@@ -77,7 +83,7 @@ async function loadForm6111Figures(
     const { reportData } = await getShaam6111Data(injector, ownerId, year);
     const line = (code: number) =>
       reportData.taxAdjustment.find(entry => entry.code === code)?.amount ?? 0;
-    return { profit: line(100), taxableIncome: line(500), donations: line(183) };
+    return { profit: line(100), taxableIncome: line(500) };
   } catch (error) {
     log('warn', 'tax-adjustment-document-form-6111-unavailable', {
       year,

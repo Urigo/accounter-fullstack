@@ -85,6 +85,7 @@ export const taxReport: ResolverFn<
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
+      donations,
       securitiesFairValue,
       taxableIncomeAmount,
       taxRate,
@@ -98,6 +99,7 @@ export const taxReport: ResolverFn<
       capitalLoss,
       foreignTaxCredit,
       mixedRateLoss,
+      donationsTaxCredit,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
 
     yearlyReports.push({
@@ -118,19 +120,25 @@ export const taxReport: ResolverFn<
       fines,
       untaxableGifts,
       businessTripsExcessExpensesAmount,
-      warnings: businessTripsExcessExpensesWarnings(year, {
-        unsummarisedBusinessTrips,
-        yearEndBusinessTripsLeftOut,
-      }),
+      warnings: [
+        ...businessTripsExcessExpensesWarnings(year, {
+          unsummarisedBusinessTrips,
+          yearEndBusinessTripsLeftOut,
+        }),
+        ...donationsTaxCredit.warnings,
+      ],
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
+      donations,
       securitiesFairValue,
 
       taxableIncome: taxableIncomeAmount,
       taxRate,
       specialTaxableIncome,
       specialTaxRate,
+      donationsTaxCredit: donationsTaxCredit.credit,
+      uncreditedDonations: donationsTaxCredit.uncreditedDonations,
       annualTaxExpense: currentTaxExpense,
       taxableLoss,
       taxableIncomeLoss,
@@ -228,6 +236,15 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       records: parent.nontaxableLinkage.records,
     };
   },
+  donations: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return {
+      amount: formatFinancialAmount(parent.donations.amount, defaultLocalCurrency),
+      records: parent.donations.records,
+    };
+  },
   securitiesFairValue: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
       .get(AdminContextProvider)
@@ -300,6 +317,18 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
     return formatFinancialAmount(parent.foreignTaxCredit, defaultLocalCurrency);
+  },
+  donationsTaxCredit: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.donationsTaxCredit, defaultLocalCurrency);
+  },
+  uncreditedDonations: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.uncreditedDonations, defaultLocalCurrency);
   },
   annualTaxExpense: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
