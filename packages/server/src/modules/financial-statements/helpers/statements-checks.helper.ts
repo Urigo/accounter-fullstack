@@ -5,6 +5,7 @@ import {
   type StatementItemRow,
   type StatementKey,
   type StatementRow,
+  type StatementsSettings,
   type StatementSumRow,
 } from './settings.helper.js';
 import { emptyLinks } from './statements-claims.helper.js';
@@ -25,6 +26,7 @@ import {
   wholeShekels,
   wholeText,
 } from './statements-text.helper.js';
+import { typedYearsIn, unresolvedInWording } from './statements-wording.helper.js';
 
 /**
  * The checks of a draft (`docs/financial-statements/spec.md`, "Checks"), on the sums as they were
@@ -750,7 +752,10 @@ function checkNoteTotals({ computation, presentation }: Context): ModelCheck {
   };
 }
 
-function checkNotesReviewed({ computation, presentation }: Context): ModelCheck {
+function checkNotesReviewed(
+  { computation, presentation }: Context,
+  typedSettings: StatementsSettings,
+): ModelCheck {
   const { approval } = computation.input.settings;
   const problems: string[] = [];
   for (const note of presentation.printedNotes) {
@@ -775,20 +780,54 @@ function checkNotesReviewed({ computation, presentation }: Context): ModelCheck 
       );
     }
   }
+  for (const { text, variable } of unresolvedInWording(computation.input.settings, presentation)) {
+    problems.push(`The text "${text}" uses ${variable}, which has no value.`);
+  }
   if (!approval.date) {
     problems.push('The date the statements were approved on is missing.');
   }
   if (!approval.signatories.some(signatory => signatory.name.trim())) {
     problems.push('Nobody is set to sign the statements.');
   }
+  // Not a fault: a text may well name another year (when the company was founded). But one that was
+  // meant to follow the year does not, and it is easy to miss in settings copied from last year.
+  const typedYears = typedYearsIn(typedSettings, presentation, computation.input.year).map(
+    ({ place, years }) => {
+      const written = years.join(', ');
+      switch (place.kind) {
+        case 'note':
+          return `The note "${place.title}" names ${written}, typed by hand.`;
+        case 'auditorReport':
+          return `The auditor's report names ${written}, typed by hand.`;
+        case 'text':
+          return `The text "${place.text}" names ${written}, typed by hand.`;
+      }
+    },
+  );
+  const key = 'notes-reviewed';
+  if (problems.length > 0) {
+    return {
+      key,
+      status: 'FAIL',
+      message: 'Some notes and texts of the statements are not ready to print.',
+      details: [...problems, ...typedYears],
+    };
+  }
+  if (typedYears.length > 0) {
+    return {
+      key,
+      status: 'INFO',
+      message:
+        'The notes and texts are ready to print. Some name years typed by hand, which do not change when the settings are copied to another year: where the year should follow the statements, write {{year}}, {{priorYear}}, {{periodEnd}} or {{priorPeriodEnd}}.',
+      details: typedYears,
+    };
+  }
   return {
-    key: 'notes-reviewed',
-    status: problems.length > 0 ? 'FAIL' : 'PASS',
+    key,
+    status: 'PASS',
     message:
-      problems.length > 0
-        ? 'Some notes and texts of the statements are not ready to print.'
-        : 'Every note is reviewed, every variable has a value, and the approval date and a signatory are set.',
-    details: problems,
+      'Every note is reviewed, every variable has a value, and the approval date and a signatory are set.',
+    details: [],
   };
 }
 
@@ -1170,6 +1209,8 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
 export function checkStatements(
   computation: StatementsComputation,
   presentation: StatementsPresentation,
+  /** the settings as they were typed, before the variables of their texts were filled in */
+  typedSettings: StatementsSettings,
 ): ModelCheck[] {
   const context = { computation, presentation };
   return [
@@ -1181,7 +1222,7 @@ export function checkStatements(
     checkProfitEqualsLedger(context),
     checkNoteTotals(context),
     checkPriorYear(context),
-    checkNotesReviewed(context),
+    checkNotesReviewed(context, typedSettings),
     checkShownSums(context),
   ];
 }

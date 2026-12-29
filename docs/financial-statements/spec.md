@@ -364,9 +364,11 @@ the template is missing.
   one line (`**1. Heading**`) prints bold, and a paragraph that is all bold is a sub-heading that
   stays with the paragraph under it. The asterisks arrive in `paragraphs` as they were typed.
   Variables: `{{company}}`, `{{year}}`, `{{priorYear}}`, `{{periodEnd}}`, `{{priorPeriodEnd}}`,
-  `{{approvalDate}}`. Dates are written out ("31 בדצמבר 2025"). They are filled in the texts of the
-  notes, in the cells of typed tables and in the auditor's report. A variable with no value, or one
-  that does not exist, stays as it was written and fails the `notes-reviewed` check.
+  `{{approvalDate}}`. Dates are written out ("31 בדצמבר 2025"). They are filled in every text that
+  prints: the texts and titles of the notes, the cells of typed tables, the auditor's report, the
+  labels of the rows, the captions, the line under each statement and the remarks of the overrides.
+  A variable with no value, or one that does not exist, stays as it was written and fails the
+  `notes-reviewed` check.
 - **Company.** The name is `company.nameOverride`, else the name the annual forms print. The
   registration number is the business's.
 
@@ -644,7 +646,13 @@ What each one looks at:
 - `note-totals` names each account that an item counts and none of its note rows does, or the
   difference when those accounts hold less than half an agora each.
 - `notes-reviewed` looks at the notes that print, the auditor's report, the approval date and the
-  signatories. It fails for a note whose typed table has no rows, naming the note.
+  signatories. It fails for a note whose typed table has no rows, naming the note. It also lists the
+  years and dates typed by hand into the texts that print, other than the year of the statements
+  (`staleDatesIn`): settings copied to the next year keep them, where `{{year}}` or `{{priorYear}}`
+  would have moved on. The prior year is listed for that reason too. A typed year may be right (the
+  year a company was founded), so by itself it is `INFO` and does not stand in the way of
+  finalizing; no typed year is ever replaced. Years more than ten away, and years of laws, are not
+  listed.
 - `shown-sums` adds up the figures as they print, in whole shekels, in every column: each total and
   subtotal against its terms, each breakdown against its item, the retained earnings movement from
   its opening to its closing balance, and the two places the retained earnings and the year's result
