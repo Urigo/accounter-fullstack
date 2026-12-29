@@ -448,6 +448,7 @@
   "\"{0}\" ({1} in {2}) is counted in \"{3}\" and in none of its note rows.": "החשבון \"{0}\" ({1} בשנת {2}) נכלל בסעיף \"{3}\" ואינו נכלל באף אחת משורות הביאור שלו.",
   "Some note breakdowns do not add up to their item, because accounts of the item sit under none of its note rows.": "יש פירוטים בביאורים שאינם מסתכמים לסעיף שלהם, מפני שחשבונות של הסעיף אינם נמצאים תחת אף אחת משורות הביאור שלו.",
   "The rows of every note breakdown add up to their item.": "השורות של כל פירוט בביאורים מסתכמות לסעיף שלהן.",
+  "\"{0}\" leaves out \"{1}\", which has {2}: neither it nor a subtotal it counts has this row among its terms.": "השורה \"{0}\" אינה כוללת את \"{1}\", שהסכום בה הוא {2}: היא אינה מופיעה ברכיבי הסיכום הזה, וגם לא ברכיבי סיכום ביניים שנכלל בו.",
   "The note \"{0}\" is not marked as reviewed.": "הביאור \"{0}\" אינו מסומן כנבדק.",
   "The auditor's report uses {0}, which has no value.": "דוח רואה החשבון המבקר משתמש ב-{0}, שאין לו ערך.",
   "The note \"{0}\" uses {1}, which has no value.": "הביאור \"{0}\" משתמש ב-{1}, שאין לו ערך.",
