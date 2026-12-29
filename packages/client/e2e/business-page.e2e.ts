@@ -26,15 +26,15 @@ import {
  * requests that leave the page to keep it that way.
  */
 
-/** The tabs a plain business shows that load data of their own. */
-const PREFETCHED_TABS = [
-  'Charges',
-  'Transactions',
-  'Documents',
-  'Ledger',
-  'Balance',
-  'Charts',
-] as const;
+/** The tabs a plain business shows that load data of their own, each with the query it reads. */
+const PREFETCHED_TABS = {
+  Charges: 'FilteredChargesQuery',
+  Transactions: 'TransactionsSectionQuery',
+  Documents: 'RecentBusinessDocsQuery',
+  Ledger: 'LedgerSectionQuery',
+  Balance: 'BusinessExtendedInfoQuery',
+  Charts: 'ChartsSectionLedgerQuery',
+} as const;
 
 let businessId: string;
 
@@ -83,18 +83,18 @@ async function openBusinessPage(page: Page): Promise<string[]> {
 test('a tab the pointer rested on opens without a request', async ({ page }) => {
   const operations = await openBusinessPage(page);
 
-  for (const label of PREFETCHED_TABS) {
+  for (const [label, query] of Object.entries(PREFETCHED_TABS)) {
     const trigger = tabTrigger(page, label);
 
-    const beforeHover = operations.length;
     await trigger.hover();
     // The prefetch may load the tab's code before its query, and `settle` sees only GraphQL
-    // traffic, so wait for the query itself to leave.
+    // traffic, so wait for the query itself to leave. It may have left already: a pointer on its
+    // way to one tab can head for the next one too, which fetches that tab's data early.
     await expect
-      .poll(() => operations.length, {
+      .poll(() => operations, {
         message: `resting on ${label} should fetch the tab's data before it opens`,
       })
-      .toBeGreaterThan(beforeHover);
+      .toContain(query);
     await settle(page);
 
     const beforeClick = operations.length;
