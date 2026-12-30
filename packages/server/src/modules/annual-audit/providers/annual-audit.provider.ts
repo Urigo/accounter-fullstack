@@ -22,6 +22,7 @@ import type {
   IGetBalanceChargeQuery,
   IGetStepStatusesQuery,
   IGetStepStatusQuery,
+  IRecordTrialBalanceExportQuery,
   IRemoveWorkingTemplateQuery,
   IRenameWorkingTemplateQuery,
   IResetStep09ForTemplateQuery,
@@ -132,6 +133,20 @@ const upsertStep05Evidence = sql<IUpsertStep05EvidenceQuery>`
     SET evidence_json =
       (COALESCE(annual_audit_step_status.evidence_json, '{}'::jsonb) - $removedKeys::text[])
       || EXCLUDED.evidence_json
+  RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
+`;
+
+/**
+ * Keeps the time of the last trial balance export in step 10's evidence. The status, the notes and
+ * any other evidence stay as they are.
+ */
+const recordTrialBalanceExport = sql<IRecordTrialBalanceExportQuery>`
+  INSERT INTO accounter_schema.annual_audit_step_status
+    (owner_id, year, step_id, status, evidence_json)
+  VALUES ($ownerId!, $year!, '10', 'PENDING', jsonb_build_object('lastExportedAt', now()))
+  ON CONFLICT (owner_id, year, step_id) DO UPDATE
+    SET evidence_json =
+      COALESCE(annual_audit_step_status.evidence_json, '{}'::jsonb) || EXCLUDED.evidence_json
   RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
 `;
 
@@ -464,6 +479,20 @@ export class AnnualAuditProvider {
   /** Forgets a deleted dynamic report template in every year's working templates. */
   public async removeWorkingTemplate(ownerId: string, templateName: string): Promise<void> {
     await removeWorkingTemplate.run({ ownerId, templateName }, this.db);
+  }
+
+  // ─── Step 10: trial balance export ───────────────────────────────────────
+
+  /** Records that the year-end trial balance was exported now. */
+  public async recordTrialBalanceExport(
+    ownerId: string,
+    year: number,
+  ): Promise<AnnualAuditStepStatusResult> {
+    const [row] = await recordTrialBalanceExport.run({ ownerId, year }, this.db);
+    if (!row) {
+      throw new Error('Failed to record the trial balance export');
+    }
+    return this.mapStepStatusRow(row);
   }
 
   private mapStepStatusRow(r: {

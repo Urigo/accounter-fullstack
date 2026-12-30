@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { Printer } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import type { DocumentSheets_document$key } from '../../../../relay/__generated__/DocumentSheets_document.graphql.js';
@@ -160,7 +161,9 @@ export function DocumentSheets({
             {letter.addressee.length > 0 && (
               <div className="mt-8" data-testid="letter-addressee">
                 {letter.addressee.map((line, index) => (
-                  <p key={index}>{keepAbbreviationStops(line)}</p>
+                  <p key={index}>
+                    <bdi dir={textDirection(line, 'rtl')}>{keepAbbreviationStops(line)}</bdi>
+                  </p>
                 ))}
               </div>
             )}
@@ -168,11 +171,17 @@ export function DocumentSheets({
               className="mt-10 mb-6 text-center text-base font-bold underline underline-offset-4"
               data-testid="letter-title"
             >
-              {keepAbbreviationStops(letter.title)}
+              <bdi dir={textDirection(letter.title, 'rtl')}>
+                {keepAbbreviationStops(letter.title)}
+              </bdi>
             </h2>
             <div className="flex flex-col gap-4" data-testid="letter-body">
               {letter.paragraphs.map((paragraph, index) => (
-                <p key={index} className="whitespace-pre-line text-justify">
+                <p
+                  key={index}
+                  dir={textDirection(paragraph, 'rtl')}
+                  className="whitespace-pre-line text-justify"
+                >
                   {keepAbbreviationStops(paragraph)}
                 </p>
               ))}
@@ -184,11 +193,15 @@ export function DocumentSheets({
               </div>
               {letter.signerName ? (
                 <p className="font-bold" data-testid="letter-signer">
-                  {keepAbbreviationStops(letter.signerName)}
+                  <bdi dir={textDirection(letter.signerName, 'rtl')}>
+                    {keepAbbreviationStops(letter.signerName)}
+                  </bdi>
                 </p>
               ) : null}
               {letter.signerTitle ? (
-                <p data-testid="letter-signer-title">{letter.signerTitle}</p>
+                <p data-testid="letter-signer-title">
+                  <bdi dir={textDirection(letter.signerTitle, 'rtl')}>{letter.signerTitle}</bdi>
+                </p>
               ) : null}
             </div>
           </div>
@@ -198,7 +211,9 @@ export function DocumentSheets({
           <header className="relative mb-8 text-center">
             {draft && <DraftMark />}
             <p className="text-base font-bold" data-testid="table-company">
-              {keepAbbreviationStops(company.name)}
+              <bdi dir={textDirection(company.name, 'rtl')}>
+                {keepAbbreviationStops(company.name)}
+              </bdi>
             </p>
             {company.registrationNumber && (
               <p data-testid="table-registration-number">
@@ -236,7 +251,9 @@ export function DocumentSheets({
                     data-kind={row.kind}
                   >
                     <td className={cn('py-1 align-bottom', look.label)}>
-                      {keepAbbreviationStops(row.label)}
+                      <bdi dir={textDirection(row.label, 'rtl')}>
+                        {keepAbbreviationStops(row.label)}
+                      </bdi>
                     </td>
                     <td className="py-1 align-bottom">
                       {row.figure && (
@@ -268,7 +285,9 @@ export function DocumentSheets({
                   <p>
                     {CAPTIONS.role}:{' '}
                     {signatory.title ? (
-                      <span data-testid="signatory-role">{signatory.title}</span>
+                      <span data-testid="signatory-role">
+                        <bdi dir={textDirection(signatory.title, 'rtl')}>{signatory.title}</bdi>
+                      </span>
                     ) : (
                       <Blank className="w-32" />
                     )}
@@ -277,7 +296,9 @@ export function DocumentSheets({
                     {CAPTIONS.name}:{' '}
                     {signatory.name ? (
                       <span className="font-bold" data-testid="signatory-name">
-                        {keepAbbreviationStops(signatory.name)}
+                        <bdi dir={textDirection(signatory.name, 'rtl')}>
+                          {keepAbbreviationStops(signatory.name)}
+                        </bdi>
                       </span>
                     ) : (
                       <Blank className="w-32" />

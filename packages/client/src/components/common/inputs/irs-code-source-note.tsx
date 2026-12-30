@@ -53,7 +53,7 @@ export function IrsCodeSourceNote({
       <span>
         {redundant
           ? t(
-              'Redundant override: sort code {sortCode} already defaults to this IRS code. Clear it to follow the sort code.',
+              'Duplicate: this IRS code repeats the default of sort code {sortCode}. Clear it to follow the sort code.',
               { sortCode: sortCodeLabel(sortCode) },
             )
           : t('Overrides the default of sort code {sortCode}: {code}', {

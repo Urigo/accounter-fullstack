@@ -40,7 +40,7 @@ import {
   relevantDataPicker,
   type MakeBoolean,
 } from '@/helpers/index.js';
-import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '@/helpers/irs-codes.js';
+import { formatIrsCode } from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   duplicateExactError,
@@ -64,7 +64,6 @@ import {
   SimilarChargesByBusinessModal,
   SortCodeSelect,
   TaxCategorySelect,
-  type SortCode as SortCodeOption,
 } from '../common/index.js';
 
 const businessFragment = graphql`
@@ -249,11 +248,21 @@ export function ConfigurationsSection({ business: businessKey, refetchBusiness }
 
     const updateBusinessInput = convertFormDataToUpdateBusinessInput(normalizedDataToUpdate);
 
-    await updateDbBusiness({
+    const updated = await updateDbBusiness({
       businessId: business.id,
       ownerId: userContext.context.adminBusinessId,
       fields: updateBusinessInput,
     });
+    if (!updated) return;
+
+    // Before the similar charges are looked for: with none, their modal never opens, so it never
+    // closes either, and the other tabs would keep the old values.
+    refetchBusiness?.();
+
+    if (values.irsCode != null && updated?.irsCode === null) {
+      // The server does not store a code that repeats the sort code's default: show it as inherited
+      form.resetField('irsCode', { defaultValue: null });
+    }
 
     if (normalizedDataToUpdate.tags?.length || normalizedDataToUpdate.description) {
       // Show similar charges modal if tags or description were updated
@@ -262,9 +271,6 @@ export function ConfigurationsSection({ business: businessKey, refetchBusiness }
         description: normalizedDataToUpdate.description,
       });
       setSimilarChargesOpen(true);
-    } else {
-      // Otherwise, just refetch business data
-      refetchBusiness?.();
     }
   };
 
@@ -487,21 +493,6 @@ function DefaultSettingsSubSection({
     ? sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey))
     : undefined;
 
-  // Picking a sort code may drop the business's own IRS code, so it follows the new sort code's
-  // default (see `shouldClearIrsCodeOnSortCodeChange`). Called before the sort code changes, while
-  // `selectedSortCode` is still the one being replaced.
-  const onSortCodeChangeUpdateIrsCode = (sortCode?: SortCodeOption | null): void => {
-    if (
-      shouldClearIrsCodeOnSortCodeChange({
-        irsCode,
-        previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
-        nextDefaultIrsCode: sortCode?.defaultIrsCode,
-      })
-    ) {
-      form.setValue('irsCode', null, { shouldDirty: true });
-    }
-  };
-
   return (
     <div className="space-y-4">
       <h3 className="text-sm font-semibold text-foreground">{t('Default Settings')}</h3>
@@ -516,10 +507,7 @@ function DefaultSettingsSubSection({
                 <SortCodeSelect
                   ownerId={business.ownerId}
                   value={field.value}
-                  onChange={(sortCode, sortCodeObj) => {
-                    onSortCodeChangeUpdateIrsCode(sortCodeObj);
-                    field.onChange(sortCode?.toString() ?? '');
-                  }}
+                  onChange={sortCode => field.onChange(sortCode?.toString() ?? '')}
                   formPart
                   triggerClassName={dirtyFieldMarker(fieldState)}
                 />

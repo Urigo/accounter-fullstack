@@ -6,7 +6,8 @@ import { FinancialAccountsProvider } from '../providers/financial-accounts.provi
 import type { FinancialAccountsModule } from '../types.js';
 
 function getPrivateOrBusinessType(privateOrBusiness: string): PrivateOrBusinessType {
-  switch (privateOrBusiness) {
+  // The column's own default is in lower case.
+  switch (privateOrBusiness.toUpperCase()) {
     case 'PRIVATE':
       return 'PRIVATE';
     case 'BUSINESS':

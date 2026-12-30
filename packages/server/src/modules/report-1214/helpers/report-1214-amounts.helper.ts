@@ -4,6 +4,7 @@ import {
   type MainFormInputCode,
 } from '@accounter/opcn1214-generator';
 import type { AnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
+import type { SecuritiesAnnualTurnover } from '../../reports/helpers/securities-annual-turnover.helper.js';
 import { excessExpensesAddBack } from '../../reports/helpers/shaam6111-computation.helper.js';
 import {
   unsummarisedBusinessTripsWarning,
@@ -35,6 +36,8 @@ export interface Report1214AmountsData {
   year: number;
   /** The books of the year (`loadAnnualTaxData`); `null` when they were not loaded. */
   tax: AnnualTaxData | null;
+  /** The year's turnover of traded securities; `null` or absent when it was not loaded. */
+  securitiesTurnover?: SecuritiesAnnualTurnover | null;
   profile: Pick<Report1214ProfileProto, 'rdInvestments'>;
 }
 
@@ -86,6 +89,15 @@ export type Report1214CodeSources = Readonly<
  * of the tax adjustment report, the amount form 6111 reports in line 110.
  */
 export const CODE_SOURCES: Report1214CodeSources = Object.freeze({
+  // p.13: "סכום מכירות מניירות ערך סחירים, ששודרו ולא שודרו". The year's sales and redemptions of
+  // traded securities, before commissions. A year without sales has no amount (0 is not allowed).
+  // The printed form names the appendices the amount comes from (1322, 1325, 1326).
+  '029': {
+    label: 'סכום המכירות מניירות ערך סחירים',
+    specRef: 'p.13',
+    requiresTaxData: false,
+    compute: ({ securitiesTurnover }) => securitiesTurnover?.total,
+  },
   // The excess expenses (section 181ב) of the tax adjustment report: the business trips' and the
   // salary excess expenses the tax computation adds back, as form 6111 reports them in line 110
   // (`excessExpensesAddBack`). 0 when there are none: the form requires the code and allows 0.

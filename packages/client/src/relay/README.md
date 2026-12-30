@@ -220,7 +220,8 @@ A dialog that shows or confirms something reads it through Relay as well, on eve
 
 - **`useFormQuery` when the answer must be the current one**: how many discussions a delete takes
   along, the similar charges to update, the draft of a document to issue. It asks on each opening. A
-  component that stays mounted while its dialog is closed passes `pause: !open`.
+  component that stays mounted while its dialog is closed passes `pause: !open`. A dialog that shows
+  the failure itself passes `quiet`, and no toast repeats it.
 - **`useSectionQuery` when the content follows the store**: a list of discussions that is written in
   while it is open.
 - **`fetchSectionQuery` outside a component**: the charges of a CSV export. Relay hands over what

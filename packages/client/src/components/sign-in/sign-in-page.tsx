@@ -19,6 +19,9 @@ import { EmailForm } from './email-form.js';
 import { GoogleMark } from './google-mark.js';
 import { NewcomerNote, SignInFrame } from './sign-in-frame.js';
 
+/** How long the server has to answer before the page says why that can take a while. */
+const SLOW_ANSWER_MS = 4000;
+
 /**
  * The sign-in screen. Every way in also makes a login for somebody who has none, so there is no
  * signing up.
@@ -110,7 +113,7 @@ function WaysIn({
     );
   }
   if (!methods) {
-    return frame(<AccounterSpinner className="mx-auto" />);
+    return frame(<WaitingForServer />);
   }
 
   return frame(
@@ -170,6 +173,32 @@ function WaysIn({
         </NewcomerNote>
       )}
     </>,
+  );
+}
+
+/**
+ * The loader. A server that nobody has used for a while can be asleep, and starts only when it is
+ * asked. The page says so after a few seconds, or it looks stuck.
+ */
+function WaitingForServer(): ReactElement {
+  const [isSlow, setIsSlow] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsSlow(true), SLOW_ANSWER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="space-y-6 text-center">
+      <AccounterSpinner className="mx-auto" />
+      <p aria-live="polite" className="text-balance text-sm text-muted-foreground">
+        {isSlow
+          ? t(
+              'The server has not answered yet. It may be starting up, which can take a minute or two.',
+            )
+          : null}
+      </p>
+    </div>
   );
 }
 

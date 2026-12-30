@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { graphql } from 'react-relay';
 import { Link } from 'react-router';
@@ -190,6 +190,7 @@ export function ContinuingOpeningBalanceCheck({
   initialStatus,
   initialNotes,
   onSaved,
+  isOpen = true,
 }: {
   ownerId: string;
   year: number;
@@ -197,12 +198,21 @@ export function ContinuingOpeningBalanceCheck({
   initialStatus?: AnnualAuditStepStatus;
   initialNotes?: string | null;
   onSaved: (status: StepStatus) => void;
+  /** Whether the step is open. It stays rendered while closed, so opening it again checks again */
+  isOpen?: boolean;
 }): ReactElement {
   const [{ data, fetching, error }, refetch] = useSectionQuery<ContinuingCheckQuery>(checkQuery, {
     ownerId,
     year,
   });
   const refresh = useCallback(() => void refetch(), [refetch]);
+  const wasOpen = useRef(isOpen);
+  useEffect(() => {
+    if (isOpen && !wasOpen.current) {
+      refresh();
+    }
+    wasOpen.current = isOpen;
+  }, [isOpen, refresh]);
   const check = data?.annualAuditOpeningBalanceCheck;
 
   const trialBalanceLink = (

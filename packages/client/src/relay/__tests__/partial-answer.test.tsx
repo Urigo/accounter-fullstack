@@ -66,8 +66,8 @@ function Section({ quiet }: { quiet?: boolean }): ReactElement {
   return <Shown data={data} fetching={fetching} error={error} />;
 }
 
-function Form(): ReactElement {
-  return <Shown {...useFormQuery<EmployerSettingsQuery>(employerSettingsQuery, {})} />;
+function Form({ quiet }: { quiet?: boolean }): ReactElement {
+  return <Shown {...useFormQuery<EmployerSettingsQuery>(employerSettingsQuery, {}, { quiet })} />;
 }
 
 function Shown({
@@ -137,6 +137,13 @@ describe('an answer whose errors came beside data', () => {
   it('is a failure to a form', async () => {
     answers = [REFUSED];
     expect(await show(<Form />)).toBe('FORBIDDEN');
+    expect(toastError).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a failure to a quiet form too, and raises no toast', async () => {
+    answers = [REFUSED];
+    expect(await show(<Form quiet />)).toBe('FORBIDDEN');
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it('is told apart from a field that is null because there is nothing', async () => {

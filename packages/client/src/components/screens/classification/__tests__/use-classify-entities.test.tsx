@@ -67,6 +67,28 @@ describe('useClassifyEntities', () => {
     expect(maxRunning).toBe(1);
   });
 
+  it('names the entities that were left to follow their sort code', async () => {
+    batchMock.mockResolvedValue({
+      data: {
+        batchUpdateBusinesses: [
+          { id: 'b0', irsCode: null },
+          { id: 'b1', irsCode: 7110 },
+        ],
+      },
+    });
+    updateMock.mockResolvedValue({
+      data: { updateTaxCategory: { __typename: 'TaxCategory', id: 't0', irsCode: null } },
+    });
+    const args = { businessIds: ids(2), taxCategoryIds: ['t0'] };
+
+    expect(await classify({ field: 'irsCode', code: 7110, ...args })).toEqual({
+      failedIds: [],
+      inheritingIds: ['b0', 't0'],
+    });
+    // a sort code move says nothing about the IRS code
+    expect(await classify({ field: 'sortCode', code: 410, ...args })).toEqual({ failedIds: [] });
+  });
+
   it('fails only the chunk that failed', async () => {
     batchMock
       .mockResolvedValueOnce({ data: { batchUpdateBusinesses: [] } })

@@ -84,6 +84,22 @@ describe('DocumentSheets', () => {
     }
   });
 
+  it('prints a text all in English left to right, and one with any Hebrew right to left', async () => {
+    const el = await renderSheets({
+      letter: {
+        ...documentFixture().letter,
+        addressee: ['Example (UK) Ltd.', 'לכבוד Example Ltd.'],
+        paragraphs: ['We examined the report (2025).', 'Example Ltd. היא חברה פרטית.'],
+      },
+    });
+    const directions = (testId: string, selector: string) =>
+      [...byTestId(el, testId).querySelectorAll(selector)].map(node => node.getAttribute('dir'));
+    expect(directions('letter-addressee', 'bdi')).toEqual(['ltr', 'rtl']);
+    expect(directions('letter-body', 'p')).toEqual(['ltr', 'rtl']);
+    expect(directions('letter-signer', 'bdi')).toEqual(['ltr']);
+    expect(directions('letter-signer-title', 'bdi')).toEqual(['rtl']);
+  });
+
   it('has the covering letter on the first page: date, addressee, title, paragraphs, signer', async () => {
     const el = await renderSheets();
     const page = byTestId(el, 'page-letter');

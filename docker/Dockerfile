@@ -45,6 +45,7 @@ gosu postgres pg_ctl -D /tmp/codegen-db -o '-c fsync=off' -l /tmp/codegen-db/log
 createdb -h localhost -U postgres accounter
 
 yarn db:migrate
+yarn workspace @accounter-helper/migrations bundle
 yarn workspace @accounter/server server:build:prod
 
 gosu postgres pg_ctl -D /tmp/codegen-db -m immediate stop
@@ -58,7 +59,7 @@ RUN yarn workspaces focus @accounter/mcp-server --production && sh docker/collec
 
 # --- Runtime images ---
 # The app files belong to root and the process runs as `node`, so it cannot change its own code.
-# `node` is started directly, not through Yarn, so it receives the stop signal and can drain.
+# `node` is the container's main process, not Yarn, so it receives the stop signal and can drain.
 FROM node AS runtime
 ENV NODE_ENV=production
 USER node
@@ -71,8 +72,12 @@ EXPOSE 3100
 
 FROM runtime AS server
 COPY --from=server-build /runtime /app
+# This version's migrations, as one file. They run only when MIGRATE_ON_START is 1.
+COPY --from=server-build /app/packages/migrations/dist/migrate.cjs /app/
+COPY docker/start-server.sh docker/migrations-failed.mjs /app/
+CMD ["sh", "/app/start-server.sh"]
 WORKDIR /app/packages/server
 EXPOSE 4000
-# The commit the image was built from, on every log line.
+# The commit the image was built from, on every log line and in the answer of /ready.
 ARG RELEASE
 ENV RELEASE=${RELEASE}

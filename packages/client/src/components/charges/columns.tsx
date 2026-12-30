@@ -1,12 +1,9 @@
 // import { Check, Clock, X } from 'lucide-react';
-import { ChevronRight } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { ChargeType } from '@/helpers/index.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
-import { cn } from '@/lib/utils.js';
 import { t } from '../../i18n/index.js';
-import { DataTableColumnHeader, Tooltip, UpdateAccountantStatus } from '../common/index.js';
-import { Button } from '../ui/button.js';
+import { DataTableColumnHeader, ExpandRowButton, UpdateAccountantStatus } from '../common/index.js';
 import { Checkbox } from '../ui/checkbox.js';
 import type { DateProps } from './cells/date.js';
 import {
@@ -56,26 +53,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
             onCheckedChange={value => row.toggleSelected(!!value)}
             aria-label={t('Select row')}
           />
-          <Tooltip asChild content={isExpanded ? t('Collapse info') : t('Expand info')}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={isExpanded ? t('Collapse info') : t('Expand info')}
-              aria-expanded={isExpanded}
-              onClick={event => {
-                event.stopPropagation();
-                row.toggleExpanded();
-              }}
-              className="size-7"
-            >
-              <ChevronRight
-                className={cn(
-                  'size-4 transition-transform rtl:rotate-180',
-                  isExpanded && 'rotate-90 rtl:rotate-90',
-                )}
-              />
-            </Button>
-          </Tooltip>
+          <ExpandRowButton isExpanded={isExpanded} onToggle={() => row.toggleExpanded()} />
           <UpdateAccountantStatus
             chargeId={row.original.id}
             value={row.original.accountantApproval}

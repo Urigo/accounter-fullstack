@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { getIrsCodeSource } from '../../helpers/irs-codes.js';
-import { t } from '../../i18n/index.js';
+import { t, tc } from '../../i18n/index.js';
 import { Badge } from '../ui/badge.js';
 import { IrsCodeLabel } from './irs-code-label.js';
 
@@ -16,7 +16,7 @@ type IrsCodeWithSourceProps = {
 /**
  * The IRS code a tax category or business reports under, for a table cell: its own, or else its
  * sort code's default. A code derived from the sort code (the common case) is muted, and an own
- * code that repeats the sort code's default is marked as a redundant override.
+ * code that repeats the sort code's default is marked as a duplicate.
  */
 export function IrsCodeWithSource({
   irsCode,
@@ -43,9 +43,9 @@ export function IrsCodeWithSource({
           <Badge
             variant="outline"
             className="border-amber-500 text-amber-700"
-            title={t('The sort code already defaults to this IRS code: the override is redundant')}
+            title={t('Duplicate: its own IRS code repeats the default of its sort code')}
           >
-            {t('Redundant')}
+            {tc('IRS code', 'Duplicate')}
           </Badge>
         </span>
       );

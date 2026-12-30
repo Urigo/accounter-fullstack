@@ -83,7 +83,7 @@ const mocks = {
   PayrollPreview: () => ({
     month: '2026-11',
     missingMonths: [{ month: '2026-10', allWorkers: false }],
-    incompletePayslips: [],
+    lateMonths: [],
   }),
   PayrollMonthInputs: () => ({ month: '2026-11', status: 'SUBMITTED', employeeNote: null }),
   MyPayroll: () => ({ openMonth: '2026-12' }),

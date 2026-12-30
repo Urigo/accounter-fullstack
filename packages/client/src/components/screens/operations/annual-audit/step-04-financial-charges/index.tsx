@@ -42,6 +42,7 @@ import { CardContent } from '../../../../ui/card.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -250,7 +251,7 @@ export function Step04FinancialCharges(props: Step04Props) {
   const [status, setStatus] = useState<StepStatus>('loading');
   const [isExpanded, setIsExpanded] = useState(false);
   const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
-  const { adminBusinessId, id, onStatusChange, year } = props;
+  const { adminBusinessId, id, onStatusChange, year, refetchManualData } = props;
   const yearEndDate = `${year}-12-31` as TimelessDateString;
   const { fetching: generatingCharge, generateFinancialCharge } = useGenerateFinancialCharge();
   const { fetching: assigningCharge, assignYearEndFinancialCharge } =
@@ -645,6 +646,15 @@ export function Step04FinancialCharges(props: Step04Props) {
   const finalStatus = overriddenStatus ?? status;
   const statusMismatch = overriddenStatus && overriddenStatus !== status;
 
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setOverriddenStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
+
   return (
     <BaseStepCard
       {...props}
@@ -663,7 +673,7 @@ export function Step04FinancialCharges(props: Step04Props) {
     >
       {adminBusinessId && (
         <Collapsible open={isExpanded}>
-          <CollapsibleContent>
+          <StepDetails open={isExpanded}>
             <CardContent className="pt-0 border-t">
               <p className="mt-3 text-xs text-muted-foreground">
                 {t(
@@ -891,11 +901,11 @@ export function Step04FinancialCharges(props: Step04Props) {
                   initialNotes={persistedManualNotes}
                   completionNote={lockedDifferenceNote}
                   completionBlockedReason={approvalBlockedReason}
-                  onSaved={status => setOverriddenStatus(status)}
+                  onSaved={onApprovalSaved}
                 />
               </div>
             )}
-          </CollapsibleContent>
+          </StepDetails>
         </Collapsible>
       )}
     </BaseStepCard>

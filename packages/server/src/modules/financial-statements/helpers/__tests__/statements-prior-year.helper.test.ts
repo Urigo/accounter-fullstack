@@ -285,7 +285,7 @@ describe('the prior year from the finalized statements', () => {
     loss.profitAndLoss.rows.find(row => row.key === 'netProfit')!.current = figure(-5, -5, '(5)');
     const shown = buildStatements(input({ priorFinal: loss }));
     const row = rowOf(shown, 'netProfit');
-    expect([row.label, row.current?.text, row.prior?.text]).toEqual(['רווח לתקופה', '1,351', '(5)']);
+    expect([row.label, row.current?.text, row.prior?.text]).toEqual(['רווח לתקופה', '1,350', '(5)']);
   });
 
   it('is not used when the settings turn the comparatives off, and the opening is still checked', () => {

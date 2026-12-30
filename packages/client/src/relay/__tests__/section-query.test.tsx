@@ -13,6 +13,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaxCategoryQuery } from '../__generated__/TaxCategoryQuery.graphql.js';
 import { taxCategoryQuery } from '../../components/screens/tax-categories/tax-category.js';
+import { noteMutationAnswered } from '../../helpers/mutation-generation.js';
 import { noteFetched } from '../network.js';
 import {
   fetchSectionQuery,
@@ -172,6 +173,51 @@ describe('useSectionQuery', () => {
 
     expect(requests).toHaveLength(2);
     expect(container.textContent).toBe('Office equipment');
+  });
+
+  it('asks again when a refetch joined a request sent before the last save', async () => {
+    delayAnswers = true;
+    await render('tc-1');
+    await answerPending();
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    // one refetch is under way when something is saved, and the save asks for another
+    await act(async () => void refetch());
+    noteMutationAnswered();
+    names['tc-1'] = 'Renamed';
+    const sentBefore = requests.length;
+    await act(async () => void refetch());
+    expect(requests).toHaveLength(sentBefore);
+    await answerPending();
+    expect(requests).toHaveLength(sentBefore + 1);
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    await answerPending();
+    expect(container.textContent).toBe('Renamed');
+    expect(requests).toHaveLength(sentBefore + 1);
+  });
+
+  it('waits for the rest of a request sent before the last save, then asks again', async () => {
+    delayAnswers = true;
+    endLater = true;
+    await render('tc-1');
+    await answerPending();
+    await answerPending();
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    // a refetch has its first part, and deferred parts are still to come, when something is saved
+    await act(async () => void refetch());
+    await answerPending();
+    noteMutationAnswered();
+    names['tc-1'] = 'Renamed';
+    const sentBefore = requests.length;
+    await act(async () => void refetch());
+    expect(requests).toHaveLength(sentBefore);
+
+    // the old request ends: only now can the new one be sent and not join it
+    await answerPending();
+    expect(requests).toHaveLength(sentBefore + 1);
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    await answerPending();
+    expect(container.textContent).toBe('Renamed');
+    expect(requests).toHaveLength(sentBefore + 1);
   });
 
   it('reads again when the variables change, and never shows the other read’s data', async () => {

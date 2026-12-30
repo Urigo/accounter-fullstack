@@ -46,7 +46,7 @@ afterEach(() => {
 
 function render(
   result: { status: 'COMPLETED' | 'PENDING'; items: Check[] } | undefined,
-  { fetching = false } = {},
+  { fetching = false, onForm901aNote }: { fetching?: boolean; onForm901aNote?: (note: string | null) => void } = {},
 ) {
   useQueryMock.mockReturnValue([
     {
@@ -71,6 +71,7 @@ function render(
         adminBusinessId={OWNER}
         manualData={undefined}
         onStatusChange={(_, status) => statuses.push(status)}
+        onForm901aNote={onForm901aNote}
       />,
     ),
   );
@@ -92,6 +93,33 @@ describe('Step00CompanySetup', () => {
     });
     expect(statuses.at(-1)).toBe('completed');
     expect(container!.textContent).toContain('Every company and year fact');
+  });
+
+  it('hands over the note that form 901א is not required instead of showing it', () => {
+    const onForm901aNote = vi.fn<(note: string | null) => void>();
+    render(
+      {
+        status: 'COMPLETED',
+        items: [check({ checkId: 'form901a.notRequired', area: 'FORM_901A', severity: 'INFO' })],
+      },
+      { onForm901aNote },
+    );
+    expect(onForm901aNote).toHaveBeenLastCalledWith('Message of form901a.notRequired');
+    expect(container!.textContent).not.toContain('form901a.notRequired');
+    expect(container!.querySelector('section')).toBeNull();
+  });
+
+  it('keeps the note that form 901א is required, and hands over nothing', () => {
+    const onForm901aNote = vi.fn<(note: string | null) => void>();
+    render(
+      {
+        status: 'COMPLETED',
+        items: [check({ checkId: 'form901a.required', area: 'FORM_901A', severity: 'INFO' })],
+      },
+      { onForm901aNote },
+    );
+    expect(onForm901aNote).toHaveBeenLastCalledWith(null);
+    expect(container!.textContent).toContain('Message of form901a.required');
   });
 
   it('is pending with errors, groups the checks by area, errors first, with edit links', () => {

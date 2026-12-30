@@ -317,7 +317,7 @@
   "Price": "מחיר",
   "Quantity": "כמות",
   "Recovery": "דמי הבראה",
-  "Redundant override: sort code {sortCode} already defaults to this IRS code. Clear it to follow the sort code.": "עקיפה מיותרת: קוד המיון {sortCode} כבר מגדיר את קוד ה-IRS הזה כברירת מחדל. נקו את העקיפה כדי לעקוב אחרי קוד המיון.",
+  "Duplicate: this IRS code repeats the default of sort code {sortCode}. Clear it to follow the sort code.": "כפול: קוד ה-IRS הזה זהה לברירת המחדל של קוד המיון {sortCode}. נקו אותו כדי לעקוב אחרי קוד המיון.",
   "Remarks": "הערות",
   "Remove {label}": "הסרת {label}",
   "Required": "שדה חובה",

@@ -6,7 +6,7 @@ import {
   finalizeConflict,
   parseStoredModel,
 } from '../final-model.helper.js';
-import { AMOUNTS, documentInput, readySettings } from './document-fixture.js';
+import { AMOUNTS, documentInput, NO_AMOUNTS, readySettings } from './document-fixture.js';
 
 describe('the final copy', () => {
   it('reads back what was stored', () => {
@@ -66,6 +66,43 @@ describe('the final copy', () => {
     expect(differsFromFinal(live, final)).toBe(true);
     // and in a year without donations nothing printed changed
     expect(differsFromFinal(buildDocument(documentInput()), final)).toBe(false);
+  });
+
+  describe('finalized when a half was rounded another way', () => {
+    // 1,000.50 with a fine of 0.50: 1,001 and nothing, or 1,000 and 1, beside 1,001
+    const live = buildDocument(
+      documentInput({
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: 1000.5, fines: 0.5, taxableIncome: 1001 },
+      }),
+    );
+    const final = structuredClone(live);
+    const { rows } = final.table;
+    rows[0]!.figure = { ...rows[0]!.figure!, shown: 1000, text: '1,000' };
+    const fine = { exact: 0.5, shown: 1, text: '1' };
+    rows.splice(
+      1,
+      0,
+      { key: 'addHeading', kind: 'heading', label: 'Added', figure: null },
+      { key: 'fines', kind: 'item', label: 'Fines', figure: fine },
+      { key: 'addTotal', kind: 'subtotal', label: 'Total added', figure: fine },
+    );
+
+    it('does not differ, also by a row that then printed a shekel', () => {
+      expect(live.table.rows.map(row => [row.key, row.figure?.shown])).toEqual([
+        ['profit', 1001],
+        ['taxableIncome', 1001],
+        ['splitHeading', undefined],
+        ['incomeAtTaxRate', 1001],
+      ]);
+      expect(differsFromFinal(live, final)).toBe(false);
+      expect(differsFromFinal(final, live)).toBe(false);
+    });
+
+    it('differs when the amount beside the other shekel is another one', () => {
+      const changed = structuredClone(final);
+      changed.table.rows[0]!.figure!.exact = 1000.4;
+      expect(differsFromFinal(live, changed)).toBe(true);
+    });
   });
 
   it('gives the draft and the final copy two ids', () => {

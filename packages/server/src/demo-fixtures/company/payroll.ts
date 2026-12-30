@@ -437,7 +437,7 @@ export function buildDemoPayroll(options: DemoPayrollOptions): DemoPayroll {
       const past = history.get(employee.id)!;
       const ytdBefore = buildYtdState({
         month,
-        payslips: past.payslips.map(payslip => ({ month: payslip.month, ytd: payslip.ytd })),
+        payslips: past.payslips,
         salaryRows: [],
         context: {
           startDate: employee.startDate,

@@ -112,6 +112,7 @@ function business(irsCode: number | null): ConfigurationsSection_business$key {
 }
 
 describe('ConfigurationsSection IRS code', () => {
+  const refetchBusiness = vi.fn();
   let container: HTMLDivElement;
   let root: Root;
 
@@ -121,6 +122,7 @@ describe('ConfigurationsSection IRS code', () => {
     root = createRoot(container);
     updateBusinessMock.mockReset().mockResolvedValue({ id: 'business-1' });
     sortCodesMock.current = sortCodes;
+    refetchBusiness.mockReset();
   });
 
   afterEach(() => {
@@ -132,7 +134,7 @@ describe('ConfigurationsSection IRS code', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <ConfigurationsSection business={business(irsCode)} />
+          <ConfigurationsSection business={business(irsCode)} refetchBusiness={refetchBusiness} />
         </UserContext.Provider>,
       ),
     );
@@ -180,23 +182,23 @@ describe('ConfigurationsSection IRS code', () => {
     );
   });
 
-  it("drops the business's own IRS code when a sort code with a default is picked", async () => {
+  it("keeps the business's own IRS code when a sort code with another default is picked", async () => {
     render(2300);
 
     act(() =>
       container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click(),
     );
 
-    expect(note()?.textContent).toBe(`Derived from sort code Travel (900): ${formatIrsCode(2500)}`);
+    expect(note()?.dataset.source).toBe('override');
+    expect(note()?.textContent).toContain(formatIrsCode(2500));
     await submit();
-    expect(updateBusinessMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fields: expect.objectContaining({ sortCode: 900, irsCode: null }),
-      }),
-    );
+    const { fields } = updateBusinessMock.mock.calls[0]![0];
+    expect(fields).toMatchObject({ sortCode: 900 });
+    // untouched, so the update leaves it out and the server keeps it
+    expect(fields.irsCode).toBeUndefined();
   });
 
-  it("drops a copy of the previous sort code's default when the new sort code has none", async () => {
+  it("leaves a stored copy of the previous sort code's default for the user to clear", async () => {
     render(2400);
 
     act(() =>
@@ -206,11 +208,35 @@ describe('ConfigurationsSection IRS code', () => {
     );
 
     await submit();
-    expect(updateBusinessMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fields: expect.objectContaining({ sortCode: 950, irsCode: null }),
-      }),
-    );
+    const { fields } = updateBusinessMock.mock.calls[0]![0];
+    expect(fields).toMatchObject({ sortCode: 950 });
+    expect(fields.irsCode).toBeUndefined();
+  });
+
+  it('reads the business again after a save of its description, with no similar charges to show', async () => {
+    render(null);
+    const description = container.querySelector<HTMLInputElement>(
+      'input[name="description"], textarea[name="description"]',
+    )!;
+    await act(async () => {
+      const prototype = Object.getPrototypeOf(description) as object;
+      Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(description, 'Office rent');
+      description.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await submit();
+    expect(updateBusinessMock.mock.calls[0]![0].fields).toMatchObject({
+      suggestions: { description: 'Office rent' },
+    });
+    expect(refetchBusiness).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read it again when the save failed', async () => {
+    updateBusinessMock.mockResolvedValue(undefined);
+    render(2400);
+    act(() => note()!.querySelector('button')!.click());
+    await submit();
+    expect(updateBusinessMock).toHaveBeenCalled();
+    expect(refetchBusiness).not.toHaveBeenCalled();
   });
 
   it('keeps a deliberate override when the new sort code has no default', async () => {

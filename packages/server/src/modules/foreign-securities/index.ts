@@ -1,5 +1,6 @@
 import { createModule } from 'graphql-modules';
 import { ForeignSecuritiesProvider } from './providers/foreign-securities.provider.js';
+import { SecurityAccountCoverageProvider } from './providers/security-account-coverage.provider.js';
 import { SecurityBankBalancesProvider } from './providers/security-bank-balances.provider.js';
 import { SecurityBusinessesProvider } from './providers/security-businesses.provider.js';
 import { SecurityEodPricesSyncProvider } from './providers/security-eod-prices-sync.provider.js';
@@ -49,6 +50,7 @@ export const foreignSecuritiesModule = createModule({
     SecurityBusinessesProvider,
     SecurityExecutionChargesProvider,
     SecurityBankBalancesProvider,
+    SecurityAccountCoverageProvider,
     SecurityMarketPricesProvider,
     SecurityPricesProvider,
     SecurityEodPricesSyncProvider,

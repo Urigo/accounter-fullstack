@@ -118,7 +118,7 @@ function convertUseCaseFixtureToFixture(useCaseFixtures: FixtureSpec): Fixture {
       accounts: useCaseFixtures.financialAccounts.map(fa => ({
         accountNumber: fa.accountNumber,
         type: fa.type,
-        privateBusiness: 'Private',
+        privateBusiness: 'BUSINESS',
         ownerId: fa.ownerId,
       })),
     };
@@ -393,6 +393,16 @@ async function seedDemoData() {
 
         await insertFixture(client, fixture, adminBusinessId);
       }
+
+      // The use-cases say nothing of the bank and branch of their accounts, and the web app shows
+      // both. The numbers are made up.
+      await client.query(
+        `INSERT INTO accounter_schema.financial_bank_accounts (id, bank_number, branch_number, owner_id)
+         SELECT id, 12, 600, owner_id
+         FROM accounter_schema.financial_accounts
+         WHERE owner_id = $1 AND type = 'BANK_ACCOUNT'`,
+        [adminBusinessId],
+      );
       await client.query('COMMIT');
       console.log('✅ All use-cases seeded successfully');
     } catch (fixtureError) {

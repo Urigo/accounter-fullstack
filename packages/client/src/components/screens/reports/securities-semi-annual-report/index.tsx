@@ -15,6 +15,7 @@ import { PageLayout } from '../../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Button } from '../../../ui/button.js';
+import { AnnualTurnover } from './annual-turnover.js';
 import { DeclarationDocument } from './declaration-document.js';
 import {
   defaultSemiAnnualFilter,
@@ -132,6 +133,8 @@ function SecuritiesSemiAnnualReportScreen(): ReactElement {
           businesses={adminBusinesses}
           defaultBusinessId={businessId}
         />
+
+        <AnnualTurnover year={filter.year} businessId={businessId} />
 
         {fetching && !report && <AccounterBarSpinner className="mx-auto h-12 w-40" />}
 

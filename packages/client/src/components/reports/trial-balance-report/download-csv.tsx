@@ -17,6 +17,8 @@ interface Props {
   lines?: RetainedEarningsLines;
   fromDate?: TimelessDateString;
   toDate?: TimelessDateString;
+  /** Called once the file was handed to the browser */
+  onDownloaded?: () => void;
 }
 
 export const DownloadCSV = ({
@@ -25,6 +27,7 @@ export const DownloadCSV = ({
   lines,
   fromDate,
   toDate,
+  onDownloaded,
 }: Props): ReactElement => {
   const createFileVariables = useCallback(async () => {
     const csvData = convertToCSV(data, withOpening, lines);
@@ -32,7 +35,9 @@ export const DownloadCSV = ({
     return { fileContent: csvData, fileName };
   }, [data, withOpening, lines, fromDate, toDate]);
 
-  return <DownloadCSVButton createFileVariables={createFileVariables} />;
+  return (
+    <DownloadCSVButton createFileVariables={createFileVariables} onDownloaded={onDownloaded} />
+  );
 };
 
 const EPSILON = 0.001;

@@ -5,7 +5,11 @@ import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layou
 import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';
 import { parseYearSearchParam } from '../helpers/search-params.js';
 import { t } from '../i18n/index.js';
-import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
+import {
+  businessLedgerBreadcrumb,
+  businessTabBreadcrumb,
+  taxCategoryTabBreadcrumb,
+} from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
 import { RootLayout } from './layouts/root-layout.js';
@@ -13,6 +17,7 @@ import { lazyScreen, ScreenFallbackContext } from './lazy-screen.js';
 import {
   allChargesLoader,
   balanceReportLoader,
+  businessLedgerLoader,
   businessLoader,
   chargeLoader,
   chartsRedirectLoader,
@@ -207,6 +212,11 @@ const Shaam6111Report = lazyScreen(() =>
 const Form1214Report = lazyScreen(() =>
   import('../components/screens/reports/form-1214-report/index.js').then(m => ({
     default: m.Form1214Report,
+  })),
+);
+const Form1344Report = lazyScreen(() =>
+  import('../components/screens/reports/form-1344-report/index.js').then(m => ({
+    default: m.Form1344Report,
   })),
 );
 const Form901aReport = lazyScreen(() =>
@@ -564,10 +574,13 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: ':businessId/ledger',
+                    loader: businessLedgerLoader,
+                    // The name depends on the path alone; a filter change must not re-fetch it.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     element: withSuspense(BusinessLedgerRecordsSingle, <TableSkeleton />),
                     handle: {
                       title: t('Business Ledger'),
-                      breadcrumb: t('Ledger'),
+                      breadcrumb: businessLedgerBreadcrumb,
                     },
                   },
                   {
@@ -795,6 +808,14 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: t('Form 1214 Report'),
                       breadcrumb: t('Form 1214'),
+                    },
+                  },
+                  {
+                    path: '1344',
+                    element: withSuspense(Form1344Report, <ReportSkeleton />),
+                    handle: {
+                      title: t('Form 1344'),
+                      breadcrumb: t('Form 1344'),
                     },
                   },
                   {
