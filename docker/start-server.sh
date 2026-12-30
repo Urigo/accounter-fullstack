@@ -6,6 +6,8 @@
 # docs/operations/releases.md. Several servers may start at once; the migrator works on one of them,
 # and the others wait for it.
 set -eu
+# A stop signal that arrives during the migrations ends this after them, instead of being lost.
+trap 'exit 0' TERM
 if [ "${MIGRATE_ON_START:-}" = 1 ] && ! node /app/migrate.cjs; then
   exec node /app/migrations-failed.mjs
 fi

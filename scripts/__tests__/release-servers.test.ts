@@ -36,6 +36,8 @@ type Slot = {
   startedAt: number;
   rules: Rule[];
   settings: Settings;
+  /** Its settings from before a swap that failed, which left it with some of the live slot's. */
+  prepared?: Settings;
 };
 /** How a version of one server behaves. */
 type Behaviour = {
@@ -63,10 +65,19 @@ class PretendAzure implements Outside {
   >;
   stayWithSlot = ['MIGRATE_ON_START'];
   /** The n-th swap of a server fails: for good, or only for Azure's client while it goes through. */
-  swapFails: Partial<Record<`${App} ${number}`, 'for good' | 'only for the client'>> = {};
+  swapFails: Partial<
+    Record<`${App} ${number}`, 'for good' | 'without the right to' | 'only for the client'>
+  > = {};
+  /** For so long after Azure's client gave up, the version before stays live. */
+  swapTakes = 0;
+  /** A failed swap cannot be taken back, as when the release was cut off. */
+  isCutOff = false;
+  /** Whether the access rule names the address that the second slots see. */
+  isLetIn = true;
   /** What the public addresses answer this machine, whatever runs behind them. */
   publicAnswer: number | null = null;
   lostReads = 0;
+  private swappedAt = 0;
 
   constructor(private behaviour: (version: string, app: App) => Behaviour = () => ({})) {}
 
@@ -97,11 +108,14 @@ class PretendAzure implements Outside {
           Object.entries(settings).filter(([name]) => this.stayWithSlot.includes(name) === stays),
         );
       this.time += 60_000;
+      if (failure === 'without the right to') throw new Error('(LinkedAuthorizationFailed) No');
       if (failure === 'for good') {
         // It had begun to give the second slot the live one's settings.
+        next.prepared = next.settings;
         next.settings = { ...pick(next, false), ...pick(live, true) };
         throw new Error('Azure refused');
       }
+      this.swappedAt = failure ? this.time + this.swapTakes : 0;
       // What stays with a slot: its access rules, and the settings named so.
       this.apps[app].live = {
         ...next,
@@ -124,14 +138,17 @@ class PretendAzure implements Outside {
     switch (`${after('--method')} ${action ?? ''}`.trim()) {
       case 'get':
         return answer({ defaultHostName: `${app}.next.test` });
-      case 'get config/web':
-        return answer({ linuxFxVersion: slot.image, ipSecurityRestrictions: slot.rules });
+      case 'get config/web': {
+        const { image } = this.time < this.swappedAt ? this.apps[app as App].next : slot;
+        return answer({ linuxFxVersion: image, ipSecurityRestrictions: slot.rules });
+      }
       case 'get config/slotConfigNames':
         return answer({ appSettingNames: this.stayWithSlot });
       case 'post config/appsettings/list':
         return answer(slot.settings);
       case 'patch config/web': {
         expect(inSlot, 'only the second slot is ever changed').toBeTruthy();
+        if (slot.prepared) throw new Error('This slot is prepared for a swap');
         const { properties } = JSON.parse(after('--body'));
         this.apps[app as App].previous = slot.image;
         slot.image = properties.linuxFxVersion ?? slot.image;
@@ -147,7 +164,9 @@ class PretendAzure implements Outside {
         return '';
       case 'post resetSlotConfig':
         expect(inSlot, 'the live slot is never reset').toBeTruthy();
-        if (app === 'api') slot.settings['MIGRATE_ON_START'] = '1';
+        if (this.isCutOff) throw new Error('The release was cut off');
+        slot.settings = slot.prepared ?? slot.settings;
+        delete slot.prepared;
         return '';
       default:
         throw new Error(`Unexpected: az ${args.join(' ')}`);
@@ -162,7 +181,8 @@ class PretendAzure implements Outside {
     const nothing = { status: 503, body: '', release: null };
     if (kind === 'public' && this.publicAnswer !== null) return { ...nothing, status: this.publicAnswer };
     if (!slot.isRunning) return nothing;
-    if (kind === 'next' && !next.rules.some(rule => rule.ipAddress === '198.51.100.4/32')) {
+    const isOpen = this.isLetIn && next.rules.some(rule => rule.ipAddress === '198.51.100.4/32');
+    if (kind === 'next' && !isOpen) {
       return { status: 403, body: '', release: null };
     }
 
@@ -235,6 +255,14 @@ describe('a release', () => {
     expect(azure.did.filter(step => step.startsWith('swap'))).toEqual([]);
   });
 
+  it('does not wait half an hour for a second slot that turns it away', async () => {
+    const azure = new PretendAzure();
+    azure.isLetIn = false;
+    await expect(switchTo(NEW, settings, azure)).rejects.toThrow(/turns this machine away/);
+    expect(azure.live()).toEqual([OLD, OLD, OLD]);
+    expect(azure.time).toBeLessThan(6 * 60_000);
+  });
+
   it('switches back when the new version does not reach its users', async () => {
     const azure = new PretendAzure(only(NEW, 'api', { failsInPublic: true }));
     await expect(switchTo(NEW, settings, azure)).rejects.toThrow(
@@ -251,12 +279,14 @@ describe('a release', () => {
       /API server: its users get no answer now\. .* switching back to 0ld000000 failed \(Azure refused\)/,
     );
     await expect(liveNow(settings, azure)).resolves.toBe(
-      'API server abc123456, MCP server 0ld000000, Email gateway 0ld000000',
+      'API server abc123456 (answers 503), MCP server 0ld000000, Email gateway 0ld000000',
     );
 
     // Running it again asks that server too, instead of taking it for done.
     azure.did = [];
-    await expect(switchTo(NEW, settings, azure)).rejects.toThrow(/its users get no answer now/);
+    await expect(switchTo(NEW, settings, azure)).rejects.toThrow(
+      /its users get no answer now\. .* Go back to the version before it, 0ld000000\./,
+    );
     expect(azure.did.filter(step => step.startsWith('swap'))).toEqual([]);
 
     // And going back works.
@@ -296,12 +326,37 @@ describe('a release', () => {
     expect(azure.apps.api.live.settings).toEqual({ KEY: 'same' });
   });
 
+  it.each(['api', 'mcp'] as const)(
+    'can be run again after it was cut off while the %s server was switched',
+    async app => {
+      const azure = new PretendAzure();
+      azure.swapFails = { [`${app} 1`]: 'for good' };
+      azure.isCutOff = true;
+      await expect(switchTo(NEW, settings, azure)).rejects.toThrow(/could not switch/);
+      expect(azure.apps[app].next.prepared).toBeDefined();
+
+      azure.isCutOff = false;
+      await switchTo(NEW, settings, azure);
+      expect(azure.live()).toEqual([NEW, NEW, NEW]);
+      expect(azure.apps.api.next.settings).toEqual({ KEY: 'same', MIGRATE_ON_START: '1' });
+    },
+  );
+
   it('goes by what is live, not by what the client of Azure says', async () => {
     const azure = new PretendAzure();
     azure.swapFails = { 'api 1': 'only for the client' };
+    azure.swapTakes = 8 * 60_000;
     await switchTo(NEW, settings, azure);
     expect(azure.live()).toEqual([NEW, NEW, NEW]);
     expect(azure.did.filter(step => step === 'swap api')).toHaveLength(1);
+  });
+
+  it('does not wait for a switch that this machine may not make', async () => {
+    const azure = new PretendAzure();
+    azure.swapFails = { 'api 1': 'without the right to' };
+    await expect(switchTo(NEW, settings, azure)).rejects.toThrow(/could not switch .*No\)/);
+    expect(azure.live()).toEqual([OLD, OLD, OLD]);
+    expect(azure.time).toBeLessThan(3 * 60_000);
   });
 
   it('asks Azure again when a question got lost', async () => {
@@ -323,8 +378,10 @@ describe('a release', () => {
   it('refuses to start when it could not check the new version in public', async () => {
     const azure = new PretendAzure();
     azure.publicAnswer = 403;
-    await expect(switchTo(NEW, settings, azure)).rejects.toThrow(/turned away .* \(403\)/);
+    await expect(switchTo(NEW, settings, azure)).rejects.toThrow(/turns this machine away \(403\)/);
     expect(azure.did).toEqual([]);
+    // The same when nothing is left to do: that a version could not be asked is not its fault.
+    await expect(switchTo(OLD, settings, azure)).rejects.toThrow(/turns this machine away \(403\)/);
   });
 
   it.each([
@@ -343,6 +400,13 @@ describe('a release', () => {
       /^MCP server: the two slots do not have the same KEY, ADDED\./,
     );
     expect(azure.did).toEqual([]);
+  });
+
+  it('does not mind what the logs of Azure add to one slot', async () => {
+    const azure = new PretendAzure();
+    azure.apps.mcp.live.settings['WEBSITE_HTTPLOGGING_RETENTION_DAYS'] = '3';
+    await switchTo(NEW, settings, azure);
+    expect(azure.live()).toEqual([NEW, NEW, NEW]);
   });
 
   it('goes back to the version before, also to one that does not name itself', async () => {

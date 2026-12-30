@@ -56,12 +56,12 @@ jobs:
         env:
           COMMIT: ${{ inputs.commit }}
         run: |
-          live=$(curl -sS --max-time 20 --retry 5 --retry-all-errors -o /dev/null \
-            -w '%header{x-release}' https://api.accounter.tax/ready)
+          answer=$(curl -sS --max-time 20 --retry 5 --retry-all-errors -o /dev/null \
+            -w '%{http_code} %header{x-release}' https://api.accounter.tax/ready)
           # Versions from before December 30, 2026 do not name themselves, and are only gone back to.
-          if [ -z "$live" ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then exit 0; fi
-          if [ "$live" != "${COMMIT::9}" ]; then
-            echo "::error::The API server has ${live:-a version without a name}, not ${COMMIT::9}. Start a new release instead."
+          if [ "$answer" = '200 ' ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then exit 0; fi
+          if [ "$answer" != "200 ${COMMIT::9}" ]; then
+            echo "::error::The API server answers \"$answer\", not \"200 ${COMMIT::9}\". Start a new release instead."
             exit 1
           fi
 

@@ -28,11 +28,16 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 /** A migration may take long. The host itself gives a server 30 minutes to start. */
 const START_LIMIT = 35 * MINUTE;
-const PUBLIC_LIMIT = 4 * MINUTE;
+/** Users see the errors of a version that does not work until this is over. */
+const PUBLIC_LIMIT = 2 * MINUTE;
+/** The access rule of a second slot takes effect well within this time. */
+const DOOR_LIMIT = 5 * MINUTE;
 /** How long a swap may still go through after Azure's client said that it is done, or gave up. */
-const SWAP_LIMIT = 3 * MINUTE;
+const SWAP_LIMIT = 10 * MINUTE;
 /** Azure spreads requests over several machines, so one good answer says little. */
 const ANSWERS_IN_A_ROW = 5;
+/** Settings of Azure's own logs. They stay with their slot, though Azure does not list them so. */
+const LOG_SETTINGS = ['WEBSITE_HTTPLOGGING_RETENTION_DAYS', 'DIAGNOSTICS_AZUREBLOBRETENTIONDAYS'];
 
 export type Server = {
   name: string;
@@ -121,15 +126,17 @@ function azure({ az, sleep }: Outside) {
     config: (id: string): Promise<Config> => read(`${id}/config/web`),
     hostName: async (id: string): Promise<string> => (await read(id)).defaultHostName,
     /** The names of the settings that stay with a slot when the slots are swapped. */
-    settingsOfSlots: async (app: string): Promise<string[]> =>
-      (await read(`${app}/config/slotConfigNames`)).appSettingNames ?? [],
+    settingsOfSlots: async (app: string): Promise<string[]> => [
+      ...((await read(`${app}/config/slotConfigNames`)).appSettingNames ?? []),
+      ...LOG_SETTINGS,
+    ],
     settings: (id: string): Promise<Record<string, string>> =>
       read(`${id}/config/appsettings/list`, 'post'),
     change: (id: string, properties: Config) =>
       send('patch', `${id}/config/web`, '--body', JSON.stringify({ properties })),
     start: (id: string) => send('post', `${id}/start`),
     stop: (id: string) => send('post', `${id}/stop`),
-    /** Takes back what a swap that failed may have prepared in the second slot. */
+    /** Takes back what a swap that failed, or was cut off, may have prepared in the second slot. */
     forgetSwap: (slot: string) => send('post', `${slot}/resetSlotConfig`),
     /** Swaps the live slot and the second one. Azure first starts the new version again with the
      * live slot's settings, and leaves everything as it is when that fails. */
@@ -162,6 +169,19 @@ async function all<T, R>(items: T[], task: (item: T) => Promise<R>): Promise<R[]
     });
   }
   return results.map(result => (result as PromiseFulfilledResult<R>).value);
+}
+
+/** The status that a server answers. Asks up to three times, because one answer can get lost. */
+async function statusAt(
+  url: string,
+  { ask, sleep }: Outside,
+  isClear: (status: number) => boolean,
+): Promise<number> {
+  for (let tries = 1; ; tries++) {
+    const { status } = await ask(url);
+    if (isClear(status) || tries === 3) return status;
+    await sleep(3 * SECOND);
+  }
 }
 
 /** The settings that a swap would change for the live slot, because only the others stay with it. */
@@ -232,7 +252,21 @@ export async function switchTo(
     return null;
   }
 
-  await all(changing, async ({ name, app, slot, isApi, publicUrl, healthPath }) => {
+  // After a switch this machine asks the public addresses, and if they turned it away, a version
+  // that works would look broken. A live version that is down does not stop its own repair.
+  await all(states, async ({ name, publicUrl, healthPath }) => {
+    const isClear = (status: number) => status < 300 || status >= 500;
+    const status = await statusAt(`${publicUrl}${healthPath}`, outside, isClear);
+    if (!isClear(status)) {
+      throw new Error(
+        `${name}: its public address turns this machine away (${status}), so nothing could be checked there. Either the live server is stopped, or Cloudflare refuses this machine. Nothing was changed.`,
+      );
+    }
+  });
+  await all(changing, async ({ name, app, slot, isApi }) => {
+    // Otherwise a release that was cut off would stop this one: its slot can have settings that
+    // belong to the live one.
+    await forgetSwap(slot).catch(() => {});
     const [live, second, staying] = await Promise.all([
       settings(app),
       settings(slot),
@@ -249,17 +283,6 @@ export async function switchTo(
         `${name}: the two slots do not have the same ${moving.join(', ')}. The switch would put the second slot's live, so set both alike first.`,
       );
     }
-    // After the switch this machine asks the public address, and if it were turned away there, a
-    // version that works would look broken. A live version that is down does not stop its own repair.
-    let status = 0;
-    for (let tries = 0; tries < 3; tries++) {
-      ({ status } = await outside.ask(`${publicUrl}${healthPath}`));
-      if (status < 300 || status >= 500) return;
-      await outside.sleep(3 * SECOND);
-    }
-    throw new Error(
-      `${name}: this machine is turned away at the public address (${status}), so it could not check ${version} there. Nothing was changed.`,
-    );
   });
 
   if (changing.length > 0) {
@@ -284,6 +307,7 @@ export async function switchTo(
     });
   }
 
+  const opened = outside.now();
   const releases = new Map<State, string | null>();
   await all(changing, async server => {
     const { name, isApi, host, healthPath, second, wanted } = server;
@@ -291,6 +315,11 @@ export async function switchTo(
       if (answer.body.includes('migrations-failed')) {
         throw new Error(
           `The migrations of ${version} failed, so ${before} stays live. The log of the API server's second slot says which one, and why.`,
+        );
+      }
+      if (answer.status === 403 && outside.now() > opened + DOOR_LIMIT) {
+        throw new Error(
+          `${name}: the second slot turns this machine away, so ${before} stays live. Its access rule names another address than the one this machine comes from.`,
         );
       }
       // An old container can answer for a moment longer, while the new one still applies its
@@ -314,7 +343,8 @@ export async function switchTo(
       () => 'Azure did not say why',
       (error: Error) => error.message,
     );
-    const end = outside.now() + SWAP_LIMIT;
+    // Without the right to swap, nothing has begun that could still go through.
+    const end = outside.now() + (refusal.includes('AuthorizationFailed') ? 0 : SWAP_LIMIT);
     while ((await config(app)).linuxFxVersion !== image) {
       if (outside.now() > end) {
         await forgetSwap(slot).catch(() => {});
@@ -326,7 +356,7 @@ export async function switchTo(
   }
 
   async function goLive(server: State) {
-    const { name, publicUrl, healthPath, live, wanted } = server;
+    const { name, publicUrl, healthPath, live, second, wanted } = server;
     const old = versionOf(live);
     const isChanging = releases.has(server);
     if (isChanging) {
@@ -347,7 +377,7 @@ export async function switchTo(
     );
     if (problem && !isChanging) {
       throw new Error(
-        `${name}: its users get no answer now. ${version} is live and does not work (${problem}). Go back to the version before it.`,
+        `${name}: its users get no answer now. ${version} is live and does not work (${problem}). Go back to the version before it, ${versionOf(second)}.`,
       );
     }
     if (problem) {
@@ -372,12 +402,14 @@ export async function switchTo(
   return { version, before };
 }
 
-/** What users reach now, server by server. */
+/** What users reach now, server by server, and whether it answers them. */
 export async function liveNow({ servers }: { servers: Server[] }, outside: Outside) {
   const { config } = azure(outside);
-  const versions = await all(servers, async ({ name, app }) => {
+  const versions = await all(servers, async ({ name, app, publicUrl, healthPath }) => {
     const { linuxFxVersion } = await config(app);
-    return `${name} ${versionOf(linuxFxVersion)}`;
+    const status = await statusAt(`${publicUrl}${healthPath}`, outside, code => code === 200);
+    const trouble = status ? ` (answers ${status})` : ' (does not answer)';
+    return `${name} ${versionOf(linuxFxVersion)}${status === 200 ? '' : trouble}`;
   });
   return versions.join(', ');
 }
@@ -473,7 +505,7 @@ async function main([command, version]: string[], env: NodeJS.ProcessEnv) {
     const { before } = await switchTo(version!, settings, outside);
     summarize(
       before
-        ? `**${version}** is live. Before it: **${before}**.\n\nTo go back, run this workflow on \`prod\` with \`${before}\`. That does not undo migrations.`
+        ? `**${version}** is live. Before it: **${before}**.\n\nTo return to that one, run this workflow on \`prod\` with \`${before}\`. That does not undo migrations.`
         : `**${version}** was live already.`,
     );
   } catch (error) {

@@ -1,7 +1,7 @@
 name: Release
 
-# Updating `prod` releases everything: the servers with their migrations, and then the web app, so
-# that it never meets a server older than itself. See docs/operations/releases.md.
+# Updating `prod` releases everything: the servers with their migrations, and then the web app, which
+# may ask for something that only the new servers know. See docs/operations/releases.md.
 on:
   push:
     branches:
