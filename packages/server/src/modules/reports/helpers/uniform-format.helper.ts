@@ -26,11 +26,24 @@ import type { IGetBusinessesByIdsResult } from '../../financial-entities/types.j
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 
+/**
+ * The nine digits of an Israeli tax number that may be stored with spaces or dashes between them,
+ * or null when it is anything else. No other mark is dropped: `12345678.0` is not `123456780`.
+ */
+function nineDigitTaxNumber(stored: string): string | null {
+  const digits = stored.replace(/[\s\p{Pd}]/gu, '');
+  return /^\d{9}$/.test(digits) ? digits : null;
+}
+
+/**
+ * The business the files are of. What is missing of its details is listed in `problems`, and stands
+ * as an empty text in `business`: a file is not to be produced from it then.
+ */
 export async function businessForUniformFormat(
   injector: Injector,
   fromDate: TimelessDateString,
   toDate: TimelessDateString,
-): Promise<BusinessMetadata> {
+): Promise<{ business: BusinessMetadata; problems: string[] }> {
   const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
   const adminBusiness = await injector
@@ -38,21 +51,35 @@ export async function businessForUniformFormat(
     .getAdminBusinessByIdLoader.load(ownerId);
 
   if (!adminBusiness) {
-    throw new Error('Admin business not found');
+    throw new GraphQLError('Admin business not found');
   }
 
-  if (!adminBusiness.vat_number) {
-    throw new Error('Admin business has no VAT number');
+  const problems: string[] = [];
+  const stored = adminBusiness.vat_number;
+  // up to nine digits go as they are: the files pad them with zeros
+  const taxId = stored && !/^\d{1,9}$/.test(stored) ? nineDigitTaxNumber(stored) : stored;
+  if (!stored) {
+    problems.push('The business has no tax number. Set it on the page of the business');
+  } else if (!taxId) {
+    problems.push(
+      `The tax number of the business is "${stored}", and a tax number is 9 digits. Correct it on the page of the business`,
+    );
+  }
+  if (!adminBusiness.name) {
+    problems.push('The business has no name. Set it on the page of the business');
   }
 
   return {
-    businessId: adminBusiness.id,
-    name: adminBusiness.name,
-    taxId: adminBusiness.vat_number,
-    reportingPeriod: {
-      startDate: fromDate,
-      endDate: toDate,
+    business: {
+      businessId: adminBusiness.id,
+      name: adminBusiness.name,
+      taxId: taxId ?? '',
+      reportingPeriod: {
+        startDate: fromDate,
+        endDate: toDate,
+      },
     },
+    problems,
   };
 }
 
@@ -70,8 +97,15 @@ export type UniformFormatJournal = {
 
 type LedgerRecord = Awaited<ReturnType<LedgerProvider['getLedgerRecordsByEntities']>>[number];
 
-/** The code of the error that refuses an export; its `problems` extension lists every problem. */
+/**
+ * The codes of the errors that refuse an export; their `problems` extension lists every problem.
+ * `NOT_BALANCED`: the ledger does not agree with itself. `MISSING_DETAILS`: the details of the
+ * business, its accounts or its settings lack something the format requires (the ledger may have
+ * problems too). `FAILED`: a step failed for a reason that is not the books.
+ */
 export const UNIFORM_FORMAT_NOT_BALANCED = 'UNIFORM_FORMAT_NOT_BALANCED';
+export const UNIFORM_FORMAT_MISSING_DETAILS = 'UNIFORM_FORMAT_MISSING_DETAILS';
+export const UNIFORM_FORMAT_FAILED = 'UNIFORM_FORMAT_FAILED';
 
 const MAX_LISTED = 20;
 /** Under half an agora two sums of ledger amounts are the same sum, as ledger generation has it */
@@ -366,15 +400,18 @@ export function listForMessage(items: readonly string[]): string[] {
 }
 
 /**
- * The error that refuses an export whose ledger does not agree with itself. A GraphQLError, so it
+ * The error that refuses an export because of problems in the books. A GraphQLError, so it
  * reaches the user as written and is not masked as an unexpected one. The message says how many
  * problems there are and lists the first {@link MAX_LISTED}, one a line; `extensions.problems`
  * holds them all.
  */
-export function uniformFormatNotBalancedError(problems: readonly string[]): GraphQLError {
+export function uniformFormatRefusedError(
+  code: typeof UNIFORM_FORMAT_NOT_BALANCED | typeof UNIFORM_FORMAT_MISSING_DETAILS,
+  problems: readonly string[],
+): GraphQLError {
   const headMessage = `The uniform format files were not produced. Problems to fix first: ${problems.length}`;
   return new GraphQLError([headMessage, ...listForMessage(problems)].join('\n'), {
-    extensions: { code: UNIFORM_FORMAT_NOT_BALANCED, problems: [...problems] },
+    extensions: { code, problems: [...problems] },
   });
 }
 
@@ -387,13 +424,49 @@ export function toDebitPositiveBalance(creditMinusDebit: number): number {
   return creditMinusDebit === 0 ? 0 : -creditMinusDebit;
 }
 
+/**
+ * What goes in the tax number of an account (field 1419): the Israeli dealer number of a customer
+ * or a supplier.
+ *
+ * - A number of digits and spaces goes as it is. The field holds nine digits, so a longer one is
+ *   `cut` to its first nine.
+ * - The number of an Israeli business may be stored with dashes, which are dropped. With anything
+ *   else in it, it is not a number the field can hold (`invalid`).
+ * - A foreign business has no Israeli number, and the letters or dashes of its own number do not
+ *   fit a numeric field: it is left out (`foreign`). Its digits alone would read as the number of
+ *   an Israeli dealer.
+ */
+function taxNumberOfAccount(
+  business: Pick<IGetBusinessesByIdsResult, 'vat_number' | 'country'> | undefined,
+): { vatId?: string; issue?: 'invalid' | 'foreign' | 'cut' } {
+  const stored = business?.vat_number;
+  if (!stored) {
+    return {};
+  }
+  if (/^[\d\s]*$/.test(stored)) {
+    return { vatId: stored, issue: stored.replace(/\s/g, '').length > 9 ? 'cut' : undefined };
+  }
+  if (business.country !== 'ISR') {
+    return { issue: 'foreign' };
+  }
+  const vatId = nineDigitTaxNumber(stored);
+  return vatId ? { vatId } : { issue: 'invalid' };
+}
+
+/**
+ * The account records of an export. `problems` lists every detail or setting the format requires and
+ * the books lack, for the export to be refused with all of them at once: the accounts are complete
+ * only when it is empty. `warnings` is what to know about files that can be produced.
+ */
 export async function accountsForUniformFormat(
   context: GraphQLModules.ModuleContext,
   info: GraphQLResolveInfo,
   fromDate: TimelessDateString,
   toDate: TimelessDateString,
-): Promise<Account[]> {
+): Promise<{ accounts: Account[]; problems: string[]; warnings: string[] }> {
   const { injector } = context;
+  const problems: string[] = [];
+  const warnings: string[] = [];
 
   const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const { ownerId, defaultLocalCurrency } = adminContext;
@@ -404,20 +477,10 @@ export async function accountsForUniformFormat(
     .get(FinancialEntitiesProvider)
     .getAllFinancialEntities();
 
-  // get admin business info
-  const adminBusinessPromise = injector
-    .get(AdminBusinessesProvider)
-    .getAdminBusinessByIdLoader.load(ownerId);
-
-  const [financialEntities, adminBusiness, sortCodes] = await Promise.all([
+  const [financialEntities, sortCodes] = await Promise.all([
     financialEntitiesPromise,
-    adminBusinessPromise,
     injector.get(SortCodesProvider).getSortCodesByOwnerIdLoader.load(ownerId),
   ]);
-
-  if (!adminBusiness) {
-    throw new Error('Admin business not found');
-  }
 
   const financialEntitiesMap = new Map(financialEntities.map(entity => [entity.id, entity]));
   const isProfitLossAccount = (entityId: string) =>
@@ -504,22 +567,22 @@ export async function accountsForUniformFormat(
   // of the file add up to zero. Under half an agora it is a rounding remainder, not a result.
   if (Math.abs(priorYearsResult) >= 0.005) {
     if (!retainedEarningsAccountId) {
-      throw new Error(
+      problems.push(
         'The years before this period have a profit or loss, and no retained earnings account is set to carry it. Create a balance sheet tax category for retained earnings and choose it in the settings of the business',
       );
-    }
-    if (isProfitLossAccount(retainedEarningsAccountId)) {
-      throw new Error(
+    } else if (isProfitLossAccount(retainedEarningsAccountId)) {
+      problems.push(
         'The retained earnings account set for the business has a profit and loss sort code (800 to 999). Give it a balance sheet sort code',
       );
-    }
-    const existing = businessesBalance.get(retainedEarningsAccountId);
-    if (existing) {
-      existing.ILS.opening += priorYearsResult;
     } else {
-      businessesBalance.set(retainedEarningsAccountId, {
-        ILS: { opening: priorYearsResult, credit: 0, debit: 0 },
-      });
+      const existing = businessesBalance.get(retainedEarningsAccountId);
+      if (existing) {
+        existing.ILS.opening += priorYearsResult;
+      } else {
+        businessesBalance.set(retainedEarningsAccountId, {
+          ILS: { opening: priorYearsResult, credit: 0, debit: 0 },
+        });
+      }
     }
   }
 
@@ -546,26 +609,52 @@ export async function accountsForUniformFormat(
   const sortCodesMap = new Map(sortCodes.map(code => [code.key, code.name ?? '']));
 
   const accounts: Account[] = [];
+  const namelessSortCodes = new Set<number>();
   for (const [businessId, balance] of Array.from(businessesBalance.entries())) {
     const financialEntity = financialEntitiesMap.get(businessId);
+    const sortCode = financialEntity?.sort_code;
+    const sortCodeName = sortCode ? sortCodesMap.get(sortCode) : undefined;
     if (!financialEntity) {
-      throw new Error(`Financial entity not found for business ID: ${businessId}`);
+      // there is no name to show for it, so say where it is used
+      const records = await injector
+        .get(LedgerProvider)
+        .getLedgerRecordsByEntities({ ownerIds: [ownerId], entityIds: [businessId], toDate });
+      const chargeIds = [...new Set(records.map(record => record.charge_id))];
+      problems.push(
+        `Account ${businessId} is in the ledger and is not one of the accounts of the business. If it belongs to another business, move its ledger records to an account of this one. Charges that use it: ${chargeIds.length}, the first is /charges/${chargeIds[0]}`,
+      );
+    } else if (!sortCode) {
+      problems.push(
+        `Account "${financialEntity.name}" (${businessId}) has no sort code. Choose one for it`,
+      );
+    } else if (!sortCodeName && !namelessSortCodes.has(sortCode)) {
+      namelessSortCodes.add(sortCode);
+      problems.push(
+        `Sort code ${sortCode} of account "${financialEntity.name}" (${businessId}) has no name in the sort codes of the business. Give it one`,
+      );
     }
-    if (!financialEntity.sort_code) {
-      throw new Error(`Financial entity ${financialEntity.id} has no sort code`);
-    }
-    const sortCodeName = financialEntity.sort_code
-      ? sortCodesMap.get(financialEntity.sort_code)
-      : undefined;
-    if (!sortCodeName) {
-      throw new Error(`Sort code not found for business ID: ${businessId}`);
+
+    const business = businessesMap.get(businessId);
+    const { vatId, issue } = taxNumberOfAccount(business);
+    if (issue === 'invalid') {
+      problems.push(
+        `The tax number of account "${financialEntity?.name}" (${businessId}) is "${business?.vat_number}", and the tax number of an Israeli business is 9 digits. Correct it, or set the country of the business if it is a foreign one`,
+      );
+    } else if (issue === 'foreign') {
+      warnings.push(
+        `The tax number of account "${financialEntity?.name}" (${businessId}) is left empty in the files: "${business?.vat_number}" is a foreign number, and the field holds an Israeli one`,
+      );
+    } else if (issue === 'cut') {
+      warnings.push(
+        `The tax number of account "${financialEntity?.name}" (${businessId}) is "${business?.vat_number}", and the files hold only its first 9 digits`,
+      );
     }
 
     accounts.push({
       id: businessId,
-      name: financialEntity.name,
+      name: financialEntity?.name,
       sortCode: {
-        key: financialEntity.sort_code.toString(),
+        key: sortCode?.toString() ?? '',
         name: sortCodeName,
       },
       address: {
@@ -573,11 +662,11 @@ export async function accountsForUniformFormat(
         // houseNumber: businessesMap.get(businessId)?.address?.houseNumber,
         // city: businessesMap.get(businessId)?.address?.city,
         // zip: businessesMap.get(businessId)?.address?.zip,
-        country: businessesMap.get(businessId)?.country === 'ISR' ? 'IL' : undefined,
+        country: business?.country === 'ISR' ? 'IL' : undefined,
       },
       // countryCode: businessesMap.get(businessId)?.countryCode,
       // parentAccountKey: businessesMap.get(businessId)?.parentAccountKey,
-      vatId: businessesMap.get(businessId)?.vat_number ?? undefined,
+      vatId,
       accountOpeningBalance: toDebitPositiveBalance(balance.ILS.opening),
       totalDebits: balance.ILS.debit || undefined,
       totalCredits: balance.ILS.credit || undefined,
@@ -591,5 +680,5 @@ export async function accountsForUniformFormat(
     });
   }
 
-  return accounts;
+  return { accounts, problems, warnings };
 }

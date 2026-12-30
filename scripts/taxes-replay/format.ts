@@ -123,6 +123,9 @@ function statusDetail(comparison: ReportComparison): string {
   }
 }
 
+/** An error that lists what to fix, one problem a line, stays under the period it is about. */
+const indentAfterFirstLine = (text: string) => text.replaceAll('\n', '\n      ');
+
 type Grouped = {
   owner: { id: string; name: string };
   reports: { key: string; title: string; unit: string; periods: ReportComparison[] }[];
@@ -186,7 +189,7 @@ export function renderText(
         }
       }
       for (const [message, periods] of failing) {
-        out.push(`    fails on both (${periods.join(', ')}): ${message}`);
+        out.push(indentAfterFirstLine(`    fails on both (${periods.join(', ')}): ${message}`));
       }
       for (const period of report.periods) {
         if (!DIFFERENT.has(period.status)) {
@@ -196,7 +199,9 @@ export function renderText(
         const lines =
           period.status === 'changed' ? ` (${plural(period.differences.length, 'line')})` : '';
         out.push(
-          `    ${period.period}  ${STATUS_LABELS[period.status]}${lines}${detail ? `: ${detail}` : ''}`,
+          indentAfterFirstLine(
+            `    ${period.period}  ${STATUS_LABELS[period.status]}${lines}${detail ? `: ${detail}` : ''}`,
+          ),
         );
         for (const difference of period.differences.slice(0, options.maxLines)) {
           out.push(`      ${formatDifference(difference)}`);
@@ -293,6 +298,7 @@ export function renderHtml(
   td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   tr.only_base td { background: #fdecea; } tr.only_head td { background: #e9f6ec; }
   .muted { color: #777; } code { font-size: 12px; }
+  summary .muted { white-space: pre-line; }
   details { margin: .3rem 0 .3rem 1rem; } summary { cursor: pointer; }
   .status { border-radius: 3px; padding: 0 .4rem; background: #eee; font-size: 12px; }
   .status.changed, .status.broken, .status.error_changed, .status.only_base { background: #fbd5d0; }

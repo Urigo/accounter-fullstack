@@ -451,6 +451,20 @@ describe('the printed report', () => {
     );
   });
 
+  it('keeps an error of several lines under its period', () => {
+    const failed = (message: string) =>
+      outcome({ ownerId, report: 'form-6111', period: '2024', status: 'error', message, data: null });
+    const refusal = 'Problems to fix first: 2\nProblem A\nProblem B';
+    const print = (base: string, head: string) =>
+      renderText(meta, titles, compareSides([failed(base)], [failed(head)]), { maxLines: 20 });
+    expect(print(refusal, refusal)).toContain(
+      '    fails on both (2024): Problems to fix first: 2\n      Problem A\n      Problem B\n',
+    );
+    expect(print('Unexpected error.', refusal)).toContain(
+      'head: Problems to fix first: 2\n      Problem A\n      Problem B\n',
+    );
+  });
+
   it('cuts a long list of lines and says how many are left', () => {
     const text = renderText(meta, titles, comparisons, { maxLines: 0 });
     expect(text).toContain('… and 1 more (see diff.json)');
