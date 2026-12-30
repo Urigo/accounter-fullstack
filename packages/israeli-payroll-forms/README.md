@@ -35,7 +35,7 @@ import {
 
 try {
   writeFileSync('payslip-2026-03.pdf', await renderPayslip(payslipData))
-  // Hebrew in the 126 file is written in Windows-1255 by default; 'cp862' is the other option.
+  // the bytes to upload: Hebrew in code page 862
   writeFileSync('126-2025.txt', encodeReportFile(generateForm126File(form126Data)))
 } catch (error) {
   if (error instanceof PayrollFormValidationError) {
@@ -75,9 +75,10 @@ follow the forms' codes and labels, which is also what the calculator's builders
 - `buildForm102(...)` → `Form102Data.nationalInsurance.{regular, controllingShareholders, other}`
   (columns 1–3) and `incomeTax`. The calculator gives NI and health as one `contributions` figure
   per column; this form prints them separately.
-- `buildForm126(...)` → `Form126Data`: `months[]` maps one to one (`totalSalaries` → `totalWages`,
+- `buildForm126(...)` → `Form126Data`: `months[]` maps one to one (`taxableSalaries` → `totalWages`,
   `nationalInsuranceAndHealth`, employer's share included), and each employee's 106 values go into
-  `employees[].amounts` keyed by the 126 field they are written to (table below).
+  `employees[].amounts` keyed by the 126 field they are written to (table below). The credit points
+  of a 106 are the sum of the months; the 126 file takes them divided by 12.
 
 ## Form 101
 
@@ -143,8 +144,9 @@ for the period. One A4 page for a typical payslip.
 `generateForm126File(data)` writes the annual employer report as the Tax Authority's fixed-width
 file: record 10 (employer), one record 20 per employee (sorted by ID), record 30 (totals of the
 records 20), record 40 (employer summary) and one record 50 per month (1–12, plus 13–16 when used).
-Each record is 964 characters and CR LF (966 bytes). The string is in logical order; turn it into
-bytes with `encodeReportFile(text, 'windows-1255' | 'cp862')`.
+Each record is 964 characters and CR LF (966 bytes). Turn the string into the bytes to upload with
+`encodeReportFile(text)`: code page 862, which the layout calls "ASCII NEW CODE" (`'windows-1255'`
+is the other option).
 
 Layout per **"מבנה קובץ 126 לשנת המס 2025"** dated 14.01.2026
 (<https://www.gov.il/BlobFolder/service/report126/he/Service_Pages_Income_tax_annual-report-2026_126-2025-ACC.pdf>;
@@ -155,12 +157,23 @@ a file before sending it with the Tax Authority's logical tests:
 <https://www.gov.il/he/service/logical-tests-for-reports-126-856>.
 
 - N fields: right-aligned, zero-padded; a negative amount carries `-` in its first position.
-- A/AN fields: left-aligned (from the field's first position), space-padded, Latin upper-cased,
+- A/AN fields: text with Hebrew is in visual order at the right end of the field, so the string
+  reads left to right as the characters stand on the page (`כהן` is `ןהכ`), and digits in it keep
+  their order. Other text starts at the field's first position. Space-padded, Latin upper-cased,
   niqqud removed. Characters outside Hebrew letters, Latin, digits and basic punctuation are
   rejected.
+- Yes/no fields are 1 or 2, never 0: `creditFlags` that are absent are written as "no".
 - Field 24 (months worked) is `N` for all twelve, otherwise the month numbers. Field 39 is computed
-  as fields 26–38 plus 40א (`form126EmployeeTotal`). Field 77 is credit points × 100. Record 30
-  field 22 is `44`, field 23 `בדיקה`, field 24א the number of records in the file.
+  as fields 26–38 plus 40א (`form126EmployeeTotal`). Field 40ב, the benefits charged to the
+  employee, is fields 27, 30, 32 and 33 unless `allowances` is given. Field 77 is the credit points
+  weighted over the year × 100. Record 30 field 22 is `44`, field 23 `בדיקה`, field 24א the number
+  of records in the file.
+- The totals of record 40 are sums of the amounts as the monthly records state them, rounded one by
+  one. They have to agree with the employees' records: field 30ד is the difference.
+- Bituach Leumi takes the same file. `nationalInsuranceReport.period` says which of its reports it
+  is: `1` January to June (due 18 July), `2` the whole year (due 18 January), `3` the whole year,
+  final (due 30 April, the file that also goes to the Tax Authority); `21`, `22` and `23` correct
+  them.
 
 `Form126EmployeeAmounts` keys and the field each is written to:
 
@@ -238,17 +251,29 @@ first to check against the official checker or a real submission:
 
 **Form 126 file**
 
-- Whole-shekel amounts (the spec's examples imply it; the text does not say for every field).
-- Hebrew text in logical order, starting at the field's first position, and the code page:
-  Windows-1255 or code page 862 (both have been accepted historically; the spec does not settle it).
-- Filler written as spaces, including the N-typed filler of record 10 field 8; unset numeric fields
-  written as zeros rather than blanks.
-- Record order 10, 20, 30, 40, 50, and the file name (the spec gives none).
+The layout leaves these open. They follow a 2025 file that payroll software wrote and both
+authorities accepted:
+
+- Whole-shekel amounts, and the record order 10, 20, 30, 40, 50.
+- Hebrew in visual order at the right end of the field, in code page 862.
+- Which unset numbers are blank and which are zeros, and the fillers that hold zeros (types `NB` and
+  `FN` in `src/files/form126-layout.ts`).
 - House number written as a letter or space then four digits.
-- Record 10 field 6 (number of sub-units) as 1 when `branchNumber` is set, else 0; records 30/40
-  fields 11, 30ב and 30ג.
-- Record 10 fields 23א/23ב (Bituach Leumi report period and contract) come from Bituach Leumi
-  circular 1463, not from the 126 spec.
+- Record 10 fields 23א/23ב (Bituach Leumi report period and contract), which Bituach Leumi circular
+  1463 describes and the 126 spec does not.
+- Field 79 (יחידות מס, tax units) as `300` for every employee. The layout does not explain it.
+- Fields 16 and 17 (the date the marital status changed, and the status before) as 1 January and the
+  same status, for a status that did not change during the year.
+- Field 71 (runs a household with another person) as 2 unless `jointHousehold` is `false`. The
+  layout has 1 for no and 2 for yes, the opposite of the other questions, and only a single parent
+  has to state the 1.
+
+Still open:
+
+- The file name (the spec gives none).
+- Record 10 field 6 (number of sub-units) as 1 when `branchNumber` is set, else 0; record 30 field
+  11 and record 40 field 30ג.
+- A January to June report: whether July to December need their monthly records, as zeros.
 - The tax-year 2026 layout is not yet published; the 2025 one is used.
 
 **Pension interface**

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getRules } from '@accounter/israeli-payroll';
 import {
+  FORM_126_LAYOUTS,
   form126EmployeeTotal,
+  form126Totals,
   generateForm126File,
   validateBituachLeumiMonthly,
   validateForm101,
@@ -21,6 +23,7 @@ import {
   form102FormData,
   form102Reports,
   form106FormData,
+  form126File,
   form126FormData,
   payslipFormData,
   pensionFileData,
@@ -547,7 +550,237 @@ describe('form106FormData and form126FormData', () => {
   });
 });
 
+describe('form126FormData for filing', () => {
+  const ceilings = { terms: { baseSalary: 50_000 } };
+  const year = yearOfPayslips(12, ceilings);
+  const formOf = (
+    entry: Partial<Form126Worker> = {},
+    params: Partial<Parameters<typeof form126FormData>[0]> = {},
+  ) =>
+    form126FormData({
+      employer: employer(),
+      year: 2026,
+      workers: [
+        {
+          worker: formWorker(),
+          payslips: year,
+          recordedMonths: [],
+          taxProfile: taxProfile(),
+          ...entry,
+        },
+      ],
+      ...params,
+    });
+  const employeeOf = (entry: Partial<Form126Worker> = {}) => formOf(entry).employees[0];
+
+  it('weights the credit points over the year', () => {
+    expect(employeeOf().amounts.creditPoints).toBe(2.25);
+    // nine months of 2.25 points
+    expect(employeeOf({ payslips: year.slice(3) }).amounts.creditPoints).toBe(1.69);
+  });
+
+  it('charges all the imputed income as benefits, and states the one-off pay', () => {
+    const { amounts } = employeeOf();
+    const imputed = year.reduce((sum, p) => sum + p.imputedIncome, 0);
+    expect(imputed).toBeGreaterThan(0);
+    expect(amounts.allowances).toBeCloseTo(imputed, 2);
+    expect(amounts).not.toHaveProperty('additionalWages');
+
+    const bonus = calculateWorkerMonth(
+      workerMonth({
+        month: '2026-12' as never,
+        ...ceilings,
+        inputs: { payItems: [{ code: 'BONUS', amount: 5000, pensionable: false, taxable: true }] },
+      }),
+      year[10].ytd,
+    );
+    expect(employeeOf({ payslips: [...year.slice(0, 11), bonus] }).amounts.additionalWages).toBe(
+      5000,
+    );
+    const [record] = recordedFormMonths({
+      year: 2026,
+      rows: [{ ...rowOf(year[0]), bonus: 1200, recovery: 300 }],
+      payslips: [],
+      startDate: '2024-01-01',
+      creditPointsOfMonth: () => 2.25,
+    });
+    expect(employeeOf({ payslips: [], recordedMonths: [record] }).amounts.additionalWages).toBe(
+      1500,
+    );
+  });
+
+  it('reports the months with the imputed income, and the totals agree with the employees', () => {
+    const second = yearOfPayslips(5, { workerId: SECOND_WORKER_ID, terms: { baseSalary: 23_456 } });
+    const data = formOf({}, {
+      workers: [
+        { worker: formWorker(), payslips: year, recordedMonths: [], taxProfile: taxProfile() },
+        {
+          worker: formWorker({ id: SECOND_WORKER_ID, nationalId: validIsraeliId('23456789') }),
+          payslips: second.slice(0, 2),
+          // amounts with agorot, which payslips do not have
+          recordedMonths: recordedFrom(second, second.slice(0, 2)).map(month => ({
+            ...month,
+            taxableSalary: month.taxableSalary + 0.4,
+            incomeTax: month.incomeTax + 0.4,
+          })),
+          taxProfile: taxProfile(),
+        },
+      ],
+    });
+    expect(data.months[0].totalWages).toBe(year[0].taxableIncome + second[0].taxableIncome);
+    expect(data.months[0].totalWages).toBeGreaterThan(year[0].gross + second[0].gross);
+    const totals = form126Totals(data);
+    expect(totals.form102Wages).toBe(totals.totalSalary);
+    expect(totals.form102TaxWithheld).toBe(totals.incomeTaxWithheld);
+  });
+
+  it('gives the bracket that the pay of the months worked ends in', () => {
+    const rateOf = (baseSalary: number, months = 12) =>
+      employeeOf({ payslips: yearOfPayslips(months, { terms: { baseSalary } }) }).amounts
+        .marginalRatePercent;
+    expect(rateOf(6000)).toBe(10);
+    expect(rateOf(50_000)).toBe(47);
+    // half a year of the same salary is in the same bracket
+    expect(rateOf(12_000, 6)).toBe(rateOf(12_000));
+  });
+
+  it('counts the pension funds that took deposits', () => {
+    expect(employeeOf().amounts.pensionFundsCount).toBe(1);
+    const moved = year.map((p, index) => (index < 9 ? p : { ...p, pensionFundId: 'another' }));
+    expect(employeeOf({ payslips: moved }).amounts.pensionFundsCount).toBe(2);
+    // a salary record without its fund
+    const recordedMonths = recordedFrom(year, []);
+    expect(employeeOf({ payslips: [], recordedMonths }).amounts.pensionFundsCount).toBe(1);
+  });
+
+  it('says whether this is the main employer for Bituach Leumi', () => {
+    expect(employeeOf().nationalInsuranceEmployerType).toBe('main');
+    const secondary = { taxProfile: taxProfile({ mainEmployer: false }) };
+    const recordedMonths = recordedFrom(year, year.slice(0, 6));
+    expect(
+      employeeOf({ ...secondary, payslips: [], recordedMonths }).nationalInsuranceEmployerType,
+    ).toBe('secondary');
+    expect(
+      employeeOf({ ...secondary, payslips: year.slice(0, 6), recordedMonths })
+        .nationalInsuranceEmployerType,
+    ).toBe('mixed');
+  });
+
+  it('says what the credit points are given for', () => {
+    const child = {
+      birthDate: '2022-05-01',
+      inCustody: true,
+      receivesChildAllowance: false,
+      disabled: true,
+    };
+    const father = employeeOf({ taxProfile: taxProfile({ children: [child] }) });
+    expect(father.creditFlags).toEqual({
+      resident: true,
+      womanHalfPoint: false,
+      spouseHasIncome: true,
+      singleParentFamily: false,
+      childMaintenance: false,
+      alimony: false,
+      academicDegree: false,
+      disabledRelative: true,
+    });
+    expect(father.jointHousehold).toBeUndefined();
+    expect(father.children?.otherParent).toEqual({ age4To5: 1 });
+    expect(father.children?.marriedWomanOrAllowanceRecipient).toBeUndefined();
+
+    const mother = employeeOf({
+      worker: formWorker({ gender: 'female', maritalStatus: 'DIVORCED' }),
+      taxProfile: taxProfile({
+        maritalStatus: 'DIVORCED',
+        singleParent: true,
+        children: [{ ...child, receivesChildAllowance: true, disabled: false }],
+      }),
+    });
+    expect(mother.creditFlags).toMatchObject({
+      womanHalfPoint: true,
+      spouseHasIncome: false,
+      singleParentFamily: true,
+      disabledRelative: false,
+    });
+    expect(mother.jointHousehold).toBe(false);
+    expect(mother.children?.marriedWomanOrAllowanceRecipient).toEqual({ age4To5: 1 });
+
+    // an additional job gives no credit points
+    const additionalJob = employeeOf({ taxProfile: taxProfile({ mainEmployer: false }) });
+    expect(additionalJob).not.toHaveProperty('creditFlags');
+    expect(employeeOf({ taxProfile: null }).creditFlags).toMatchObject({ resident: true });
+  });
+
+  it.each([
+    ['Example Street 2, Haifa 3100001', 'Example Street 2', 'Haifa', '3100001'],
+    ['Example Street 2, Entrance B, Haifa, 31000', 'Example Street 2, Entrance B', 'Haifa', '31000'],
+    ['Example Street 2, Haifa', 'Example Street 2', 'Haifa', undefined],
+    ['Example Street 2', 'Example Street 2', undefined, undefined],
+  ])('divides the address %s', (address, street, city, zipCode) => {
+    expect(employeeOf({ worker: formWorker({ address }) }).address).toEqual({
+      street,
+      ...(city && { city }),
+      ...(zipCode && { zipCode }),
+    });
+  });
+
+  it('identifies the employer as both authorities do', () => {
+    const { employer: reported, nationalInsuranceReport } = formOf();
+    expect(reported).toMatchObject({
+      address: { street: 'Example Street', houseNumber: '1', city: 'Tel Aviv', zipCode: '6100000' },
+      phone: '035555555',
+      preparerPhone: '035555555',
+      incomeTaxFileNumber: validIsraeliId('51555555'),
+      nationalInsuranceFileNumber: '91234567800',
+      employerTaxStatus: 'exempt',
+      legalStatus: 'company',
+    });
+    expect(nationalInsuranceReport).toEqual({ period: '3', reportingContract: '01' });
+    const { settings } = employer();
+    const other = formOf({}, {
+      employer: employer({ settings: { ...settings!, nationalInsuranceFileNumber: '923456789' } }),
+    });
+    expect(other.employer.nationalInsuranceFileNumber).toBe('92345678900');
+  });
+
+  it('writes the report that was asked for, in code page 862', async () => {
+    const field = (bytes: Uint8Array, name: string) => {
+      const { start, length } = FORM_126_LAYOUTS[10].find(spec => spec.field === name)!;
+      return Buffer.from(bytes).toString('latin1', start - 1, start - 1 + length);
+    };
+    const params = {
+      employer: employer({ name: 'דוגמה' }),
+      year: 2026,
+      workers: [
+        { worker: formWorker(), payslips: year, recordedMonths: [], taxProfile: taxProfile() },
+      ],
+    };
+    const file = await form126File(params);
+    expect(file).toMatchObject({ fileName: '12345678.026', mimeType: 'application/octet-stream' });
+    expect(field(file.content, '23א')).toBe('03');
+    // the name is right to left, so its first letter is the last byte of the field
+    expect(field(file.content, '9').trimStart()).toBe('\x84\x8E\x82\x85\x83');
+    for (const [report, correction, period] of [
+      ['BITUACH_LEUMI_YEAR', false, '02'],
+      ['BITUACH_LEUMI_YEAR', true, '22'],
+      ['BITUACH_LEUMI_HALF_YEAR', false, '01'],
+      ['ANNUAL', true, '23'],
+    ] as const) {
+      const { content } = await form126File({ ...params, report, correction });
+      expect(field(content, '23א')).toBe(period);
+    }
+  });
+});
+
 describe('form102FormData', () => {
+  it('states the wages with the imputed income, as Form 126 does', () => {
+    const [payslip] = yearOfPayslips(1, { terms: { baseSalary: 20_000 } });
+    const data = form102FormData({ employer: employer(), month: '2026-01', payslips: [payslip] });
+    expect(payslip.taxableIncome).toBeGreaterThan(payslip.gross);
+    expect(data.incomeTax?.totalWages).toBe(payslip.taxableIncome);
+    expect(data.employer.nationalInsuranceFileNumber).toBe('91234567800');
+  });
+
   it('splits each column into Bituach Leumi and health', () => {
     const second = calculateWorkerMonth(
       workerMonth({ workerId: SECOND_WORKER_ID, controllingShareholder: true }),

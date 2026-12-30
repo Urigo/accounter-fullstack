@@ -36,10 +36,13 @@ export default gql`
     ): PayrollFormFile!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant", "employee"])
-    " The annual Form 126 file of a tax year (the fixed-width text file the Tax Authority takes), from the year's finalized payslips and, for months that were not paid through a payroll run, their salary records. Its warnings name the fields to check. The summary PDF is payrollForm with FORM_126 "
-    payrollForm126File(year: Int!): PayrollFormFile!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " The Form 126 file of a tax year, as the Tax Authority and Bituach Leumi take it (fixed width, Hebrew in code page 862), from the year's finalized payslips and, for months that were not paid through a payroll run, their salary records. Its warnings name the fields to check. The summary PDF is payrollForm with FORM_126 "
+    payrollForm126File(
+      year: Int!
+      report: PayrollForm126Report! = ANNUAL
+      " true for a file that replaces a report of the same kind that was already sent to Bituach Leumi "
+      correction: Boolean! = false
+    ): PayrollFormFile! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
     " The employer's payroll registrations: deduction file, Bituach Leumi file, MASAV codes, the contact and bank account of the pension file. Null until set "
     payrollEmployerSettings: PayrollEmployerSettings
       @requiresAuth
@@ -88,6 +91,16 @@ export default gql`
     updatePayrollEmployerSettings(input: PayrollEmployerSettingsInput!): PayrollEmployerSettings!
       @requiresAuth
       @requiresRole(role: "business_owner")
+  }
+
+  " the reports of a tax year that a Form 126 file is sent as "
+  enum PayrollForm126Report {
+    " the final report of the year: the same file goes to the Tax Authority and to Bituach Leumi, by April 30 of the next year "
+    ANNUAL
+    " the first report of the whole year to Bituach Leumi, by January 18 of the next year "
+    BITUACH_LEUMI_YEAR
+    " January to June, to Bituach Leumi, by July 18 of the same year "
+    BITUACH_LEUMI_HALF_YEAR
   }
 
   " the employer's payroll registrations "

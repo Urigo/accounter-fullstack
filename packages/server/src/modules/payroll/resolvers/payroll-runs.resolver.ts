@@ -57,6 +57,7 @@ import {
 import {
   buildRunFiles,
   form126File,
+  form126LastMonth,
   formFileName,
   renderPayrollForm,
   type FormWorker,
@@ -213,14 +214,24 @@ function recordedMonthsOfWorker(params: {
  * salary records and lack a detail the file cannot be written without. Those are left out, so that
  * one of them does not keep the form of all the others from being produced.
  */
-async function form126Workers(injector: Injector, ownerId: string, year: number) {
+async function form126Workers(
+  injector: Injector,
+  ownerId: string,
+  year: number,
+  /** the report covers the months up to it */
+  lastMonth = 12,
+) {
+  const until = toYearMonth(year, lastMonth);
   const runs = injector.get(PayrollRunsProvider);
   const facts = injector.get(EmployeeFactsProvider);
   const [all, records] = await Promise.all([
     injector.get(PayrollWorkersProvider).getWorkersByOwner(ownerId),
     salaryRecordsOfYear(injector, ownerId, year),
   ]);
-  const recordsByWorker = Map.groupBy(records, record => record.employee_id);
+  const recordsByWorker = Map.groupBy(
+    records.filter(record => record.month <= until),
+    record => record.employee_id,
+  );
   const found = await Promise.all(
     all.map(async (worker): Promise<Form126CoverageEntry> => {
       const [rows, taxProfiles, funds] = await Promise.all([
@@ -229,10 +240,10 @@ async function form126Workers(injector: Injector, ownerId: string, year: number)
         facts.fundAccountsByWorkerLoader(ownerId).load(worker.business_id),
       ]);
       const payslips = rows
-        .filter(row => row.month.startsWith(`${year}-`))
+        .filter(row => row.month.startsWith(`${year}-`) && row.month <= until)
         .map(row => payslipOfRow(row))
         .reverse();
-      const profile = taxProfileInMonth(taxProfiles, toYearMonth(year, 12));
+      const profile = taxProfileInMonth(taxProfiles, until);
       return {
         worker: formWorker(worker, null, profile?.marital_status ?? null),
         payslips,
@@ -669,13 +680,19 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         warnings,
       };
     },
-    payrollForm126File: async (_, { year }, { injector }) => {
+    payrollForm126File: async (_, { year, report, correction }, { injector }) => {
       const { ownerId } = await payrollReaderOnly(injector);
       const employer = await injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId);
-      const found = await form126Workers(injector, ownerId, year);
-      const file = await form126File({ employer, year, workers: found.workers });
+      const found = await form126Workers(injector, ownerId, year, form126LastMonth(report));
+      const file = await form126File({
+        employer,
+        year,
+        workers: found.workers,
+        report,
+        correction,
+      });
       return {
-        id: `FORM_126_FILE:${ownerId}:${year}`,
+        id: `FORM_126_FILE:${ownerId}:${year}:${report}:${correction}`,
         fileName: file.fileName,
         mimeType: file.mimeType,
         encodedContent: Buffer.from(file.content).toString('base64'),
