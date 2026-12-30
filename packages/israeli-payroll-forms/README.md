@@ -319,10 +319,10 @@ longer has a line for the recuperation day deducted from salary (011/012).
 
 ## Sources
 
-- Form 101 (11.2025):
-  <https://www.gov.il/BlobFolder/service/itc101/he/Service_Pages_Income_tax_annual-report-2024_itc101.pdf>;
-  the rules for an electronic Form 101 for 2026, which go through the form field by field:
+- The rules for an electronic Form 101 for 2026, which go through the form field by field:
   <https://www.gov.il/BlobFolder/service/itc-application-for-electronic-101/ar/IncomeTax_employers-info-120126-1.pdf>
+- Form 101 (11.2025):
+  <https://www.gov.il/BlobFolder/service/itc101/he/Service_Pages_Income_tax_annual-report-2024_itc101.pdf>
 - Form 106 (now the 12.2026 edition; the lines here follow the one updated 1.2026):
   <https://www.gov.il/BlobFolder/service/itc-106/en/Service_Pages_Income_tax_itc106.pdf>; Form 1301
   for 2025:
