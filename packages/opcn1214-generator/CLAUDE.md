@@ -28,6 +28,14 @@ the README rule table (`tests/docs/readme.test.ts` compares it). README blocks m
 workflow (`UPDATE_GOLDEN=1`, sha256 in `VERIFICATION.md`, shopcn verification) is in
 [`tests/fixtures/golden/README.md`](tests/fixtures/golden/README.md).
 
+## Official form
+
+`src/official-form/` fills in the tax authority's PDF from a generated file. The blank PDFs in
+`templates/` are git-ignored: never commit one. Run
+`yarn workspace @accounter/opcn1214-generator fetch-templates` before changing a box, or the tests
+against the real form are skipped. A new tax year needs its own template entry, box map and a look
+at a filled page. `@accounter/tax-form-pdf` must be built first.
+
 ## Verify
 
 ```bash

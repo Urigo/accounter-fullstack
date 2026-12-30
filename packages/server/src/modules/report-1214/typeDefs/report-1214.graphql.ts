@@ -38,8 +38,6 @@ export default gql`
     validation: Report1214Validation!
     " The file to upload to SHAAM. Null (with a REPORT_1214_VALIDATION_FAILED error) while validation has errors, so the other fields still resolve "
     file: Report1214File
-    " Who signs the printed form for the company (הצהרת מנהלי החברה): the signatories of the year's tax adjustment document, else those who approve the year's financial statements; empty when neither names anyone "
-    signatories: [TaxFormSignatory!]!
   }
 
   " What the business's tax incentive regimes and books of the tax year say about form 1214 declarations. The report uses a value of true where the profile leaves the declaration unset; a stored answer wins, and one that disagrees raises a warning "
@@ -157,68 +155,8 @@ export default gql`
     contentHash: String!
     " When the file was generated: this request "
     generatedAt: DateTime!
-    " What the file holds, read back from its bytes: every record in the file's order, the closing 9999 record included. The form for signature prints these values "
-    records: [Report1214FileRecord!]!
-  }
-
-  " One record of the form 1214 file, as the file holds it "
-  type Report1214FileRecord {
-    " The record type: 1000 is the form itself, 1010 a related company, 1020 a shareholder, 1030 an R&D investment, 2000 and 2200 the foreign income appendix, 30xx a capital gains appendix, 9999 the closing record "
-    recordType: String!
-    " 0-based index of the record among the records of its type "
-    recordIndex: Int!
-    " Every field of the record that has a place of its own, the empty ones included, in the file's order "
-    fields: [Report1214FileField!]!
-    " The record's code and amount pairs, in the file's order "
-    codes: [Report1214FileCode!]!
-    " The income of each country (records 2200 only) "
-    countries: [Report1214FileCountry!]!
-  }
-
-  " A field of a form 1214 file record "
-  type Report1214FileField {
-    " What the field is, such as company.fileNumber or declarations.dividendDistributed "
-    key: String!
-    " The field's 1-based position in the record; the form names the fields of its first page by it (834, 849) "
-    position: Int!
-    " What kind of value the field holds "
-    kind: Report1214FileFieldKind!
-    " The field's Hebrew name in the tax authority's file specification "
-    label: String!
-    " The value: a date as yyyy-mm-dd, a mark as 1, a yes/no as 1 (yes) or 2 (no), a number in its natural unit; null when the file leaves the field empty "
-    value: String
-  }
-
-  " What a field of the form 1214 file holds "
-  enum Report1214FileFieldKind {
-    " Text, an id, a code from a list or a serial number, as written "
-    TEXT
-    " An amount in shekels, a percentage or a count "
-    NUMBER
-    " A date, yyyy-mm-dd "
-    DATE
-    " A mark (סימון): 1 when marked "
-    MARK
-    " A yes/no answer: 1 is yes, 2 is no "
-    YES_NO
-  }
-
-  " A code and its amount in a form 1214 file record "
-  type Report1214FileCode {
-    " The 3-digit code "
-    code: String!
-    " The amount in shekels, or the number, rate or choice the code holds "
-    value: Float!
-  }
-
-  " The income from one country in the form 1214 file "
-  type Report1214FileCountry {
-    " The country's code in the tax authority's list "
-    country: String!
-    " The country's Hebrew name; null for a code the list does not have "
-    name: String
-    " The income, in shekels "
-    income: Float!
+    " The official form 1214 filled in from this very file, for the company to sign: its values are read from the file's bytes, and each page carries the start of contentHash. The signatories are those of the year's tax adjustment document, else those who approve the year's financial statements. Null (with a TAX_FORM_NOT_AVAILABLE error that says why) when the year's blank form is not available; the file itself is not affected "
+    formForSignature: TaxFormForSignature
   }
 
   " A code-amount entry with a 0 amount that the file leaves out "

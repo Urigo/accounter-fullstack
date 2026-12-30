@@ -704,6 +704,12 @@
   "the losses carried forward": "ההפסדים להעברה",
   "field {0}": "שדה {0}",
   "an unknown value": "ערך לא ידוע",
-  "Failed to load the signatories of the form 1214 report of {0}": "טעינת החותמים על דוח 1214 לשנת {0} נכשלה",
-  "A parsed file has no lines": "הקובץ שפוענח אינו מכיל שורות"
+  "A parsed file has no lines": "הקובץ שפוענח אינו מכיל שורות",
+  "Failed to fill in the official form 1214 of {0}": "מילוי הטופס הרשמי 1214 לשנת {0} נכשל",
+  "The official form 1214 of {0} cannot be filled in yet. The file for the tax authority is not affected": "עדיין לא ניתן למלא את הטופס הרשמי 1214 לשנת {0}. אין לכך השפעה על הקובץ לרשות המסים",
+  "The blank official form 1214 of {0} is not installed on the server. The file for the tax authority is not affected": "הטופס הרשמי הריק 1214 לשנת {0} אינו מותקן בשרת. אין לכך השפעה על הקובץ לרשות המסים",
+  "The form 1214 cannot show the character {0} of \"{1}\". Replace it in the report": "לא ניתן להציג בטופס 1214 את התו {0} מתוך \"{1}\". יש להחליף אותו בדוח",
+  "No box for {0} of record {1}": "אין מקום בטופס לשדה {0} של רשומה {1}",
+  "There is no official form 1214 for the tax year {0}": "אין טופס רשמי 1214 לשנת המס {0}",
+  "The form has no page {0}": "אין בטופס עמוד {0}"
 }

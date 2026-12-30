@@ -12,15 +12,6 @@ export function formatFormPercent(percent: number): string {
   return `${formatStringifyAmount(percent, 2)}%`;
 }
 
-/**
- * A number exactly as a transmitted file holds it, with thousands separators: never rounded, so a
- * form printed from the file cannot differ from it
- */
-export function formatFileNumber(value: number): string {
-  const formatted = Math.abs(value).toLocaleString('en-US', { maximumFractionDigits: 20 });
-  return value < 0 ? `−${formatted}` : formatted;
-}
-
 /** `YYYY-MM-DD` as `D/M/YYYY`; anything else is returned as it came */
 export function formatFormDate(date: string): string {
   const [year, month, day] = date.split('-').map(Number);

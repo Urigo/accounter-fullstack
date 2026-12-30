@@ -188,6 +188,41 @@ for (const parsed of parse1214Batch(batch.bytes)) console.log(parsed.report.comp
 field with its key, position, Hebrew name and value (`null` when empty), the code-amount pairs and
 the countries, the closing 9999 record included.
 
+## Official form for signature
+
+`@accounter/opcn1214-generator/official-form` fills in the tax authority's own PDF of form 1214 from
+a generated file, for the company to print and sign:
+
+```ts
+import {
+  fillOfficial1214,
+  loadTemplate,
+  OFFICIAL_1214_TEMPLATES_DIRECTORY,
+  official1214Template
+} from '@accounter/opcn1214-generator/official-form'
+
+const { pdf, pages } = await fillOfficial1214({
+  file: bytes,
+  fileName,
+  fileId,
+  template: await loadTemplate(official1214Template(2025)!, OFFICIAL_1214_TEMPLATES_DIRECTORY),
+  signatories,
+  creationDate: new Date()
+})
+```
+
+- Every value is read from the file's bytes, so the form and the file cannot differ. What the form
+  has no box for, such as a sixth shareholder or a code the paper form lacks, goes on a continuation
+  sheet after it.
+- The box positions of tax years 2024 and 2025 are in `src/official-form/boxes.ts`.
+  `official1214Template` returns `undefined` for another year: a form of the wrong year is never
+  used.
+- **The blank PDFs are not in the repository or the package**: the site's terms of use restrict
+  publishing them. `src/official-form/templates.ts` has their addresses and SHA-256.
+  `yarn workspace @accounter/opcn1214-generator fetch-templates` downloads them to `templates/`,
+  which git ignores, and refuses a file with another hash. Without them `loadTemplate` throws a
+  `TemplateUnavailableError`, and the tests that need them are skipped with a warning.
+
 ## Response file
 
 After transmission SHAAM returns `shumot.shg`, one line per report. `parseResponseFile` reads it

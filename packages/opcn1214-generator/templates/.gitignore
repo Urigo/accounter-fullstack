@@ -1,0 +1,2 @@
+# The tax authority's blank forms are not part of the repository: `yarn fetch-templates` gets them
+*.pdf

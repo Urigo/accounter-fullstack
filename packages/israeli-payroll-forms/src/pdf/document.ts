@@ -1,7 +1,12 @@
 import { PDFDocument, rgb, StandardFonts, type Color, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import { hasRtl, toVisual, type TextDirection } from '../bidi.js';
-import { NOTO_SANS_HEBREW_BOLD, NOTO_SANS_HEBREW_REGULAR } from '../fonts/embedded.js';
+import {
+  hasRtl,
+  NOTO_SANS_HEBREW_BOLD,
+  NOTO_SANS_HEBREW_REGULAR,
+  toVisual,
+  type TextDirection,
+} from '@accounter/tax-form-pdf';
 
 /** A4 in points. */
 export const PAGE_WIDTH = 595.28;
