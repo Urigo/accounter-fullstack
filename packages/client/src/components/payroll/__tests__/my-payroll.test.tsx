@@ -12,12 +12,13 @@ import { employeeSidelinks, sidelinks, sidelinksFor } from '../../layout/sidelin
 import { MyPayroll } from '../my-payroll/index.js';
 import { payslipFixture } from './fixtures.js';
 
-const { useQueryMock, consentMock, downloadMock, logMock, removeMock } = vi.hoisted(() => ({
+const { useQueryMock, consentMock, downloadMock, logMock, removeMock, submitMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   consentMock: vi.fn(async () => true),
   downloadMock: vi.fn(async (): Promise<string[] | null> => []),
   logMock: vi.fn(async () => 1),
   removeMock: vi.fn(async () => true),
+  submitMock: vi.fn(async () => true),
 }));
 
 vi.mock('../../../relay/section-query.js', async importOriginal => ({
@@ -36,7 +37,7 @@ vi.mock('../../../hooks/use-download-payroll-form.js', () => ({
 }));
 vi.mock('../../../hooks/use-payroll-self-service.js', () => ({
   useGiveMyPayslipConsent: () => ({ fetching: false, giveMyPayslipConsent: consentMock }),
-  useSubmitMyMonthInputs: () => ({ fetching: false, submitMyMonthInputs: vi.fn(async () => true) }),
+  useSubmitMyMonthInputs: () => ({ fetching: false, submitMyMonthInputs: submitMock }),
   useLogMyLeaveDays: () => ({ fetching: false, logMyLeaveDays: logMock }),
   useRemoveMyLeaveDay: () => ({ fetching: false, removeMyLeaveDay: removeMock }),
 }));
@@ -248,6 +249,89 @@ describe('logging days off', () => {
     const remove = section.querySelector<HTMLButtonElement>('[aria-label="Remove 2026-12-07"]')!;
     await act(async () => remove.click());
     expect(removeMock).toHaveBeenCalledWith('d2');
+  });
+});
+
+describe('reporting that there were no days off', () => {
+  /** The page in December 2026, with December's month inputs, if any. */
+  function renderDecember(december?: Record<string, unknown>, leaveDays: unknown[] = []) {
+    submitMock.mockClear();
+    const data = myPayroll(true, leaveDays);
+    mockMyPayroll({
+      ...data,
+      monthInputs: [
+        ...data.monthInputs,
+        ...(december ? [{ ...data.monthInputs[0], id: 'i2', month: '2026-12', ...december }] : []),
+      ],
+    });
+    const { container } = renderWithRouter(<MyPayroll />);
+    const section = container.querySelector<HTMLElement>('[data-testid="leave-days"]')!;
+    return {
+      section,
+      button: (text: string) =>
+        [...section.querySelectorAll('button')].find(button => button.textContent?.includes(text)),
+    };
+  }
+  const NO_DAYS = 'No days off in December 2026';
+
+  it('takes one click while nothing is logged', async () => {
+    const { section, button } = renderDecember();
+    expect(section.textContent).toContain('Nothing logged yet.');
+    await act(async () => button(NO_DAYS)!.click());
+    expect(submitMock).toHaveBeenCalledExactlyOnceWith({
+      month: '2026-12',
+      vacationDays: 0,
+      sickDays: 0,
+      reserveDays: 0,
+      note: null,
+    });
+  });
+
+  it('is asked for although the employer entered that there were none', () => {
+    const { section, button } = renderDecember({ vacationDays: 0 });
+    expect(section.textContent).toContain('Nothing logged yet.');
+    expect(section.textContent).not.toContain('Approved');
+    expect(button(NO_DAYS)).toBeDefined();
+  });
+
+  it('says what was reported, and does not ask again', () => {
+    const { section, button } = renderDecember({
+      vacationDays: 0,
+      status: PayrollMonthInputsStatus.Submitted,
+      submittedAt: '2026-12-31T08:00:00.000Z',
+    });
+    expect(section.textContent).toContain('You reported no days off.');
+    expect(section.textContent).toContain('Submitted');
+    expect(section.textContent).not.toContain('Nothing logged yet.');
+    expect(button(NO_DAYS)).toBeUndefined();
+  });
+
+  it('is a confirmation when the employer entered days', async () => {
+    const { section, button } = renderDecember({ vacationDays: 2, employeeNote: 'as agreed' });
+    expect(section.textContent).toContain('Vacation 2');
+    expect(section.textContent).toContain('Approved');
+    expect(button(NO_DAYS)).toBeUndefined();
+    await act(async () => button('Confirm these days')!.click());
+    expect(submitMock).toHaveBeenCalledExactlyOnceWith({
+      month: '2026-12',
+      vacationDays: 2,
+      sickDays: 0,
+      reserveDays: 0,
+      note: 'as agreed',
+    });
+  });
+
+  it('is not offered for days that the employee typed or logged', () => {
+    const submittedAt = '2026-12-31T08:00:00.000Z';
+    const typed = renderDecember({ vacationDays: 2, submittedAt });
+    expect(typed.section.textContent).toContain('Entered as totals.');
+    expect(typed.button('Confirm these days')).toBeUndefined();
+
+    const logged = renderDecember({ vacationDays: 1, submittedAt }, [
+      { id: 'd1', date: '2026-12-06', kind: PayrollLeaveKind.Vacation, portion: 1, note: null },
+    ]);
+    expect(logged.button(NO_DAYS)).toBeUndefined();
+    expect(logged.button('Confirm these days')).toBeUndefined();
   });
 });
 

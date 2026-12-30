@@ -387,8 +387,10 @@ export default gql`
     " always empty: a month that a finalized payslip was calculated without is in missingMonths until it is stored, and in lateMonths from then on "
     incompletePayslips: [PayrollEarlierMonth!]!
       @deprecated(reason: "Always empty: later payslips make up for the month. Use lateMonths")
-    " workers whose inputs for the month are submitted but not approved yet "
+    " workers whose inputs for the month are submitted but not approved yet. The payslips count them already, and each says so in its warnings "
     unapprovedInputs: [PayrollMonthInputs!]!
+    " employees on the month's payroll who have not reported their days off yet: they neither submitted vacation, sick or reserve-duty days nor said that they had none (submitMyMonthInputs with zeros). Days that the owner entered are not the employee's report. Empty for a future month, and without employees whose month is paid or finalized "
+    unreportedWorkers: [Worker!]!
     " changes per worker against the previous month's finalized run "
     previousMonthDiff: [PayrollWorkerDiff!]!
   }

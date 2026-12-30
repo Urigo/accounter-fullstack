@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
-import { ExternalLink, FileDown, ShieldCheck, Trash2 } from 'lucide-react';
+import { CalendarCheck, ExternalLink, FileDown, ShieldCheck, Trash2 } from 'lucide-react';
 import { graphql } from 'react-relay';
 import {
   PayrollFormKind,
@@ -79,11 +79,16 @@ const OFFICIAL_FORM_101 = 'https://www.gov.il/he/service/itc101';
 
 type MyPayrollData = NonNullable<MyPayrollQuery['response']['myPayroll']>;
 type LeaveDay = MyPayrollData['leaveDays'][number];
+type MonthInputs = MyPayrollData['monthInputs'][number];
 
-const LEAVE_KINDS: Array<{ kind: PayrollLeaveKind; label: string }> = [
-  { kind: PayrollLeaveKind.Vacation, label: t('Vacation') },
-  { kind: PayrollLeaveKind.Sick, label: t('Sick') },
-  { kind: PayrollLeaveKind.Reserve, label: t('Reserve duty') },
+const LEAVE_KINDS: Array<{
+  kind: PayrollLeaveKind;
+  label: string;
+  total: 'vacationDays' | 'sickDays' | 'reserveDays';
+}> = [
+  { kind: PayrollLeaveKind.Vacation, label: t('Vacation'), total: 'vacationDays' },
+  { kind: PayrollLeaveKind.Sick, label: t('Sick'), total: 'sickDays' },
+  { kind: PayrollLeaveKind.Reserve, label: t('Reserve duty'), total: 'reserveDays' },
 ];
 
 function leaveKindLabel(kind: PayrollLeaveKind): string {
@@ -443,10 +448,9 @@ function LeaveDaysSection({
   days: readonly LeaveDay[];
   monthInputs: MyPayrollData['monthInputs'];
   openMonth: string;
-  openInputs: MyPayrollData['monthInputs'][number] | undefined;
+  openInputs: MonthInputs | undefined;
   onChange: () => void;
 }): ReactElement {
-  const { fetching, removeMyLeaveDay } = useRemoveMyLeaveDay();
   const [typingTotals, setTypingTotals] = useState(false);
   const months = [...new Set([openMonth, ...days.map(day => day.date.slice(0, 7))])].sort();
   const openMonthHasDays = days.some(day => day.date.startsWith(openMonth));
@@ -455,61 +459,15 @@ function LeaveDaysSection({
     <section className="flex flex-col gap-2" data-testid="leave-days">
       <h3 className="text-lg font-semibold">{t('Your days off')}</h3>
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        {months.map(month => {
-          const inMonth = days.filter(day => day.date.startsWith(month));
-          const inputs = monthInputs.find(input => input.month === month);
-          return (
-            <Card key={month}>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  {formatMonth(month)}
-                  {inputs && inMonth.length > 0 && <InputsStatusBadge status={inputs.status} />}
-                </CardTitle>
-                <CardDescription>
-                  {inMonth.length === 0
-                    ? t('Nothing logged yet.')
-                    : LEAVE_KINDS.map(option => {
-                        const total = inMonth
-                          .filter(day => day.kind === option.kind)
-                          .reduce((sum, day) => sum + day.portion, 0);
-                        return total ? `${option.label} ${formatNumber(total)}` : null;
-                      })
-                        .filter(Boolean)
-                        .join(' · ')}
-                </CardDescription>
-              </CardHeader>
-              {inMonth.length > 0 && (
-                <CardContent>
-                  <ul className="flex flex-col divide-y text-sm">
-                    {inMonth.map(day => (
-                      <li key={day.id} className="flex items-center gap-3 py-1.5">
-                        <span className="w-28 tabular-nums">{formatDay(day.date)}</span>
-                        <span className="w-24">{leaveKindLabel(day.kind)}</span>
-                        <span className="w-16 text-gray-500">
-                          {day.portion === 0.5 ? t('Half day') : ''}
-                        </span>
-                        <span className="flex-1 truncate text-gray-500">{day.note}</span>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={t('Remove {date}', { date: day.date })}
-                          disabled={fetching}
-                          onClick={async () => {
-                            if (await removeMyLeaveDay(day.id)) {
-                              onChange();
-                            }
-                          }}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </CardContent>
-              )}
-            </Card>
-          );
-        })}
+        {months.map(month => (
+          <MonthDaysCard
+            key={month}
+            month={month}
+            days={days.filter(day => day.date.startsWith(month))}
+            inputs={monthInputs.find(input => input.month === month)}
+            onChange={onChange}
+          />
+        ))}
       </div>
       {!openMonthHasDays &&
         (typingTotals ? (
@@ -523,13 +481,122 @@ function LeaveDaysSection({
   );
 }
 
+/**
+ * One month: its logged days with their totals and status. The open month is there without logged
+ * days too, until the employee reports that there were none, or confirms the ones that the employer
+ * entered.
+ */
+function MonthDaysCard({
+  month,
+  days,
+  inputs,
+  onChange,
+}: {
+  month: string;
+  days: readonly LeaveDay[];
+  inputs: MonthInputs | undefined;
+  onChange: () => void;
+}): ReactElement {
+  const { fetching: removing, removeMyLeaveDay } = useRemoveMyLeaveDay();
+  const { fetching: reporting, submitMyMonthInputs } = useSubmitMyMonthInputs();
+  const isLogged = days.length > 0;
+  // Totals that were typed, by the employee or by the employer, have no days to add up
+  const totals = LEAVE_KINDS.flatMap(({ kind, label, total }) => {
+    const count = isLogged
+      ? days.filter(day => day.kind === kind).reduce((sum, day) => sum + day.portion, 0)
+      : (inputs?.[total] ?? 0);
+    return count ? [`${label} ${formatNumber(count)}`] : [];
+  }).join(' · ');
+  const reportedNone = !totals && !!inputs?.submittedAt;
+
+  // Without logged days: none, or as many as the employer entered
+  const report = async (): Promise<void> => {
+    const reported = await submitMyMonthInputs({
+      month,
+      vacationDays: inputs?.vacationDays ?? 0,
+      sickDays: inputs?.sickDays ?? 0,
+      reserveDays: inputs?.reserveDays ?? 0,
+      note: inputs?.employeeNote ?? null,
+    });
+    if (reported) {
+      onChange();
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          {formatMonth(month)}
+          {inputs && (totals || reportedNone) && <InputsStatusBadge status={inputs.status} />}
+        </CardTitle>
+        <CardDescription>
+          {totals ||
+            (reportedNone
+              ? t('You reported no days off. If that changes, log the day.')
+              : t('Nothing logged yet.'))}
+        </CardDescription>
+      </CardHeader>
+      {isLogged ? (
+        <CardContent>
+          <ul className="flex flex-col divide-y text-sm">
+            {days.map(day => (
+              <li key={day.id} className="flex items-center gap-3 py-1.5">
+                <span className="w-28 tabular-nums">{formatDay(day.date)}</span>
+                <span className="w-24">{leaveKindLabel(day.kind)}</span>
+                <span className="w-16 text-gray-500">
+                  {day.portion === 0.5 ? t('Half day') : ''}
+                </span>
+                <span className="flex-1 truncate text-gray-500">{day.note}</span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('Remove {date}', { date: day.date })}
+                  disabled={removing}
+                  onClick={async () => {
+                    if (await removeMyLeaveDay(day.id)) {
+                      onChange();
+                    }
+                  }}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      ) : inputs?.submittedAt ? (
+        !!totals && (
+          <CardContent className="text-sm text-gray-600">
+            {t('Entered as totals. Logging a day replaces them with the days you log.')}
+          </CardContent>
+        )
+      ) : (
+        <CardContent className="flex flex-col items-start gap-3 text-sm">
+          <p className="text-gray-600">
+            {totals
+              ? t('Your employer entered these days. Confirm them, or log the right ones.')
+              : t('Had no days off? Say so, and your employer will know that nothing is missing.')}
+          </p>
+          <Button variant="outline" disabled={reporting} onClick={report}>
+            <CalendarCheck className="size-4" />
+            {totals
+              ? t('Confirm these days')
+              : t('No days off in {month}', { month: formatMonth(month) })}
+          </Button>
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
 function SubmitDaysCard({
   month,
   current,
   onSubmitted,
 }: {
   month: string;
-  current: MyPayrollData['monthInputs'][number] | undefined;
+  current: MonthInputs | undefined;
   onSubmitted: () => void;
 }): ReactElement {
   const [vacationDays, setVacationDays] = useState(String(current?.vacationDays ?? 0));
@@ -574,7 +641,7 @@ function SubmitDaysCard({
         </CardTitle>
         <CardDescription>
           {current?.status === PayrollMonthInputsStatus.Approved
-            ? t('Approved. Submitting again replaces them and needs approval again.')
+            ? t('Approved. Submitting other days replaces them and needs approval again.')
             : t('Vacation, sick and reserve-duty days, for your employer to approve.')}
         </CardDescription>
       </CardHeader>
