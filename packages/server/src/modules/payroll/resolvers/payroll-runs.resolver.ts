@@ -14,6 +14,7 @@ import {
   reconcileChargePayroll,
 } from '../helpers/charge-payroll.helper.js';
 import { payslipToSalaryRecord } from '../helpers/finalize-mapping.helper.js';
+import { form106Warnings } from '../helpers/form106-coverage.helper.js';
 import {
   recordedFormMonths,
   type RecordedFormMonth,
@@ -656,20 +657,26 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
               .taxProfilesByWorkerLoader(ownerId)
               .load(worker!.business_id),
           ]);
+          const recordedMonths = recordedMonthsOfWorker({
+            worker: worker!,
+            year,
+            payslips,
+            records,
+            taxProfiles,
+          });
           request = {
             form,
             employer,
             worker: formWorker(worker!),
             year,
             payslips,
-            recordedMonths: recordedMonthsOfWorker({
-              worker: worker!,
-              year,
-              payslips,
-              records,
-              taxProfiles,
-            }),
+            recordedMonths,
           };
+          warnings = form106Warnings({
+            year,
+            worker: request.worker,
+            paid: [...payslips, ...recordedMonths],
+          });
           break;
         }
         case 'FORM_102': {

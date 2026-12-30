@@ -686,7 +686,7 @@ const monthsWorkedOf = (
 
 /**
  * Form 106 of a worker and tax year: the year's finalized payslips, and the salary records of the
- * months that were not paid through a payroll run.
+ * months that were not paid through a payroll run. A year with neither has no form.
  */
 export function form106FormData(params: {
   employer: PayrollEmployer;
@@ -696,6 +696,9 @@ export function form106FormData(params: {
   recordedMonths?: readonly RecordedFormMonth[];
 }): Form106Data {
   const { worker, year, payslips, recordedMonths = [] } = params;
+  if (!payslips.length && !recordedMonths.length) {
+    throw invalid(`There is no Form 106 for ${year}: no pay is recorded in that year.`);
+  }
   const employer = employerDetails(params.employer, 'Form 106');
   const form = buildForm106({
     employee: engineEmployeeOf(worker),

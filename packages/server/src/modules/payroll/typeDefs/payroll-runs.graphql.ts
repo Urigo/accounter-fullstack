@@ -26,7 +26,7 @@ export default gql`
     payrollMonthSalaryCharges(month: String!): [Charge!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " A payroll form as a PDF. FORM_101, FORM_106 and PAYSLIP are per worker (workerId required; month required for PAYSLIP); FORM_102 is per month and FORM_126 per year. An employee may download their own FORM_101, FORM_106 and payslips "
+    " A payroll form as a PDF. FORM_101, FORM_106 and PAYSLIP are per worker (workerId required; month required for PAYSLIP); FORM_102 is per month and FORM_126 per year. FORM_106 covers the months of the year with a finalized payslip or a salary record: its warnings name the months it leaves out, and a year with no recorded pay is refused. An employee may download their own FORM_101, FORM_106 and payslips "
     payrollForm(
       workerId: UUID
       form: PayrollFormKind!
@@ -489,7 +489,7 @@ export default gql`
     mimeType: String!
     " the file as base64 "
     encodedContent: String!
-    " what the file leaves out or could not fill, by field, worker and month, e.g. Form 126 fields that salary records do not hold; empty when nothing is missing "
+    " what the file leaves out or could not fill, by field, worker and month, e.g. Form 126 fields that salary records do not hold, or months without recorded pay that a Form 106 does not cover; empty when nothing is missing "
     warnings: [String!]!
   }
 

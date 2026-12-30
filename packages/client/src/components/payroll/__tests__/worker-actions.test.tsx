@@ -155,4 +155,18 @@ describe('the forms menu', () => {
     });
     expect(item(menu, 'Form 106').textContent).toBe('Form 106 (annual statement)');
   });
+
+  it('names the months that the downloaded Form 106 leaves out, after the menu closes', async () => {
+    const leavesOut = 'Form 106 for 2026 leaves out months with no recorded pay: 2026-11.';
+    downloadForm.mockResolvedValueOnce([leavesOut]);
+    const menu = await openForms();
+    await act(async () => item(menu, 'Form 106').click());
+    expect(downloadForm).toHaveBeenCalledWith({
+      workerId: 'worker-1',
+      form: PayrollFormKind.Form_106,
+      year: 2026,
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.querySelector('[data-testid="form-warnings"]')?.textContent).toBe(leavesOut);
+  });
 });

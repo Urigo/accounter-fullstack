@@ -385,6 +385,24 @@ describe('form106FormData and form126FormData', () => {
     );
   });
 
+  it('refuses a Form 106 for a year without pay before anything else, and says why', async () => {
+    const request = {
+      form: 'FORM_106',
+      worker: formWorker(),
+      year: 2027,
+      payslips: [],
+      recordedMonths: [],
+    } as const;
+    for (const settings of [employer().settings, null]) {
+      await expect(
+        renderPayrollForm({ ...request, employer: employer({ settings }) }),
+      ).rejects.toMatchObject({
+        message: 'There is no Form 106 for 2027: no pay is recorded in that year.',
+        extensions: { code: 'PAYROLL_FORM_INVALID' },
+      });
+    }
+  });
+
   it('gives the same Form 106 when some months come from salary records', () => {
     // a wage above the training fund ceiling, so part of the deposit is taxed
     const year = yearOfPayslips(12, { terms: { baseSalary: 20_000 } });

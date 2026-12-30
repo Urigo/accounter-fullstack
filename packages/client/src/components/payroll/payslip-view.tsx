@@ -1,9 +1,7 @@
 import type { ReactElement } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { formatIls, formatMonth, formatNumber } from '../../helpers/payroll.js';
 import { ltr, t, tc } from '../../i18n/index.js';
-import { serverText } from '../../i18n/server-text.js';
 import type {
   PayslipView_payslip$data,
   PayslipView_payslip$key,
@@ -17,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '../ui/table.js';
+import { WarningList } from './warning-list.js';
 
 const payslipFragment = graphql`
   fragment PayslipView_payslip on Payslip {
@@ -209,16 +208,7 @@ export function PayslipView({ payslip: payslipKey, actions }: Props): ReactEleme
         {actions}
       </div>
 
-      {payslip.warnings.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          {payslip.warnings.map(warning => (
-            <li key={warning} className="flex items-start gap-2">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-              {serverText(warning)}
-            </li>
-          ))}
-        </ul>
-      )}
+      <WarningList warnings={payslip.warnings} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <LinesTable title={t('Earnings')} lines={payslip.earnings} total={sum(payslip.earnings)} />
