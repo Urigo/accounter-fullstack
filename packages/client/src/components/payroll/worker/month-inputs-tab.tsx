@@ -14,7 +14,7 @@ import {
   useApproveMonthInputs,
   useSetPayrollMonthInputs,
 } from '../../../hooks/use-payroll-run-mutations.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import type {
   MonthInputsTab_worker$data,
   MonthInputsTab_worker$key,
@@ -99,11 +99,11 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
             <TableRow>
               <TableHead>{t('Month')}</TableHead>
               <TableHead>{t('Status')}</TableHead>
-              <TableHead className="text-end">{t('Work days')}</TableHead>
-              <TableHead className="text-end">{t('Vacation')}</TableHead>
-              <TableHead className="text-end">{t('Sick')}</TableHead>
-              <TableHead className="text-end">{t('Reserve duty')}</TableHead>
-              <TableHead className="text-end">{t('Other employer')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Work days')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Vacation')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Sick')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Reserve duty')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Other employer')}</TableHead>
               <TableHead>{t('One-off items')}</TableHead>
               <TableHead>{t('Notes')}</TableHead>
               <TableHead />
@@ -123,28 +123,28 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
                   <TableCell>
                     <InputsStatusBadge status={input.status} />
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
+                  <TableCell className="text-end rtl:text-start tabular-nums">
                     {formatNumber(input.workDays)}
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
+                  <TableCell className="text-end rtl:text-start tabular-nums">
                     {formatNumber(input.vacationDays)}
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
+                  <TableCell className="text-end rtl:text-start tabular-nums">
                     {formatNumber(input.sickDays)}
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
+                  <TableCell className="text-end rtl:text-start tabular-nums">
                     {formatNumber(input.reserveDays)}
                     {input.reserveDutyPay ? (
                       <span className="block text-xs text-gray-500">
-                        {t('BL pay {amount}', { amount: formatIls(input.reserveDutyPay, 0) })}
+                        {t('BL pay {amount}', { amount: ltr(formatIls(input.reserveDutyPay, 0)) })}
                       </span>
                     ) : null}
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {formatIls(input.otherEmployerSalary, 0)}
+                  <TableCell className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(input.otherEmployerSalary, 0)}</bdi>
                     {input.otherEmployerTax ? (
                       <span className="block text-xs text-gray-500">
-                        {t('Tax {amount}', { amount: formatIls(input.otherEmployerTax, 0) })}
+                        {t('Tax {amount}', { amount: ltr(formatIls(input.otherEmployerTax, 0)) })}
                       </span>
                     ) : null}
                   </TableCell>
@@ -152,7 +152,9 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
                     {input.payItems.length === 0
                       ? '—'
                       : input.payItems
-                          .map(item => `${item.label || item.code} ${formatIls(item.amount, 0)}`)
+                          .map(
+                            item => `${item.label || item.code} ${ltr(formatIls(item.amount, 0))}`,
+                          )
                           .join(', ')}
                   </TableCell>
                   <TableCell className="max-w-64 text-sm text-gray-600">

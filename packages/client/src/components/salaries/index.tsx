@@ -279,7 +279,9 @@ function Total({ label, value }: { label: string; value: number }): ReactElement
       <CardHeader className="pb-1">
         <CardTitle className="text-sm font-normal text-gray-500">{label}</CardTitle>
       </CardHeader>
-      <CardContent className="text-xl font-semibold tabular-nums">{formatIls(value)}</CardContent>
+      <CardContent className="text-xl font-semibold tabular-nums">
+        <bdi dir="ltr">{formatIls(value)}</bdi>
+      </CardContent>
     </Card>
   );
 }

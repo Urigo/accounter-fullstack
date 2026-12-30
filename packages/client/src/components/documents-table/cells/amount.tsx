@@ -51,7 +51,7 @@ export const Amount = ({ document }: Props): ReactElement => {
               Number(amount?.raw) > 0 ? 'text-green-700' : 'text-red-500',
             ].join(' ')}
           >
-            {amount?.formatted}
+            <bdi dir="ltr">{amount?.formatted}</bdi>
           </p>
         </Indicator>
       </div>

@@ -173,7 +173,9 @@ function IrsCodesReportScreen(): ReactElement {
                         <TableCell>
                           {record.irsCode === null ? t('No IRS code') : record.label}
                         </TableCell>
-                        <TableCell>{record.amount.formatted}</TableCell>
+                        <TableCell>
+                          <bdi dir="ltr">{record.amount.formatted}</bdi>
+                        </TableCell>
                         <TableCell>{button}</TableCell>
                       </TableRow>
                     )}

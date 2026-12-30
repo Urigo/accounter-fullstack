@@ -126,10 +126,10 @@ const columns: ColumnDef<TableFeaturesConfig, Transaction>[] = [
   },
   {
     accessorKey: 'amountRaw',
-    header: () => <div className="text-end">{t('Amount')}</div>,
+    header: () => <div className="text-end rtl:text-start">{t('Amount')}</div>,
     cell: ({ row }) => (
-      <div className="text-end">
-        <bdi>{row.original.amountFormatted}</bdi>
+      <div className="text-end rtl:text-start">
+        <bdi dir="ltr">{row.original.amountFormatted}</bdi>
       </div>
     ),
   },

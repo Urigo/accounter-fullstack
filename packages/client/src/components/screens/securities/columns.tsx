@@ -110,7 +110,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
     sortFn: sortByAmount('averageCost'),
     cell: ({ row }) => (
       <span className="whitespace-nowrap tabular-nums">
-        {row.original.position.averageCost?.formatted ?? '—'}
+        <bdi dir="ltr">{row.original.position.averageCost?.formatted ?? '—'}</bdi>
       </span>
     ),
   },
@@ -121,7 +121,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
     sortFn: sortByAmount('totalBought'),
     cell: ({ row }) => (
       <span className="whitespace-nowrap tabular-nums">
-        {row.original.position.totalBought?.formatted ?? '—'}
+        <bdi dir="ltr">{row.original.position.totalBought?.formatted ?? '—'}</bdi>
       </span>
     ),
   },
@@ -132,7 +132,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
     sortFn: sortByAmount('totalSold'),
     cell: ({ row }) => (
       <span className="whitespace-nowrap tabular-nums">
-        {row.original.position.totalSold?.formatted ?? '—'}
+        <bdi dir="ltr">{row.original.position.totalSold?.formatted ?? '—'}</bdi>
       </span>
     ),
   },

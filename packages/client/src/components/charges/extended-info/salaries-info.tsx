@@ -104,7 +104,9 @@ function Amounts({ rows }: { rows: [string, Amount][] }): ReactElement {
         .map(([label, amount]) => (
           <div key={label} className="flex justify-between gap-3">
             <span className="text-gray-500">{label}</span>
-            <span className="tabular-nums">{amount?.formatted}</span>
+            <span className="tabular-nums">
+              <bdi dir="ltr">{amount?.formatted}</bdi>
+            </span>
           </div>
         ))}
     </div>
@@ -170,12 +172,12 @@ function SalariesSection({
           <TableHeader>
             <TableRow>
               <TableHead>{t('Employee')}</TableHead>
-              <TableHead className="text-end">{t('Base salary')}</TableHead>
-              <TableHead className="text-end">{t('Net (direct)')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Base salary')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Net (direct)')}</TableHead>
               <TableHead>{t('Pension')}</TableHead>
               <TableHead>{t('Training fund')}</TableHead>
               <TableHead>{t('Bituach Leumi')}</TableHead>
-              <TableHead className="text-end">{t('Income tax')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Income tax')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -200,11 +202,11 @@ function SalariesSection({
                       t('Missing')
                     )}
                   </TableCell>
-                  <TableCell className="text-end align-top tabular-nums">
-                    {record.baseAmount?.formatted}
+                  <TableCell className="text-end rtl:text-start align-top tabular-nums">
+                    <bdi dir="ltr">{record.baseAmount?.formatted}</bdi>
                   </TableCell>
-                  <TableCell className="text-end align-top font-medium tabular-nums">
-                    {record.directAmount.formatted}
+                  <TableCell className="text-end rtl:text-start align-top font-medium tabular-nums">
+                    <bdi dir="ltr">{record.directAmount.formatted}</bdi>
                   </TableCell>
                   <TableCell className="align-top">
                     <div className="text-xs font-medium">{record.pensionFund?.name}</div>
@@ -234,8 +236,8 @@ function SalariesSection({
                       ]}
                     />
                   </TableCell>
-                  <TableCell className="text-end align-top tabular-nums">
-                    {record.incomeTaxAmount?.formatted}
+                  <TableCell className="text-end rtl:text-start align-top tabular-nums">
+                    <bdi dir="ltr">{record.incomeTaxAmount?.formatted}</bdi>
                   </TableCell>
                 </TableRow>
               ))

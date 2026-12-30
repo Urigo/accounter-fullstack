@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 import { CheckCircle2, Circle, CircleSlash, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import type { ChargeMatchItemStatus } from '../../hooks/use-charge-match-queue.js';
-import { t } from '../../i18n/index.js';
+import { ltr, t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { Button } from '../ui/button.js';
 import { ScrollArea } from '../ui/scroll-area.js';
@@ -88,7 +88,9 @@ export const ChargeMatchingSidebar = ({
                     <div className="flex min-w-0 flex-col">
                       <span className="truncate font-medium">{item.title}</span>
                       <span className="truncate text-xs text-gray-500">
-                        {[item.subtitle, item.amount].filter(Boolean).join(' · ')}
+                        {[item.subtitle, item.amount && ltr(item.amount)]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     </div>
                   </button>

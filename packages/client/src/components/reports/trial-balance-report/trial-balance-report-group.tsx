@@ -41,14 +41,20 @@ export const TrialBalanceReportGroup = ({
         <TableCell colSpan={1}>{group.replaceAll('0', '*')}</TableCell>
         {withOpeningBalances && (
           <TableCell colSpan={1}>
-            {!!data.opening && formatAmountWithCurrency(data.opening, Currency.Ils)}
+            <bdi dir="ltr">
+              {!!data.opening && formatAmountWithCurrency(data.opening, Currency.Ils)}
+            </bdi>
           </TableCell>
         )}
         <TableCell colSpan={1}>
-          {!!data.totalDebit && formatAmountWithCurrency(data.totalDebit, Currency.Ils)}
+          <bdi dir="ltr">
+            {!!data.totalDebit && formatAmountWithCurrency(data.totalDebit, Currency.Ils)}
+          </bdi>
         </TableCell>
         <TableCell colSpan={1}>
-          {!!data.totalCredit && formatAmountWithCurrency(data.totalCredit, Currency.Ils)}
+          <bdi dir="ltr">
+            {!!data.totalCredit && formatAmountWithCurrency(data.totalCredit, Currency.Ils)}
+          </bdi>
         </TableCell>
         <TableCell colSpan={1}>
           <div
@@ -57,7 +63,7 @@ export const TrialBalanceReportGroup = ({
               data.sum > 0 ? 'text-green-500' : data.sum < 0 ? 'text-red-500' : undefined,
             )}
           >
-            {formatAmountWithCurrency(data.sum, Currency.Ils)}
+            <bdi dir="ltr">{formatAmountWithCurrency(data.sum, Currency.Ils)}</bdi>
           </div>
         </TableCell>
       </TableRow>

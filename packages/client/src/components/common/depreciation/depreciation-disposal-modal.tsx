@@ -6,7 +6,7 @@ import type { InsertDepreciationDisposalInput } from '../../../gql/schema-types.
 import { formatStringifyAmount, TIMELESS_DATE_REGEX, UUID_REGEX } from '../../../helpers/index.js';
 import { useAddDepreciationDisposal } from '../../../hooks/use-add-depreciation-disposal.js';
 import { useUpdateDepreciationDisposal } from '../../../hooks/use-update-depreciation-disposal.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import { UserContext } from '../../../providers/index.js';
 import type { DepreciationDisposalModalPickerQuery } from '../../../relay/__generated__/DepreciationDisposalModalPickerQuery.graphql.js';
@@ -218,7 +218,7 @@ export function DepreciationDisposalModal({
         value: record.id,
         label: `${record.charge.userDescription ?? t('Asset')} · ${depreciationCategoryLabel(
           record.category,
-        )} · ${record.activationDate} · remaining ${record.remainingCost.formatted}`,
+        )} · ${record.activationDate} · remaining ${ltr(record.remainingCost.formatted)}`,
       })) ?? [],
     [assetsData],
   );
@@ -488,35 +488,53 @@ export function DepreciationDisposalModal({
               {preview.exchangeRate != null && (
                 <>
                   <span>{t('Converted at')}</span>
-                  <span className="text-end">
-                    {preview.exchangeRate.toFixed(4)} {localCurrency} / {currency}
+                  <span className="text-end rtl:text-start">
+                    <bdi dir="ltr">
+                      {preview.exchangeRate.toFixed(4)} {localCurrency} / {currency}
+                    </bdi>
                   </span>
                 </>
               )}
               <span>{t('Cost reduction')}</span>
-              <span className="text-end">{amount(preview.costReduction.raw)}</span>
+              <span className="text-end rtl:text-start">
+                <bdi dir="ltr">{amount(preview.costReduction.raw)}</bdi>
+              </span>
               <span className="font-bold">{t('Depreciation correction (income)')}</span>
-              <span className="text-end font-bold">
-                {amount(preview.depreciationCorrection.raw)}
+              <span className="text-end rtl:text-start font-bold">
+                <bdi dir="ltr">{amount(preview.depreciationCorrection.raw)}</bdi>
               </span>
               <span>{t('New cost (end of {year})', { year: refundYear ?? '' })}</span>
-              <span className="text-end">{amount(preview.remainingCost.raw)}</span>
+              <span className="text-end rtl:text-start">
+                <bdi dir="ltr">{amount(preview.remainingCost.raw)}</bdi>
+              </span>
               <span>{t('Book value (end of {year})', { year: refundYear ?? '' })}</span>
-              <span className="text-end">{amount(preview.remainingBookValue.raw)}</span>
+              <span className="text-end rtl:text-start">
+                <bdi dir="ltr">{amount(preview.remainingBookValue.raw)}</bdi>
+              </span>
             </div>
           )}
           {preview?.__typename === 'DepreciationDisposalComputation' && !isRefund && (
             <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm border rounded-sm p-3">
               <span>{t('Accumulated depreciation')}</span>
-              <span className="text-end">{amount(preview.accumulatedDepreciation.raw)}</span>
+              <span className="text-end rtl:text-start">
+                <bdi dir="ltr">{amount(preview.accumulatedDepreciation.raw)}</bdi>
+              </span>
               <span>{t('Net book value')}</span>
-              <span className="text-end">{amount(preview.netBookValue.raw)}</span>
+              <span className="text-end rtl:text-start">
+                <bdi dir="ltr">{amount(preview.netBookValue.raw)}</bdi>
+              </span>
               <span>{t('Proceeds')}</span>
-              <span className="text-end">{amount(preview.proceeds.raw)}</span>
+              <span className="text-end rtl:text-start">
+                <bdi dir="ltr">{amount(preview.proceeds.raw)}</bdi>
+              </span>
               <span className="font-bold">{t('Gain / (loss)')}</span>
-              <span className="text-end font-bold">{amount(preview.gainLoss.raw)}</span>
+              <span className="text-end rtl:text-start font-bold">
+                <bdi dir="ltr">{amount(preview.gainLoss.raw)}</bdi>
+              </span>
               <span>{t('Remaining cost')}</span>
-              <span className="text-end">{amount(preview.remainingCost.raw)}</span>
+              <span className="text-end rtl:text-start">
+                <bdi dir="ltr">{amount(preview.remainingCost.raw)}</bdi>
+              </span>
             </div>
           )}
 

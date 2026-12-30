@@ -102,8 +102,8 @@ export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): React
             <TableHeader>
               <TableRow>
                 <TableHead>{t('End of month')}</TableHead>
-                <TableHead className="text-end">{t('Vacation days')}</TableHead>
-                <TableHead className="text-end">{t('Sick days')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Vacation days')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Sick days')}</TableHead>
                 <TableHead>{t('Note')}</TableHead>
                 <TableHead />
               </TableRow>
@@ -119,10 +119,10 @@ export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): React
                 entries.map(entry => (
                   <TableRow key={entry.id} data-testid="leave-balance-row">
                     <TableCell>{formatMonth(entry.asOfMonth)}</TableCell>
-                    <TableCell className="text-end tabular-nums">
+                    <TableCell className="text-end rtl:text-start tabular-nums">
                       {entry.vacationDays == null ? '—' : formatNumber(entry.vacationDays)}
                     </TableCell>
-                    <TableCell className="text-end tabular-nums">
+                    <TableCell className="text-end rtl:text-start tabular-nums">
                       {entry.sicknessDays == null ? '—' : formatNumber(entry.sicknessDays)}
                     </TableCell>
                     <TableCell className="max-w-64 text-sm text-gray-600">

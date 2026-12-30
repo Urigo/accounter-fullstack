@@ -6,7 +6,7 @@ import {
   formatTimelessDate,
   type TimelessDateString,
 } from '../../../helpers/index.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import type { PriceIndexCalculatorLinkageQuery$data } from '../../../relay/__generated__/PriceIndexCalculatorLinkageQuery.graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -60,13 +60,15 @@ function IndexPoint({
       </div>
       <div className="text-xl font-semibold">{formatPeriod(index.period)}</div>
       <div className="text-sm tabular-nums">
-        <span className="font-medium">{formatStringifyAmount(index.value, 1)}</span>{' '}
+        <span className="font-medium">
+          <bdi dir="ltr">{formatStringifyAmount(index.value, 1)}</bdi>
+        </span>{' '}
         <span className="text-gray-500">{t('points · base {base}', { base: index.base })}</span>
       </div>
       {index.base !== index.latestBase && (
         <div className="text-sm tabular-nums text-gray-500">
           {t('{value} in base {base}', {
-            value: formatStringifyAmount(index.valueInLatestBase, 2),
+            value: ltr(formatStringifyAmount(index.valueInLatestBase, 2)),
             base: index.latestBase,
           })}
         </div>
@@ -116,10 +118,12 @@ export function LinkageResult({
         <div>
           <div className="text-sm text-gray-500">{t('Linked amount')}</div>
           <div className="mt-1 text-4xl font-bold tracking-tight tabular-nums">
-            {formatShekels(linkage.linkedAmount)}
+            <bdi dir="ltr">{formatShekels(linkage.linkedAmount)}</bdi>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-500">
-            <span className="tabular-nums">{formatShekels(linkage.amount)}</span>
+            <span className="tabular-nums">
+              <bdi dir="ltr">{formatShekels(linkage.amount)}</bdi>
+            </span>
             <span>
               {t('on {date}', { date: formatTimelessDate(input.fromDate, 'dd/MM/yyyy') })}
             </span>
@@ -135,12 +139,12 @@ export function LinkageResult({
             value={
               <span className="inline-flex items-center gap-1.5">
                 <TrendIcon className="size-4" aria-hidden />
-                {formatShekels(linkage.linkageDifference, { signed: true })}
+                <bdi dir="ltr">{formatShekels(linkage.linkageDifference, { signed: true })}</bdi>
               </span>
             }
           />
-          <Stat label={t('Index change')} value={formatSignedPercent(linkage.changePercent)} />
-          <Stat label={t('Ratio')} value={formatStringifyAmount(linkage.ratio, 4)} />
+          <Stat label={t('Index change')} value={ltr(formatSignedPercent(linkage.changePercent))} />
+          <Stat label={t('Ratio')} value={ltr(formatStringifyAmount(linkage.ratio, 4))} />
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

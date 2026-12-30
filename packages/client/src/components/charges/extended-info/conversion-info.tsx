@@ -86,7 +86,7 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
             <div className="font-medium">{t('Official Conversion Rate')}</div>
             {/* Mantine's `variant="light"` badge was a tinted fill with matching text. */}
             <Badge variant="secondary" className="bg-green-100 text-green-800">
-              {formatConversionRate(officialRate)}
+              <bdi dir="ltr">{formatConversionRate(officialRate)}</bdi>
             </Badge>
           </div>
         </Card>
@@ -97,7 +97,7 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
             <div className="font-medium">{t('Bank Conversion Rate')}</div>
             {/* Mantine's `variant="light"` badge was a tinted fill with matching text. */}
             <Badge variant="secondary" className="bg-green-100 text-green-800">
-              {formatConversionRate(eventRate)}
+              <bdi dir="ltr">{formatConversionRate(eventRate)}</bdi>
             </Badge>
           </div>
         </Card>
@@ -112,7 +112,7 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
                 Math.abs(gap) > 0.02 ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'
               }
             >
-              {`${gap > 0 ? '+' : ''}${(gap * 100).toFixed(2)}%`}
+              <bdi dir="ltr">{`${gap > 0 ? '+' : ''}${(gap * 100).toFixed(2)}%`}</bdi>
             </Badge>
           </div>
         </Card>

@@ -252,9 +252,9 @@ export function PayrollAuditScreen(): ReactElement {
                         <TableHead className="w-28">{t('Charge')}</TableHead>
                         <TableHead className="w-24">{t('Severity')}</TableHead>
                         <TableHead>{t('Finding')}</TableHead>
-                        <TableHead className="text-end">{t('Expected')}</TableHead>
-                        <TableHead className="text-end">{t('Actual')}</TableHead>
-                        <TableHead className="text-end">{t('Difference')}</TableHead>
+                        <TableHead className="text-end rtl:text-start">{t('Expected')}</TableHead>
+                        <TableHead className="text-end rtl:text-start">{t('Actual')}</TableHead>
+                        <TableHead className="text-end rtl:text-start">{t('Difference')}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -295,21 +295,27 @@ export function PayrollAuditScreen(): ReactElement {
                                   {finding.code}
                                 </span>
                               </TableCell>
-                              <TableCell className="text-end tabular-nums">
-                                {finding.expected == null ? '—' : formatIls(finding.expected)}
+                              <TableCell className="text-end rtl:text-start tabular-nums">
+                                <bdi dir="ltr">
+                                  {finding.expected == null ? '—' : formatIls(finding.expected)}
+                                </bdi>
                               </TableCell>
-                              <TableCell className="text-end tabular-nums">
-                                {finding.actual == null ? '—' : formatIls(finding.actual)}
+                              <TableCell className="text-end rtl:text-start tabular-nums">
+                                <bdi dir="ltr">
+                                  {finding.actual == null ? '—' : formatIls(finding.actual)}
+                                </bdi>
                               </TableCell>
                               <TableCell
                                 className={cn(
-                                  'text-end tabular-nums',
+                                  'text-end rtl:text-start tabular-nums',
                                   difference != null &&
                                     Math.abs(difference) >= 0.01 &&
                                     'text-red-700',
                                 )}
                               >
-                                {difference == null ? '—' : formatIls(difference)}
+                                <bdi dir="ltr">
+                                  {difference == null ? '—' : formatIls(difference)}
+                                </bdi>
                               </TableCell>
                             </TableRow>
                           );

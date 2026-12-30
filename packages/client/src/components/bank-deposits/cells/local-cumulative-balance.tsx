@@ -17,7 +17,7 @@ export function LocalCumulativeBalance({ transaction }: Props): ReactElement {
 
   return (
     <div className="flex flex-col justify-center font-mono font-semibold text-muted-foreground">
-      {formattedBalance}
+      <bdi dir="ltr">{formattedBalance}</bdi>
     </div>
   );
 }

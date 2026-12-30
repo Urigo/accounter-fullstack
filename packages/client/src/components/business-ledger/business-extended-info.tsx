@@ -12,7 +12,7 @@ import {
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { Currency, type BusinessTransactionsFilter } from '../../gql/graphql.js';
 import { formatTimelessDate } from '../../helpers/dates.js';
-import { t } from '../../i18n/index.js';
+import { ltr, t } from '../../i18n/index.js';
 import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { Pagination } from '../common/index.js';
@@ -421,7 +421,7 @@ export function BusinessExtendedInfo({
             {openingBalance && (
               <TableRow className="bg-gray-100 font-medium" data-testid="opening-balance-row">
                 <TableHead colSpan={columns.length} className="text-foreground">
-                  {t('Opening balance: {amount}', { amount: openingBalance.formatted })}
+                  {t('Opening balance: {amount}', { amount: ltr(openingBalance.formatted) })}
                 </TableHead>
               </TableRow>
             )}

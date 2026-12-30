@@ -42,15 +42,21 @@ export const TrialBalanceReportBusiness = ({
         <TableCell>{record.business.name ?? undefined}</TableCell>
         {withOpeningBalances && (
           <TableCell>
-            {(rowOpening > 0.001 || rowOpening < -0.001) && record.openingBalance?.formatted}
+            <bdi dir="ltr">
+              {(rowOpening > 0.001 || rowOpening < -0.001) && record.openingBalance?.formatted}
+            </bdi>
           </TableCell>
         )}
-        <TableCell>{rowDebit ? record?.debit?.formatted : undefined}</TableCell>
-        <TableCell>{rowCredit ? record?.credit?.formatted : undefined}</TableCell>
+        <TableCell>
+          <bdi dir="ltr">{rowDebit ? record?.debit?.formatted : undefined}</bdi>
+        </TableCell>
+        <TableCell>
+          <bdi dir="ltr">{rowCredit ? record?.credit?.formatted : undefined}</bdi>
+        </TableCell>
         <TableCell>
           {(rowTotal > 0.001 || rowTotal < -0.001) && (
             <div className={rowTotal > 0 ? 'text-green-500' : 'text-red-500'}>
-              {balance?.formatted}
+              <bdi dir="ltr">{balance?.formatted}</bdi>
             </div>
           )}
         </TableCell>
