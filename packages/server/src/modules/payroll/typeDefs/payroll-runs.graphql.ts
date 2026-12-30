@@ -177,7 +177,7 @@ export default gql`
 
   " a payroll form "
   enum PayrollFormKind {
-    " employee tax card, pre-filled for signing "
+    " employee tax card, as a pre-filled draft: the employee copies it to the Tax Authority's official form and signs that one "
     FORM_101
     " annual statement of an employee's pay and deductions "
     FORM_106

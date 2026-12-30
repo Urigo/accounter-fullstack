@@ -196,7 +196,7 @@ describe('renderPayrollForm', () => {
 });
 
 describe('form101FormData', () => {
-  it('fills Form 101 from the tax profile, children as counts by age', () => {
+  it('fills Form 101 from the tax profile', () => {
     const data = form101FormData({
       employer: employer(),
       worker: formWorker(),
@@ -221,9 +221,73 @@ describe('form101FormData', () => {
       academicDegree: { kind: 'academic-degree', completionYear: 2020 },
       dischargedSoldier: { serviceStart: '2023-01-31', serviceEnd: '2025-01-31' },
     });
+    // the names and ID numbers are not stored: the employee writes them
+    expect(data.children).toEqual([
+      { birthDate: '2026-02-01', inCustody: true, receivesChildAllowance: true },
+      { birthDate: '2023-05-01', inCustody: true, receivesChildAllowance: true },
+      { birthDate: '2015-05-01', inCustody: false, receivesChildAllowance: false },
+    ]);
     expect(data.employee).toMatchObject({ maritalStatus: 'married', gender: 'male' });
     // section 5 is only for a spouse of retirement age, disabled or blind: the employee ticks it
     expect(data.exemptions.spouseWithoutIncome).toBeUndefined();
+  });
+
+  it('is only about the children who have not turned 19 in the tax year', () => {
+    const child = (birthDate: string, inCustody: boolean) => ({
+      birthDate,
+      inCustody,
+      receivesChildAllowance: false,
+      disabled: true,
+    });
+    const formOf = (year: number) => {
+      const data = form101FormData({
+        employer: employer(),
+        worker: formWorker(),
+        year,
+        taxProfile: taxProfile({
+          soleParent: true,
+          childMaintenancePercent: 40,
+          children: [child('2007-12-31', true), child('2008-01-01', false)],
+        }),
+      });
+      expect(() => validateForm101(data)).not.toThrow();
+      return data;
+    };
+    const birthDates = (year: number) => formOf(year).children?.map(c => c.birthDate);
+
+    // not born yet, born during the year, turns 18, turns 19
+    expect(birthDates(2006)).toEqual([]);
+    expect(birthDates(2007)).toEqual(['2007-12-31']);
+    expect(birthDates(2025)).toEqual(['2007-12-31', '2008-01-01']);
+    expect(birthDates(2026)).toEqual(['2008-01-01']);
+    expect(birthDates(2027)).toEqual([]);
+
+    // the requests of section ח count the same children
+    expect(formOf(2025).exemptions).toMatchObject({
+      childrenNotInCustody: { age6To17: 1, age18: 1 },
+      soleParent: true,
+      supportingChildrenNotInCustody: true,
+      childrenWithDisabilities: { count: 2 },
+    });
+    expect(formOf(2026).exemptions).toEqual({
+      israeliResident: true,
+      childrenNotInCustody: { age18: 1 },
+      supportingChildrenNotInCustody: true,
+      childrenWithDisabilities: { count: 1 },
+    });
+    expect(formOf(2027).exemptions).toEqual({ israeliResident: true });
+  });
+
+  it('does not say that there are no children when there is no tax profile for the year', () => {
+    const childrenWith = (profile: ReturnType<typeof taxProfile> | null) =>
+      form101FormData({
+        employer: employer(),
+        worker: formWorker(),
+        year: 2026,
+        taxProfile: profile,
+      }).children;
+    expect(childrenWith(null)).toBeUndefined();
+    expect(childrenWith(taxProfile())).toEqual([]);
   });
 
   it.each([

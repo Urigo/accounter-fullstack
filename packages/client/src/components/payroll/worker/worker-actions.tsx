@@ -199,7 +199,7 @@ export function WorkerActions({
               downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_101, year: formYear })
             }
           >
-            {t('Form 101 (pre-filled, to sign)')}
+            {t('Form 101 (pre-filled draft)')}
           </DropdownMenuItem>
           <DropdownMenuItem
             className="flex-col items-start gap-0.5"
