@@ -1,19 +1,22 @@
 #!/bin/sh
-# Starts the server and MCP server images next to an empty throwaway Postgres, and checks that each
-# answers its health check, runs unprivileged and stops cleanly. Signing in is on, as it is on a
-# deployed server. The server also applies its migrations, the way a release starts it. Needs only
-# Docker.
+# Starts the three images next to an empty throwaway Postgres, and checks that each answers its
+# health check, runs unprivileged and stops cleanly. Signing in is on, as it is on a deployed server.
+# The server also applies its migrations, the way a release starts it. Needs only Docker.
 #
-#   sh docker/smoke-test.sh <server image> <mcp-server image>
+#   sh docker/smoke-test.sh <server image> <mcp-server image> <email-gateway image>
 set -eu
 server_image=$1
 mcp_image=$2
+gateway_image=$3
 run=accounter-smoke-$$
 
 cleanup() {
-  docker rm -f "$run-server" "$run-server-2" "$run-server-failing" "$run-mcp" "$run-db" > /dev/null 2>&1 || true
+  docker rm -f "$run-server" "$run-server-2" "$run-server-failing" "$run-mcp" "$run-gateway" "$run-db" \
+    > /dev/null 2>&1 || true
   docker network rm "$run" > /dev/null 2>&1 || true
+  rm -f "$answer"
 }
+answer=$(mktemp)
 trap cleanup EXIT
 
 # Runs JavaScript inside a container, which has Node but no curl.
@@ -44,7 +47,7 @@ expect() {
 
 check_unprivileged() {
   user=$(docker exec "$1" id -un)
-  [ "$user" = node ] || { echo "FAIL $1 runs as $user"; exit 1; }
+  [ "$user" = "$2" ] || { echo "FAIL $1 runs as $user"; exit 1; }
   echo "ok   runs as $user"
 }
 
@@ -54,6 +57,28 @@ check_stops() {
   code=$(docker inspect -f '{{.State.ExitCode}}' "$1")
   [ "$code" = 0 ] || { echo "FAIL $1 stopped with exit code $code"; docker logs --tail 20 "$1"; exit 1; }
   echo "ok   stops on SIGTERM"
+}
+
+# Stops a container that is in the middle of a request, as a release does with the version before.
+# The rest of the request arrives after the stop signal, and still has to get its answer.
+#
+#   check_finishes <container> <url> <headers as JSON> <another container, which asks>
+check_finishes() {
+  in_node "$4" "
+    const rest = new Promise(resolve => setTimeout(resolve, 6000, '}'));
+    const response = await fetch('$2', {
+      method: 'POST',
+      headers: $3,
+      body: (async function* () { yield Buffer.from('{'); yield Buffer.from(await rest); })(),
+      duplex: 'half',
+    });
+    console.log('answered', response.status);" > "$answer" 2>&1 &
+  asking=$!
+  sleep 3
+  check_stops "$1"
+  wait "$asking" || true
+  grep -q '^answered ' "$answer" || { echo "FAIL $1 dropped a request:"; cat "$answer"; exit 1; }
+  echo "ok   finishes a request that is under way"
 }
 
 # A secret for this run only.
@@ -97,9 +122,8 @@ expect "one of the two applied the migrations" \
 expect "/ready names the version" \
   "$(in_node "$run-server" "console.log((await fetch('http://localhost:4000/ready')).headers.get('x-release'))")" \
   "$(docker exec "$run-server" sh -c 'echo "${RELEASE:-unknown}"')"
-check_unprivileged "$run-server"
-check_stops "$run-server"
-check_stops "$run-server-2"
+check_unprivileged "$run-server" node
+check_finishes "$run-server" "http://$run-server:4000/graphql" '{"content-type":"application/json"}' "$run-server-2"
 
 echo "server whose migrations fail"
 in_db 'CREATE DATABASE broken'
@@ -117,5 +141,17 @@ docker run -d --name "$run-mcp" --network "$run" \
   -e MCP_SERVER_SECRET="$mcp_secret" -e GRAPHQL_UPSTREAM_URL=http://server.example.test/graphql \
   "$mcp_image" > /dev/null
 wait_for "$run-mcp" http://localhost:3100/health
-check_unprivileged "$run-mcp"
+check_unprivileged "$run-mcp" node
 check_stops "$run-mcp"
+
+echo "email-gateway"
+docker run -d --name "$run-gateway" --network "$run" -e EMAIL_INGESTION_V2_ENABLED=1 \
+  -e CF_WEBHOOK_SECRET="$(new_secret)" -e GATEWAY_SERVER_URL=http://server.example.test \
+  "$gateway_image" > /dev/null
+wait_for "$run-gateway" http://localhost:3000/health
+check_unprivileged "$run-gateway" pwuser
+# It reads the whole email before it checks who sent it.
+check_finishes "$run-gateway" "http://$run-gateway:3000/webhook" \
+  '{"x-cf-timestamp":"1","x-cf-signature":"0","x-cf-nonce":"1","x-cf-recipient":"a@example.test","x-cf-message-id":"1"}' \
+  "$run-server-2"
+check_stops "$run-server-2"

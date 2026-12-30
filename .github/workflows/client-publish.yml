@@ -32,6 +32,13 @@ jobs:
         id: secrets_present
         run: echo "api_token=${{ env.CLOUDFLARE_API_TOKEN != '' }}" >> $GITHUB_OUTPUT
 
+      # Without this, a release would end green with the old web app.
+      - name: Stop a release that cannot publish the web app
+        if: ${{ inputs.commit && steps.secrets_present.outputs.api_token != 'true' }}
+        run: |
+          echo "::error::CLOUDFLARE_API_TOKEN is missing, so the web app cannot be published."
+          exit 1
+
   client-publish:
     needs: [search-token]
     if: ${{needs.search-token.outputs.api_token_present == 'true'}}
@@ -42,6 +49,22 @@ jobs:
       deployments: write
     name: Publish Client to Cloudflare Pages
     steps:
+      # GitHub can run this job again later, also after a newer release. The web app only goes
+      # together with an API server of its own version.
+      - name: Check that the API server has this version
+        if: inputs.commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          live=$(curl -sS --max-time 20 --retry 5 --retry-all-errors -o /dev/null \
+            -w '%header{x-release}' https://api.accounter.tax/ready)
+          # Versions from before December 30, 2026 do not name themselves, and are only gone back to.
+          if [ -z "$live" ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then exit 0; fi
+          if [ "$live" != "${COMMIT::9}" ]; then
+            echo "::error::The API server has ${live:-a version without a name}, not ${COMMIT::9}. Start a new release instead."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -42,4 +42,6 @@ jobs:
         run: RELEASE=check docker buildx bake -f docker/release.hcl
 
       - name: Start the servers and check them
-        run: sh docker/smoke-test.sh local/accounter-server:check local/accounter-mcp-server:check
+        run:
+          sh docker/smoke-test.sh local/accounter-server:check local/accounter-mcp-server:check
+          local/accounter-email-gateway:check

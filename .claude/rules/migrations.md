@@ -12,4 +12,5 @@ paths:
 - Test migrations locally with `yarn local:setup` before committing.
 - Production applies them while the version before still serves users, so a migration must not break
   that version: stop using a column in one release and drop it in a later one, and give a new column
-  a default or allow `NULL`. See `docs/operations/releases.md`.
+  a default or allow `NULL`. One with `noTransaction` must be safe to run again after it stopped
+  halfway. See `docs/operations/releases.md`.

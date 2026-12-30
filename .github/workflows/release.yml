@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'To go back: the commit that was live before. Empty: the head of prod'
+        description: 'To go back: the version that was live before. Empty: the head of prod'
         type: string
         required: false
 
@@ -55,15 +55,24 @@ jobs:
         with:
           node-version-file: .node-version
 
+      # GitHub can run an old release again, with the commit it had. That must not replace a newer one.
       - name: Choose the version
         id: version
         env:
-          WANTED: ${{ inputs.version || github.sha }}
+          TYPED: ${{ inputs.version }}
         run: |
-          commit=$(git rev-parse --verify --quiet "$WANTED^{commit}") ||
-            { echo "::error::There is no commit $WANTED."; exit 1; }
-          git merge-base --is-ancestor "$commit" origin/main ||
-            { echo "::error::$commit is not on main."; exit 1; }
+          stop() { echo "::error::$1"; exit 1; }
+          commit=$(git rev-parse --verify --quiet "${TYPED:-HEAD}^{commit}") || stop "There is no commit $TYPED."
+          if [ -n "$TYPED" ]; then
+            [ "$GITHUB_RUN_ATTEMPT" = 1 ] || stop "To go back to $TYPED, start a new run instead of repeating this one."
+            git merge-base --is-ancestor "$commit" origin/prod || stop "$TYPED was never on prod."
+          else
+            # Not origin/prod: the checkout sets that to this run's own commit.
+            head=$(git ls-remote origin refs/heads/prod)
+            head=${head%%[!0-9a-f]*}
+            [ "$commit" = "$head" ] || stop "prod is at ${head::9} by now, so ${commit::9} is not released any more."
+          fi
+          git merge-base --is-ancestor "$commit" origin/main || stop "${commit::9} is not on main."
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "RELEASE=${commit::9}" >> "$GITHUB_ENV"
 
@@ -79,6 +88,7 @@ jobs:
       - name: Look for this version's images
         id: images
         run: |
+          echo "::add-mask::${AZURE_REGISTRY%%.*}"
           az acr login --name "${AZURE_REGISTRY%%.*}"
           exist=true
           for name in $IMAGES; do
@@ -95,7 +105,8 @@ jobs:
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$COMMIT"
           cd "$RUNNER_TEMP/source"
           docker buildx bake -f "$GITHUB_WORKSPACE/docker/release.hcl"
-          sh docker/smoke-test.sh "$REGISTRY/accounter-server:$RELEASE" "$REGISTRY/accounter-mcp-server:$RELEASE"
+          sh docker/smoke-test.sh "$REGISTRY/accounter-server:$RELEASE" \
+            "$REGISTRY/accounter-mcp-server:$RELEASE" "$REGISTRY/accounter-email-gateway:$RELEASE"
 
       - name: Upload the images
         if: steps.images.outputs.exist == 'false'
