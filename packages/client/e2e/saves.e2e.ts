@@ -142,6 +142,13 @@ test('a business: added', async ({ page }) => {
   await page.goto('/businesses');
   await main(page).getByRole('button', { name: 'New Business' }).click();
   await dialog(page).getByRole('textbox', { name: 'Business Name' }).fill(name);
+  // It starts with the company's own country, Israel, where two more fields are required
+  await dialog(page).getByRole('textbox', { name: 'Local Name' }).fill(name);
+  // The ID number of a person: the server looks only a corporation's number up in a registry
+  await dialog(page).getByRole('textbox', { name: 'Government ID' }).fill('000000018');
+  await expect(
+    dialog(page).getByText('No matching company, partnership or non-profit was found'),
+  ).toBeVisible();
   await saves(page, 'UseInsertBusinessMutation', () =>
     dialog(page).getByRole('button', { name: 'Create Business' }).click(),
   );
