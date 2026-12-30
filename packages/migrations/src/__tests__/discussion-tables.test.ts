@@ -127,16 +127,18 @@ describe('discussion tables migrations', () => {
       if (error instanceof IntegrityConstraintViolationError) {
         return error.constraint;
       }
-      // ON DELETE RESTRICT fails with SQLSTATE 23001 (restrict_violation), which slonik passes
-      // through as the driver's own error rather than one of its integrity errors.
+      // ON DELETE RESTRICT fails with SQLSTATE 23001 (restrict_violation), which is not one of
+      // slonik's integrity errors: up to 49.15 it passes the driver's own error through, and from
+      // 49.18 it wraps that error in a `DatabaseError` as its `cause`.
+      const driverError = error instanceof Error && error.cause ? error.cause : error;
       if (
-        error instanceof Error &&
-        'code' in error &&
-        error.code === '23001' &&
-        'constraint' in error &&
-        typeof error.constraint === 'string'
+        driverError instanceof Error &&
+        'code' in driverError &&
+        driverError.code === '23001' &&
+        'constraint' in driverError &&
+        typeof driverError.constraint === 'string'
       ) {
-        return error.constraint;
+        return driverError.constraint;
       }
       throw error;
     }
