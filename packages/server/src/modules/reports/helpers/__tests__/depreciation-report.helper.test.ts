@@ -319,11 +319,11 @@ describe('calculateDepreciationAmount', () => {
           totalDepreciationYearlyAmount: 113_830,
         });
         expect(getExchangeRates).toHaveBeenCalledWith(
-      'USD',
-      'ILS',
-      '2023-08-20',
-      expect.objectContaining({ defaultLocalCurrency: 'ILS' }),
-    );
+          'USD',
+          'ILS',
+          '2023-08-20',
+          expect.objectContaining({ defaultLocalCurrency: 'ILS' }),
+        );
       });
 
       it('books 2024 on the corrected cost', async () => {

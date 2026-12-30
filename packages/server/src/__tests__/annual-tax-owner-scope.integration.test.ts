@@ -1,11 +1,15 @@
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
+import type { AdminContextProvider } from '../modules/admin-context/providers/admin-context.provider.js';
+import { DBProvider } from '../modules/app-providers/db.provider.js';
+import type { TenantAwareDBClient } from '../modules/app-providers/tenant-db-client.js';
+import { DepreciationProvider } from '../modules/depreciation/providers/depreciation.provider.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
@@ -301,7 +305,10 @@ type Report1214 = {
 type Report973 = {
   owner: { id: string };
   booksStatus: string;
-  partF: { cells: Array<{ cellId: string; numberValue: number | null }>; grandTotal: number | null };
+  partF: {
+    cells: Array<{ cellId: string; numberValue: number | null }>;
+    grandTotal: number | null;
+  };
   reconciliation: { booksTotal: number; formTotal: number; withinTolerance: boolean } | null;
   issues: Array<{ ruleId: string; message: string }>;
 };
@@ -468,7 +475,13 @@ async function createOwner(owner: Owner) {
       await client.query(
         `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id, sort_code, irs_code)
          VALUES ($1, $2, 'tax_category', $3, $4, $5)`,
-        [entityId(owner, name), `Annual tax scope ${label(owner)} ${name}`, owner, sortCode, irsCode],
+        [
+          entityId(owner, name),
+          `Annual tax scope ${label(owner)} ${name}`,
+          owner,
+          sortCode,
+          irsCode,
+        ],
       );
       await client.query(
         `INSERT INTO ${qualifyTable('tax_categories')} (id, owner_id) VALUES ($1, $2)`,
@@ -494,7 +507,14 @@ async function createOwner(owner: Owner) {
            (owner_id, charge_id, debit_entity1, debit_local_amount1, credit_entity1,
             credit_local_amount1, currency, invoice_date, value_date)
          VALUES ($1, $2, $3, $4, $5, $4, 'ILS', $6, $6)`,
-        [owner, chargeId(owner), entityId(owner, debit), amount, entityId(owner, credit), `${YEAR}-06-30`],
+        [
+          owner,
+          chargeId(owner),
+          entityId(owner, debit),
+          amount,
+          entityId(owner, credit),
+          `${YEAR}-06-30`,
+        ],
       );
     }
   });
@@ -518,14 +538,14 @@ async function insertTripRates(client: PoolClient) {
     `INSERT INTO ${qualifyTable('exchange_rates')} (exchange_date, usd) VALUES ($1, 4)`,
     [TRIP_RATES_DATE],
   );
-    await client.query(
-      `INSERT INTO ${qualifyTable('business_trips_tax_variables')}
+  await client.query(
+    `INSERT INTO ${qualifyTable('business_trips_tax_variables')}
          (date, max_accommodation_per_night_first_7_nights,
           max_accommodation_per_night_nights_8_to_90, max_car_rental_per_day,
           max_tns_with_accommodation, max_tns_without_accommodation)
        VALUES ($1, 100, 100, 50, 60, 100)`,
-      [TRIP_RATES_DATE],
-    );
+    [TRIP_RATES_DATE],
+  );
 }
 
 /**
@@ -888,7 +908,40 @@ describe('the annual tax computation for a business other than the active one', 
       await withOwnerClient(BETA, removeTripRates);
     });
 
-    it("has the asset in that business's own depreciation report and form 1342", async () => {
+    // the provider on its own, with ALPHA's dollars as the session's currency and both businesses' rows
+    // visible (the test's database role is not bound by row-level security)
+    describe('DepreciationProvider.getDepreciationRecordsByDates', () => {
+      const assetIds = async (ownerId: Owner, year: number) => {
+        const currencies: Record<string, string> = { [ALPHA]: 'USD', [BETA]: 'ILS' };
+        const provider = new DepreciationProvider(
+          new DBProvider(db.getPool()) as unknown as TenantAwareDBClient,
+          {
+            getVerifiedAdminContext: async () => ({ defaultLocalCurrency: 'USD' }),
+            adminContextByOwnerIdLoader: {
+              load: async (id: string) => ({ defaultLocalCurrency: currencies[id] }),
+            },
+          } as unknown as AdminContextProvider,
+        );
+        const records = await provider.getDepreciationRecordsByDates({
+          fromDate: `${year}-01-01`,
+          toDate: `${year}-12-31`,
+          ownerId,
+        });
+        return records.map(({ id }) => id);
+      };
+
+      it("keeps the asset, by its owner's currency", async () => {
+        expect(await assetIds(BETA, ASSET_YEAR)).toEqual([ASSET_ID]);
+      });
+
+      it('returns only the assets of the owner asked for', async () => {
+        // the year of the sale: the asset is still on the books, whatever the currency
+        expect(await assetIds(BETA, ASSET_YEAR - 1)).toEqual([ASSET_ID]);
+        expect(await assetIds(ALPHA, ASSET_YEAR - 1)).toEqual([]);
+      });
+    });
+
+    it("control: has the asset in that business's own depreciation report and form 1342", async () => {
       const report = await depreciationReport(betaYoga, ASSET_YEAR);
       expect(report.summary).toEqual({
         totalDepreciableCosts: ASSET_YEAR_COST,
@@ -897,7 +950,7 @@ describe('the annual tax computation for a business other than the active one', 
       expect(report.form1342.totalYearDepreciation).toBe(ASSET_YEAR_DEPRECIATION);
     });
 
-    it("keeps it out of the active business's depreciation report and form 1342", async () => {
+    it("control: keeps it out of the active business's depreciation report and form 1342", async () => {
       const report = await depreciationReport(yoga, ASSET_YEAR);
       expect(report.summary).toEqual({
         totalDepreciableCosts: 0,
