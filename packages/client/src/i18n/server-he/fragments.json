@@ -88,5 +88,7 @@
   "marketing depreciation expenses": "הוצאות פחת שיווק",
   "Local dividend income": "הכנסות מדיבידנד מקומי",
   "Local dividend withholding tax": "ניכוי מס במקור על דיבידנד מקומי",
-  "Local bond withholding tax": "ניכוי מס במקור על אגרות חוב מקומיות"
+  "Local bond withholding tax": "ניכוי מס במקור על אגרות חוב מקומיות",
+  "yes": "כן",
+  "no": "לא"
 }

@@ -138,7 +138,7 @@ async function rateOn(
  * than a failure to read it. Only those make a sale an issue; anything else fails the report rather
  * than quietly leaving the sale's gain out of it.
  */
-const isDataError = (error: unknown): error is Error =>
+export const isDataError = (error: unknown): error is Error =>
   error instanceof SecurityCapitalGainError ||
   error instanceof PriceIndexNotAvailableError ||
   error instanceof ExchangeRateNotAvailableError;

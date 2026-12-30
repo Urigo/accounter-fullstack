@@ -3,14 +3,11 @@ import { getLogger } from '../../../observability/log.js';
 import { SecurityTradeType, type Currency } from '../../../shared/enums.js';
 import { todayTimelessDate } from '../../../shared/helpers/tenant-timezone.js';
 import { addDaysToTimelessDate } from '../../../shared/helpers/timeless-date.js';
-import { ExchangeRateNotAvailableError } from '../../exchange-rates/helpers/exchange.helper.js';
-import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { isCancelledExecution } from '../../foreign-securities/helpers/security-execution-enums.helper.js';
 import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityAccountCoverageProvider } from '../../foreign-securities/providers/security-account-coverage.provider.js';
 import { SecurityBusinessesProvider } from '../../foreign-securities/providers/security-businesses.provider.js';
 import type { SecurityExecutionRow } from '../../foreign-securities/types.js';
-import { getExpectedCommissionCharge } from '../../ledger/helpers/foreign-securities-ledger.helper.js';
 import {
   CANCELLATION_LOOKAHEAD_DAYS,
   collectHalfDisposals,
@@ -22,6 +19,7 @@ import {
   summarizeSemiAnnualSales,
   type SemiAnnualPeriod,
 } from './securities-semi-annual-report.helper.js';
+import { getCommissionLocal } from './security-commission.helper.js';
 
 const { log } = getLogger(import.meta.url);
 
@@ -69,6 +67,9 @@ export type SecuritiesAnnualTurnover = {
   staleAccountCount: number;
   /** What may be missing or wrong. The two notes on the marking are in `tradabilityIssues` */
   issues: SemiAnnualIssue[];
+  /** The sales the turnover counts, and the bank's executions behind them by id: for form 1322 */
+  sales: SemiAnnualSale[];
+  executionsById: ReadonlyMap<string, SecurityExecutionRow>;
 };
 
 /** A sale left out of the turnover: it is counted at 0, with the reason in `error` */
@@ -164,6 +165,8 @@ export async function collectSecuritiesAnnualTurnover(
     unmatchedCancellationCount: unmatchedCancellations.length,
     yearEnded,
     staleAccountCount: staleAccounts.length,
+    sales,
+    executionsById: rowsById,
     issues: [
       ...(yearEnded
         ? []
@@ -183,7 +186,7 @@ export async function collectSecuritiesAnnualTurnover(
 }
 
 /**
- * Code 029, like form 1322, is only for traded securities. A security's marking is on its
+ * Form 1322, and code 029 with it, is only for traded securities. A security's marking is on its
  * security business; a sale whose security has none is counted, as nothing says it is not traded.
  */
 async function splitByTradability(
@@ -193,12 +196,7 @@ async function splitByTradability(
     sales: readonly SemiAnnualSale[];
     rowsById: ReadonlyMap<string, SecurityExecutionRow>;
   },
-): Promise<
-  { sales: SemiAnnualSale[] } & Pick<
-    SecuritiesAnnualTurnover,
-    'nonTradedSales' | 'unmarkedSaleCount'
-  >
-> {
+): Promise<Pick<SecuritiesAnnualTurnover, 'sales' | 'nonTradedSales' | 'unmarkedSaleCount'>> {
   const { ownerId, sales, rowsById } = params;
   const marked = await Promise.all(
     sales.map(async sale => {
@@ -309,35 +307,11 @@ async function sumSaleCommissions(
       if (!row) {
         return 0;
       }
-      const charge = getExpectedCommissionCharge(row);
-      if (!charge) {
-        // no commission, unless the bank reports one in a currency it gives no value for
-        const isReported = [
-          row.trade_commission_value_nis,
-          row.trade_commission_value_trade_currency,
-        ].some(value => (Number(value) || 0) !== 0);
-        if (isReported) {
-          issues.push(missingCommission(sale));
-        }
-        return 0;
+      const commission = await getCommissionLocal(injector, row, localCurrency);
+      if (commission == null) {
+        issues.push(missingCommission(sale));
       }
-      // the charge is signed as the cash moves: money out is negative
-      const commission = -charge.amount;
-      if (charge.currency === localCurrency) {
-        return commission;
-      }
-      try {
-        const rate = await injector
-          .get(ExchangeProvider)
-          .getExchangeRates(charge.currency, localCurrency, sale.tradeDate);
-        return commission * rate;
-      } catch (error) {
-        if (error instanceof ExchangeRateNotAvailableError) {
-          issues.push(missingCommission(sale));
-          return 0;
-        }
-        throw error;
-      }
+      return commission ?? 0;
     }),
   );
 
