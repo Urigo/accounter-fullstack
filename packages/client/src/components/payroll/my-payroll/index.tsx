@@ -8,7 +8,6 @@ import {
 } from '../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../helpers/dates.js';
 import { formatMonth, formatNumber, parseOptionalNumber } from '../../../helpers/payroll.js';
-import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
 import {
   useGiveMyPayslipConsent,
   useLogMyLeaveDays,
@@ -16,6 +15,7 @@ import {
   useSubmitMyMonthInputs,
 } from '../../../hooks/use-payroll-self-service.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
+import { useWorkerTaxForms } from '../../../hooks/use-worker-tax-forms.js';
 import { dateLocale, numericDateLocale, t } from '../../../i18n/index.js';
 import type { MyPayrollQuery } from '../../../relay/__generated__/MyPayrollQuery.graphql.js';
 import { RelayProvider } from '../../../relay/relay-provider.js';
@@ -33,6 +33,7 @@ import { PayrollErrorAlert } from '../payroll-error.js';
 import { PayslipList } from '../payslip-list.js';
 import { YearStepper } from '../period-pickers.js';
 import { InputsStatusBadge } from '../status-badges.js';
+import { WarningList } from '../warning-list.js';
 
 const myPayrollQuery = graphql`
   query MyPayrollQuery {
@@ -158,7 +159,10 @@ function MyPayrollContent({
   const { worker } = mine;
   // This year's Form 101 is the one to sign; last year's Form 106 is one step back.
   const [formYear, setFormYear] = useState(new Date().getFullYear());
-  const { downloading, downloadForm } = useDownloadPayrollForm();
+  const { downloading, warnings, downloadTaxForm } = useWorkerTaxForms({
+    workerId: worker.id,
+    year: formYear,
+  });
   const { fetching: consenting, giveMyPayslipConsent } = useGiveMyPayslipConsent();
   const openInputs = mine.monthInputs.find(input => input.month === mine.openMonth);
 
@@ -231,13 +235,7 @@ function MyPayrollContent({
               variant="outline"
               className="justify-start"
               disabled={downloading}
-              onClick={() =>
-                downloadForm({
-                  workerId: worker.id,
-                  form: PayrollFormKind.Form_101,
-                  year: formYear,
-                })
-              }
+              onClick={() => downloadTaxForm(PayrollFormKind.Form_101)}
             >
               <FileDown className="size-4" />
               {t('Form 101 for {year}', { year: formYear })}
@@ -246,18 +244,13 @@ function MyPayrollContent({
               variant="outline"
               className="justify-start"
               disabled={downloading}
-              onClick={() =>
-                downloadForm({
-                  workerId: worker.id,
-                  form: PayrollFormKind.Form_106,
-                  year: formYear,
-                })
-              }
+              onClick={() => downloadTaxForm(PayrollFormKind.Form_106)}
             >
               <FileDown className="size-4" />
               {t('Form 106 for {year}', { year: formYear })}
             </Button>
             <PartialForm106Note year={formYear} />
+            <WarningList data-testid="form-warnings" warnings={warnings} />
           </CardContent>
         </Card>
       </div>

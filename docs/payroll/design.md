@@ -271,6 +271,11 @@ as recorded, so a year gives the same form whether it was paid by payroll runs, 
 both. Form 126 follows the Tax Authority's layout for tax year 2025, the latest published, and is
 written in the bytes both authorities take: visual Hebrew in code page 862.
 
+Form 106 covers the months that have a finalized payslip or a salary record. When it is downloaded,
+the screen names the months it leaves out: those that are over, that the worker was employed in, and
+that have no recorded pay. In early January that is often December. A year with no recorded pay has
+no Form 106.
+
 One file format serves three reports, chosen on the screen. Each has its own code in the file, and
 another code when it corrects a report that was already sent. Accounter makes the file; a person
 uploads it.

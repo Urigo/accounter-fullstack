@@ -719,8 +719,20 @@ describe('payroll self-service', () => {
       expect(Buffer.from(payrollForm.encodedContent, 'base64').subarray(0, 5).toString()).toBe(
         '%PDF-',
       );
-      expect(payrollForm.warnings).toEqual([]);
+      // nothing is recorded of the worker's other months of 2025
+      expect(payrollForm.warnings).toEqual(
+        variables.form === 'FORM_106'
+          ? [
+              'Form 106 for 2025 leaves out months with no recorded pay: 2025-03, 2025-04, 2025-05, 2025-06, 2025-07, 2025-08, 2025-09, 2025-10, 2025-11, 2025-12.',
+            ]
+          : [],
+      );
     }
+    // the worker started in 2025
+    const { errors } = await executeRaw(EMPLOYEE_A_USER, YEAR_FORM, { ...forms[1], year: 2024 });
+    expect(errors?.[0].message).toBe(
+      'There is no Form 106 for 2024: no pay is recorded in that year.',
+    );
     expect(await errorCode(EMPLOYEE_A_USER, YEAR_FORM, { ...forms[1], workerId: WORKER_B })).toBe(
       'FORBIDDEN',
     );

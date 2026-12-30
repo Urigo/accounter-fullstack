@@ -15,7 +15,7 @@ import { payslipFixture } from './fixtures.js';
 const { useQueryMock, consentMock, downloadMock, logMock, removeMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   consentMock: vi.fn(async () => true),
-  downloadMock: vi.fn(async () => []),
+  downloadMock: vi.fn(async (): Promise<string[] | null> => []),
   logMock: vi.fn(async () => 1),
   removeMock: vi.fn(async () => true),
 }));
@@ -158,6 +158,34 @@ describe('the tax forms', () => {
     await act(async () => previousYear.click());
     expect(buttonWith(container, 'Form 106 for 2025')).toBeDefined();
     expect(note()).toBeUndefined();
+  });
+
+  it('name the months that the downloaded Form 106 leaves out, next to its year', async () => {
+    const leavesOut = 'Form 106 for 2026 leaves out months with no recorded pay: 2026-11.';
+    downloadMock.mockResolvedValueOnce([leavesOut]).mockResolvedValueOnce(null);
+    mockMyPayroll(myPayroll(true));
+    const { container } = renderWithRouter(<MyPayroll />);
+    const warnings = () => container.querySelector('[data-testid="form-warnings"]')?.textContent;
+    const download = () => act(async () => buttonWith(container, 'Form 106 for').click());
+    const step = (label: string) =>
+      act(async () => container.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click());
+    expect(warnings()).toBeUndefined();
+
+    await download();
+    expect(downloadMock).toHaveBeenCalledWith({
+      workerId: 'w1',
+      form: PayrollFormKind.Form_106,
+      year: 2026,
+    });
+    expect(warnings()).toBe(leavesOut);
+    await step('Previous year');
+    expect(warnings()).toBeUndefined();
+    await step('Next year');
+    expect(warnings()).toBe(leavesOut);
+
+    // a download that fails says so in its toast
+    await download();
+    expect(warnings()).toBeUndefined();
   });
 });
 
