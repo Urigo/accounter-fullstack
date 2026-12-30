@@ -361,6 +361,74 @@ export const REPORTS: ReportDefinition[] = [
     base64TextFields: ['report1214.file.encodedContent'],
   },
   {
+    key: 'forms-1322',
+    title: 'Forms 1322 and 1325',
+    frequency: 'yearly',
+    query: /* GraphQL */ `
+      query ReplayReport1322($year: Int!, $ownerId: UUID) {
+        report1322(year: $year, ownerId: $ownerId, version: DRAFT) {
+          status
+          companyName
+          taxFileNumber
+          taxRate
+          salesTotal
+          annualTurnover
+          nonTradedSaleCount
+          nonTradedTurnover
+          lossesCarriedForward
+          forms {
+            key
+            foreignAsset
+            period
+            transactionSymbol
+            soldToRelatedParty
+            boughtFromRelatedParty
+            reit
+            withholdingAccounts {
+              bankNumber
+              branchNumber
+              accountNumber
+            }
+            forms867Count
+            rows {
+              rowId
+              saleId
+              security
+              boughtBeforeListing
+              quantity
+              purchaseDate
+              originalPrice
+              indexRatio
+              adjustedPrice
+              saleDate
+              consideration
+              realGain
+              loss
+            }
+            totalRealGain
+            totalLoss
+            gain
+            currentLossOffset
+            carriedLossOffset
+            otherCapitalLossOffset
+            businessLossOffset
+            taxableIncome
+            salesTotal
+            lossesCarriedForward
+          }
+          checks {
+            key
+            status
+            message
+            details
+          }
+        }
+      }
+    `,
+    variables: ({ ownerId, year }) => ({ ownerId, year }),
+    rowKeys: { 'report1322.forms.rows': ['rowId'] },
+  },
+  {
     key: 'depreciation',
     title: 'Depreciation report and form 1342',
     frequency: 'yearly',

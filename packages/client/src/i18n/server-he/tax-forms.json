@@ -691,5 +691,17 @@
   "whether the security is foreign": "האם נייר הערך זר",
   "the losses carried forward": "ההפסדים להעברה",
   "field {0}": "שדה {0}",
-  "an unknown value": "ערך לא ידוע"
+  "an unknown value": "ערך לא ידוע",
+  "The settings row of forms 1322 of {0} could not be read back": "לא ניתן היה לקרוא מחדש את ההגדרות של טופסי 1322 לשנת {0}",
+  "The year {0} is locked, so the values of its forms 1322 and 1325 can't be changed": "שנת {0} נעולה, ולכן לא ניתן לשנות את הערכים בטפסים 1322 ו-1325 שלה",
+  "Finalizing forms 1322 of {0} returned no row": "סגירת טופסי 1322 לשנת {0} לא החזירה רשומה",
+  "form 1322 data": "נתוני טופס 1322",
+  "Invalid year {0}: forms 1322 and 1325 are kept for the years {1} to {2}": "שנה לא תקינה {0}: טפסים 1322 ו-1325 נשמרים לשנים {1} עד {2}",
+  "The finalized forms 1322 of {0} are stored in a form this version cannot read": "טופסי 1322 הסופיים לשנת {0} שמורים במבנה שגרסה זו אינה יכולה לקרוא",
+  "Failed to compute forms 1322 of {0}": "חישוב טופסי 1322 לשנת {0} נכשל",
+  "Failed to change forms 1322 of {0}": "שינוי טופסי 1322 לשנת {0} נכשל",
+  "The year {0} has not ended. Finalize its forms 1322 after it ends, or give a reason to finalize them now": "שנת {0} טרם הסתיימה. סגרו את טופסי 1322 שלה לאחר סיומה, או ציינו סיבה לסגירתם כעת",
+  "The forms 1322 of {0} have checks that fail ({1}). Fix them, or give a reason to finalize the forms as they are": "בטופסי 1322 לשנת {0} יש בדיקות שנכשלו ({1}). תקנו אותן, או ציינו סיבה לסגירת הטפסים כפי שהם",
+  "The forms 1322 of {0} were changed or finalized by someone else meanwhile. Look at them again, then finalize": "טופסי 1322 לשנת {0} שונו או נסגרו בינתיים בידי מישהו אחר. עיינו בהם שוב ואז סגרו אותם",
+  "Failed to finalize forms 1322 of {0}": "סגירת טופסי 1322 לשנת {0} נכשלה"
 }

@@ -268,6 +268,7 @@ const config: CodegenConfig = {
           Receipt: '../modules/documents/types.js#IGetAllDocumentsResult',
           Report1214: '../modules/report-1214/types.js#Report1214Proto',
           Report1214Profile: '../modules/report-1214/types.js#Report1214ProfileProto',
+          Report1322: '../modules/report-1322/types.js#Report1322Proto',
           Report973Profile: '../modules/report-973/types.js#Report973ProfileProto',
           ReportCommentaryRecord: '../modules/reports/types.js#CommentaryRecordProto',
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',

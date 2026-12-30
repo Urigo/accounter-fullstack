@@ -21,8 +21,8 @@ business-trips, charges, charges-matcher, charts, common, contracts, corporate-t
 deel, depreciation, discussions, dividends, documents, email-ingestion, exchange-rates,
 financial-accounts, financial-entities, financial-statements, foreign-securities, green-invoice,
 ledger, manual-automations, misc-expenses, onboarding, price-indexes, provider-credentials,
-report-1214, report-1344, report-973, reports, salaries, scraper-ingestion, sort-codes, tags,
-tax-adjustment-document, tax-incentives, transactions, vat
+report-1214, report-1322, report-1344, report-973, reports, salaries, scraper-ingestion, sort-codes,
+tags, tax-adjustment-document, tax-incentives, transactions, vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
 > (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which was removed
