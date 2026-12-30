@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
 import { graphql } from 'react-relay';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
-import { PrivateOrBusinessType } from '@/gql/graphql.js';
+import { PrivateOrBusinessType } from '@/gql/schema-types.js';
+import { t } from '../../../i18n/index.js';
 import type { FinancialAccountSectionQuery } from '../../../relay/__generated__/FinancialAccountSectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import {
@@ -119,7 +121,7 @@ export function prefetchFinancialAccountsSection(adminId: string): Promise<void>
 export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
   const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
 
-  const [{ data, fetching }, refetch] = useSectionQuery<FinancialAccountSectionQuery>(
+  const [{ data, fetching, error }, refetch] = useSectionQuery<FinancialAccountSectionQuery>(
     financialAccountSectionQuery,
     {
       adminId,
@@ -173,23 +175,30 @@ export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Financial Accounts</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">{t('Financial Accounts')}</h2>
           <p className="text-sm text-muted-foreground">
-            Manage bank accounts, credit cards, and crypto wallets
+            {t('Manage bank accounts, credit cards, and crypto wallets')}
           </p>
         </div>
-        <Button onClick={() => handleOpenModal()} aria-label="Create new financial account">
-          <Plus className="h-4 w-4 mr-2" aria-hidden="true" />
-          New Account
+        <Button onClick={() => handleOpenModal()} aria-label={t('Create new financial account')}>
+          <Plus className="h-4 w-4 me-2" aria-hidden="true" />
+          {t('New Account')}
         </Button>
       </div>
 
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>{t('Failed to load the financial accounts')}</AlertTitle>
+          <AlertDescription>{error.message}</AlertDescription>
+        </Alert>
+      )}
+
       {fetching ? (
-        <p>Loading...</p>
+        <p>{t('Loading...')}</p>
       ) : (
         <div className="grid gap-4">
-          {accounts.length === 0 && (
-            <p className="text-sm text-muted-foreground">No financial accounts added yet.</p>
+          {ownerAccounts?.length === 0 && (
+            <p className="text-sm text-muted-foreground">{t('No financial accounts added yet.')}</p>
           )}
           {accounts.map(account => (
             <FinancialAccountCard

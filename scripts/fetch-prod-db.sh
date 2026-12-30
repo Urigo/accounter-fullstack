@@ -14,6 +14,8 @@
 #                                            # then lock it down again
 #   scripts/fetch-prod-db.sh lockdown <name> # make a copy enforce tenant isolation (a copy fetched
 #                                            # before lockdown existed, or migrated by hand)
+#   scripts/fetch-prod-db.sh analyze <name>  # rebuild a copy's planner statistics (a copy fetched
+#                                            # before the fetch did it)
 #
 # Required environment (never put these in a file inside the repo):
 #   PROD_DUMP_HOST   production server host
@@ -52,7 +54,7 @@ LOCKDOWN_SQL="$REPO_ROOT/scripts/prod-copy-lockdown.sql"
 APP_ROLE="accounter_local_app"
 # Pinned by digest, not a tag: this image receives the production password and every row, and a
 # tag can be moved to other code. Renovate updates the digest (renovate.json, customManagers).
-PG_CLIENT_IMAGE="postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58"
+PG_CLIENT_IMAGE="postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
 
 die() {
   echo "error: $*" >&2
@@ -128,6 +130,16 @@ lockdown_copy() {
   info "Tenant isolation is enforced for $APP_ROLE"
 }
 
+# pg_restore copies the rows but not the planner statistics, and autovacuum takes its time to get to
+# a freshly loaded database. Until it does, the planner takes every table for nearly empty and picks
+# plans that never finish on real volumes: the charges page filtered to financial charges times out.
+# ANALYZE rebuilds the statistics in seconds.
+analyze_copy() {
+  local container="$1" name="$2"
+  info "Rebuilding planner statistics for $name (ANALYZE)"
+  local_psql "$container" -q -d "$name" -c 'ANALYZE' > /dev/null
+}
+
 assert_copy_exists() {
   local container="$1" name="$2"
   [[ -n "$(local_psql "$container" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$name'")" ]] \
@@ -168,6 +180,8 @@ migrate_copy() {
       yarn workspace @accounter-helper/migrations migration:run
   ) || die "migrating $name failed; it is left as the failed migration left it (run lockdown before serving it)"
 
+  # A migration can add an index, and CREATE INDEX leaves an expression index without statistics.
+  analyze_copy "$container" "$name"
   lockdown_copy "$container" "$name"
 }
 
@@ -179,6 +193,15 @@ cmd_migrate() {
   assert_loopback_only "$container"
   assert_copy_exists "$container" "$name"
   migrate_copy "$container" "$name"
+}
+
+cmd_analyze() {
+  local name="${1:-}"
+  [[ "$name" =~ $COPY_NAME_PATTERN ]] || die "refusing to analyze '$name': only accounter_prod_YYYYMMDD_HHMM copies"
+  local container
+  container="$(local_db_container)"
+  assert_copy_exists "$container" "$name"
+  analyze_copy "$container" "$name"
 }
 
 cmd_drop() {
@@ -329,6 +352,8 @@ cmd_fetch() {
   docker exec "$container" rm -rf "$CONTAINER_DUMP"
   CONTAINER_DUMP=""
 
+  analyze_copy "$container" "$copy_name"
+
   info "Checking the restored copy"
   local_psql "$container" -d "$copy_name" -Atc "
     SELECT 'tables in accounter_schema: ' || count(*) FROM information_schema.tables WHERE table_schema = 'accounter_schema';
@@ -376,6 +401,7 @@ case "${1:-}" in
   drop) cmd_drop "${2:-}" ;;
   lockdown) cmd_lockdown "${2:-}" ;;
   migrate) cmd_migrate "${2:-}" ;;
+  analyze) cmd_analyze "${2:-}" ;;
   --keep-dump) cmd_fetch 1 ;;
   "") cmd_fetch 0 ;;
   -h | --help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;

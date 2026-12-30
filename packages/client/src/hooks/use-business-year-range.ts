@@ -1,13 +1,15 @@
 import { useContext, useMemo } from 'react';
-import { useQuery } from 'urql';
-import { BusinessYearRangeDocument, type BusinessYearRangeQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { getMembershipRole } from '../helpers/memberships.js';
-import { getUrqlClient } from '../providers/urql.js';
-import { UserContext, type UserInfo } from '../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../providers/user-context.js';
+import type {
+  UseBusinessYearRangeQuery,
+  UseBusinessYearRangeQuery$data,
+} from '../relay/__generated__/UseBusinessYearRangeQuery.graphql.js';
+import { prefetchLookup, useLookupQuery } from '../relay/lookup-query.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessYearRange {
+const query = graphql`
+  query UseBusinessYearRangeQuery {
     adminContext {
       id
       initialAccounterYear
@@ -32,7 +34,7 @@ export interface YearBounds {
 }
 
 type AdminContextYears = Partial<
-  Pick<BusinessYearRangeQuery['adminContext'], 'initialAccounterYear' | 'dateEstablished'>
+  Pick<UseBusinessYearRangeQuery$data['adminContext'], 'initialAccounterYear' | 'dateEstablished'>
 >;
 
 function yearOf(date: string | null | undefined): number | null {
@@ -101,17 +103,14 @@ function readsYearRange(context: UserInfo['context'] | undefined): boolean {
 }
 
 /**
- * Reads the year range before a tab that shows it opens, for a tab prefetch. The answer stays in
- * the lookup cache (`lookupCacheExchange`), where the tab's `useBusinessYearRange` finds it; a
- * cached answer costs no request. Null when the year range is not read for this context.
+ * Starts reading the year range before a tab that shows it opens, for a tab prefetch. The tab's
+ * `useBusinessYearRange` shares the answer, and one that is there already costs no request. Null
+ * when the year range is not read for this context.
  */
 export function prefetchBusinessYearRange(
   context: UserInfo['context'] | undefined,
 ): Promise<unknown> | null {
-  // The app's client: the provider hands out the same one.
-  return readsYearRange(context)
-    ? getUrqlClient().query(BusinessYearRangeDocument, {}).toPromise()
-    : null;
+  return readsYearRange(context) ? prefetchLookup<UseBusinessYearRangeQuery>(query, {}) : null;
 }
 
 /**
@@ -129,7 +128,7 @@ export function useBusinessYearRange(): YearBounds & { fetching: boolean } {
   const { userContext } = useContext(UserContext);
   const pause = !readsYearRange(userContext?.context);
 
-  const [{ data, fetching }] = useQuery({ query: BusinessYearRangeDocument, pause });
+  const [{ data, fetching }] = useLookupQuery<UseBusinessYearRangeQuery>(query, {}, { pause });
 
   const adminContext = pause ? null : data?.adminContext;
   const currentYear = new Date().getFullYear();

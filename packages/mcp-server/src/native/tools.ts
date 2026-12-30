@@ -20,6 +20,7 @@ import {
 } from './document.js';
 import { encodeResult, ResultTooLargeError, type ResultWindow } from './encode.js';
 import { extractFiles } from './files.js';
+import { imagesNote, liftImages } from './images.js';
 import {
   describeReduction,
   partialListNote,
@@ -447,6 +448,8 @@ interface ResultMeta {
   eachCount?: number;
   reduced?: boolean;
   windowed?: boolean;
+  /** Pictures sent with the text. */
+  images?: number;
   resultChars: number;
   graphqlErrorCodes?: string[];
   dryRun?: boolean;
@@ -737,17 +740,23 @@ async function runQuery(input: QueryInput, context: ToolExecutionContext): Promi
   if (run.each?.alike) {
     parts.push(run.each.alike);
   }
-  let data: unknown = run.data;
+  const lifted = liftImages(run.data);
+  const pictures = imagesNote(lifted);
+  if (pictures) {
+    parts.push(pictures);
+  }
+  const answer = lifted.data as Record<string, unknown>;
+  let data: unknown = answer;
   if (input.reduce) {
-    const reduced = reduceResult(run.data, input.reduce);
-    const partial = partialListNote(run.data, input.reduce.from);
+    const reduced = reduceResult(answer, input.reduce);
+    const partial = partialListNote(answer, input.reduce.from);
     if (partial) {
       parts.push(partial);
     }
     parts.push(describeReduction(input.reduce, reduced));
     // What the query selected next to the list (a count, the page info, another list) stays.
     data = {
-      ...restOf(run.data, input.reduce.from),
+      ...restOf(answer, input.reduce.from),
       [input.reduce.from]: reduced.rows,
     };
   }
@@ -763,12 +772,14 @@ async function runQuery(input: QueryInput, context: ToolExecutionContext): Promi
     if (encoded.window) {
       parts.push(continuation(encoded.window, 'query'));
     }
-    return textResult(parts.join('\n\n'), {
+    const result = textResult(parts.join('\n\n'), {
       ...meta,
       reduced: !!input.reduce,
       windowed: !!encoded.window,
+      images: lifted.images.length || undefined,
       graphqlErrorCodes: codes.length ? codes : undefined,
     });
+    return { ...result, content: [...result.content, ...lifted.images] };
   } catch (error) {
     if (!(error instanceof ResultTooLargeError)) {
       throw error;
@@ -796,7 +807,8 @@ const mutateInput = z.object({
     ),
   operation: operationInput,
   variables: variablesInput.describe(
-    'Values for the operation\'s $variables. A file goes where the Upload value belongs, as {"$file": {"name": "invoice.pdf", "type": "application/pdf", "base64": "…"}} (up to 256KB each).',
+    'Values for the operation\'s $variables. A file goes where the Upload value belongs, as {"$file": {"name": "invoice.pdf", "type": "application/pdf", "base64": "…"}} (up to 256KB each). ' +
+      'For a file on disk over a few KB, if you have a shell, upload it with createDocumentUploadTarget and curl instead, and attach its fileUrl.',
   ),
   business: businessInput.describe(
     'The business to change, by name or id. Needed only if the user has more than one (they are named in the server instructions).',
@@ -1134,11 +1146,7 @@ export const feedbackTool: ToolDefinition<typeof feedbackInput> = {
 // Registry
 // ---------------------------------------------------------------------------
 
-/**
- * The schema-native tools, in the order a model should meet them: find, read, change, report.
- * Kept apart from the curated registry (`tools/registry-instance.ts`): those tools are the
- * previous surface, listed after these and only for as long as callers still depend on them.
- */
+/** The tools this server has, in the order a model should meet them: find, read, change, report. */
 export const nativeToolRegistry = new ToolRegistry();
 nativeToolRegistry.register(searchTool);
 nativeToolRegistry.register(queryTool);

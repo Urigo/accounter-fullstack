@@ -1,7 +1,7 @@
 /**
- * Reads the text the schema-native tools return (see `src/native/encode.ts`) back into values and
- * rows. The benchmark uses it to check that a compact result says the same as the JSON of the
- * per-capability tools; that it can be read back at all is the proof that nothing was lost.
+ * Reads the text the tools return (see `src/native/encode.ts`) back into values and rows. Every
+ * scenario's answer is read out of it, so a change to the format that loses a value fails the
+ * benchmark.
  */
 
 export type Row = Record<string, string | null>;

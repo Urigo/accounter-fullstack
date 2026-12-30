@@ -11,6 +11,8 @@ import {
   assessYearEndHoldings,
   fairValueDates,
   pickFairValuePrice,
+  priceSourcesDeviation,
+  usableEodPrice,
   usableMarketPrice,
   type YearEndHolding,
 } from '../../ledger/helpers/securities-fair-value-ledger.helper.js';
@@ -130,6 +132,17 @@ export const securityYearEndPricesResolvers: ForeignSecuritiesModule.Resolvers =
       costForeign == null || !currency ? null : formatFinancialAmount(costForeign, currency),
     price: ({ input }) =>
       input.price ? formatFinancialAmount(input.price.price, input.price.currency) : null,
+    priceSource: ({ input, measurementDate }) => {
+      const price = pickFairValuePrice(input, measurementDate);
+      if ('issue' in price) {
+        return null;
+      }
+      return price.source === 'MANUAL'
+        ? 'MANUAL'
+        : price.source === 'EOD'
+          ? 'EOD_PROVIDER'
+          : 'BANK';
+    },
     bankPrice: ({ input, measurementDate }) => {
       const market = input.price ? null : usableMarketPrice(input, measurementDate);
       return market && !('issue' in market)
@@ -144,6 +157,21 @@ export const securityYearEndPricesResolvers: ForeignSecuritiesModule.Resolvers =
       const market = input.price ? null : usableMarketPrice(input, measurementDate);
       return market && 'issue' in market ? market.issue : null;
     },
+    eodPrice: ({ input, measurementDate }) => {
+      const eod = input.price ? null : usableEodPrice(input, measurementDate);
+      return eod && !('issue' in eod) ? formatFinancialAmount(eod.price, eod.currency) : null;
+    },
+    eodPriceDate: ({ input, measurementDate }) => {
+      const eod = input.price ? null : usableEodPrice(input, measurementDate);
+      return eod && !('issue' in eod) ? eod.date : null;
+    },
+    eodPriceSymbol: ({ input }) => (!input.price && input.eodPrice ? input.eodPrice.symbol : null),
+    eodPriceIssue: ({ input, measurementDate }) => {
+      const eod = input.price ? null : usableEodPrice(input, measurementDate);
+      return eod && 'issue' in eod ? eod.issue : null;
+    },
+    priceSourcesDeviation: ({ input, measurementDate }) =>
+      input.price ? null : priceSourcesDeviation(input, measurementDate),
     fairValue: holding => {
       const value = fairValueOf(holding);
       return value ? formatFinancialAmount(value.amount, value.currency) : null;

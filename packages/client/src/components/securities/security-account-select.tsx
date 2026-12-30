@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { t } from '../../i18n/index.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.js';
 
 /** Radix Select reserves the empty string, so "every account" needs a value of its own. */
@@ -41,11 +42,11 @@ export function SecurityAccountSelect({
       value={value ?? ALL_ACCOUNTS}
       onValueChange={selected => onChange(selected === ALL_ACCOUNTS ? null : selected)}
     >
-      <SelectTrigger className={className ?? 'w-56'} aria-label="Account">
-        <SelectValue placeholder="All accounts" />
+      <SelectTrigger className={className ?? 'w-56'} aria-label={t('Account')}>
+        <SelectValue placeholder={t('All accounts')} />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={ALL_ACCOUNTS}>All accounts</SelectItem>
+        <SelectItem value={ALL_ACCOUNTS}>{t('All accounts')}</SelectItem>
         {accounts.map(account => (
           <SelectItem key={account.id} value={account.id}>
             {account.name}

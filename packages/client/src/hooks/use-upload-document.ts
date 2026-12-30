@@ -1,14 +1,14 @@
-import {
-  UploadDocumentDocument,
-  type UploadDocumentMutation,
-  type UploadDocumentMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
+import type { UseUploadDocumentMutation } from '../relay/__generated__/UseUploadDocumentMutation.graphql.js';
+import type { MutationNode, WithVariables } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UploadDocument($file: FileScalar!, $chargeId: UUID) {
+type Variables = { file: File | Blob; chargeId?: string | null };
+
+const mutation: MutationNode<WithVariables<UseUploadDocumentMutation, Variables>> = graphql`
+  mutation UseUploadDocumentMutation($file: FileScalar!, $chargeId: UUID) {
     uploadDocument(file: $file, chargeId: $chargeId) {
       __typename
       ... on UploadDocumentSuccessfulResult {
@@ -27,15 +27,13 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type UploadDocumentSuccessfulResult = Extract<
-  UploadDocumentMutation['uploadDocument'],
+  UseUploadDocumentMutation['response']['uploadDocument'],
   { __typename: 'UploadDocumentSuccessfulResult' }
 >;
 
 type UseUploadDocument = {
   fetching: boolean;
-  uploadDocument: (
-    variables: UploadDocumentMutationVariables,
-  ) => Promise<UploadDocumentSuccessfulResult | void>;
+  uploadDocument: (variables: Variables) => Promise<UploadDocumentSuccessfulResult | void>;
 };
 
 const NOTIFICATION_ID = 'uploadDocument';
@@ -45,17 +43,17 @@ export const useUploadDocument = (): UseUploadDocument => {
   // TODO: add local data update method after upload
 
   const { fetching, execute } = useApiMutation({
-    document: UploadDocumentDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Uploading Document',
+    loadingMessage: t('Uploading Document'),
     errorMessage: variables =>
       variables.chargeId
-        ? `Error uploading document to charge ID [${variables.chargeId}]`
-        : 'Error uploading document',
+        ? t('Error uploading document to charge ID [{chargeId}]', { chargeId: variables.chargeId })
+        : t('Error uploading document'),
     commonErrorPath: 'uploadDocument',
     select: data => data.uploadDocument,
-    successToast: { description: 'Document was added' },
+    successToast: { description: t('Document was added') },
   });
 
   return {

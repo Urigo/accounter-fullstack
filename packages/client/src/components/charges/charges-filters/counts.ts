@@ -16,6 +16,7 @@ export type CountableFilter = {
 export const COMPLETENESS_KEYS = [
   'withoutInvoice',
   'withoutReceipt',
+  'withPaymentsAwaitingReceipt',
   'withoutDocuments',
   'withoutTransactions',
   'withoutLedger',

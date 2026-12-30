@@ -13,6 +13,7 @@ import { TransactionForTransactionsTableFieldsFragmentDoc } from '@/gql/graphql.
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
 import type { ChargeType } from '@/helpers/charges.js';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import type { ItemDiscussions } from '../charges/discussions/discussion-counter.js';
 import {
   actionsColumn,
@@ -128,7 +129,7 @@ export const TransactionsTable = ({
           ) : (
             <TableRow>
               <TableCell colSpan={columns.length} className="h-24 text-center">
-                No results.
+                {t('No results.')}
               </TableCell>
             </TableRow>
           )}

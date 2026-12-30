@@ -12,6 +12,7 @@ import type {
 } from './__generated__/security-businesses.types.js';
 import type { AccountTuple } from './helpers/match-security-executions.helper.js';
 import type { ReconciledBankBalance } from './helpers/security-bank-balance.helper.js';
+import type { SecurityEventDate } from './helpers/security-event-date.helper.js';
 import type { MarketPrice, MarketValueShare } from './helpers/security-market-price.helper.js';
 import type { SecurityPositionProto } from './helpers/security-position.helper.js';
 import type {
@@ -50,6 +51,14 @@ export type {
   IGetSecurityPricesByOwnerAndDateQuery,
   IUpsertSecurityPriceQuery,
 } from './__generated__/security-prices.types.js';
+
+// Named rather than `export type *`: the generated module declares `stringArray` too.
+export type {
+  IDeleteSecurityEventDateOverrideQuery,
+  IGetSecurityEventDateOverridesQuery,
+  IGetSecurityExecutionDatesQuery,
+  IUpsertSecurityEventDateOverrideQuery,
+} from './__generated__/security-event-dates.types.js';
 
 // Named rather than `export type *`: the generated module declares `stringArray` too.
 export type {
@@ -257,6 +266,15 @@ export type SecurityCapitalGainLotProto = {
   nominalGain: number;
   inflationaryAmount: number;
   realGain: number;
+};
+
+/**
+ * An execution's event date, the date it is priced at, with the execution it belongs to and its
+ * trade date (whether it is in the locked period depends on both)
+ */
+export type SecurityEventDateProto = SecurityEventDate & {
+  executionId: string;
+  tradeDate: TimelessDateString;
 };
 
 /** A sale's or a redemption's capital gain, from the FIFO lots it disposes of */

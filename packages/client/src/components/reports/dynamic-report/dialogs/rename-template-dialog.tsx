@@ -18,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { useUpdateDynamicReportTemplateName } from '../../../../hooks/use-update-dynamic-report-template-name.js';
+import { t } from '../../../../i18n/index.js';
 import { type Template } from '../utils/types.js';
 
 export interface RenameTemplateDialogRef {
@@ -26,14 +27,21 @@ export interface RenameTemplateDialogRef {
 
 type Props = {
   setSelectedTemplateName: (name: string) => void;
-  refetchAllTemplates: (opts?: { requestPolicy: 'network-only' }) => void;
+  refetchAllTemplates: () => void;
   currentTemplate: Template | null;
   setCurrentTemplate: Dispatch<SetStateAction<Template | null>>;
+  onRenamed?: (from: string, to: string) => void;
 };
 
 export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
   function RenameTemplateDialog(
-    { setSelectedTemplateName, refetchAllTemplates, currentTemplate, setCurrentTemplate }: Props,
+    {
+      setSelectedTemplateName,
+      refetchAllTemplates,
+      currentTemplate,
+      setCurrentTemplate,
+      onRenamed,
+    }: Props,
     ref,
   ) {
     const [templateRenameDialogOpen, setTemplateRenameDialogOpen] = useState(false);
@@ -58,11 +66,12 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
         newName: templateRenameValue.trim(),
       });
       if (result) {
+        onRenamed?.(currentTemplate.name, result.name);
         setCurrentTemplate((prev: Template | null) =>
           prev ? ({ ...prev, id: result.id, name: result.name } as Template) : null,
         );
         setSelectedTemplateName(result.name);
-        refetchAllTemplates({ requestPolicy: 'network-only' });
+        refetchAllTemplates();
       }
       setTemplateRenameDialogOpen(false);
       setTemplateRenameValue('');
@@ -72,8 +81,8 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
       <Dialog open={templateRenameDialogOpen} onOpenChange={setTemplateRenameDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Rename Template</DialogTitle>
-            <DialogDescription>Enter a new name for this template.</DialogDescription>
+            <DialogTitle>{t('Rename Template')}</DialogTitle>
+            <DialogDescription>{t('Enter a new name for this template.')}</DialogDescription>
           </DialogHeader>
           <form
             className="grid gap-4"
@@ -83,7 +92,7 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
             }}
           >
             <div className="py-4">
-              <Label htmlFor="template-rename-input">Name</Label>
+              <Label htmlFor="template-rename-input">{t('Name')}</Label>
               <Input
                 id="template-rename-input"
                 value={templateRenameValue}
@@ -97,10 +106,10 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
                 variant="outline"
                 onClick={() => setTemplateRenameDialogOpen(false)}
               >
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={!templateRenameValue.trim()}>
-                Save
+                {t('Save')}
               </Button>
             </DialogFooter>
           </form>

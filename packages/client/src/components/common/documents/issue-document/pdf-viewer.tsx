@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type * as PDFJS from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderParameters } from 'pdfjs-dist/types/src/display/api';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button';
 import { DialogHeader, DialogTitle } from '../../../ui/dialog';
 import { Drawer, DrawerContent } from '../../../ui/drawer.js';
@@ -91,9 +92,9 @@ export function PdfViewer(props: PdfProps) {
 
     // pdf.js is the single largest dependency in the app, so it is only fetched once a PDF is
     // actually rendered rather than being bundled into the shared chunks.
-    import('pdfjs-dist')
-      .then(PDFJS => {
-        PDFJS.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${PDFJS.version}/build/pdf.worker.min.mjs`;
+    Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')])
+      .then(([PDFJS, { default: workerSrc }]) => {
+        PDFJS.GlobalWorkerOptions.workerSrc = workerSrc;
         return PDFJS.getDocument({ data: base64ToUint8Array(src) }).promise;
       })
       .then(loadedDoc => {
@@ -117,10 +118,10 @@ export function PdfViewer(props: PdfProps) {
   return (
     <div>
       <Button onClick={prevPage} disabled={currentPage <= 1}>
-        Previous
+        {t('Previous')}
       </Button>
       <Button onClick={nextPage} disabled={currentPage >= (pdfDoc?.numPages ?? -1)}>
-        Next
+        {t('Next')}
       </Button>
       <canvas ref={canvasRef} onClick={() => setDrawerOpen(true)} />
 

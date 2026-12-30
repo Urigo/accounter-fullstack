@@ -54,6 +54,9 @@ export const chargeExpansionFragment = graphql`
       depreciationDisposalsCount
       isLedgerLocked
       openDocuments
+      paymentsAwaitingReceipt {
+        id
+      }
     }
     totalAmount {
       raw
@@ -159,6 +162,11 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
                   currency
                 }
                 isIncome
+                vat {
+                  raw
+                  formatted
+                  currency
+                }
                 counterparty {
                   __typename
                   id
@@ -586,6 +594,13 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
                   raw
                   formatted
                 }
+                eventDate {
+                  id
+                  date
+                  source
+                  note
+                  isLocked
+                }
               }
             }
           }
@@ -725,6 +740,7 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
           }
           validate {
             errors
+            warnings
             missingSecuritiesTaxCategories
             missingAdminContextTaxCategories
             missingSecurityPrices {

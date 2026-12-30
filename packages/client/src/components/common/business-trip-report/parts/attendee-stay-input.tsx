@@ -13,6 +13,7 @@ import {
   useControlledFieldArray,
   type FieldArrayItem,
 } from '../../../../hooks/use-controlled-field-array.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Label } from '../../../ui/label.js';
 import { ComboBox } from '../../inputs/combo-box.js';
@@ -92,7 +93,7 @@ export function AttendeesStayInput<T extends FieldValues>({
   ]);
 
   if (!businessTripId && !attendeesData) {
-    return <div>Cannot edit attendees stay, lacking some mandatory information!</div>;
+    return <div>{t('Cannot edit attendees stay, lacking some mandatory information!')}</div>;
   }
 
   return (
@@ -100,7 +101,7 @@ export function AttendeesStayInput<T extends FieldValues>({
       {/* Was styled by Mantine's own `mantine-InputWrapper-label` class, which stops
           existing once Mantine goes; this is the same look from `ui/label`. */}
       <Label asChild>
-        <span>Employees Stay</span>
+        <span>{t('Employees Stay')}</span>
       </Label>
       <div className="h-full flex flex-col overflow-hidden">
         {controlledFields?.map((record, index) => (
@@ -110,7 +111,7 @@ export function AttendeesStayInput<T extends FieldValues>({
                 name={`${attendeesStayPath}.${index}.attendeeId` as Path<T>}
                 control={control}
                 rules={{
-                  required: 'Required',
+                  required: t('Required'),
                 }}
                 render={({ field, fieldState }): ReactElement => (
                   <ComboBox
@@ -118,8 +119,8 @@ export function AttendeesStayInput<T extends FieldValues>({
                     disabled={fetching}
                     data={attendees}
                     value={field.value ?? undefined}
-                    label="Attendee"
-                    placeholder="Scroll to see all options"
+                    label={t('Attendee')}
+                    placeholder={t('Scroll to see all options')}
                     error={fieldState.error?.message}
                     required
                   />
@@ -135,7 +136,7 @@ export function AttendeesStayInput<T extends FieldValues>({
                     className="w-full"
                     {...field}
                     min={0}
-                    label="Nights Count"
+                    label={t('Nights Count')}
                     value={field.value ?? undefined}
                     hideControls
                     decimalScale={0}

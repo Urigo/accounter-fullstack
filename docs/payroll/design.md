@@ -48,12 +48,38 @@ past month can be recalculated exactly as it was:
 - **Funds** (`employee_fund_accounts` + terms): pension fund and policy, training fund and policy,
   employee / employer / severance percentages, section 14, fund start dates.
 - **Tax profile per year** (`employee_tax_profiles`, Form 101 facts): marital status, children with
-  birth dates and custody, disabled children, single parent, degrees, discharged soldier, new
-  immigrant, eligible town, other income and tax coordination (תיאום מס) certificates, credit points
-  granted by the Tax Authority, signed Form 101 document.
+  birth dates and custody, disabled children, single parent, sole parent, share in the cost of
+  children who live with the other parent, combat reserve days in the previous year, alimony to a
+  former spouse, degrees, discharged soldier, new immigrant, eligible town, other income and tax
+  coordination (תיאום מס) certificates, credit points granted by the Tax Authority, signed Form 101
+  document.
 - **Monthly inputs** (`payroll_month_inputs`): work days, vacation, sickness and reserve-duty days
   (submitted by the employee, approved by the owner), one-off payments (bonus, differences), benefit
   values, other-employer salary for coordination, reserve-duty pay from Bituach Leumi.
+- **Leave balances** (`employee_leave_balances`): an employee's vacation and sick day balances at
+  the end of a month, such as the opening balance from the previous payroll provider's last payslip.
+
+### Vacation and sick days
+
+Each `salaries` row records the month's days accrued, taken and (vacation only) redeemed for pay,
+and the month-end balance when it is known; `source` says who wrote the row. An imported row has
+days taken and, unless the spreadsheet has a balance line, no balance. A payroll-engine row has all
+of them.
+
+The balance before a month is walked forward from the latest known one: a row with a balance, an
+opening balance (which wins a tie), or the start of work when the records reach back to it. Each
+later row adds its accrual (the recorded one, or the statutory one for the seniority year, job share
+and work days a week) and subtracts what was taken and redeemed. A monthly employee's start month
+earns only the part of the month they were employed in, rounded to the half day, as payslips do; an
+hourly month is not prorated, since its hours already count only the days worked. Days are full
+working days of the employee's week: a part-timer accrues by job share and takes full days. When no
+balance can be reached, the balance is unknown, never 0. The payroll engine and the vacation reserve
+(`vacationReserveSchedule`) share this walk (`salaries/helpers/leave-balance.helper.ts`); the
+reserve values the year-end balance at a full-time day's wage checked against the December salary
+record (hourly staff: the higher of the 3-month and 12-month average hourly pay). A business can
+turn on the employer's costs on that pay in its admin context
+(`vacationReserveIncludeEmployerCosts`), from the December record or a flat rate; they are off by
+default, so the reserve is the vacation pay alone, as before.
 
 ## Payroll run
 
@@ -71,6 +97,76 @@ past month can be recalculated exactly as it was:
 
 A run made outside Accounter (as today) can still be imported, so history from another payroll
 system becomes the starting year-to-date state.
+
+### Attaching the payroll of a month that was already paid
+
+A salary charge with no salary records gets the payroll of its month without anyone choosing the
+charge: when that payroll (the month's approved run, else a calculation) pays exactly what the
+charge paid, storing the charge's ledger finalizes it onto the charge. The payslips, the salary
+records and the refund links are written in one transaction.
+
+- **Only a ledger that is stored does it**: `regenerateLedgerRecords`, or opening a charge with no
+  ledger, which stores its first one. Queries generate ledgers too, to compare them with the stored
+  ones (the charge's validation and balance, the charges with ledger changes, the ledger lock check,
+  the VAT report's other charges, the R&D ruling report). For such a charge they calculate the same
+  payslips, show the ledger that attaching them gives, and store nothing.
+- **The business owner or the accountant does it**, in the app. Finalizing a run by hand, the step
+  above, stays the owner's. For an AI agent, storing the ledger of such a charge is refused with a
+  message that says who can do it: a ledger stored without the salaries would be wrong, and would
+  keep the charge from getting them when one of the two opens it.
+- **The earlier months of the tax year come first.** Income tax and its credits add up over the
+  year, so a payslip carries the year-to-date amounts of the months before it, and finalizing keeps
+  them for good. A month is not attached while one of its workers has no payslip or salary record of
+  an earlier month of the year that they were employed in, or when such a month was stored only
+  after the run was approved. The charge's calculated payroll says which month it is, and for whom
+  when others have it (`EARLIER_MONTH_MISSING`); a charge that the payroll pays exactly is refused a
+  ledger until then, for the reason above. `regenerateLedgerRecords` generates the salary charges of
+  one call oldest month first.
+
+A business that starts using Accounter in the middle of a year enters the earlier months as salary
+records, by hand or from a file, before the first month is finalized; those count as stored. So does
+a record with no pay, for a month a worker was employed in and earned nothing. A month that was
+finalized without one of its workers takes no more records. Then the owner finalizes the rest of the
+year by hand, which is not held back, and the audit reports those payslips.
+
+The payroll run page tells the owner and the accountant before that, while the month can still be
+recalculated: which earlier months of the year are missing, and for whom
+(`PayrollPreview.missingMonths`). The preview is calculated when the page opens, for a stored run
+too, so a month entered after the run was calculated is in the preview and not in the run. The page
+compares the two and asks to recalculate the run. The dialog that fills a salary charge from an
+approved run says both in short and links to the page, because the owner can finalize from it
+without opening the page.
+
+### A month stored after a later one was finalized
+
+A month can be finalized by hand without an earlier one, and the earlier one stored afterwards. A
+finalized payslip does not change, so the next payslip that is calculated makes up for the month, by
+itself. For example, someone started in June on 15,000 a month, and July was finalized without June.
+July then has the tax brackets and credit points of two months for the income of one, and withholds
+135 instead of 1,335. Once June is stored, August withholds 2,533 instead of 1,333, and from
+September every month is a regular one.
+
+- **The year ends as if the month had been counted in time.** The year-to-date amounts of a month
+  start from the latest payslip before it, and every stored month of the tax year that this payslip
+  does not count is added to them (`buildYtdState`). Each payslip lists the months it counts
+  (`countedMonths`). For one stored before the list was kept, they are read from its Bituach Leumi
+  history.
+- **Credit points are not counted twice.** With the facts of Form 101, a payslip applies the points
+  of the whole year until then, less those applied before it. So the payslip that left the month out
+  already took its points, and only the month's income, tax and deposits are added. Points that are
+  set for each month, by the tax authority or a certificate, have no such catch-up, and are added
+  with the month.
+- **Bituach Leumi is not cumulative**, so what was reported for a month stays. The month joins the
+  history that a later bonus is spread over, unless it paid nothing: the spreading rules leave out
+  months that were not worked.
+- **The payslip says which month it makes up for**, in its warnings and on the printed payslip,
+  because its tax can be far from a regular month's. The payroll run page says so before the month
+  is approved (`PayrollPreview.lateMonths`). The month is then attached to its salary charge by
+  itself, like any other.
+- **Only a later month of the same tax year can make up for it.** After December, or once the worker
+  has left, the audit reports that nothing does.
+
+The vacation and sick days of such a month are not added to the balances of the later payslips.
 
 ### Expenses refunded with the salary
 
@@ -133,6 +229,9 @@ employee), Form 126 (employer annual report: data file and summary PDF), Form 10
 payslip itself. Rendering is in `@accounter/israeli-payroll-forms` with pdf-lib and an embedded
 Hebrew font.
 
+Form 106 covers months that were not paid through a payroll run from their salary records, as
+recorded. Form 126 still covers finalized payroll runs only, and says which months it leaves out.
+
 ## Market comparison
 
 `docs/payroll/market-research.md` surveys Israeli payroll software and lists the features worth
@@ -146,11 +245,11 @@ An owner invites an employee (`employee` role) linked to their own worker record
 and enters their vacation and sickness days for the month. Every payroll query checks the link on
 the server; nothing relies on the client hiding data.
 
-Accounter does not email the invitation. The invite dialog shows its link once, to copy and send;
-the server keeps only a hash of the token. When the email already signs in to the business (the
-owner adding themself as a worker, say), no invitation is made: such a member could not accept one,
-since they already have a membership, so the worker is linked to their login at once. Only a login
-whose email Auth0 reports as verified counts.
+The invitation is emailed if the server has an email provider. If it has none, the invite dialog
+shows the link once, to copy and send; the server keeps only a hash of the token. When the email
+already signs in to the business (the owner adding themself as a worker, say), no invitation is
+made: such a member could not accept one, since they already have a membership, so the worker is
+linked to their login at once. Only a login whose address was verified counts.
 
 ## Audit
 
@@ -169,6 +268,12 @@ are listed as unchecked. A month whose records repeat the previous month's field
 flagged (`SALARY_RECORDS_COPIED`): that usually means it was copied and never corrected from its
 payslips. Fixed salaries can repeat for real, so the flag needs three or more employees, or a
 one-off amount (a gift, convalescence pay, days of vacation or sickness) that repeats too.
+
+A finalized payslip whose year-to-date amounts leave out a month that its worker was employed in is
+flagged (`YTD_MONTH_MISSING`): nothing was stored of that month when the payslip was calculated. The
+finding is a warning until a later payslip makes up for the month, and then names that payslip. The
+one that makes up for it is checked against the amounts it was calculated from, so the audit finds
+wrong tax in the payslips that are off and not in the one that corrects them.
 
 ## Law changes
 

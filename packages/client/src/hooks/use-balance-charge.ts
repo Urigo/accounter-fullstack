@@ -1,28 +1,33 @@
-import {
-  GenerateBalanceChargeDocument,
-  type GenerateBalanceChargeMutation,
-  type GenerateBalanceChargeMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { InsertMiscExpenseInput } from '../gql/schema-types.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
+import type { UseBalanceChargeMutation } from '../relay/__generated__/UseBalanceChargeMutation.graphql.js';
+import type { MutationNode, WithVariables } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation GenerateBalanceCharge(
-    $description: String!
-    $balanceRecords: [InsertMiscExpenseInput!]!
-  ) {
-    generateBalanceCharge(description: $description, balanceRecords: $balanceRecords) {
-      id
+export type BalanceChargeVariables = {
+  description: string;
+  balanceRecords: InsertMiscExpenseInput[];
+};
+
+const mutation: MutationNode<WithVariables<UseBalanceChargeMutation, BalanceChargeVariables>> =
+  graphql`
+    mutation UseBalanceChargeMutation(
+      $description: String!
+      $balanceRecords: [InsertMiscExpenseInput!]!
+    ) {
+      generateBalanceCharge(description: $description, balanceRecords: $balanceRecords) {
+        id
+      }
     }
-  }
-`;
+  `;
 
 type UseGenerateBalanceCharge = {
   fetching: boolean;
   generateBalanceCharge: (
-    variables: GenerateBalanceChargeMutationVariables,
-  ) => Promise<GenerateBalanceChargeMutation['generateBalanceCharge'] | void>;
+    variables: BalanceChargeVariables,
+  ) => Promise<UseBalanceChargeMutation['response']['generateBalanceCharge'] | void>;
 };
 
 const NOTIFICATION_ID = 'generateBalanceCharge';
@@ -32,13 +37,13 @@ export const useGenerateBalanceCharge = (): UseGenerateBalanceCharge => {
   // TODO: add local data update method after insert
 
   const { fetching, execute } = useApiMutation({
-    document: GenerateBalanceChargeDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Generating balance charge',
-    errorMessage: 'Error generating charge',
+    loadingMessage: t('Generating balance charge'),
+    errorMessage: t('Error generating charge'),
     select: data => data.generateBalanceCharge,
-    successToast: { description: 'Balance charge was created' },
+    successToast: { description: t('Balance charge was created') },
   });
 
   return {

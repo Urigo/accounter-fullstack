@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Button } from '@/components/ui/button.js';
-import { ChargeDiscussionsDocument, type StartDiscussionInput } from '../../../gql/graphql.js';
+import type { StartDiscussionInput } from '../../../gql/schema-types.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
+import { t } from '../../../i18n/index.js';
+import type { ChargeDiscussionsSectionQuery } from '../../../relay/__generated__/ChargeDiscussionsSectionQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import { discussionItemKeyOf, type DiscussionItemOption } from './discussion-items.js';
 import { DiscussionTabs, type DiscussionsTab } from './discussion-tabs.js';
 import { useDiscussionActions } from './use-discussion-actions.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ChargeDiscussions($chargeId: UUID!) {
+const chargeDiscussionsSectionQuery = graphql`
+  query ChargeDiscussionsSectionQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       discussions {
@@ -27,7 +29,7 @@ import { useDiscussionActions } from './use-discussion-actions.js';
         onTransaction {
           id
         }
-        ...DiscussionViewFields
+        ...sharedFragments_DiscussionViewFields @relay(mask: false)
       }
     }
   }
@@ -83,11 +85,11 @@ export function ChargeDiscussionsSection({
   onChange,
 }: Props): ReactElement {
   const hasDiscussions = summary.total > 0;
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: ChargeDiscussionsDocument,
-    variables: { chargeId },
-    pause: !hasDiscussions,
-  });
+  const [{ data, fetching, error }, refetch] = useSectionQuery<ChargeDiscussionsSectionQuery>(
+    chargeDiscussionsSectionQuery,
+    { chargeId },
+    { pause: !hasDiscussions },
+  );
   const allDiscussions = data?.charge.discussions;
   const discussions = useMemo(
     () =>
@@ -118,7 +120,7 @@ export function ChargeDiscussionsSection({
     }
     lastSummaryKey.current = summaryKey;
     if (hasDiscussions) {
-      refetch({ requestPolicy: 'network-only' });
+      void refetch();
     }
   }, [summaryKey, hasDiscussions, refetch]);
 
@@ -142,7 +144,7 @@ export function ChargeDiscussionsSection({
   // as they were (a resolved issue turned into a note), and the charge's details are read again
   // for the counts that did move.
   const changed = useCallback(() => {
-    refetch({ requestPolicy: 'network-only' });
+    void refetch();
     onChange();
   }, [refetch, onChange]);
   const { reply, actions } = useDiscussionActions({ businessId, onChanged: changed });
@@ -153,7 +155,7 @@ export function ChargeDiscussionsSection({
       <DiscussionTabs
         businessId={businessId}
         discussions={discussions}
-        scope={itemKey ? 'this item' : 'this charge'}
+        scope={itemKey ? t('this item') : t('this charge')}
         tab={tab}
         onTabChange={setTab}
         onReply={reply}
@@ -166,7 +168,7 @@ export function ChargeDiscussionsSection({
         <AccounterBarSpinner className="my-3 self-center text-gray-900" />
       ) : (
         <p className="py-2 text-sm text-destructive" role="alert">
-          Could not load the discussions of this charge.
+          {t('Could not load the discussions of this charge.')}
         </p>
       );
   }
@@ -183,10 +185,10 @@ export function ChargeDiscussionsSection({
       {itemKey && (
         <div className="flex flex-wrap items-center gap-2 text-sm" data-discussions-item-filter>
           <span>
-            Showing the discussions on <strong>{shownItem?.label ?? 'this item'}</strong>
+            {t('Showing the discussions on')} <strong>{shownItem?.label ?? t('this item')}</strong>
           </span>
           <Button type="button" variant="outline" size="sm" onClick={onClearItem}>
-            Show all
+            {t('Show all')}
           </Button>
         </div>
       )}

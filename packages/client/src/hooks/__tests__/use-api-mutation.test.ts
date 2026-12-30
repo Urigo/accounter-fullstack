@@ -4,7 +4,10 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GraphQLError } from 'graphql';
-import { CombinedError, type AnyVariables, type TypedDocumentNode } from 'urql';
+import { CombinedError } from 'urql';
+import type { MutationParameters } from 'relay-runtime';
+import type { ResponseError } from '../../helpers/response-error.js';
+import type { MutationNode } from '../../relay/use-mutation.js';
 import {
   useApiMutation,
   type UseApiMutation,
@@ -25,8 +28,8 @@ const { toastMock, useMutationMock } = vi.hoisted(() => {
 });
 
 vi.mock('sonner', () => ({ toast: toastMock }));
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<typeof import('urql')>()),
+vi.mock('../../relay/use-mutation.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useMutation: useMutationMock,
 }));
 
@@ -37,16 +40,18 @@ type Data = { addTag: boolean };
 type Variables = { tagName: string };
 
 /** Only its identity matters here: `useMutation` is mocked, so it is never parsed. */
-const DOCUMENT = {} as TypedDocumentNode<Data, Variables>;
+const MUTATION = {} as MutationNode<{ response: Data; variables: Variables }>;
 
-/** Resolves the mutation with `data`, as a successful urql `OperationResult` would. */
+/** Resolves the mutation with `data`, as Relay's `useMutation` does. */
 const resolveWith = (data: Data) => vi.fn().mockResolvedValue({ data });
 
 async function renderHook<
   TKey extends keyof Data | undefined,
   TResult,
-  TVariables extends AnyVariables = Variables,
->(options: UseApiMutationOptions<Data, TVariables, TKey, TResult>) {
+  TVariables extends MutationParameters['variables'] = Variables,
+>(
+  options: UseApiMutationOptions<{ response: Data; variables: TVariables }, TKey, TResult>,
+) {
   const container = document.createElement('div');
   document.body.append(container);
 
@@ -75,11 +80,15 @@ async function renderHook<
 }
 
 const baseOptions = {
-  document: DOCUMENT,
+  mutation: MUTATION,
   notificationId: 'addTag',
   loadingMessage: 'Adding tag',
   errorMessage: 'Error adding tag',
-} satisfies Partial<UseApiMutationOptions<Data, Variables, undefined, unknown>>;
+} satisfies Partial<UseApiMutationOptions<
+  { response: Data; variables: Variables },
+  undefined,
+  unknown
+>>;
 
 describe('useApiMutation', () => {
   beforeEach(() => {
@@ -347,7 +356,7 @@ describe('useApiMutation', () => {
     const refusalOptions = {
       ...baseOptions,
       select: (data: Data): boolean | { refused: string } => data.addTag,
-      refusal: (error: CombinedError) =>
+      refusal: (error: ResponseError) =>
         error.graphQLErrors[0]?.extensions?.code === 'TAKEN' ? { refused: 'taken' } : undefined,
     };
 
@@ -399,10 +408,10 @@ describe('useApiMutation', () => {
   describe('dedupe', () => {
     const WINDOW = 20_000;
 
-    /** A fresh document per test, so the module-level guard never leaks between tests. */
+    /** A fresh mutation per test, so the module-level guard never leaks between tests. */
     const dedupeOptions = () => ({
       ...baseOptions,
-      document: {} as TypedDocumentNode<Data, Variables>,
+      mutation: {} as MutationNode<{ response: Data; variables: Variables }>,
       dedupe: { windowMs: WINDOW },
     });
 
@@ -411,7 +420,7 @@ describe('useApiMutation', () => {
     /** Like `dedupeOptions`, for an upload-shaped mutation whose variables carry a `File`. */
     const fileOptions = () => ({
       ...baseOptions,
-      document: {} as TypedDocumentNode<Data, FileVariables>,
+      mutation: {} as MutationNode<{ response: Data; variables: FileVariables }>,
       dedupe: { windowMs: WINDOW },
     });
 
@@ -665,7 +674,11 @@ describe('useApiMutation', () => {
     useMutationMock.mockReturnValue([{ fetching: false }, resolveWith({ addTag: true })]);
     const first = vi.fn().mockReturnValue({ description: 'first' });
 
-    const options: UseApiMutationOptions<Data, Variables, undefined, unknown> = {
+    const options: UseApiMutationOptions<
+  { response: Data; variables: Variables },
+  undefined,
+  unknown
+> = {
       ...baseOptions,
       successToast: first,
     };
@@ -677,7 +690,11 @@ describe('useApiMutation', () => {
     function Harness({
       hookOptions,
     }: {
-      hookOptions: UseApiMutationOptions<Data, Variables, undefined, unknown>;
+      hookOptions: UseApiMutationOptions<
+  { response: Data; variables: Variables },
+  undefined,
+  unknown
+>;
     }): null {
       latest = useApiMutation(hookOptions);
       return null;

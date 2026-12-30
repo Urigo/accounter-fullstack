@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Check, Pencil, Plus } from 'lucide-react';
-import { PayrollMonthInputsStatus } from '../../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import { PayrollMonthInputsStatus } from '../../../gql/schema-types.js';
 import {
   defaultPayrollMonth,
   formatIls,
@@ -13,6 +14,11 @@ import {
   useApproveMonthInputs,
   useSetPayrollMonthInputs,
 } from '../../../hooks/use-payroll-run-mutations.js';
+import { t } from '../../../i18n/index.js';
+import type {
+  MonthInputsTab_worker$data,
+  MonthInputsTab_worker$key,
+} from '../../../relay/__generated__/MonthInputsTab_worker.graphql.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -28,31 +34,61 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Textarea } from '../../ui/textarea.js';
 import { InputsStatusBadge } from '../status-badges.js';
 import { Cell, ListEditor } from './list-editor.js';
-import type { MonthInputs } from './types.js';
+
+const workerFragment = graphql`
+  fragment MonthInputsTab_worker on Worker {
+    id
+    monthInputs(fromMonth: $inputsFrom) {
+      id
+      month
+      status
+      workDays
+      vacationDays
+      sickDays
+      reserveDays
+      payItems {
+        code
+        label
+        amount
+        pensionable
+        taxable
+      }
+      otherEmployerSalary
+      otherEmployerTax
+      reserveDutyPay
+      employeeNote
+      ownerNote
+    }
+  }
+`;
+
+type MonthInputs = MonthInputsTab_worker$data['monthInputs'][number];
 
 type Props = {
-  workerId: string;
-  inputs: MonthInputs[];
+  worker: MonthInputsTab_worker$key;
   canEdit: boolean;
   onChange: () => void;
 };
 
 /** Days and one-off items per month: what the employee submitted and the owner approved. */
-export function MonthInputsTab({ workerId, inputs, canEdit, onChange }: Props): ReactElement {
+export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactElement {
+  const { id: workerId, monthInputs: inputs } = useFragment(workerFragment, worker);
   const [editing, setEditing] = useState<{ month: string; current?: MonthInputs } | null>(null);
   const { fetching: approving, execute: approve } = useApproveMonthInputs();
-  const sorted = [...inputs].sort((a, b) => b.month.localeCompare(a.month));
+  const sorted = inputs.toSorted((a, b) => b.month.localeCompare(a.month));
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <p className="text-sm text-gray-600">
-          Employees submit their vacation, sick and reserve-duty days; they count once approved.
+          {t(
+            'Employees submit their vacation, sick and reserve-duty days; they count once approved.',
+          )}
         </p>
         {canEdit && (
           <Button onClick={() => setEditing({ month: defaultPayrollMonth() })}>
             <Plus className="size-4" />
-            Enter a month
+            {t('Enter a month')}
           </Button>
         )}
       </div>
@@ -60,14 +96,14 @@ export function MonthInputsTab({ workerId, inputs, canEdit, onChange }: Props): 
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Month</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Work days</TableHead>
-              <TableHead className="text-right">Vacation</TableHead>
-              <TableHead className="text-right">Sick</TableHead>
-              <TableHead className="text-right">Reserve duty</TableHead>
-              <TableHead>One-off items</TableHead>
-              <TableHead>Notes</TableHead>
+              <TableHead>{t('Month')}</TableHead>
+              <TableHead>{t('Status')}</TableHead>
+              <TableHead className="text-end">{t('Work days')}</TableHead>
+              <TableHead className="text-end">{t('Vacation')}</TableHead>
+              <TableHead className="text-end">{t('Sick')}</TableHead>
+              <TableHead className="text-end">{t('Reserve duty')}</TableHead>
+              <TableHead>{t('One-off items')}</TableHead>
+              <TableHead>{t('Notes')}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -75,7 +111,7 @@ export function MonthInputsTab({ workerId, inputs, canEdit, onChange }: Props): 
             {sorted.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} className="py-6 text-center text-gray-500">
-                  No month inputs yet
+                  {t('No month inputs yet')}
                 </TableCell>
               </TableRow>
             ) : (
@@ -85,20 +121,20 @@ export function MonthInputsTab({ workerId, inputs, canEdit, onChange }: Props): 
                   <TableCell>
                     <InputsStatusBadge status={input.status} />
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatNumber(input.workDays)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatNumber(input.vacationDays)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatNumber(input.sickDays)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatNumber(input.reserveDays)}
                     {input.reserveDutyPay ? (
                       <span className="block text-xs text-gray-500">
-                        BL pay {formatIls(input.reserveDutyPay, 0)}
+                        {t('BL pay {amount}', { amount: formatIls(input.reserveDutyPay, 0) })}
                       </span>
                     ) : null}
                   </TableCell>
@@ -110,8 +146,10 @@ export function MonthInputsTab({ workerId, inputs, canEdit, onChange }: Props): 
                           .join(', ')}
                   </TableCell>
                   <TableCell className="max-w-64 text-sm text-gray-600">
-                    {input.employeeNote && <div>Employee: {input.employeeNote}</div>}
-                    {input.ownerNote && <div>Owner: {input.ownerNote}</div>}
+                    {input.employeeNote && (
+                      <div>{t('Employee: {note}', { note: input.employeeNote })}</div>
+                    )}
+                    {input.ownerNote && <div>{t('Owner: {note}', { note: input.ownerNote })}</div>}
                   </TableCell>
                   <TableCell>
                     {canEdit && (
@@ -128,13 +166,13 @@ export function MonthInputsTab({ workerId, inputs, canEdit, onChange }: Props): 
                             }}
                           >
                             <Check className="size-4" />
-                            Approve
+                            {t('Approve')}
                           </Button>
                         )}
                         <Button
                           size="icon"
                           variant="ghost"
-                          aria-label={`Edit ${formatMonth(input.month)}`}
+                          aria-label={t('Edit {month}', { month: formatMonth(input.month) })}
                           onClick={() => setEditing({ month: input.month, current: input })}
                         >
                           <Pencil className="size-4" />
@@ -250,14 +288,14 @@ function MonthInputsDialog({
       <DialogContent className="sm:max-w-2xl">
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <DialogHeader>
-            <DialogTitle>Month inputs</DialogTitle>
+            <DialogTitle>{t('Month inputs')}</DialogTitle>
             <DialogDescription>
-              Saved as approved. Replaces what was entered or submitted for the month.
+              {t('Saved as approved. Replaces what was entered or submitted for the month.')}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="inputs-month">Month</Label>
+              <Label htmlFor="inputs-month">{t('Month')}</Label>
               <Input
                 id="inputs-month"
                 type="month"
@@ -266,35 +304,35 @@ function MonthInputsDialog({
                 required
               />
             </div>
-            {numberInput('workDays', 'Work days')}
-            {numberInput('vacationDays', 'Vacation days')}
-            {numberInput('sickDays', 'Sick days')}
-            {numberInput('reserveDays', 'Reserve-duty days')}
-            {numberInput('reserveDutyPay', 'Reserve pay from BL (₪)')}
-            {numberInput('otherEmployerSalary', 'Other employer salary (₪)')}
-            {numberInput('otherEmployerTax', 'Other employer tax (₪)')}
+            {numberInput('workDays', t('Work days'))}
+            {numberInput('vacationDays', t('Vacation days'))}
+            {numberInput('sickDays', t('Sick days'))}
+            {numberInput('reserveDays', t('Reserve-duty days'))}
+            {numberInput('reserveDutyPay', t('Reserve pay from BL (₪)'))}
+            {numberInput('otherEmployerSalary', t('Other employer salary (₪)'))}
+            {numberInput('otherEmployerTax', t('Other employer tax (₪)'))}
           </div>
           <ListEditor
-            label="One-off pay items (bonus, differences)"
+            label={t('One-off pay items (bonus, differences)')}
             items={form.payItems}
             onChange={items => set('payItems', items)}
             create={() => ({ code: 'BONUS', label: '', amount: '' })}
             renderItem={(item, update) => (
               <>
-                <Cell label="Code">
+                <Cell label={t('Code')}>
                   <Input
                     className="w-32"
                     value={item.code}
                     onChange={event => update({ code: event.target.value.toUpperCase() })}
                   />
                 </Cell>
-                <Cell label="Label">
+                <Cell label={t('Label')}>
                   <Input
                     value={item.label}
                     onChange={event => update({ label: event.target.value })}
                   />
                 </Cell>
-                <Cell label="Amount (₪)">
+                <Cell label={t('Amount (₪)')}>
                   <Input
                     type="number"
                     step="0.01"
@@ -307,7 +345,7 @@ function MonthInputsDialog({
             )}
           />
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="inputs-note">Note</Label>
+            <Label htmlFor="inputs-note">{t('Note')}</Label>
             <Textarea
               id="inputs-note"
               value={form.ownerNote}
@@ -315,14 +353,16 @@ function MonthInputsDialog({
             />
           </div>
           {current?.employeeNote && (
-            <p className="text-sm text-gray-600">Employee’s note: {current.employeeNote}</p>
+            <p className="text-sm text-gray-600">
+              {t('Employee’s note: {note}', { note: current.employeeNote })}
+            </p>
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={fetching || !isPayrollMonth(month)}>
-              Save
+              {t('Save')}
             </Button>
           </DialogFooter>
         </form>

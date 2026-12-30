@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactElement } from 'react';
 import { MessageSquare } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Tooltip } from '../../common/index.js';
 
@@ -55,10 +56,12 @@ type Props = {
 /** What the counter says, as its tooltip and screen readers name it. */
 export function discussionCounterText({ total, open }: DiscussionCounts): string {
   if (open > 0) {
-    const issues = `${open} open ${open === 1 ? 'issue' : 'issues'}`;
-    return total > open ? `${issues}, ${total} discussions in all` : issues;
+    const issues = open === 1 ? t('1 open issue') : t('{count} open issues', { count: open });
+    return total > open ? t('{issues}, {total} discussions in all', { issues, total }) : issues;
   }
-  return `${total} ${total === 1 ? 'discussion' : 'discussions'}, none open`;
+  return total === 1
+    ? t('1 discussion, none open')
+    : t('{total} discussions, none open', { total });
 }
 
 /**
@@ -81,15 +84,15 @@ export function DiscussionCounter({ summary, onOpen, className }: Props): ReactE
       asChild
       content={
         <div className="flex flex-col gap-0.5">
-          <span className="font-medium">Discussions</span>
+          <span className="font-medium">{t('Discussions')}</span>
           <span>{text}</span>
-          {onOpen && <span>Show them</span>}
+          {onOpen && <span>{t('Show them')}</span>}
         </div>
       }
     >
       <button
         type="button"
-        aria-label={`Discussions: ${text}`}
+        aria-label={t('Discussions: {text}', { text })}
         data-discussion-counter={hasOpen ? 'open' : 'quiet'}
         // The row toggles on click elsewhere; the counter explains itself, or opens its item.
         onClick={(event: MouseEvent<HTMLButtonElement>) => {

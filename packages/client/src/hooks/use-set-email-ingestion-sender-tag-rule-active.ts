@@ -1,12 +1,11 @@
-import {
-  SetEmailIngestionSenderTagRuleActiveDocument,
-  type SetEmailIngestionSenderTagRuleActiveMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseSetEmailIngestionSenderTagRuleActiveMutation } from '../relay/__generated__/UseSetEmailIngestionSenderTagRuleActiveMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetEmailIngestionSenderTagRuleActive($id: UUID!, $isActive: Boolean!) {
+const mutation: MutationNode<UseSetEmailIngestionSenderTagRuleActiveMutation> = graphql`
+  mutation UseSetEmailIngestionSenderTagRuleActiveMutation($id: UUID!, $isActive: Boolean!) {
     setEmailIngestionSenderTagRuleActive(id: $id, isActive: $isActive) {
       __typename
       ... on EmailIngestionSenderTagRule {
@@ -23,22 +22,22 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseSetEmailIngestionSenderTagRuleActive = {
   fetching: boolean;
   setSenderTagRuleActive: (
-    variables: SetEmailIngestionSenderTagRuleActiveMutationVariables,
+    variables: UseSetEmailIngestionSenderTagRuleActiveMutation['variables'],
   ) => Promise<unknown>;
 };
 
 export const useSetEmailIngestionSenderTagRuleActive =
   (): UseSetEmailIngestionSenderTagRuleActive => {
     const { fetching, execute } = useApiMutation({
-      document: SetEmailIngestionSenderTagRuleActiveDocument,
+      mutation,
       notificationId: variables => `setEmailIngestionSenderTagRuleActive-${variables.id}`,
       loadingMessage: variables =>
-        variables.isActive ? 'Turning sender tag rule on' : 'Turning sender tag rule off',
-      errorMessage: 'Error updating the sender tag rule',
+        variables.isActive ? t('Turning sender tag rule on') : t('Turning sender tag rule off'),
+      errorMessage: t('Error updating the sender tag rule'),
       commonErrorPath: 'setEmailIngestionSenderTagRuleActive',
       select: data => data.setEmailIngestionSenderTagRuleActive,
       successToast: (_result, variables) => ({
-        description: variables.isActive ? 'Sender tag rule is on' : 'Sender tag rule is off',
+        description: variables.isActive ? t('Sender tag rule is on') : t('Sender tag rule is off'),
       }),
     });
 

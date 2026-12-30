@@ -53,6 +53,7 @@ import {
   TableRow,
 } from '../../components/ui/table.js';
 import { useHeightVariable } from '../../hooks/use-height-variable.js';
+import { t } from '../../i18n/index.js';
 import {
   paginatedTableFeaturesConfig,
   type PaginatedTableFeaturesConfig,
@@ -68,8 +69,6 @@ import {
   chargeRowRefetchQuery,
   chargeRowsFragment,
   toChargeRow,
-  writeAccountantApproval,
-  writeSavedCharge,
 } from './charge-rows.js';
 import { usePrefetchChargeDetails, usePrefetchOnApproach } from './prefetch-on-approach.js';
 import { ExpandAllDetails, RowExpansion, type BatchDetails } from './row-expansion.js';
@@ -222,10 +221,14 @@ export function ChargesList({
           deferredById.get(charge.id),
           {
             onChange: refresh,
-            // An edit whose mutation handed the row back: it goes into the store, and the row
-            // follows the store. The mutation itself ran through urql, like every other.
-            onSaved: saved => (saved ? writeSavedCharge(environment, saved) : refresh()),
-            onApprovalSaved: status => writeAccountantApproval(environment, charge.id, status),
+            // The save filed the charge it handed back; without one, read the row again.
+            onSaved: saved => {
+              if (!saved) {
+                refresh();
+              }
+            },
+            // The save set the status on the charge.
+            onApprovalSaved: () => undefined,
             // An action on the row that changes what its details show (a document dropped on it).
             // The open details are fetched again too.
             onChangeWithExpansion: detailsOpen => refreshCharge(charge.id, detailsOpen),
@@ -234,7 +237,7 @@ export function ChargesList({
           discussionsById.get(charge.id),
         );
       }),
-    [rowsData, deferredById, discussionsById, environment, refreshCharge, removeRow],
+    [rowsData, deferredById, discussionsById, refreshCharge, removeRow],
   );
 
   // A charge's details are fetched as the pointer heads for its row, so they are there when it is
@@ -325,7 +328,7 @@ export function ChargesList({
   const { rows } = table.getRowModel();
   const chargesCount = (
     <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
-      Showing {loaded} of {connection.totalCount} charges
+      {t('Showing {shown} of {total} charges', { shown: loaded, total: connection.totalCount })}
     </span>
   );
 
@@ -374,14 +377,14 @@ export function ChargesList({
               table's own horizontal scroll is turned off (the cells wrap, and an expanded row
               scrolls by itself). */}
           <div
-            className="overflow-clip rounded-md border w-full bg-white dark:bg-gray-950 [&>[data-slot=table-container]]:overflow-visible"
+            className="overflow-clip rounded-md border w-full bg-white [&>[data-slot=table-container]]:overflow-visible"
             {...approach}
           >
-            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
+            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-start [&_th_button]:whitespace-normal">
               <TableHeader
                 ref={tableHeader}
                 className={cn(
-                  'sticky z-10 bg-white shadow-[0_1px_0_var(--color-border)] dark:bg-gray-950',
+                  'sticky z-10 bg-white shadow-[0_1px_0_var(--color-border)] ',
                   hasSelection
                     ? 'top-[calc(var(--charges-filters-height,0px)+var(--charges-toolbar-height,0px))]'
                     : 'top-[var(--charges-filters-height,0px)]',
@@ -416,7 +419,7 @@ export function ChargesList({
                 ) : (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="h-24 text-center">
-                      No results.
+                      {t('No results.')}
                     </TableCell>
                   </TableRow>
                 )}
@@ -429,7 +432,7 @@ export function ChargesList({
                 <AccounterBarSpinner />
               ) : (
                 <Button variant="outline" size="sm" onClick={loadMore}>
-                  Load more charges
+                  {t('Load more charges')}
                 </Button>
               )}
             </div>
@@ -518,7 +521,7 @@ export const ChargesListRow = memo(function ChargesListRow({
     <>
       <TableRow
         className={cn(
-          'w-fit max-w-full cursor-pointer data-[state=selected]:bg-blue-50 dark:data-[state=selected]:bg-blue-950/40',
+          'w-fit max-w-full cursor-pointer data-[state=selected]:bg-blue-50 ',
           dropClassName,
         )}
         data-state={selected ? 'selected' : undefined}

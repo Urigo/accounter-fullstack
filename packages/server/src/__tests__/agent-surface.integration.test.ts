@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -12,6 +11,7 @@ import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -24,9 +24,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * persisted, or an atomic operation that kept half its writes, would show up here and nowhere
  * else.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -176,6 +173,7 @@ beforeAll(async () => {
        ON CONFLICT DO NOTHING`,
       [OWNER_ID],
     );
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -352,6 +350,30 @@ describe('requests that declare an agent client', () => {
     expect(result.errors).toHaveLength(1);
     expect(result.errors?.[0]?.extensions?.code).toBe('AGENT_FORBIDDEN');
     expect(result.errors?.[0]?.message).toContain('Mutation.setAgentFeedbackStatus');
+  });
+
+  it('are refused updateSortCode, which changes the reports of every year, and offered addSortCode', async () => {
+    const result = await run(
+      /* GraphQL */ `
+        mutation {
+          updateSortCode(key: 931, fields: { taxTreatment: null })
+        }
+      `,
+      {},
+      AGENT_HEADERS,
+    );
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors?.[0]?.extensions?.code).toBe('AGENT_FORBIDDEN');
+    expect(result.errors?.[0]?.message).toContain('Mutation.updateSortCode');
+
+    const response = await yoga.fetch(
+      'http://localhost/graphql/schema?coordinate=Mutation.addSortCode&coordinate=Mutation.updateSortCode',
+      { headers: { accept: 'application/json' } },
+    );
+    const body = (await response.json()) as { sdl: string; unknown: string[] };
+    expect(body.sdl).toContain('addSortCode(');
+    expect(body.unknown).toEqual(['Mutation.updateSortCode']);
   });
 
   it('are refused the feedback other agents sent, which an ordinary request reads', async () => {

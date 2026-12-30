@@ -7,7 +7,9 @@ import type { AdminContextProvider } from '../../../admin-context/providers/admi
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
+import { LockedPeriodUseProvider } from '../locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../tax-categories.provider.js';
+import { ClassificationHistoryProvider } from '../classification-history.provider.js';
 
 /**
  * Tax categories flagged to be revalued at year-end (`revalue_at_year_end`) against a real
@@ -31,7 +33,6 @@ function createProvider(): TaxCategoriesProvider {
         tenant: { businessId: OWNER },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -42,9 +43,18 @@ function createProvider(): TaxCategoriesProvider {
   } as unknown as AuthContextProvider;
   const adminContextProvider = {
     getVerifiedAdminContext: () => Promise.resolve({ ownerId: OWNER }),
+    // no ledger lock: this suite is about what is stored
+    getLedgerLockForUpdate: () => Promise.resolve(null),
   } as unknown as AdminContextProvider;
   const db = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
-  return new TaxCategoriesProvider(db, adminContextProvider);
+  return new TaxCategoriesProvider(
+db,
+adminContextProvider,
+// the owner of this suite is no business row, which an audit entry needs: not written here
+    { log: async () => undefined } as never,
+new LockedPeriodUseProvider(adminContextProvider),
+new ClassificationHistoryProvider(db),
+);
 }
 
 async function seedFinancialEntity(id: string, name: string) {

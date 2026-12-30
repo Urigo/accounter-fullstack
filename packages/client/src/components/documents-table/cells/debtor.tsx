@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
 import { DocumentType } from '../../../gql/graphql.js';
 import { useUpdateDocument } from '../../../hooks/use-update-document.js';
+import { t } from '../../../i18n/index.js';
 import {
   ConfirmMiniButton,
   FinancialEntityLink,
@@ -102,7 +103,7 @@ export const Debtor = ({ document, onChange }: Props): ReactElement => {
                 onChange={businessId => businessId && updateDebtor(businessId)}
                 search={search}
                 onSearchChange={setSearch}
-                placeholder="Choose or create a business"
+                placeholder={t('Choose or create a business')}
                 empty={
                   search ? <InsertBusiness description={search} onAdd={onAddBusiness} /> : null
                 }

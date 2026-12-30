@@ -1,13 +1,12 @@
 import type { ReactElement } from 'react';
-import { Form1214CompanySectionFragmentDoc } from '../../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
-import { Form1214CompanyEditor, Form1214PreparerEditor } from '../company-editor.js';
+import { graphql, useFragment } from 'react-relay';
+import type { CompanySection_report$key } from '../../../../../relay/__generated__/CompanySection_report.graphql.js';
+import { Form1214CompanyEditor } from '../company-editor.js';
 import { useForm1214Report } from '../report-context.js';
 import { Section } from './section-layout.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form1214CompanySection on Report1214 {
+const reportFragment = graphql`
+  fragment CompanySection_report on Report1214 {
     id
     profile {
       id
@@ -28,40 +27,49 @@ import { Section } from './section-layout.js';
         booksAddress
         withholdingFileNumber
       }
-      preparer {
-        officeName
-        contactName
-        name
-        profession
-        licensedDealerNumber
-        address
-        phone {
-          prefix
-          number
-        }
+      bankAccount {
+        bank
+        branch
+        account
       }
+    }
+    companyDbValues {
+      registeredName
+      phone {
+        prefix
+        number
+      }
+      fax {
+        prefix
+        number
+      }
+      email
+      occupationDescription
+      mailingAddress
+      businessAddress
+      booksAddress
+      withholdingFileNumber
     }
   }
 `;
 
 type Props = {
-  data: FragmentType<typeof Form1214CompanySectionFragmentDoc>;
+  data: CompanySection_report$key;
 };
 
-/**
- * The company details saved on top of the books, and the report's preparer. Each has its own
- * editor and is saved on its own.
- */
+/** Part ב of the form: the company details saved on top of the books, and its bank account. */
 export function Form1214CompanySection({ data }: Props): ReactElement {
-  const { company, preparer } = getFragmentData(Form1214CompanySectionFragmentDoc, data).profile;
+  const { profile, companyDbValues } = useFragment(reportFragment, data);
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
-    <Section id="company" title="Company details">
-      <div className="space-y-6">
-        <Form1214CompanyEditor key={`company-${year}`} company={company} />
-        <Form1214PreparerEditor key={`preparer-${year}`} preparer={preparer} />
-      </div>
+    <Section id="company" letter="ב" title="פרטים על החברה">
+      <Form1214CompanyEditor
+        key={year}
+        company={profile.company}
+        bankAccount={profile.bankAccount}
+        books={companyDbValues}
+      />
     </Section>
   );
 }

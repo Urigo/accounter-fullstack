@@ -20,6 +20,35 @@ export class CloudinaryProvider {
     });
   }
 
+  /** The configured account's name, or undefined when file storage is not configured. */
+  public get cloudName(): string | undefined {
+    return this.env.cloudinary?.name;
+  }
+
+  /**
+   * What a caller needs to upload to the account directly, with the server's signature: the
+   * account's name and API key, and a signer for upload parameters. The API secret never leaves
+   * the server; it only signs. Undefined when file storage is not configured.
+   */
+  public getSignedUploadAccount():
+    | {
+        cloudName: string;
+        apiKey: string;
+        sign: (params: Record<string, string | number>) => string;
+      }
+    | undefined {
+    const config = this.env.cloudinary;
+    if (!config?.name || !config.apiKey || !config.apiSecret) {
+      return undefined;
+    }
+    const { apiSecret } = config;
+    return {
+      cloudName: config.name,
+      apiKey: config.apiKey,
+      sign: params => cloudinary.utils.api_sign_request(params, apiSecret),
+    };
+  }
+
   /**
    * Upload a document's file. Every upload goes under a folder named after the document's owner, so
    * the files of each owner (tenant) are grouped together in the Cloudinary Media Library.
@@ -64,6 +93,37 @@ export class CloudinaryProvider {
       console.error(`${message}: ${(e as Error).message}\n${JSON.stringify(e, null, 2)}`);
       throw new Error(message, { cause: e });
     }
+  }
+
+  /**
+   * The address of one page of a stored file as a JPEG: a page of a PDF, or page 1 of an image.
+   * Sized for reading an A4 page (150 dpi). Signed for a file of our own account, so it also works
+   * when the account only allows signed transformations.
+   */
+  public pageImageUrl(
+    file: { cloudName: string; publicId: string; version?: string; sign: boolean },
+    page: number,
+  ): string {
+    return cloudinary.url(file.publicId, {
+      cloud_name: file.cloudName,
+      resource_type: 'image',
+      type: 'upload',
+      format: 'jpg',
+      secure: true,
+      sign_url: file.sign,
+      force_version: false,
+      ...(file.version ? { version: file.version } : {}),
+      transformation: [
+        {
+          page,
+          width: 1240,
+          height: 1754,
+          crop: 'limit',
+          background: 'white',
+          quality: 'auto:good',
+        },
+      ],
+    });
   }
 
   /**

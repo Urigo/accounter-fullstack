@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { createYoga } from 'graphql-yoga';
@@ -10,6 +9,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -24,9 +24,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * - a customer recorded as Israeli (the country default) but invoiced 2,000 in USD
  * Total 87,000. An unattributed 500 (a bank account opposite the revenue) is added by one test.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -497,6 +494,7 @@ async function createOwners() {
       [USER_ID, OWNER_ID, 'business_owner'],
       [WEAK_USER_ID, OWNER_ID, 'business_owner'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3)`,

@@ -89,6 +89,11 @@ export const tableDocumentsRowFields = graphql`
           currency
         }
         isIncome
+        vat {
+          raw
+          formatted
+          currency
+        }
         counterparty {
           __typename
           id
@@ -257,6 +262,13 @@ export const securityExecutionFields = graphql`
       raw
       formatted
     }
+    eventDate {
+      id
+      date
+      source
+      note
+      isLocked
+    }
   }
 `;
 
@@ -359,19 +371,118 @@ export const newDocumentDraft = graphql`
   }
 `;
 
-export const taxCategoryFormFields = graphql`
-  fragment sharedFragments_TaxCategoryFormFields on TaxCategory {
+export const discussionViewFields = graphql`
+  fragment sharedFragments_DiscussionViewFields on Discussion {
     id
-    ownerId
-    name
-    sortCode {
+    kind
+    isOpen
+    canChangeKind
+    createdAt
+    removedItemLabel
+    onCharge {
       id
-      key
-      name
     }
-    irsCode
-    taxExcluded
-    revalueAtYearEnd
-    isActive
+    onDocument {
+      id
+      documentType
+      ... on FinancialDocument {
+        serialNumber
+        date
+      }
+      ... on Unprocessed {
+        serialNumber
+        date
+      }
+    }
+    onTransaction {
+      id
+      eventDate
+      sourceDescription
+      amount {
+        formatted
+      }
+    }
+    startedBy {
+      userId
+      name
+      isFormerMember
+    }
+    resolvedAt
+    resolvedBy {
+      userId
+      name
+      isFormerMember
+    }
+    messages {
+      id
+      content
+      contentState
+      createdAt
+      editedAt
+      removedAt
+      isMine
+      byAssistant
+      author {
+        userId
+        name
+        isFormerMember
+      }
+    }
+  }
+`;
+
+export const tableSalariesFields = graphql`
+  fragment sharedFragments_TableSalariesFields on Charge {
+    id
+    __typename
+    ... on SalaryCharge {
+      salaryRecords {
+        directAmount {
+          formatted
+        }
+        baseAmount {
+          formatted
+        }
+        employee {
+          id
+          name
+        }
+        pensionFund {
+          id
+          name
+        }
+        pensionEmployeeAmount {
+          formatted
+        }
+        pensionEmployerAmount {
+          formatted
+        }
+        compensationsAmount {
+          formatted
+        }
+        trainingFund {
+          id
+          name
+        }
+        trainingFundEmployeeAmount {
+          formatted
+        }
+        trainingFundEmployerAmount {
+          formatted
+        }
+        socialSecurityEmployeeAmount {
+          formatted
+        }
+        socialSecurityEmployerAmount {
+          formatted
+        }
+        incomeTaxAmount {
+          formatted
+        }
+        healthInsuranceAmount {
+          formatted
+        }
+      }
+    }
   }
 `;

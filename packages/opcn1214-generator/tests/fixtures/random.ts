@@ -634,7 +634,10 @@ export function randomValidInput(seed: number): Report1214Input {
     hasBuildingIncome: optional(0.2) ? chance(rng, 0.5) : undefined,
     isTrustBeneficiary: optional() ? chance(rng, 0.5) : undefined,
     nonDeductibleSalaryExpenses: optional() ? chance(rng, 0.5) : undefined,
-    fewMembersCompany62A: optional() ? chance(rng, 0.5) : undefined,
+    // 1032 is a required yes/no from 2025; 1103 exists from 2025 (SPEC §14).
+    fewMembersCompany62A: taxYear >= 2025 || optional() ? chance(rng, 0.5) : undefined,
+    undistributedProfitsSection6Applies:
+      taxYear >= 2025 && optional() ? chance(rng, 0.5) : undefined,
     partOfMultinationalGroup: optional() ? chance(rng, 0.5) : undefined,
   });
 

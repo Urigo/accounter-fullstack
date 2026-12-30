@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { Toggle } from '@/components/ui/toggle.js';
+import { t } from '../../i18n/index.js';
 import { YearPickerInput } from '../common/inputs/year-picker-input.js';
 import { clampYear, type EntityYear } from './use-entity-year.js';
 
@@ -32,7 +33,7 @@ export function EntityYearFilter({ year, onChange, minYear, maxYear }: Props): R
   return (
     <div className="flex items-end gap-2" data-testid="entity-year-filter">
       <YearPickerInput
-        label="Year"
+        label={t('Year')}
         className="w-32"
         value={isAll ? null : new Date(year, 0, 1)}
         onChange={date => date && onChange(date.getFullYear())}
@@ -45,7 +46,7 @@ export function EntityYearFilter({ year, onChange, minYear, maxYear }: Props): R
         pressed={isAll}
         onPressedChange={pressed => onChange(pressed ? 'all' : releaseYear())}
       >
-        All years
+        {t('All years')}
       </Toggle>
     </div>
   );

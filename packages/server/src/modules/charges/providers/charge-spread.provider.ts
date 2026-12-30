@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -46,10 +47,10 @@ const updateChargeSpread = sql<IUpdateChargeSpreadQuery>`
 const insertChargeSpread = sql<IInsertChargeSpreadQuery>`
   INSERT INTO accounter_schema.charge_spread (charge_id, year_of_relevance, amount, owner_id)
   VALUES $$chargeSpread(
-    chargeId,
-    yearOfRelevance,
+    chargeId!,
+    yearOfRelevance!,
     amount,
-    ownerId
+    ownerId!
   )
   RETURNING *;
 `;
@@ -80,7 +81,7 @@ export class ChargeSpreadProvider {
       },
       this.db,
     );
-    return ids.map(id => charges.filter(chargeSpread => chargeSpread.charge_id === id));
+    return filterByKeys(ids, charges, chargeSpread => chargeSpread.charge_id);
   }
 
   public getChargeSpreadByChargeIdLoader = new DataLoader((keys: readonly string[]) =>

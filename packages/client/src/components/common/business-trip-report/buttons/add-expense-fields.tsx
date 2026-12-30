@@ -2,13 +2,11 @@ import { useContext, useEffect, useMemo, useState, type ReactElement } from 'rea
 import { type Control } from 'react-hook-form';
 import { toast } from 'sonner';
 import { useQuery } from 'urql';
-import {
-  AttendeesByBusinessTripDocument,
-  Currency,
-  type AddBusinessTripTravelAndSubsistenceExpenseInput,
-} from '../../../../gql/graphql.js';
+import { AttendeesByBusinessTripDocument, Currency } from '../../../../gql/graphql.js';
+import type { AddBusinessTripTravelAndSubsistenceExpenseInput } from '../../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../../helpers/index.js';
-import { UserContext } from '../../../../providers/user-provider.js';
+import { t } from '../../../../i18n/index.js';
+import { UserContext } from '../../../../providers/user-context.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../../ui/form.js';
 import { ComboBox, CurrencyInput, DatePickerInput } from '../../index.js';
 
@@ -55,8 +53,8 @@ export function AddExpenseFields({
 
   useEffect(() => {
     if (error) {
-      toast.error('Error', {
-        description: 'Oops, we have an error fetching attendees',
+      toast.error(t('Error'), {
+        description: t('Oops, we have an error fetching attendees'),
       });
     }
   }, [error]);
@@ -72,17 +70,17 @@ export function AddExpenseFields({
           min: ledgerLock
             ? {
                 value: ledgerLock,
-                message: `Date must be after ${ledgerLock}`,
+                message: t('Date must be after {date}', { date: ledgerLock }),
               }
             : undefined,
           pattern: {
             value: TIMELESS_DATE_REGEX,
-            message: 'Date must be in format yyyy-mm-dd',
+            message: t('Date must be in format yyyy-mm-dd'),
           },
         }}
         render={({ field, fieldState }): ReactElement => (
           <FormItem>
-            <FormLabel htmlFor="expense-date">Date</FormLabel>
+            <FormLabel htmlFor="expense-date">{t('Date')}</FormLabel>
             <FormControl>
               <DatePickerInput
                 id="expense-date"
@@ -104,18 +102,18 @@ export function AddExpenseFields({
         rules={{
           pattern: {
             value: TIMELESS_DATE_REGEX,
-            message: 'Date must be in format yyyy-mm-dd',
+            message: t('Date must be in format yyyy-mm-dd'),
           },
           min: ledgerLock
             ? {
                 value: ledgerLock,
-                message: `Date must be after ${ledgerLock}`,
+                message: t('Date must be after {date}', { date: ledgerLock }),
               }
             : undefined,
         }}
         render={({ field, fieldState }): ReactElement => (
           <FormItem>
-            <FormLabel htmlFor="expense-value-date">Value Date</FormLabel>
+            <FormLabel htmlFor="expense-value-date">{t('Value Date')}</FormLabel>
             <FormControl>
               <DatePickerInput
                 id="expense-value-date"
@@ -146,10 +144,10 @@ export function AddExpenseFields({
                 {...amountField}
                 value={amountField.value ?? undefined}
                 error={amountFieldState.error?.message || currencyCodeFieldState.error?.message}
-                label="Amount"
+                label={t('Amount')}
                 currencyCodeProps={{
                   ...currencyCodeField,
-                  label: 'Currency',
+                  label: t('Currency'),
                 }}
               />
             )}
@@ -161,14 +159,14 @@ export function AddExpenseFields({
         control={control}
         render={({ field }): ReactElement => (
           <FormItem>
-            <FormLabel>Attendee</FormLabel>
+            <FormLabel>{t('Attendee')}</FormLabel>
             <FormControl>
               <ComboBox
                 {...field}
                 data={attendees}
                 value={field.value}
                 disabled={fetchingAttendees}
-                placeholder="Scroll to see all options"
+                placeholder={t('Scroll to see all options')}
                 formPart
               />
             </FormControl>

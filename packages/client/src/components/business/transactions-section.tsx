@@ -1,5 +1,6 @@
 import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import { t } from '../../i18n/index.js';
 import type { TransactionsSectionQuery } from '../../relay/__generated__/TransactionsSectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
@@ -30,7 +31,7 @@ export function TransactionsSection({ businessId }: Props) {
   });
 
   if (fetching) {
-    return <div>Loading transactions...</div>;
+    return <div>{t('Loading transactions...')}</div>;
   }
 
   return (
@@ -38,8 +39,8 @@ export function TransactionsSection({ businessId }: Props) {
       <CardHeader className="flex w-full justify-between items-center">
         <div className="flex items-center justify-between">
           <div>
-            <CardTitle>Transactions</CardTitle>
-            <CardDescription>Complete transaction history for this business</CardDescription>
+            <CardTitle>{t('Transactions')}</CardTitle>
+            <CardDescription>{t('Complete transaction history for this business')}</CardDescription>
           </div>
         </div>
         <DownloadCSV rawTransactions={asUrqlFragment(data?.transactionsByFinancialEntity ?? [])} />

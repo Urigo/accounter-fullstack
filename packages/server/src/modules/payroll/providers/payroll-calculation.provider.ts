@@ -1,11 +1,14 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { addMonths } from '@accounter/israeli-payroll';
+import { workDaysPerWeekFromTerms } from '../../salaries/helpers/leave-balance.helper.js';
+import { LeaveBalancesProvider } from '../../salaries/providers/leave-balances.provider.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
 import { isEmployedInMonth, previousMonth, type YearMonth } from '../helpers/month.helper.js';
 import {
   buildEngineWorkerMonth,
   diffAgainstPrevious,
   sumPayslips,
+  type MonthOfWorker,
   type PayrollTotalsValue,
   type WorkerDiff,
 } from '../helpers/payroll-calculation.helper.js';
@@ -20,12 +23,16 @@ import {
 } from '../helpers/payroll-engine.js';
 import {
   buildYtdState,
+  lateMonthsOfYear,
+  lateMonthsWarning,
+  missingMonthsOfYear,
   type HistoryContext,
   type SalaryHistoryRow,
+  type StoredHistory,
 } from '../helpers/ytd-state.helper.js';
 import { EmployeeFactsProvider } from './employee-facts.provider.js';
 import { MonthInputsProvider, type MonthInputsRow } from './month-inputs.provider.js';
-import { PayrollRunsProvider, payslipOfRow, ytdOfRow } from './payroll-runs.provider.js';
+import { PayrollRunsProvider, payslipOfRow } from './payroll-runs.provider.js';
 import { PayrollWorkersProvider, type WorkerRow } from './workers.provider.js';
 
 export interface MonthCalculation {
@@ -34,6 +41,10 @@ export interface MonthCalculation {
   payslips: PayslipResult[];
   workerMonths: EngineWorkerMonth[];
   skipped: { workerId: string; reason: string }[];
+  /** earlier months of the year that nothing is stored of: see `missingMonthsOfYear` */
+  missingMonths: MonthOfWorker[];
+  /** earlier months of the year that the payslips make up for: see `lateMonthsOfYear` */
+  lateMonths: MonthOfWorker[];
   unapprovedInputs: MonthInputsRow[];
   totals: PayrollTotalsValue;
   previousMonthDiff: WorkerDiff[];
@@ -62,6 +73,7 @@ export class PayrollCalculationProvider {
     private inputsProvider: MonthInputsProvider,
     private runsProvider: PayrollRunsProvider,
     private salariesProvider: SalariesProvider,
+    private leaveBalancesProvider: LeaveBalancesProvider,
   ) {}
 
   /** The Israeli employees employed in `month`. */
@@ -100,25 +112,53 @@ export class PayrollCalculationProvider {
     month: YearMonth,
     workers?: ReadonlyMap<string, EngineWorkerMonth>,
   ): Promise<Map<string, YtdState>> {
-    const [salaryRows, payslipLists] = await Promise.all([
+    const histories = await this.storedHistories(ownerId, workerIds, month, workers);
+    return new Map([...histories].map(([workerId, history]) => [workerId, buildYtdState(history)]));
+  }
+
+  /** The stored months and leave balances the year-to-date state of each worker is built from. */
+  private async storedHistories(
+    ownerId: string,
+    workerIds: readonly string[],
+    month: YearMonth,
+    workers?: ReadonlyMap<string, EngineWorkerMonth>,
+  ): Promise<Map<string, StoredHistory>> {
+    const [salaryRows, leaveRows, payslipLists, openingLists, termsLists] = await Promise.all([
       this.salaryHistory(ownerId, month),
+      // vacation and sick balances walk from the start of work or the latest known balance
+      this.salariesProvider.getSalaryRecordsByDates({
+        ownerId,
+        fromDate: '2000-01',
+        toDate: previousMonth(month),
+      }),
       Promise.all(
         workerIds.map(id => this.runsProvider.finalizedPayslipsByWorkerLoader(ownerId).load(id)),
       ),
+      Promise.all(
+        workerIds.map(id =>
+          this.leaveBalancesProvider.leaveBalancesByEmployeeLoader(ownerId).load(id),
+        ),
+      ),
+      Promise.all(workerIds.map(id => this.factsProvider.termsByWorkerLoader(ownerId).load(id))),
     ]);
-    const states = new Map<string, YtdState>();
-    for (const [index, workerId] of workerIds.entries()) {
-      states.set(
+    return new Map(
+      workerIds.map((workerId, index) => [
         workerId,
-        buildYtdState({
+        {
           month,
-          payslips: payslipLists[index].map(row => ({ month: row.month, ytd: ytdOfRow(row) })),
+          payslips: payslipLists[index].map(payslipOfRow),
           salaryRows: salaryRows.filter(row => row.employee_id === workerId),
-          context: historyContext(workers?.get(workerId)),
-        }),
-      );
-    }
-    return states;
+          context: {
+            ...historyContext(workers?.get(workerId)),
+            leave: {
+              rows: leaveRows.filter(row => row.employee_id === workerId),
+              openings: openingLists[index],
+              workDaysPerWeekOf: workDaysPerWeekFromTerms(termsLists[index]),
+            },
+          },
+        },
+      ]),
+    );
   }
 
   public async calculateMonth(ownerId: string, month: YearMonth): Promise<MonthCalculation> {
@@ -156,15 +196,20 @@ export class PayrollCalculationProvider {
     }
 
     const workerMonths = [...built.values()].map(entry => entry.workerMonth);
-    const ytdStates = await this.ytdStates(
+    const histories = await this.storedHistories(
       ownerId,
       [...built.keys()],
       month,
       new Map(workerMonths.map(workerMonth => [workerMonth.workerId, workerMonth])),
     );
     const payslips = [...built.values()].map(({ workerMonth, warnings }) => {
-      const result = calculateWorkerMonth(workerMonth, ytdStates.get(workerMonth.workerId)!);
-      return { ...result, warnings: [...warnings, ...result.warnings] };
+      const history = histories.get(workerMonth.workerId)!;
+      const result = calculateWorkerMonth(workerMonth, buildYtdState(history));
+      const lateMonths = lateMonthsOfYear(history);
+      if (lateMonths.length) {
+        warnings.push(lateMonthsWarning(lateMonths));
+      }
+      return { ...result, lateMonths, warnings: [...warnings, ...result.warnings] };
     });
 
     const previous = await this.finalizedPayslipsOfMonth(ownerId, previousMonth(month));
@@ -174,6 +219,12 @@ export class PayrollCalculationProvider {
       payslips,
       workerMonths,
       skipped,
+      missingMonths: [...histories].flatMap(([workerId, history]) =>
+        missingMonthsOfYear(history).map(missing => ({ workerId, month: missing })),
+      ),
+      lateMonths: payslips.flatMap(({ workerId, lateMonths }) =>
+        lateMonths.map(late => ({ workerId, month: late })),
+      ),
       unapprovedInputs: monthInputs.filter(row => row.status === 'SUBMITTED'),
       totals: sumPayslips(payslips, form102Totals(month, payslips)),
       previousMonthDiff: diffAgainstPrevious(payslips, previous),

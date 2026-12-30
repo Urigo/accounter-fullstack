@@ -9,9 +9,12 @@ import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js'
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import type { BusinessesOperationProvider } from '../../providers/businesses-operation.provider.js';
 import { BusinessesProvider } from '../../providers/businesses.provider.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { FinancialEntitiesProvider } from '../../providers/financial-entities.provider.js';
+import { LockedPeriodUseProvider } from '../../providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
 import { businessesResolvers } from '../businesses.resolver.js';
+import { ClassificationHistoryProvider } from '../../providers/classification-history.provider.js';
 
 /**
  * `insertNewBusiness` against a real database: the financial entity, the business row and the tax
@@ -32,7 +35,6 @@ function createMockAuthContextProvider(businessId: string): AuthContextProvider 
         tenant: { businessId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -49,12 +51,22 @@ function createInjector(): Injector {
     getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }),
   } as unknown as AdminContextProvider;
   const businessesProvider = new BusinessesProvider(db, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(db, adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+db,
+adminContextProvider,
+new AuditLogsProvider(db),
+new LockedPeriodUseProvider(adminContextProvider),
+new ClassificationHistoryProvider(db),
+);
   const financialEntitiesProvider = new FinancialEntitiesProvider(
     db,
     businessesProvider,
     {} as BusinessesOperationProvider,
     taxCategoriesProvider,
+    adminContextProvider,
+    new AuditLogsProvider(db),
+    new LockedPeriodUseProvider(adminContextProvider),
+    new ClassificationHistoryProvider(db),
   );
   const providers = new Map<unknown, unknown>([
     [TenantAwareDBClient, db],

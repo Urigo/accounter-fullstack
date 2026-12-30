@@ -12,6 +12,8 @@ import {
   tradeTypeToRaw,
 } from '../../../foreign-securities/helpers/security-execution-enums.helper.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
+import { securityExecutionEventDate } from '../../../foreign-securities/helpers/security-event-date.helper.js';
+import { SecurityEventDatesProvider } from '../../../foreign-securities/providers/security-event-dates.provider.js';
 import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import { PriceIndexesProvider } from '../../../price-indexes/providers/price-indexes.provider.js';
@@ -93,6 +95,12 @@ function makeInjector(params: {
   taxCategoryNames?: Record<string, string>;
 }) {
   const providers = new Map<unknown, unknown>([
+    [
+      SecurityEventDatesProvider,
+      {
+        getEventDate: async (row: SecurityExecutionRow) => securityExecutionEventDate(row),
+      },
+    ],
     [
       AdminContextProvider,
       { getVerifiedAdminContext: async () => ({ defaultLocalCurrency: Currency.Ils }) },
@@ -240,7 +248,7 @@ describe('collectHalfDisposals', () => {
     expect(issues).toEqual([
       expect.objectContaining({
         executionId: 'cancellation',
-        message: expect.stringContaining('matches no sale in the half'),
+        message: expect.stringContaining('matches no sale in the period'),
       }),
     ]);
   });

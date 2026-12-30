@@ -19,29 +19,45 @@ Each module in `src/modules/<name>/` contains:
 accountant-approval, admin-context, agent, annual-audit, app-providers, auth, bank-deposits,
 business-trips, charges, charges-matcher, charts, common, contracts, corporate-taxes, countries,
 deel, depreciation, discussions, dividends, documents, email-ingestion, exchange-rates,
-financial-accounts, financial-entities, foreign-securities, green-invoice, ledger,
-manual-automations, misc-expenses, onboarding, price-indexes, provider-credentials, report-1214,
-report-973, reports, salaries, scraper-ingestion, sort-codes, tags, tax-incentives, transactions,
-vat
+financial-accounts, financial-entities, financial-statements, foreign-securities, green-invoice,
+ledger, manual-automations, misc-expenses, onboarding, price-indexes, provider-credentials,
+report-1214, report-1344, report-973, reports, salaries, scraper-ingestion, sort-codes, tags,
+tax-adjustment-document, tax-incentives, transactions, vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
-> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is
-> superseded by the v2 `email-ingestion-gateway`. Its GraphQL surface (`businessEmailConfig`,
-> `insertEmailDocuments`) is `@deprecated` and scheduled for removal after cutover. New code must
-> import from `email-ingestion` directly.
+> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which was removed
+> from the repo; `email-ingestion-gateway` replaced it. Its GraphQL surface (`businessEmailConfig`,
+> `insertEmailDocuments`) is `@deprecated` and can be removed once no deployed listener calls it.
+> New code must import from `email-ingestion` directly.
 
 ## Provider Patterns
 
 - Must have `@Injectable()` decorator — DI fails silently without it.
 - Inject TenantAwareDBClient via constructor for DB access.
 - Use DataLoader pattern for N+1 prevention in field resolvers.
+- In a batch function, match the rows to the keys with `findByKeys` / `filterByKeys`
+  (`src/shared/helpers/batch-results.ts`), not `keys.map(key => rows.find(...))`. Batches reach
+  thousands of keys, and searching the rows for every key grows with keys times rows.
 - Resolvers must never query the DB directly — always go through providers.
 - DataLoader `.load()` return types vary — some are `T | Error` (narrow with `instanceof Error`),
   others `T | undefined`. Check the batch fn.
+- A write forgets what the request cached (`clear`, `invalidate…`). A clean-up that has to read, to
+  know what to forget, is `async`: `await` it. One that only clears memory is a plain function.
+  Inside a `transaction()` scope, prefer clearing without a read: a DataLoader read there can join
+  one from outside the scope, which waits for the scope to end.
 - pgtyped parses the SQL inside `sql` tags, comments included. In a `--` comment, an apostrophe or a
   semicolon breaks codegen and a `$` followed by a name is read as a parameter. A comment inside the
   final `WHERE` can also drop the parameters after it from the generated types. Keep comments in SQL
   free of these characters, or write the comment in TypeScript above the query.
+
+## Errors and warnings a user reads
+
+- Write them in English, as one whole sentence in one string or template literal. AI agents and the
+  logs read them as they are; the web app shows them in Hebrew when that is the interface language.
+- A new or changed message needs its Hebrew in the same PR, in
+  `packages/client/src/i18n/server-he/*.json`, or the client test `server-text.test.ts` fails and
+  prints it. The same goes for the messages of the payroll and tax-file packages the server passes
+  on. See "Text from the server" in `packages/client/src/i18n/README.md`.
 
 ## Resolver Patterns
 
@@ -80,7 +96,32 @@ in the provider when the steps belong to one provider. Do it in the resolver
 
 ## Auth
 
-Modules under `src/modules/auth/` handle authentication and authorization.
+The design is in `docs/architecture/authentication.md`. The sign-in endpoints and the OAuth server
+for assistants are plain HTTP handlers in `src/auth/`; who the caller is, members, invitations,
+sessions, tokens and keys are the `auth` module. What that means for server code:
+
+- **A field without a directive asks nothing of its caller.** Use `@requiresAuth` with
+  `@requiresRole` or `@requiresAnyRole` for a business's data. What a person in no business may do
+  (`viewer`, `requestWorkspace`) checks `AuthContextProvider.getCallerIdentity()` itself.
+- **Whatever changes who has access takes `@requiresSignIn`** in place of `@requiresAuth`: members,
+  invitations, API keys, access tokens. Only a person who is signed in passes it. An access token or
+  an assistant would otherwise make itself a way in that outlives it. Add the mutation to the list
+  in `src/__tests__/access-tokens.integration.test.ts`.
+- **A person is a `user_accounts` row, and `user_id` its id.** Their logins (a Google account, an
+  email address) are in `user_identities`. `UserAccountsProvider` alone decides whose account a
+  login opens.
+- **Audit what changes access** with `AuditLogsProvider`, in the transaction that makes the change.
+- **"Not signed in" and "cannot tell" are two answers.** When the database is down, throw
+  `AUTH_UNAVAILABLE`; never treat it as a caller without credentials, which signs people out.
+- **Some credentials only read** (`authContext.readOnly`). A query that stores something on the side
+  asks `isReadOnlyAccess` first and answers without storing it. Their queries run in a `READ ONLY`
+  transaction, so a write that does not ask fails, unless it runs on `DBProvider`'s own pool.
+- **`demo_viewer` only reads too, by its role**, and reads as an accountant. `read-only-role.ts` is
+  the only place that names it. All its mutations are refused before they run (`useReadOnlyRoles`).
+  A role check in code takes `roleForReading` where it gates a read, and stays strict before a write
+  or an outside call. See "Step 1 as built" in `docs/demo/public-demo.md`.
+- **Secrets come from `src/auth/secrets.ts`**: `newSecret` makes one, `hashSecret` is what is
+  stored. Give a new kind of token a prefix there.
 
 ## Agent surface
 
@@ -95,7 +136,8 @@ the `X-Agent-Client` header. What that means for server code:
   rollback cannot undo those, so a dry run is refused. Read the resolver end to end before choosing.
 - **A query is open to agents unless it is listed** in `QUERIES_CLOSED_TO_AGENTS`
   (`src/agent/closed-queries.ts`). List a query that returns text other agents or outsiders wrote:
-  read by an agent, that text arrives as if it were instructions.
+  read by an agent, that text arrives as if it were instructions. `documentFilePages` is the one
+  deliberate exception (reading the invoice is the task), and its description says so.
 - **A change that deletes as a side effect needs the same care as a delete.** A move that empties a
   charge deletes it, so the resolvers that move a transaction, document or misc expense call
   `refuseAgentMoveThatEmptiesCharge` (`src/modules/charges/helpers/delete-empty-charges.helper.ts`)

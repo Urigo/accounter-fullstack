@@ -55,7 +55,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Merge charges into one: the transactions, documents, ledger records, misc expenses and other linked records of chargeIdsToMerge move to the base charge, and the merged charges are deleted with their own tags, description and year spread. Typical use: join the charge holding an invoice with the charge holding the bank transaction that paid it. The base charge keeps its own fields and returns from APPROVED to PENDING. Returns the base charge as it is after the merge. The merge runs in one transaction: when it fails (reported as CommonError or as a GraphQL error), nothing is moved, changed or deleted. "
+    " Merge charges into one: the transactions, documents, ledger records, misc expenses and other linked records of chargeIdsToMerge move to the base charge, and the merged charges are deleted with their own tags, description and year spread. Typical use: join the charge holding an invoice with the charge holding the bank transaction that paid it. The base charge keeps its own fields and returns from APPROVED to PENDING. Returns the base charge as it is after the merge. Refused with code LEDGER_LOCK_ERROR when a merged charge has locked ledger records (dated on or before the ledger lock date, or flagged as locked), because the merge would move them: make that charge the base instead. Unlocked records may be merged into a base charge that has locked records, which stay as they are. The merge runs in one transaction: when it fails (reported as CommonError or as a GraphQL error), nothing is moved, changed or deleted. "
     mergeCharges(
       " the charge that survives and receives everything "
       baseChargeID: UUID!
@@ -349,7 +349,7 @@ export default gql`
     optionalDocuments: Boolean
   }
 
-  " The kind of a charge. It decides how the charge's ledger is generated and whether it needs documents. A charge with no stored type gets one derived from its businesses and transactions each time it is read; CONVERSION, PAYROLL and FINANCIAL are never derived "
+  " The kind of a charge. It decides how the charge's ledger is generated and whether it needs documents. A charge with no stored type gets one derived from its businesses and transactions each time it is read; CONVERSION, PAYROLL and FINANCIAL are never derived. A stored type does not make missing info go away: pick the type the charge really is "
   enum ChargeType {
     " regular income or expense: documents (invoice, receipt) and the bank transactions that pay them. The result when no other type applies "
     COMMON
@@ -371,7 +371,7 @@ export default gql`
     FOREIGN_SECURITIES
     " the bank debit that pays a credit card statement. Derived when the counterparty is one of the admin context's credit card businesses "
     CREDITCARD_BANK
-    " accounting-only charge with no bank transactions, such as revaluation, tax expenses, depreciation, reserves or a balance entry (FinancialCharge). Created by the generate...Charge mutations "
+    " accounting-only charge with no bank transactions, such as revaluation, tax expenses, depreciation, reserves or a balance entry (FinancialCharge). Created by the generate...Charge mutations only: an update that would give this type to a charge holding bank transactions is refused "
     FINANCIAL
   }
 
@@ -565,12 +565,14 @@ export default gql`
 
   " the stored ledger of a charge compared against a fresh generation from the charge "
   enum LedgerValidationStatus {
-    " a fresh generation matches the stored records. Also reported for every charge dated on or before the ledger lock, and for an empty COMMON charge "
+    " a fresh generation matches the stored records. Also reported for an empty COMMON charge. Records frozen by the ledger lock count as matching when the generation still produces them "
     VALID
     " generating the ledger fails, reports errors or does not balance "
     INVALID
     " generation succeeds but differs from the stored records: the charge changed after its ledger was written, run regenerateLedgerRecords "
     DIFF
+    " not compared, so it says nothing about the ledger: the request reads several businesses and the charge belongs to another one than the business the request works in, whose settings a generation needs. Read the charge again with only its own business (ownerId) in scope. The stored records and ledgerCount are right as they are "
+    NOT_CHECKED
   }
 
   extend interface Document {

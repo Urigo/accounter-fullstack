@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IFillBusinessDetailsFromTransferOrderParams,
@@ -159,7 +160,7 @@ const getBusinessEnrichmentCandidates = sql<IGetBusinessEnrichmentCandidatesQuer
     o.beneficiary_city,
     o.beneficiary_zip_code,
     o.beneficiary_country,
-    c.code AS beneficiary_country_code,
+    c.code AS "beneficiary_country_code?",
     b.address AS business_address,
     b.city AS business_city,
     b.zip_code AS business_zip_code,
@@ -208,7 +209,9 @@ export class TransferOrdersProvider {
 
   private async batchTransferOrdersByTransactionIds(transactionIds: readonly string[]) {
     const orders = await getTransferOrdersByTransactionIds.run({ transactionIds }, this.db);
-    return transactionIds.map(id => orders.find(order => order.transaction_id === id) ?? null);
+    return findByKeys(transactionIds, orders, order => order.transaction_id).map(
+      order => order ?? null,
+    );
   }
 
   /** The transfer order a transaction is the statement row of, or null. */

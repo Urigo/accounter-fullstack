@@ -1,12 +1,11 @@
 import { useState, type ReactElement } from 'react';
 import { Check, Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import {
-  BusinessTripReportOtherRowFieldsFragmentDoc,
-  type UpdateBusinessTripOtherExpenseInput,
-} from '../../../../gql/graphql.js';
+import { BusinessTripReportOtherRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { UpdateBusinessTripOtherExpenseInput } from '../../../../gql/schema-types.js';
 import { useUpdateBusinessTripOtherExpense } from '../../../../hooks/use-update-business-trip-other-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormMessage } from '../../../ui/form.js';
 import { Input } from '../../../ui/input.js';
@@ -88,7 +87,7 @@ export const OtherRow = ({ data, businessTripId, onChange }: Props): ReactElemen
               />
             ) : (
               <div className={otherExpense.description ? undefined : 'text-red-500'}>
-                {otherExpense.description ?? 'Missing'}
+                {otherExpense.description ?? t('Missing')}
               </div>
             )}
           </form>
@@ -118,16 +117,16 @@ export const OtherRow = ({ data, businessTripId, onChange }: Props): ReactElemen
           ) : (
             <div className={otherExpense.deductibleExpense ? undefined : 'text-red-500'}>
               {otherExpense.deductibleExpense === true
-                ? 'Yes'
+                ? t('Yes')
                 : otherExpense.deductibleExpense === false
-                  ? 'No'
-                  : 'Missing'}
+                  ? t('No')
+                  : t('Missing')}
             </div>
           )}
         </div>
       </TableCell>
       <TableCell>
-        <Tooltip content="Edit">
+        <Tooltip content={t('Edit')}>
           <Button
             disabled={updatingInProcess}
             variant={isEditMode ? 'default' : 'outline'}
@@ -142,7 +141,7 @@ export const OtherRow = ({ data, businessTripId, onChange }: Props): ReactElemen
           </Button>
         </Tooltip>
         {isEditMode && (
-          <Tooltip content="Confirm Changes">
+          <Tooltip content={t('Confirm Changes')}>
             <Button
               type="submit"
               form={`form ${otherExpense.id}`}

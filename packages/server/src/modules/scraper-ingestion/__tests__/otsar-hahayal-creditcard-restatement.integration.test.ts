@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import type { PoolClient } from 'pg';
 import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
@@ -23,9 +22,6 @@ import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
  *
  * All data is synthetic.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql and graphql-modules in one module realm.
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 // Workspace packages the app imports but this suite never reaches (and the test job doesn't build).
 const unbuiltPackageStub = vi.hoisted(
@@ -85,6 +81,7 @@ const restatedDeal: OtsarHahayalCreditCardTransactionInput = {
 let db: TestDatabase;
 let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
 let supplierId: string;
+let createdUserAccountRow = false;
 let createdBusinessUserRow = false;
 
 type ChangedTransactions = { id: string; changedFields: { field: string }[] }[];
@@ -303,7 +300,12 @@ beforeAll(async () => {
        ON CONFLICT DO NOTHING`,
       [ADMIN_ID],
     );
-    // The upload mutation requires the `scraper` role.
+    // The upload mutation requires the `scraper` role. Every membership references an account.
+    const accountRow = await client.query(
+      `INSERT INTO ${qualifyTable('user_accounts')} (id) VALUES ($1) ON CONFLICT DO NOTHING`,
+      [SCRAPER_USER_ID],
+    );
+    createdUserAccountRow = accountRow.rowCount === 1;
     const { rowCount } = await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'scraper') ON CONFLICT DO NOTHING`,
@@ -366,6 +368,11 @@ afterAll(async () => {
     ]);
     if (createdBusinessUserRow) {
       await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
+        SCRAPER_USER_ID,
+      ]);
+    }
+    if (createdUserAccountRow) {
+      await client.query(`DELETE FROM ${qualifyTable('user_accounts')} WHERE id = $1`, [
         SCRAPER_USER_ID,
       ]);
     }

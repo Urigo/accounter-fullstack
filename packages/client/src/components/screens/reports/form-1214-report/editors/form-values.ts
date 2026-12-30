@@ -1,9 +1,26 @@
+import { t } from '../../../../../i18n/index.js';
+
 /**
  * Shared parsing for the form 1214 editors. Inputs hold strings while editing; these turn them
  * into the values the profile mutation takes, with a message naming the field when one is invalid.
  */
 
 /** The outcome of turning a draft into mutation input: the value, or why it cannot be saved. */
+/**
+ * Whether any field under a part of react-hook-form's `dirtyFields` is dirty. A save sends a
+ * profile block only when its own fields were edited: a block that is sent is replaced whole, so
+ * sending an untouched one would write back a value someone else changed since the page loaded.
+ */
+export function hasDirtyField(dirty: unknown): boolean {
+  if (dirty === true) {
+    return true;
+  }
+  if (dirty === null || typeof dirty !== 'object') {
+    return false;
+  }
+  return Object.values(dirty).some(hasDirtyField);
+}
+
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export const parsed = <T>(value: T): ParseResult<T> => ({ ok: true, value });
@@ -54,7 +71,9 @@ export function parseOptionalDigits(
 
 /** How many digits a field takes, for messages ("2 digits", "1 to 9 digits"). */
 export function digitsDescription(min: number, max: number): string {
-  return min === max ? `${min} digits` : `${min} to ${max} digits`;
+  return min === max
+    ? t('{count} digits', { count: min })
+    : t('{min} to {max} digits', { min, max });
 }
 
 /** The text an input shows for a stored number (blank when unset). */

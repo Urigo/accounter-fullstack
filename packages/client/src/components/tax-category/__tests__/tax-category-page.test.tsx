@@ -1,10 +1,10 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatIrsCode } from '../../../helpers/irs-codes.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
-import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../providers/user-context.js';
 import type { TaxCategory_entity$key } from '../../../relay/__generated__/TaxCategory_entity.graphql.js';
 import { fragmentKey } from '../../../relay/testing.js';
 import { TaxCategoryPage } from '../index.js';
@@ -24,7 +24,12 @@ vi.mock('../../../hooks/use-update-tax-category.js', () => ({
 }));
 
 vi.mock('../../../hooks/use-get-sort-codes.js', () => ({
-  useGetSortCodes: () => ({ fetching: false, refresh: vi.fn(), sortCodes: [], selectableSortCodes: [] }),
+  useGetSortCodes: () => ({
+    fetching: false,
+    refresh: vi.fn(),
+    sortCodes: [],
+    selectableSortCodes: [],
+  }),
 }));
 
 vi.mock('../../common/inputs/sort-code-select.js', () => ({
@@ -67,7 +72,6 @@ vi.mock('../../financial-entity/sections/balance-section.js', () => ({
 }));
 
 const userContext = {
-  username: 'user',
   context: {
     adminBusinessId: 'admin-business',
     memberships: [{ businessId: 'owner-1', role: 'business_owner' }],
@@ -75,7 +79,6 @@ const userContext = {
 } as unknown as UserInfo;
 
 const employeeContext = {
-  username: 'user',
   context: {
     adminBusinessId: 'admin-business',
     memberships: [{ businessId: 'owner-1', role: 'employee' }],
@@ -95,21 +98,21 @@ type Overrides = Partial<{
 
 function taxCategory(overrides: Overrides = {}): TaxCategory_entity$key {
   return fragmentKey<TaxCategory_entity$key>({
-      __typename: 'TaxCategory',
-      id: 'tax-category-1',
-      ownerId: 'owner-1',
-      name: 'Office supplies',
-      sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
-      irsCode: 2300,
-      taxExcluded: false,
-      revalueAtYearEnd: false,
-      isActive: true,
-      createdAt: new Date(2022, 0, 10),
-      businesses: [
-        { id: 'business-1', name: 'Acme Ltd' },
-        { id: 'business-2', name: 'Globex' },
-      ],
-      ...overrides,
+    __typename: 'TaxCategory',
+    id: 'tax-category-1',
+    ownerId: 'owner-1',
+    name: 'Office supplies',
+    sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
+    irsCode: 2300,
+    taxExcluded: false,
+    revalueAtYearEnd: false,
+    isActive: true,
+    createdAt: new Date(2022, 0, 10),
+    businesses: [
+      { id: 'business-1', name: 'Acme Ltd' },
+      { id: 'business-2', name: 'Globex' },
+    ],
+    ...overrides,
   });
 }
 
@@ -223,13 +226,13 @@ describe('TaxCategoryPage', () => {
       expect(facts()).toContain('IRS code2400 (sort code default)');
     });
 
-    it("marks an IRS code equal to the sort code's default as a redundant override", () => {
+    it("marks an IRS code equal to the sort code's default as a duplicate", () => {
       render({
         irsCode: 2400,
         sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
       });
 
-      expect(facts()).toContain('IRS code2400 (redundant override)');
+      expect(facts()).toContain('IRS code2400 (duplicate)');
     });
 
     it("marks an IRS code that differs from the sort code's default as an override", () => {

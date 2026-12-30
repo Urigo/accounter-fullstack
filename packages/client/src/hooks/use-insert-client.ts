@@ -1,13 +1,11 @@
-import {
-  InsertClientDocument,
-  type InsertClientMutation,
-  type InsertClientMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseInsertClientMutation } from '../relay/__generated__/UseInsertClientMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation InsertClient($fields: ClientInsertInput!) {
+const mutation: MutationNode<UseInsertClientMutation> = graphql`
+  mutation UseInsertClientMutation($fields: ClientInsertInput!) {
     insertClient(fields: $fields) {
       __typename
       ... on Client {
@@ -21,14 +19,14 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type InsertClientSuccessfulResult = Extract<
-  InsertClientMutation['insertClient'],
+  UseInsertClientMutation['response']['insertClient'],
   { __typename: 'Client' }
 >;
 
 type UseInsertClient = {
   fetching: boolean;
   insertClient: (
-    variables: InsertClientMutationVariables,
+    variables: UseInsertClientMutation['variables'],
   ) => Promise<InsertClientSuccessfulResult | void>;
 };
 
@@ -39,14 +37,17 @@ export const useInsertClient = (): UseInsertClient => {
   // TODO: add local data update method after insert
 
   const { fetching, execute } = useApiMutation({
-    document: InsertClientDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.fields.businessId}`,
-    loadingMessage: 'Creating Client...',
-    errorMessage: variables => `Error creating client [${variables.fields.businessId}]`,
+    loadingMessage: t('Creating Client...'),
+    errorMessage: variables =>
+      t('Error creating client [{businessId}]', { businessId: variables.fields.businessId }),
     commonErrorPath: 'insertClient',
     select: data => data.insertClient,
     successToast: (_result, variables) => ({
-      description: `Client [${variables.fields.businessId}] was created`,
+      description: t('Client [{businessId}] was created', {
+        businessId: variables.fields.businessId,
+      }),
     }),
   });
 

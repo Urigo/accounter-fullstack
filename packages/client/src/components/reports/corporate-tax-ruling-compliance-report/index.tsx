@@ -1,9 +1,18 @@
-import { useContext, useEffect, useState, type ReactElement } from 'react';
-import { useParams } from 'react-router-dom';
-import { useQuery } from 'urql';
-import { CorporateTaxRulingComplianceReportDocument, Currency } from '../../../gql/graphql.js';
-import { dedupeFragments, getCurrencyFormatter } from '../../../helpers/index.js';
+import { useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
+import { useParams } from 'react-router';
+import { Currency } from '../../../gql/graphql.js';
+import { getCurrencyFormatter } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
+import type { CorporateTaxRulingComplianceReport_differences$data } from '../../../relay/__generated__/CorporateTaxRulingComplianceReport_differences.graphql.js';
+import type {
+  CorporateTaxRulingComplianceReportQuery,
+  CorporateTaxRulingComplianceReportQuery$data,
+} from '../../../relay/__generated__/CorporateTaxRulingComplianceReportQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
+import { useStoreFragments } from '../../../relay/use-store-fragment.js';
 import { PrintToPdfButton, Tooltip } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -13,16 +22,51 @@ import { AmountCell } from './amount-cell.js';
 import { CorporateTaxRulingComplianceReportFilter } from './corporate-tax-ruling-compliance-report-filters.js';
 import { RuleCell } from './rule-cell.js';
 
-// Hoisted, matching `vat-monthly-report/index.tsx`: `dedupeFragments` builds a new
-// `DocumentNode` on every call, so doing it inline re-printed and re-hashed the
-// document on each render just to arrive at the same operation key.
-const corporateTaxRulingComplianceReportQuery = dedupeFragments(
-  CorporateTaxRulingComplianceReportDocument,
-);
+/** What the report would show after the ledger's suggested changes: slow, so it arrives later. */
+const differencesFragment = graphql`
+  fragment CorporateTaxRulingComplianceReport_differences on CorporateTaxRulingComplianceReport {
+    differences {
+      id
+      totalIncome {
+        formatted
+        raw
+        currency
+      }
+      researchAndDevelopmentExpenses {
+        formatted
+        raw
+        currency
+      }
+      rndRelativeToIncome {
+        ...RuleCell_rule
+      }
+      localDevelopmentExpenses {
+        formatted
+        raw
+        currency
+      }
+      localDevelopmentRelativeToRnd {
+        ...RuleCell_rule
+      }
+      foreignDevelopmentExpenses {
+        formatted
+        raw
+        currency
+      }
+      foreignDevelopmentRelativeToRnd {
+        ...RuleCell_rule
+      }
+      businessTripRndExpenses {
+        formatted
+        raw
+        currency
+      }
+    }
+  }
+`;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query CorporateTaxRulingComplianceReport($years: [Int!]!) {
+const corporateTaxRulingComplianceReportQuery = graphql`
+  query CorporateTaxRulingComplianceReportQuery($years: [Int!]!) {
     corporateTaxRulingComplianceReport(years: $years) {
       id
       year
@@ -38,7 +82,7 @@ const corporateTaxRulingComplianceReportQuery = dedupeFragments(
       }
       rndRelativeToIncome {
         rule
-        ...CorporateTaxRulingReportRuleCellFields
+        ...RuleCell_rule
       }
       localDevelopmentExpenses {
         formatted
@@ -47,7 +91,7 @@ const corporateTaxRulingComplianceReportQuery = dedupeFragments(
       }
       localDevelopmentRelativeToRnd {
         rule
-        ...CorporateTaxRulingReportRuleCellFields
+        ...RuleCell_rule
       }
       foreignDevelopmentExpenses {
         formatted
@@ -56,55 +100,20 @@ const corporateTaxRulingComplianceReportQuery = dedupeFragments(
       }
       foreignDevelopmentRelativeToRnd {
         rule
-        ...CorporateTaxRulingReportRuleCellFields
+        ...RuleCell_rule
       }
       businessTripRndExpenses {
         formatted
         raw
         currency
       }
-      ... on CorporateTaxRulingComplianceReport @defer {
-        differences {
-          id
-          totalIncome {
-            formatted
-            raw
-            currency
-          }
-          researchAndDevelopmentExpenses {
-            formatted
-            raw
-            currency
-          }
-          rndRelativeToIncome {
-            ...CorporateTaxRulingReportRuleCellFields
-          }
-          localDevelopmentExpenses {
-            formatted
-            raw
-            currency
-          }
-          localDevelopmentRelativeToRnd {
-            ...CorporateTaxRulingReportRuleCellFields
-          }
-          foreignDevelopmentExpenses {
-            formatted
-            raw
-            currency
-          }
-          foreignDevelopmentRelativeToRnd {
-            ...CorporateTaxRulingReportRuleCellFields
-          }
-          businessTripRndExpenses {
-            formatted
-            raw
-            currency
-          }
-        }
-      }
+      ...CorporateTaxRulingComplianceReport_differences @defer
     }
   }
 `;
+
+const NO_REPORTS: CorporateTaxRulingComplianceReportQuery$data['corporateTaxRulingComplianceReport'] =
+  [];
 
 const formatter = (amount: number, currency: Currency) =>
   getCurrencyFormatter(currency).format(amount);
@@ -117,7 +126,13 @@ function multipleOptionalFormatter(amounts: number[], currency: Currency) {
   );
 }
 
-export const CorporateTaxRulingComplianceReport = (): ReactElement => {
+export const CorporateTaxRulingComplianceReport = (): ReactElement => (
+  <RelayProvider>
+    <CorporateTaxRulingComplianceReportScreen />
+  </RelayProvider>
+);
+
+const CorporateTaxRulingComplianceReportScreen = (): ReactElement => {
   const { year: yearFromUrl } = useParams<{ year: string }>();
   const { setFiltersContext } = useContext(FiltersContext);
   const [years, setYears] = useState<number[]>(
@@ -125,12 +140,13 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
   );
 
   // fetch data
-  const [{ data, fetching }] = useQuery({
-    query: corporateTaxRulingComplianceReportQuery,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<CorporateTaxRulingComplianceReportQuery>(
+    corporateTaxRulingComplianceReportQuery,
+    {
       years,
     },
-  });
+    { keepPreviousData: true },
+  );
 
   useEffect(() => {
     setFiltersContext(
@@ -140,11 +156,19 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
     );
   }, [years, fetching, setFiltersContext]);
 
-  const yearlyReports = data?.corporateTaxRulingComplianceReport ?? [];
+  const reports = data?.corporateTaxRulingComplianceReport ?? NO_REPORTS;
+  const loaded = useStoreFragments<CorporateTaxRulingComplianceReport_differences$data>(
+    differencesFragment,
+    reports,
+  );
+  const yearlyReports = useMemo(
+    () => reports.map((report, i) => ({ ...report, differences: loaded[i]?.differences })),
+    [reports, loaded],
+  );
 
   return (
     <PageLayout
-      title="Corporate Tax Ruling Compliance Report"
+      title={t('Corporate Tax Ruling Compliance Report')}
       headerActions={
         <PrintToPdfButton filename={`corporate_tax_ruling_compliance_${years[0] ?? ''}`} />
       }
@@ -161,7 +185,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   {years.map(year => (
                     <TableHead key={year}>
                       <Tooltip
-                        content="Checking for ledger suggested changes"
+                        content={t('Checking for ledger suggested changes')}
                         asChild
                         disabled={!!yearlyReports.find(report => report.year === year)?.differences}
                       >
@@ -181,12 +205,12 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                       </Tooltip>
                     </TableHead>
                   ))}
-                  <TableHead key="sum">Summary</TableHead>
+                  <TableHead key="sum">{t('Summary')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 <TableRow>
-                  <TableCell>Total Income</TableCell>
+                  <TableCell>{t('Total Income')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}
@@ -213,7 +237,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   />
                 </TableRow>
                 <TableRow>
-                  <TableCell>Total R&D Expensess</TableCell>
+                  <TableCell>{t('Total R&D Expensess')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}
@@ -249,7 +273,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                       content={yearlyReports[0]?.rndRelativeToIncome.rule}
                       className="max-w-[220px] whitespace-normal"
                     >
-                      <p>R&D Expenses out of Income</p>
+                      <p>{t('R&D Expenses out of Income')}</p>
                     </Tooltip>
                   </TableHead>
                   {yearlyReports.map(report => (
@@ -262,7 +286,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   <TableCell />
                 </TableRow>
                 <TableRow>
-                  <TableCell>Local Development Expenses</TableCell>
+                  <TableCell>{t('Local Development Expenses')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}
@@ -298,7 +322,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                       content={yearlyReports[0]?.localDevelopmentRelativeToRnd.rule}
                       className="max-w-[220px] whitespace-normal"
                     >
-                      <p>Local Development out of R&D</p>
+                      <p>{t('Local Development out of R&D')}</p>
                     </Tooltip>
                   </TableHead>
                   {yearlyReports.map(report => (
@@ -311,7 +335,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   <TableCell />
                 </TableRow>
                 <TableRow>
-                  <TableCell>Foreign Development Expenses</TableCell>
+                  <TableCell>{t('Foreign Development Expenses')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}
@@ -347,7 +371,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                       content={yearlyReports[0]?.foreignDevelopmentRelativeToRnd.rule}
                       className="max-w-[220px] whitespace-normal"
                     >
-                      <p>Foreign Development out of R&D</p>
+                      <p>{t('Foreign Development out of R&D')}</p>
                     </Tooltip>
                   </TableHead>
                   {yearlyReports.map(report => (
@@ -362,7 +386,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   <TableCell />
                 </TableRow>
                 <TableRow>
-                  <TableCell>R&D Business Trips Expenses</TableCell>
+                  <TableCell>{t('R&D Business Trips Expenses')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}

@@ -1,3 +1,5 @@
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { parse } from 'graphql';
 import { createSchema, createYoga } from 'graphql-yoga';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -199,6 +201,21 @@ describe('dbCleanupPlugin', () => {
     expect(anonymous.dbRequest?.operationName).toBe('anonymous');
   });
 
+  it.each([
+    ['a query', '{ __typename }', undefined, 'query'],
+    ['a mutation', 'mutation { __typename }', undefined, 'mutation'],
+    ['the one that is run', 'query Read { a } mutation Write { b }', 'Write', 'mutation'],
+    ['none that can be told', 'query Read { a } mutation Write { b }', undefined, null],
+  ])('records the type of the operation: %s', (_, source, operationName, expected) => {
+    const context = buildContext(new AbortController());
+    onContextBuilding(context);
+    expect(context.dbRequest?.operationType).toBeNull();
+    dbCleanupPlugin().onExecute!({
+      args: { contextValue: context, document: parse(source), operationName },
+    } as never);
+    expect(context.dbRequest?.operationType).toBe(expected);
+  });
+
   it('marks the context once end-of-execution disposal has run, but not on abort', async () => {
     const controller = new AbortController();
     const context = buildContext(controller);
@@ -297,5 +314,72 @@ describe('dbCleanupPlugin with a streamed (@defer) result', () => {
     await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(1));
     expect(state()?.executionInFlight).toBe(false);
     expect(state()?.disposed).toBe(true);
+  });
+
+  it('releases the connection when the client leaves before the stream starts', async () => {
+    // Over a real socket: the HTTP adapter finds it closed when the result is ready, and cancels the
+    // response body, which closes the stream (since graphql-yoga 6.2.1). The abort itself only defers
+    // the disposal (`disposeWhenIdle` answers true), since the operation is still running then.
+    const { promise: resolverReached, resolve: reachResolver } = Promise.withResolvers<void>();
+    const { promise: clientGone, resolve: releaseResolver } = Promise.withResolvers<void>();
+    const dispose = vi.fn().mockResolvedValue(undefined);
+    const disposeWhenIdle = vi.fn().mockResolvedValue(true);
+    let state: DbRequestState | undefined;
+    const yoga = createYoga({
+      schema: createSchema<AccounterContext>({
+        typeDefs: /* GraphQL */ `
+          type Query {
+            hello: String
+            slow: String
+          }
+        `,
+        resolvers: {
+          Query: {
+            hello: async (_parent, _args, context) => {
+              state = context.dbRequest;
+              state?.clientsToDispose.push({ dispose, disposeWhenIdle });
+              context.request.signal.addEventListener('abort', () => releaseResolver());
+              reachResolver();
+              await clientGone;
+              return 'world';
+            },
+            slow: () => 'later',
+          },
+        },
+      }),
+      logging: false,
+      plugins: [requestLogPlugin(), dbCleanupPlugin(), useDeferStream()],
+    });
+    const server = createServer(yoga);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const client = httpRequest({
+        host: '127.0.0.1',
+        port: (server.address() as AddressInfo).port,
+        path: '/graphql',
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'multipart/mixed' },
+      });
+      client.on('error', () => {}); // the hang-up below
+      client.end(JSON.stringify({ query: 'query Deferred { hello ... @defer { slow } }' }));
+      await resolverReached;
+      client.destroy();
+
+      await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(1));
+      expect(disposeWhenIdle).toHaveBeenCalledTimes(1);
+      expect(state?.executionInFlight).toBe(false);
+      expect(state?.disposed).toBe(true);
+      // Closing the stream also ends the operation for the request log, which wrote no line before.
+      const lines = vi.mocked(process.stdout.write).mock.calls.map(([line]) => String(line));
+      const operationLines = lines.filter(line => line.includes('"graphql-operation"'));
+      expect(operationLines).toHaveLength(1);
+      expect(JSON.parse(operationLines[0]!)).toMatchObject({
+        operationName: 'Deferred',
+        aborted: true,
+      });
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
   });
 });

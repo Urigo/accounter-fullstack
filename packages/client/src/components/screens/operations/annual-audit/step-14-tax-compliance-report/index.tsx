@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { t } from '../../../../../i18n/index.js';
 import { ROUTES } from '../../../../../router/routes.js';
 import { type BaseStepProps } from '../step-base.js';
 import { StepWithLink } from '../step-with-link.js';
@@ -20,8 +21,8 @@ export function Step14TaxComplianceReport({ adminBusinessId, year, ...props }: S
       stepId="14"
       adminBusinessId={adminBusinessId}
       year={year}
-      description="For Yossi's review"
-      links={[{ label: 'Open Tax Compliance Report', href: complianceReportHref }]}
+      description={t("For Yossi's review")}
+      links={[{ label: t('Open Tax Compliance Report'), href: complianceReportHref }]}
     />
   );
 }

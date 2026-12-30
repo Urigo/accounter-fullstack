@@ -46,7 +46,7 @@ const getAliasByAlias = sql<IGetAliasByAliasQuery>`
 const insertIngestGrant = sql<IInsertIngestGrantQuery>`
   INSERT INTO accounter_schema.email_ingestion_grants
     (jti, owner_id, message_id, raw_message_hash, action, expires_at, business_id, classification, tag_ids)
-  VALUES ($jti, $ownerId, $messageId, $rawMessageHash, $action, $expiresAt, $businessId, $classification, $tagIds)
+  VALUES ($jti!, $ownerId!, $messageId!, $rawMessageHash!, $action, $expiresAt!, $businessId, $classification, $tagIds)
   RETURNING id, jti, owner_id, action, expires_at, business_id, classification, tag_ids
 `;
 

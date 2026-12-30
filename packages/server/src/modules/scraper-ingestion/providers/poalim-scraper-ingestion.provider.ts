@@ -184,42 +184,42 @@ const uploadPoalimIlsTransactions = sql<IUploadPoalimIlsTransactionsQuery>`
     account_number
   )
   VALUES $$transactions(
-    eventDate,
-    formattedEventDate,
-    serialNumber,
-    activityTypeCode,
-    activityDescription,
-    textCode,
-    referenceNumber,
-    referenceCatenatedNumber,
-    valueDate,
-    formattedValueDate,
-    eventAmount,
-    eventActivityTypeCode,
-    currentBalance,
-    internalLinkCode,
-    originalEventCreateDate,
+    eventDate!,
+    formattedEventDate!,
+    serialNumber!,
+    activityTypeCode!,
+    activityDescription!,
+    textCode!,
+    referenceNumber!,
+    referenceCatenatedNumber!,
+    valueDate!,
+    formattedValueDate!,
+    eventAmount!,
+    eventActivityTypeCode!,
+    currentBalance!,
+    internalLinkCode!,
+    originalEventCreateDate!,
     formattedOriginalEventCreateDate,
-    transactionType,
-    dataGroupCode,
+    transactionType!,
+    dataGroupCode!,
     beneficiaryDetailsData,
-    expandedEventDate,
-    executingBranchNumber,
-    eventId,
+    expandedEventDate!,
+    executingBranchNumber!,
+    eventId!,
     details,
     pfmDetails,
-    differentDateIndication,
+    differentDateIndication!,
     rejectedDataEventPertainingIndication,
-    tableNumber,
-    recordNumber,
-    contraBankNumber,
-    contraBranchNumber,
-    contraAccountNumber,
-    contraAccountTypeCode,
-    marketingOfferContext,
-    commentExistenceSwitch,
+    tableNumber!,
+    recordNumber!,
+    contraBankNumber!,
+    contraBranchNumber!,
+    contraAccountNumber!,
+    contraAccountTypeCode!,
+    marketingOfferContext!,
+    commentExistenceSwitch!,
     englishActionDesc,
-    fieldDescDisplaySwitch,
+    fieldDescDisplaySwitch!,
     urlAddressNiar,
     offerActivityContext,
     comment,
@@ -230,9 +230,9 @@ const uploadPoalimIlsTransactions = sql<IUploadPoalimIlsTransactionsQuery>`
     beneficiaryDetailsDataTableNumber,
     beneficiaryDetailsDataRecordNumber,
     activityDescriptionIncludeValueDate,
-    bankNumber,
-    branchNumber,
-    accountNumber
+    bankNumber!,
+    branchNumber!,
+    accountNumber!
   )
   ON CONFLICT (event_date, serial_number, account_number, branch_number) DO NOTHING
   RETURNING id, event_date, serial_number, account_number, branch_number, activity_description, event_amount;
@@ -421,21 +421,21 @@ const uploadPoalimSecurities = sql<IUploadPoalimSecuritiesQuery>`
     owner_id
   )
   VALUES $$securities(
-    bankNumber,
-    branchNumber,
-    accountNumber,
-    asOfDate,
-    securityKey,
-    engName,
-    hebName,
-    itemType,
+    bankNumber!,
+    branchNumber!,
+    accountNumber!,
+    asOfDate!,
+    securityKey!,
+    engName!,
+    hebName!,
+    itemType!,
     isEtf,
-    isForeign,
-    currencyCode,
-    exchange,
-    equityType,
+    isForeign!,
+    currencyCode!,
+    exchange!,
+    equityType!,
     allowedOrderDirection,
-    equitySubType,
+    equitySubType!,
     engSymbol,
     hebSymbol,
     symbol,
@@ -443,7 +443,7 @@ const uploadPoalimSecurities = sql<IUploadPoalimSecuritiesQuery>`
     stockType,
     creationEquityNum,
     contractType,
-    ownerId
+    ownerId!
   )
   ON CONFLICT (owner_id, bank_number, branch_number, account_number, security_key) DO NOTHING
   RETURNING id, bank_number, branch_number, account_number, security_key, eng_name, as_of_date;
@@ -591,16 +591,16 @@ const uploadPoalimSecuritiesTransactions = sql<IUploadPoalimSecuritiesTransactio
     occurrence
   )
   VALUES $$transactions(
-    ownerId,
-    bankNumber,
-    branchNumber,
-    accountNumber,
-    security,
-    tradeDate,
+    ownerId!,
+    bankNumber!,
+    branchNumber!,
+    accountNumber!,
+    security!,
+    tradeDate!,
     valueDate,
     settlementDate,
-    tradeType,
-    transactionType,
+    tradeType!,
+    transactionType!,
     nv,
     tradePrice,
     netValueTradeCurrency,
@@ -929,7 +929,7 @@ const uploadPoalimSecuritiesTransactions = sql<IUploadPoalimSecuritiesTransactio
     net_value_trade_currency,
     branch_number,
     account_number,
-    (xmax = 0) AS inserted;
+    (xmax = 0) AS "inserted!";
 `;
 
 const fetchPoalimDepositTaxEventsByKeys = sql<IFetchPoalimDepositTaxEventsByKeysQuery>`
@@ -980,20 +980,20 @@ const uploadPoalimDepositTaxEvents = sql<IUploadPoalimDepositTaxEventsQuery>`
     additional_information_existence_switch
   )
   VALUES $$events(
-    ownerId,
-    bankNumber,
-    branchNumber,
-    accountNumber,
-    eventSerialNumber,
-    executingDate,
+    ownerId!,
+    bankNumber!,
+    branchNumber!,
+    accountNumber!,
+    eventSerialNumber!,
+    executingDate!,
     formattedExecutingDate,
-    actionTypeDescription,
+    actionTypeDescription!,
     shortProductName,
     taxActionTypeDescription,
-    taxEventAmount,
+    taxEventAmount!,
     debitCurrencyShortedDescription,
-    debitAmount,
-    crditAmount,
+    debitAmount!,
+    crditAmount!,
     additionalInformationExistenceSwitch
   )
   ON CONFLICT ON CONSTRAINT poalim_deposit_tax_events_natural_key DO UPDATE SET
@@ -1035,7 +1035,7 @@ const uploadPoalimDepositTaxEvents = sql<IUploadPoalimDepositTaxEventsQuery>`
     tax_event_amount,
     branch_number,
     account_number,
-    (xmax = 0) AS inserted;
+    (xmax = 0) AS "inserted!";
 `;
 
 const uploadPoalimForeignTransactions = sql<IUploadPoalimForeignTransactionsQuery>`
@@ -1098,44 +1098,44 @@ const uploadPoalimForeignTransactions = sql<IUploadPoalimForeignTransactionsQuer
     metadataAttributesCurrencyRate,
     metadataAttributesContraCurrencyCode,
     metadataAttributesRateFixingCode,
-    executingDate,
-    formattedExecutingDate,
-    valueDate,
-    formattedValueDate,
-    originalSystemId,
-    activityDescription,
-    eventAmount,
-    currency,
-    currentBalance,
-    referenceCatenatedNumber,
-    referenceNumber,
-    currencyRate,
+    executingDate!,
+    formattedExecutingDate!,
+    valueDate!,
+    formattedValueDate!,
+    originalSystemId!,
+    activityDescription!,
+    eventAmount!,
+    currency!,
+    currentBalance!,
+    referenceCatenatedNumber!,
+    referenceNumber!,
+    currencyRate!,
     eventDetails,
-    rateFixingCode,
-    contraCurrencyCode,
-    eventActivityTypeCode,
-    transactionType,
-    rateFixingShortDescription,
-    currencyLongDescription,
-    activityTypeCode,
-    eventNumber,
-    validityDate,
+    rateFixingCode!,
+    contraCurrencyCode!,
+    eventActivityTypeCode!,
+    transactionType!,
+    rateFixingShortDescription!,
+    currencyLongDescription!,
+    activityTypeCode!,
+    eventNumber!,
+    validityDate!,
     comments,
-    commentExistenceSwitch,
+    commentExistenceSwitch!,
     accountName,
-    contraBankNumber,
-    contraBranchNumber,
-    contraAccountNumber,
-    originalEventKey,
+    contraBankNumber!,
+    contraBranchNumber!,
+    contraAccountNumber!,
+    originalEventKey!,
     contraAccountFieldNameLable,
-    dataGroupCode,
+    dataGroupCode!,
     rateFixingDescription,
     urlAddressNiar,
-    currencySwiftCode,
+    currencySwiftCode!,
     urlAddress,
-    bankNumber,
-    branchNumber,
-    accountNumber
+    bankNumber!,
+    branchNumber!,
+    accountNumber!
   )
   ON CONFLICT (executing_date, account_number, branch_number, event_number) DO NOTHING
   RETURNING id, executing_date, account_number, branch_number, event_number, activity_description, event_amount;
@@ -1255,13 +1255,13 @@ const upsertPoalimForeignTransferBeneficiaries = sql<IUpsertPoalimForeignTransfe
     raw
   )
   VALUES $$beneficiaries(
-    ownerId,
-    bankNumber,
-    branchNumber,
-    accountNumber,
-    beneficiaryId,
+    ownerId!,
+    bankNumber!,
+    branchNumber!,
+    accountNumber!,
+    beneficiaryId!,
     beneficiaryExtensionId,
-    name,
+    name!,
     typeCode,
     typeDescription,
     relationshipCode,
@@ -1272,7 +1272,7 @@ const upsertPoalimForeignTransferBeneficiaries = sql<IUpsertPoalimForeignTransfe
     bankId,
     bankCountry,
     lastTransferDate,
-    raw
+    raw!
   )
   ON CONFLICT (owner_id, bank_number, branch_number, account_number, beneficiary_id, beneficiary_extension_id) DO UPDATE SET
     name = EXCLUDED.name,
@@ -1288,7 +1288,7 @@ const upsertPoalimForeignTransferBeneficiaries = sql<IUpsertPoalimForeignTransfe
     last_transfer_date = EXCLUDED.last_transfer_date,
     raw = EXCLUDED.raw,
     updated_at = now()
-  RETURNING id, name, account_number, last_transfer_date::TEXT AS last_transfer_date, (xmax = 0) AS inserted;`;
+  RETURNING id, name, account_number, last_transfer_date::TEXT AS last_transfer_date, (xmax = 0) AS "inserted!";`;
 
 const BENEFICIARY_ROWS: StoredRowSpec = {
   table: 'poalim_foreign_transfer_beneficiaries',
@@ -1348,17 +1348,17 @@ const upsertPoalimForeignTransferOrders = sql<IUpsertPoalimForeignTransferOrders
     raw_details
   )
   VALUES $$orders(
-    ownerId,
-    bankNumber,
-    branchNumber,
-    accountNumber,
-    orderNumber,
-    statusCode,
+    ownerId!,
+    bankNumber!,
+    branchNumber!,
+    accountNumber!,
+    orderNumber!,
+    statusCode!,
     statusDescription,
-    beneficiaryName,
+    beneficiaryName!,
     reference,
-    amount,
-    currency,
+    amount!,
+    currency!,
     transferPurpose,
     beneficiaryBankId,
     lastUpdatedAt,
@@ -1387,7 +1387,7 @@ const upsertPoalimForeignTransferOrders = sql<IUpsertPoalimForeignTransferOrders
     beneficiaryBankAddress,
     beneficiaryBankCountry,
     beneficiaryBankClearingId,
-    rawSummary,
+    rawSummary!,
     rawDetails
   )
   ON CONFLICT (owner_id, bank_number, branch_number, account_number, order_number) DO UPDATE SET
@@ -1428,7 +1428,7 @@ const upsertPoalimForeignTransferOrders = sql<IUpsertPoalimForeignTransferOrders
     raw_summary = EXCLUDED.raw_summary,
     raw_details = COALESCE(EXCLUDED.raw_details, poalim_foreign_transfer_orders.raw_details),
     updated_at = NOW()
-  RETURNING id, (xmax = 0) AS inserted, order_number, beneficiary_name, amount, currency, debit_date, account_number;
+  RETURNING id, (xmax = 0) AS "inserted!", order_number, beneficiary_name, amount, currency, debit_date, account_number;
 `;
 
 const POALIM_ILS_DIFF_FIELDS: Array<{

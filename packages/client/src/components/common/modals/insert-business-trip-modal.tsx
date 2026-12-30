@@ -7,6 +7,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { InsertBusinessTrip, Tooltip } from '../index.js';
 
@@ -25,7 +26,7 @@ export const InsertBusinessTripModal = ({ onDone }: Props): ReactElement => {
   return (
     <Dialog open={opened} onOpenChange={setOpened}>
       <DialogTrigger asChild>
-        <Tooltip asChild content="Add New Business Trip">
+        <Tooltip asChild content={t('Add New Business Trip')}>
           <Button variant="ghost" size="icon" className="size-7.5" onClick={() => setOpened(true)}>
             <MapPlus className="size-5" />
           </Button>
@@ -33,7 +34,7 @@ export const InsertBusinessTripModal = ({ onDone }: Props): ReactElement => {
       </DialogTrigger>
       <DialogContent onClick={e => e.stopPropagation()}>
         <DialogHeader>
-          <DialogTitle>Add Business Trip</DialogTitle>
+          <DialogTitle>{t('Add Business Trip')}</DialogTitle>
         </DialogHeader>
         <InsertBusinessTrip onDone={onInsertDone} />
       </DialogContent>

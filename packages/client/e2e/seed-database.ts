@@ -13,7 +13,17 @@ import { createPool } from 'slonik';
 import { runPGMigrations } from '../../migrations/src/run-pg-migrations.js';
 import { seedAdminCore } from '../../server/scripts/seed-admin-context.js';
 import { seedCountries } from '../../server/src/modules/countries/helpers/seed-countries.helper.js';
-import { addDays, CHARGE_GROUPS, type ChargeGroup } from './data.js';
+import {
+  addDays,
+  CHARGE_GROUPS,
+  MEMBERS,
+  STATEMENT_ACCOUNTS,
+  STATEMENTS,
+  TAGGABLE,
+  TAX_DOCUMENT,
+  WORKER,
+  type ChargeGroup,
+} from './data.js';
 import { assertE2eDatabase, E2E_USER_ID, e2eDatabase } from './env.js';
 
 async function recreateDatabase(): Promise<void> {
@@ -52,6 +62,50 @@ async function insertBusiness(client: pg.Client, ownerId: string, name: string):
     ownerId,
   ]);
   return id;
+}
+
+/**
+ * Makes the transaction of a charge one that a bank listed with the account's balance after it, for
+ * the balance report. Only the bank's own row carries a balance the server reads.
+ */
+async function seedBankBalance(
+  client: pg.Client,
+  description: string,
+  date: string,
+  balance: number,
+): Promise<void> {
+  // Its trigger would add a transaction of its own; the seeded one takes the row instead.
+  await client.query(
+    'ALTER TABLE accounter_schema.poalim_ils_account_transactions DISABLE TRIGGER USER',
+  );
+  const { rows: bankRows } = await client.query<{ id: string }>(
+    `INSERT INTO accounter_schema.poalim_ils_account_transactions (
+       event_date, formatted_event_date, serial_number, activity_type_code, activity_description,
+       text_code, reference_number, reference_catenated_number, value_date, formatted_value_date,
+       event_amount, event_activity_type_code, current_balance, internal_link_code,
+       original_event_create_date, transaction_type, data_group_code, expanded_event_date,
+       executing_branch_number, event_id, different_date_indication, table_number, record_number,
+       contra_bank_number, contra_branch_number, contra_account_number, contra_account_type_code,
+       marketing_offer_context, comment_existence_switch, field_desc_display_switch,
+       bank_number, branch_number, account_number)
+     VALUES ($1::date, $1::date, 1, 1, 'e2e', 0, 1, 0, $1::date, $1::date,
+       10, 2, $2, 0, 0, 'REGULAR', 0, 1, 0, 1, '', 0, 0, 0, 0, 0, 0,
+       B'0', B'0', B'0', 12, 600, 1)
+     RETURNING id`,
+    [date, balance],
+  );
+  await client.query(
+    'ALTER TABLE accounter_schema.poalim_ils_account_transactions ENABLE TRIGGER USER',
+  );
+  const { rows: rawRows } = await client.query<{ id: string }>(
+    'INSERT INTO accounter_schema.transactions_raw_list (poalim_ils_id) VALUES ($1) RETURNING id',
+    [bankRows[0]!.id],
+  );
+  await client.query(
+    `UPDATE accounter_schema.transactions SET source_id = $1
+     WHERE charge_id = (SELECT id FROM accounter_schema.charges WHERE user_description = $2)`,
+    [rawRows[0]!.id, description],
+  );
 }
 
 async function seedGroup(
@@ -191,6 +245,186 @@ async function seedGroup(
   }
 }
 
+/** A member who can sign in by a link sent to their address, as if they had done it before. */
+async function insertMember(client: pg.Client, ownerId: string, email: string): Promise<void> {
+  const {
+    rows: [account],
+  } = await client.query<{ id: string }>(
+    `INSERT INTO accounter_schema.user_accounts (email, opened_at) VALUES ($1, NOW())
+     RETURNING id`,
+    [email],
+  );
+  await client.query(
+    `INSERT INTO accounter_schema.user_identities
+       (user_id, provider, subject, email, email_confirmed)
+     VALUES ($1, 'EMAIL', $2, $2, TRUE)`,
+    [account!.id, email],
+  );
+  await client.query(
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $2, 'business_owner')`,
+    [account!.id, ownerId],
+  );
+}
+
+async function seedWorker(client: pg.Client, ownerId: string): Promise<void> {
+  const { firstName, lastName, startDate } = WORKER;
+  const id = await insertBusiness(client, ownerId, `${firstName} ${lastName}`);
+  await client.query(
+    `INSERT INTO accounter_schema.employees (
+       business_id, owner_id, employer, first_name, last_name, start_work_date
+     )
+     VALUES ($1, $2, $2, $3, $4, $5)`,
+    [id, ownerId, firstName, lastName, startDate],
+  );
+}
+
+/**
+ * The invented books the financial statements are computed from: the accounts of
+ * `STATEMENT_ACCOUNTS`, each a tax category with a sort code, and the ledger records of
+ * `STATEMENTS.ledger`, all under one charge with no transaction.
+ */
+async function seedStatementBooks(client: pg.Client, ownerId: string): Promise<void> {
+  for (const { id, name, sortCode } of Object.values(STATEMENT_ACCOUNTS)) {
+    await client.query(
+      `INSERT INTO accounter_schema.sort_codes (key, name, owner_id) VALUES ($1, $2, $3)
+       ON CONFLICT DO NOTHING`,
+      [sortCode, `E2E sort code ${sortCode}`, ownerId],
+    );
+    await client.query(
+      `INSERT INTO accounter_schema.financial_entities (id, name, type, owner_id, sort_code)
+       VALUES ($1, $2, 'tax_category', $3, $4)`,
+      [id, name, ownerId, sortCode],
+    );
+    await client.query(
+      'INSERT INTO accounter_schema.tax_categories (id, owner_id) VALUES ($1, $2)',
+      [id, ownerId],
+    );
+  }
+
+  const chargeId = randomUUID();
+  await client.query(
+    `INSERT INTO accounter_schema.charges (id, owner_id, user_description)
+     VALUES ($1, $2, $3)`,
+    [chargeId, ownerId, STATEMENTS.booksCharge],
+  );
+  for (const { date, debit, credit, amount } of STATEMENTS.ledger) {
+    await client.query(
+      `INSERT INTO accounter_schema.ledger_records (
+         owner_id, charge_id, currency, invoice_date, value_date, description,
+         debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1
+       )
+       VALUES ($1, $2, 'ILS', $3, $3, $4, $5, $7, $6, $7)`,
+      [
+        ownerId,
+        chargeId,
+        date,
+        STATEMENTS.booksCharge,
+        STATEMENT_ACCOUNTS[debit].id,
+        STATEMENT_ACCOUNTS[credit].id,
+        amount.toFixed(2),
+      ],
+    );
+  }
+}
+
+/**
+ * The two dynamic report templates the financial statements are built from, named as the working
+ * templates (annual audit step 5) of the two years the tests read.
+ */
+async function seedStatementTemplates(client: pg.Client, ownerId: string): Promise<void> {
+  const { year, documentYear, balanceSheet, profitAndLoss } = STATEMENTS;
+  for (const { name, nodes } of [balanceSheet, profitAndLoss]) {
+    await client.query(
+      `INSERT INTO accounter_schema.dynamic_report_templates (name, owner_id, template)
+       VALUES ($1, $2, $3)`,
+      [name, ownerId, JSON.stringify(nodes)],
+    );
+  }
+  for (const auditYear of [year, documentYear]) {
+    await client.query(
+      `INSERT INTO accounter_schema.annual_audit_step_status (
+         owner_id, year, step_id, status, evidence_json
+       )
+       VALUES ($1, $2, '5', 'IN_PROGRESS', $3)`,
+      [
+        ownerId,
+        auditYear,
+        JSON.stringify({
+          balanceSheetTemplateName: balanceSheet.name,
+          profitAndLossTemplateName: profitAndLoss.name,
+        }),
+      ],
+    );
+  }
+}
+
+/**
+ * The books of `TAX_DOCUMENT`: the corporate tax rate, its two accounts, and a year of ledger
+ * records on them, on the statements' bank account and on the admin context's fines and untaxable
+ * gifts tax categories, under the statements' charge. Run after `seedStatementBooks`.
+ */
+async function seedTaxDocumentBooks(client: pg.Client, ownerId: string): Promise<void> {
+  await client.query(
+    `INSERT INTO accounter_schema.corporate_tax_variables (corporate_id, date, tax_rate, owner_id)
+     VALUES ($1, '2020-01-01', $2, $1)`,
+    [ownerId, TAX_DOCUMENT.taxRate],
+  );
+  const { rows: contexts } = await client.query<{ fines: string; gifts: string }>(
+    `SELECT fine_tax_category_id AS fines, untaxable_gifts_tax_category_id AS gifts
+     FROM accounter_schema.businesses_admin WHERE id = $1`,
+    [ownerId],
+  );
+  const { rows: charges } = await client.query<{ id: string }>(
+    'SELECT id FROM accounter_schema.charges WHERE owner_id = $1 AND user_description = $2',
+    [ownerId, STATEMENTS.booksCharge],
+  );
+  for (const { id, name, sortCode } of Object.values(TAX_DOCUMENT.accounts)) {
+    await client.query(
+      `INSERT INTO accounter_schema.sort_codes (key, name, owner_id) VALUES ($1, $2, $3)
+       ON CONFLICT DO NOTHING`,
+      [sortCode, `E2E sort code ${sortCode}`, ownerId],
+    );
+    await client.query(
+      `INSERT INTO accounter_schema.financial_entities (id, name, type, owner_id, sort_code)
+       VALUES ($1, $2, 'tax_category', $3, $4)`,
+      [id, name, ownerId, sortCode],
+    );
+    await client.query(
+      'INSERT INTO accounter_schema.tax_categories (id, owner_id) VALUES ($1, $2)',
+      [id, ownerId],
+    );
+  }
+  // The admin context's fines and gifts accounts have no sort code of their own: as general
+  // expenses (940) they are in the profit the tax report starts from.
+  await client.query(
+    `INSERT INTO accounter_schema.sort_codes (key, name, owner_id) VALUES ($1, $2, $3)
+     ON CONFLICT DO NOTHING`,
+    [TAX_DOCUMENT.adjustedSortCode, `E2E sort code ${TAX_DOCUMENT.adjustedSortCode}`, ownerId],
+  );
+  await client.query(
+    'UPDATE accounter_schema.financial_entities SET sort_code = $1 WHERE id = ANY($2) AND sort_code IS NULL',
+    [TAX_DOCUMENT.adjustedSortCode, [contexts[0]!.fines, contexts[0]!.gifts]],
+  );
+  const accounts: Record<string, string> = {
+    bank: STATEMENT_ACCOUNTS.bank.id,
+    taxRevenues: TAX_DOCUMENT.accounts.taxRevenues.id,
+    taxExpenses: TAX_DOCUMENT.accounts.taxExpenses.id,
+    fines: contexts[0]!.fines,
+    gifts: contexts[0]!.gifts,
+  };
+  for (const { date, debit, credit, amount } of TAX_DOCUMENT.ledger) {
+    await client.query(
+      `INSERT INTO accounter_schema.ledger_records (
+         owner_id, charge_id, currency, invoice_date, value_date, description,
+         debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1
+       )
+       VALUES ($1, $2, 'ILS', $3, $3, 'Tax document books', $4, $6, $5, $6)`,
+      [ownerId, charges[0]!.id, date, accounts[debit], accounts[credit], amount.toFixed(2)],
+    );
+  }
+}
+
 async function seed(): Promise<void> {
   const client = new pg.Client(e2eDatabase);
   await client.connect();
@@ -208,11 +442,17 @@ async function seed(): Promise<void> {
       [ownerId],
     );
 
+    await client.query(`INSERT INTO accounter_schema.user_accounts (id) VALUES ($1)`, [
+      E2E_USER_ID,
+    ]);
     await client.query(
       `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,
       [E2E_USER_ID, ownerId],
     );
+    for (const email of Object.values(MEMBERS)) {
+      await insertMember(client, ownerId, email);
+    }
 
     const accountId = randomUUID();
     await client.query(
@@ -230,6 +470,11 @@ async function seed(): Promise<void> {
     for (const group of CHARGE_GROUPS) {
       await seedGroup(client, ownerId, accountId, tagIds, group);
     }
+    await seedBankBalance(client, TAGGABLE.descriptions[0], TAGGABLE.firstDate, 5000);
+    await seedWorker(client, ownerId);
+    await seedStatementBooks(client, ownerId);
+    await seedStatementTemplates(client, ownerId);
+    await seedTaxDocumentBooks(client, ownerId);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -249,14 +494,12 @@ async function main(): Promise<void> {
     (sum, group) => sum + group.descriptions.length + (group.empty?.length ?? 0),
     0,
   );
-  // oxlint-disable-next-line no-console
   console.log(
     `[e2e] Seeded ${e2eDatabase.database} with ${charges} charges in ${Date.now() - started} ms`,
   );
 }
 
 main().catch(error => {
-  // oxlint-disable-next-line no-console
   console.error('[e2e] Seeding failed:', error);
   process.exit(1);
 });

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
@@ -18,10 +19,10 @@ import {
 const PAGE_SIZE = 200;
 
 const KIND_OPTIONS: ReadonlyArray<{ value: PoolFilters['kind']; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'business', label: 'Businesses' },
-  { value: 'tax-category', label: 'Tax categories' },
-  { value: 'sort-code', label: 'Sort codes' },
+  { value: 'all', label: t('All') },
+  { value: 'business', label: t('Businesses') },
+  { value: 'tax-category', label: t('Tax categories') },
+  { value: 'sort-code', label: t('Sort codes') },
 ];
 
 type EntityPoolProps = {
@@ -119,11 +120,11 @@ export function EntityPool({
     <div className="flex h-full min-h-96 flex-col rounded-md border">
       <div className="flex flex-col gap-2 border-b p-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-semibold">Entities</h3>
+          <h3 className="font-semibold">{t('Entities')}</h3>
           <Input
             value={filters.search}
             onChange={event => setFilters(prev => ({ ...prev, search: event.target.value }))}
-            placeholder="Search name or code"
+            placeholder={t('Search name or code')}
             className="h-8 max-w-56"
           />
         </div>
@@ -149,7 +150,7 @@ export function EntityPool({
                 setFilters(prev => ({ ...prev, unclassifiedOnly: checked }))
               }
             />
-            <Label htmlFor="classification-unclassified-only">Unclassified only</Label>
+            <Label htmlFor="classification-unclassified-only">{t('Unclassified only')}</Label>
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <span>{filtered.length}</span>
@@ -161,7 +162,7 @@ export function EntityPool({
                 className="h-auto p-0"
                 onClick={selectAll}
               >
-                Select all
+                {t('Select all')}
               </Button>
             )}
           </div>
@@ -171,7 +172,7 @@ export function EntityPool({
       <div className="min-h-0 flex-1 overflow-y-auto">
         {filtered.length === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground">
-            {filters.unclassifiedOnly ? 'Nothing left to classify here.' : 'Nothing matches.'}
+            {filters.unclassifiedOnly ? t('Nothing left to classify here.') : t('Nothing matches.')}
           </p>
         ) : (
           shown.map(entity => (
@@ -195,7 +196,9 @@ export function EntityPool({
               size="sm"
               onClick={() => setLimit({ key: filterKey, value: shownLimit + PAGE_SIZE })}
             >
-              Show {Math.min(PAGE_SIZE, filtered.length - shown.length)} more
+              {t('Show {count} more', {
+                count: Math.min(PAGE_SIZE, filtered.length - shown.length),
+              })}
             </Button>
           </div>
         )}
@@ -203,14 +206,14 @@ export function EntityPool({
 
       {selected.size > 0 && (
         <div className="flex items-center justify-between border-t px-3 py-2 text-sm">
-          <span>{selected.size} selected</span>
+          <span>{t('{count} selected', { count: selected.size })}</span>
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={() => onSelectionChange(new Set())}
           >
-            Clear
+            {t('Clear')}
           </Button>
         </div>
       )}

@@ -32,7 +32,7 @@ workflow (`UPDATE_GOLDEN=1`, sha256 in `VERIFICATION.md`, shopcn verification) i
 
 ```bash
 yarn workspace @accounter/opcn1214-generator typecheck
-yarn workspace @accounter/opcn1214-generator build # lint --fix, then bob
+yarn workspace @accounter/opcn1214-generator build # lint --fix, then tsc
 yarn oxlint packages/opcn1214-generator/src
 yarn prettier --check packages/opcn1214-generator
 yarn workspace @accounter/opcn1214-generator test --run # not the root `yarn test`: it needs Postgres

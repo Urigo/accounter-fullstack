@@ -47,17 +47,17 @@ const uploadPayoneerTransactions = sql<IUploadPayoneerTransactionsQuery>`
     raw_data
   )
   VALUES $$transactions(
-    ownerId,
-    accountId,
-    transactionId,
-    activityType,
+    ownerId!,
+    accountId!,
+    transactionId!,
+    activityType!,
     status,
-    activityDate,
-    currency,
-    amount,
+    activityDate!,
+    currency!,
+    amount!,
     fee,
     balance,
-    description,
+    description!,
     counterpartyName,
     paymentDescription,
     receivingAccount,
@@ -123,6 +123,18 @@ export class PayoneerScraperIngestionProvider {
   }
 
   /**
+   * The business the upload is stored for. Its rows' owner_id is NOT NULL, and row-level security
+   * refuses them without one, so refuse the upload here with a clear message.
+   */
+  private async requireBusinessId(): Promise<string> {
+    const ownerId = await this.getBusinessId();
+    if (!ownerId) {
+      throw new Error('No business to store the upload for');
+    }
+    return ownerId;
+  }
+
+  /**
    * Inserts Payoneer activity items. Rows are immutable once inserted (the insert trigger books
    * them), so callers should upload completed items only; a re-upload of a known item is skipped,
    * and any difference in its status or amounts is reported under `changedTransactions`.
@@ -139,7 +151,7 @@ export class PayoneerScraperIngestionProvider {
         changedTransactions: [],
       };
 
-    const ownerId = await this.getBusinessId();
+    const ownerId = await this.requireBusinessId();
     // The trigger looks the account up by its Payoneer account ID among bank accounts whose
     // legacy `owner` is the uploading business. Payoneer is not an Israeli bank, so there are no
     // bank details to compare. Without a business, row-level security refuses the insert anyway.

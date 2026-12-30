@@ -5,6 +5,7 @@ import { ChargesProvider } from '../../providers/charges.provider.js';
 import {
   encodeChargeCursor,
   fetchChargesConnection,
+  fetchAllFilteredCharges,
   fetchFilteredCharges,
   MAX_CHARGES_CONNECTION_SIZE,
 } from '../filtered-charges.helper.js';
@@ -36,7 +37,7 @@ const injector = {
 } as unknown as Injector;
 
 function rows(ids: string[], total: number) {
-  return ids.map(id => ({ id, total_count: String(total) }));
+  return ids.map(id => ({ id, total_count: total }));
 }
 
 beforeEach(() => {
@@ -120,6 +121,36 @@ describe('fetchFilteredCharges paging', () => {
 
     expect(getChargesByFilters).not.toHaveBeenCalled();
     expect(result.pageInfo).toEqual({ totalPages: 0, totalRecords: 0 });
+  });
+});
+
+describe('fetchAllFilteredCharges', () => {
+  it('asks for every matching charge, with the filters mapped as the lists map them', async () => {
+    getChargesByFilters.mockResolvedValue(rows(['c1', 'c2'], 2));
+
+    const charges = await fetchAllFilteredCharges(injector, {
+      filters: { excludedBusinesses: ['b1'], freeText: ' Rent ' } as never,
+    });
+
+    expect(getChargesByFilters).toHaveBeenCalledTimes(1);
+    const params = getChargesByFilters.mock.calls[0]![0];
+    expect(params.limit).toBeUndefined();
+    expect(params.offset).toBeUndefined();
+    expect(params).toMatchObject({ excludedBusinessIds: ['b1'], freeText: 'rent' });
+    expect(charges.map(charge => charge.id)).toEqual(['c1', 'c2']);
+  });
+
+  it('drops the charges of a concrete type that was filtered out', async () => {
+    getChargesByFilters.mockResolvedValue(rows(['c1', 'c2', 'c3'], 3));
+    getChargeTypeMock.mockImplementation(async (charge: { id: string }) =>
+      charge.id === 'c2' ? ChargeTypeEnum.ForeignSecurities : ChargeTypeEnum.Common,
+    );
+
+    const charges = await fetchAllFilteredCharges(injector, {
+      filters: { byChargeTypes: [ChargeTypeEnum.Common] } as never,
+    });
+
+    expect(charges.map(charge => charge.id)).toEqual(['c1', 'c3']);
   });
 });
 

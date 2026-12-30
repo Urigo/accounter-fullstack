@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
@@ -9,6 +8,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * SHAAM 6111 end to end: ledger records → `shaam6111` query → validation and the file to upload,
@@ -18,9 +18,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * with a sale, salaries, non-deductible gifts and the year's tax expense. The bank account has no
  * IRS code of its own, so its sort code's default IRS code must be used.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -48,6 +45,10 @@ const COMPANY_NUMBER = '516123452';
 const WITHHOLDING_FILE_NUMBER = '937000008';
 /** The header's business description comes from the year's form 1214 profile */
 const BUSINESS_DESCRIPTION = 'פיתוח תוכנה לבדיקות';
+/** The company's registered name, in Hebrew, as the year's form 1214 profile overrides it */
+const REGISTERED_NAME = 'דוגמה לבדיקות בע"מ';
+/** The industry code (מספר ענף) set on the admin business */
+const INDUSTRY_CODE = '6201';
 
 const entityId = (name: string) => makeUUID('tax-category', `shaam6111-${name}`);
 const ENTITIES = {
@@ -62,7 +63,10 @@ const ENTITIES = {
 } as const;
 type EntityName = keyof typeof ENTITIES | 'gifts';
 
-/** Test-only sort codes; 810 / 940 are the revenue / G&A sort codes the tax report reads */
+/** The revenue and G&A sort codes, which the tax report reads by number */
+const SHARED_SORT_CODES = [810, 940];
+
+/** This suite's own sort codes, and the shared ones */
 const SORT_CODES: Array<{ key: number; name: string; defaultIrsCode: number | null }> = [
   { key: 9101, name: '6111 test banks', defaultIrsCode: 7110 },
   { key: 9102, name: '6111 test customers', defaultIrsCode: null },
@@ -78,12 +82,18 @@ const SHAAM_6111_QUERY = /* GraphQL */ `
   query Shaam6111Integration($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {
       year
+      companyName
       data {
         individualOrCompany
         header {
           taxYear
           withholdingTaxFileNumber
           businessDescription
+          industryCode
+          businessType
+          auditOpinionType
+          ifrsReportingOption
+          isPartnership
           profitLossEntryCount
           taxAdjustmentEntryCount
           balanceSheetEntryCount
@@ -141,6 +151,7 @@ type Entry = { code: number; amount: number };
 type Shaam6111Response = {
   shaam6111: {
     year: number;
+    companyName: string;
     data: {
       individualOrCompany: string;
       header: {
@@ -150,6 +161,11 @@ type Shaam6111Response = {
         taxAdjustmentEntryCount: number;
         balanceSheetEntryCount: number;
         businessDescription: string | null;
+        industryCode: string;
+        businessType: string | null;
+        auditOpinionType: string | null;
+        ifrsReportingOption: string;
+        isPartnership: boolean;
       };
       profitAndLoss: Entry[];
       taxAdjustment: Entry[];
@@ -200,6 +216,14 @@ async function withAdminClient<T>(
   }
 }
 
+/**
+ * Whether an issue is only about entities of suites running in parallel. They keep books on the
+ * same admin business, and the balance sheet covers everything up to year end, so their entities
+ * without an IRS code are reported here too. Being left out of the report, they change no amount.
+ */
+const isAboutOtherSuites = ({ severity, path, message }: { severity: string; path: string | null; message: string }) =>
+  severity === 'WARNING' && path === 'mapping' && !message.includes('6111 test');
+
 const amountOf = (entries: Entry[], code: number) =>
   entries.find(entry => entry.code === code)?.amount;
 
@@ -233,6 +257,10 @@ async function removeFixture() {
       `DELETE FROM ${qualifyTable('report_1214_profiles')} WHERE owner_id = $1 AND year = 2025`,
       [ADMIN_ID],
     );
+    await client.query(
+      `DELETE FROM ${qualifyTable('shaam6111_settings')} WHERE owner_id = $1 AND year = 2025`,
+      [ADMIN_ID],
+    );
     await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
       Object.keys(ENTITIES).map(name => entityId(name)),
     ]);
@@ -242,13 +270,12 @@ async function removeFixture() {
         [giftsEntityId, originalGiftsCodes.sort_code, originalGiftsCodes.irs_code],
       );
     }
+    // The shared ones stay: the admin business is shared with suites running in parallel, which
+    // have entities on them too. Deleting them only when no entity uses them is not enough, as an
+    // entity in another suite's open transaction cannot be seen and then fails the delete.
     await client.query(
-      `DELETE FROM ${qualifyTable('sort_codes')} WHERE owner_id = $1 AND key = ANY($2)
-         AND NOT EXISTS (
-           SELECT 1 FROM ${qualifyTable('financial_entities')} fe
-           WHERE fe.owner_id = $1 AND fe.sort_code = ${qualifyTable('sort_codes')}.key
-         )`,
-      [ADMIN_ID, SORT_CODES.map(({ key }) => key)],
+      `DELETE FROM ${qualifyTable('sort_codes')} WHERE owner_id = $1 AND key = ANY($2)`,
+      [ADMIN_ID, SORT_CODES.map(({ key }) => key).filter(key => !SHARED_SORT_CODES.includes(key))],
     );
   });
 }
@@ -261,13 +288,23 @@ async function seedFixture() {
     await client.query("SELECT set_config('app.current_business_id', $1, true)", [ADMIN_ID]);
     // The seeded admin's `businesses_admin` row is shared with other suites running in parallel,
     // which may create or delete it: ensure it before every test, and never delete it.
+    // the 6111 header facts that live on the admin business (industry code, business type, methods)
     await client.query(
-      `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id, company_tax_id)
-       VALUES ($1, $1, $2)
-       ON CONFLICT (id) DO UPDATE SET company_tax_id = EXCLUDED.company_tax_id`,
-      [ADMIN_ID, WITHHOLDING_FILE_NUMBER],
+      `INSERT INTO ${qualifyTable('businesses_admin')}
+         (id, owner_id, company_tax_id, industry_code, business_type, reporting_method,
+          accounting_method, accounting_system)
+       VALUES ($1, $1, $2, $3, 'SERVICE', 'ACCRUAL', 'DOUBLE_ENTRY', 'COMPUTERIZED')
+       ON CONFLICT (id) DO UPDATE SET
+         company_tax_id = EXCLUDED.company_tax_id,
+         industry_code = EXCLUDED.industry_code,
+         business_type = EXCLUDED.business_type,
+         reporting_method = EXCLUDED.reporting_method,
+         accounting_method = EXCLUDED.accounting_method,
+         accounting_system = EXCLUDED.accounting_system`,
+      [ADMIN_ID, WITHHOLDING_FILE_NUMBER, INDUSTRY_CODE],
     );
     // deleting the row cascades to `business_users`, so the dev-bypass user is re-linked too
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -277,10 +314,24 @@ async function seedFixture() {
       `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, $3)`,
       [CHARGE_ID, ADMIN_ID, '6111 books'],
     );
+    // 882 (accounting standards) and 876 (partnership) are answered in the year's 1214 profile
     await client.query(
-      `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company)
+      `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company, declarations)
+       VALUES ($1, 2025, $2, $3)`,
+      [
+        ADMIN_ID,
+        JSON.stringify({
+          occupationDescription: BUSINESS_DESCRIPTION,
+          registeredName: REGISTERED_NAME,
+        }),
+        JSON.stringify({ appliesAccountingStandards: false, partnerInPartnership: false }),
+      ],
+    );
+    // the audit opinion is the 6111's own, set every year
+    await client.query(
+      `INSERT INTO ${qualifyTable('shaam6111_settings')} (owner_id, year, header)
        VALUES ($1, 2025, $2)`,
-      [ADMIN_ID, JSON.stringify({ occupationDescription: BUSINESS_DESCRIPTION })],
+      [ADMIN_ID, JSON.stringify({ auditOpinionType: 'UNQUALIFIED' })],
     );
     for (const { key, name, defaultIrsCode } of SORT_CODES) {
       await client.query(
@@ -338,6 +389,7 @@ beforeAll(async () => {
          ON CONFLICT DO NOTHING`,
         [ADMIN_ID],
       );
+      await ensureUserAccount(client, USER_ID);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -410,9 +462,13 @@ afterAll(async () => {
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
       USER_ID,
     ]);
-    // Restore the shared row's withholding file number; the row itself stays (see seedFixture)
+    // Restore the shared row's withholding file number and clear the 6111 header facts; the row
+    // itself stays (see seedFixture)
     await client.query(
-      `UPDATE ${qualifyTable('businesses_admin')} SET company_tax_id = $2 WHERE id = $1`,
+      `UPDATE ${qualifyTable('businesses_admin')}
+       SET company_tax_id = $2, industry_code = NULL, business_type = NULL,
+           reporting_method = NULL, accounting_method = NULL, accounting_system = NULL
+       WHERE id = $1`,
       [ADMIN_ID, originalCompanyTaxId],
     );
   });
@@ -427,12 +483,24 @@ describe('SHAAM 6111 report', () => {
     const { data, validation } = shaam6111;
 
     // INFO only: the shared admin context may have no dividend category (585)
-    expect(validation.issues.filter(issue => issue.severity !== 'INFO')).toEqual([]);
+    expect(
+      validation.issues.filter(issue => issue.severity !== 'INFO' && !isAboutOtherSuites(issue)),
+    ).toEqual([]);
     expect(validation.isValid).toBe(true);
+    // the registered name of the year's 1214 profile, as the statements and form 1214 print it
+    expect(shaam6111.companyName).toBe(REGISTERED_NAME);
     expect(data.individualOrCompany).toBe('COMPANY');
     expect(data.header.taxYear).toBe('2025');
     expect(data.header.withholdingTaxFileNumber).toBe(WITHHOLDING_FILE_NUMBER);
     expect(data.header.businessDescription).toBe(BUSINESS_DESCRIPTION);
+    // each header fact from its home: the admin business, the 1214 profile, the 6111 settings
+    expect(data.header).toMatchObject({
+      industryCode: INDUSTRY_CODE,
+      businessType: 'SERVICE',
+      auditOpinionType: 'UNQUALIFIED',
+      ifrsReportingOption: 'NONE',
+      isPartnership: false,
+    });
 
     // P&L: only 2025
     expect(amountOf(data.profitAndLoss, 1040)).toBe(100_000);
@@ -475,6 +543,42 @@ describe('SHAAM 6111 report', () => {
     expect(amountOf(shaam6111.data.taxAdjustment, 500)).toBe(
       Math.round(taxReport.report.taxableIncome.raw),
     );
+  });
+
+  // A manual amount on a tax-adjustment line changes 6111 lines 370, 400 and 500, while the tax
+  // report (and the tax expense charge, which reads the same computation) keeps the taxable income
+  // without it: the report is invalid and the file is refused until the two agree
+  it('blocks the file when manual amounts move 500 away from the tax report', async () => {
+    // 160 (increase in the net severance reserve): 5,000 added back by hand
+    await withAdminClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('shaam6111_settings')}
+         SET tax_adjustment_overrides = $2
+         WHERE owner_id = $1 AND year = 2025`,
+        [ADMIN_ID, JSON.stringify({ '160': 5000 })],
+      ),
+    );
+    const [{ shaam6111 }, { taxReport }] = await Promise.all([
+      execute<Shaam6111Response>(SHAAM_6111_QUERY, { year: 2025, businessId: ADMIN_ID }),
+      execute<{ taxReport: { report: { taxableIncome: { raw: number } } } }>(TAX_REPORT_QUERY, {
+        year: 2025,
+      }),
+    ]);
+    expect(amountOf(shaam6111.data.taxAdjustment, 500)).toBe(45_000);
+    // the tax report is computed without the manual amount
+    expect(Math.round(taxReport.report.taxableIncome.raw)).toBe(40_000);
+    expect(shaam6111.validation.isValid).toBe(false);
+    expect(
+      shaam6111.validation.issues
+        .filter(issue => issue.severity === 'ERROR')
+        .map(issue => issue.path),
+    ).toEqual(['taxAdjustment.400', 'taxAdjustment.500']);
+
+    const fileResponse = await executeRaw(SHAAM_6111_FILE_QUERY, {
+      year: 2025,
+      businessId: ADMIN_ID,
+    });
+    expect(fileResponse.errors?.[0]?.message).toMatch(/does not pass SHAAM validation/);
   });
 
   it('returns the file to upload: one framed record, Windows-1255 encoded', async () => {

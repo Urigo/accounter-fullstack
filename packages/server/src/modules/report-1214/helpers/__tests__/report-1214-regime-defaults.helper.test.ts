@@ -185,6 +185,49 @@ describe('applyRegimeDeclarationDefaults', () => {
     expect(issues[0].message).toContain('no matching regime');
   });
 
+  it('defaults 850 to yes for a technology regime, and warns about a stored "no"', () => {
+    for (const type of [
+      'PREFERRED_TECHNOLOGY_ENTERPRISE',
+      'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
+    ] as const) {
+      const technology = taxIncentivesForYear([regime({ regime: type })], YEAR);
+
+      const unset = applyRegimeDeclarationDefaults({}, technology, YEAR);
+      expect(unset.declarations).toEqual({
+        claimsCapitalInvestmentLawBenefits: true,
+        preferredEnterprise: true,
+      });
+      expect(unset.issues.map(i => [i.ruleId, i.severity, i.path])).toEqual([
+        [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.claimsCapitalInvestmentLawBenefits'],
+        [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.preferredEnterprise'],
+      ]);
+      expect(unset.issues[1].message).toContain('850');
+      expect(unset.issues[1].message).toContain('preferred or technological enterprise regime');
+
+      const yes = { claimsCapitalInvestmentLawBenefits: true, preferredEnterprise: true };
+      expect(applyRegimeDeclarationDefaults(yes, technology, YEAR)).toEqual({
+        declarations: yes,
+        issues: [],
+      });
+
+      const no = { claimsCapitalInvestmentLawBenefits: true, preferredEnterprise: false };
+      const declined = applyRegimeDeclarationDefaults(no, technology, YEAR);
+      // the stored answer wins
+      expect(declined.declarations).toEqual(no);
+      expect(declined.issues.map(i => [i.ruleId, i.severity, i.path])).toEqual([
+        [REPORT_1214_REGIME_RULES.declarationConflict, 'warning', 'declarations.preferredEnterprise'],
+      ]);
+    }
+  });
+
+  it('leaves 850 unset when no preferred or technology regime is active', () => {
+    for (const incentives of [none, benefited]) {
+      const { declarations, issues } = applyRegimeDeclarationDefaults({}, incentives, YEAR);
+      expect(declarations.preferredEnterprise).toBeUndefined();
+      expect(issues.filter(i => i.path === 'declarations.preferredEnterprise')).toEqual([]);
+    }
+  });
+
   it('does not warn about a stored "no" when no regime is recorded', () => {
     const { issues } = applyRegimeDeclarationDefaults(
       { claimsCapitalInvestmentLawBenefits: false, preferredEnterprise: false },

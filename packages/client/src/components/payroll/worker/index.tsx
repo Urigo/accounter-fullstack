@@ -1,14 +1,18 @@
-import { useCallback, type ReactElement } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
-import { PayrollWorkerDocument, WorkerEmploymentType } from '../../../gql/graphql.js';
+import type { ReactElement } from 'react';
+import { graphql } from 'react-relay';
+import { useParams, useSearchParams } from 'react-router';
+import { WorkerEmploymentType } from '../../../gql/schema-types.js';
 import {
   EMPLOYMENT_TYPE_LABELS,
   formatIls,
   formatPercent,
-  toPayrollMonth,
+  monthInputsFrom,
 } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
+import { t, tc } from '../../../i18n/index.js';
+import type { WorkerQuery } from '../../../relay/__generated__/WorkerQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import {
   WORKER_DEFAULT_TAB,
   WORKER_TAB_LABELS,
@@ -21,6 +25,7 @@ import { Badge } from '../../ui/badge.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { FundsTab } from './funds-tab.js';
+import { LeaveBalancesTab } from './leave-balances-tab.js';
 import { MonthInputsTab } from './month-inputs-tab.js';
 import { PayslipsTab } from './payslips-tab.js';
 import { PensionTab } from './pension-tab.js';
@@ -29,159 +34,35 @@ import { TaxProfileTab } from './tax-profile-tab.js';
 import { TermsTab } from './terms-tab.js';
 import { WorkerActions } from './worker-actions.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollWorker($id: UUID!, $inputsFrom: String) {
+const workerQuery = graphql`
+  query WorkerQuery($id: UUID!, $inputsFrom: String) {
     worker(id: $id) {
       id
       name
-      firstName
-      lastName
       employmentType
       nationalId
-      birthDate
-      gender
-      email
-      phone
-      address
-      israelResident
       controllingShareholder
-      rndEmployee
       startDate
       endDate
       active
-      provider
       deelContractId
       currency
-      notes
       hasLogin
       invitationPending
-      bankAccount {
-        bankNumber
-        branchNumber
-        accountNumber
-      }
       payslipConsent {
         consentedAt
-        method
       }
       terms {
         id
-        effectiveFrom
         baseSalary
         jobPercentage
-        payBasis
       }
-      termsHistory {
-        id
-        effectiveFrom
-        payBasis
-        baseSalary
-        currency
-        jobPercentage
-        workDaysPerWeek
-        globalOvertimeAmount
-        globalOvertimePensionable
-        allowances {
-          code
-          label
-          amount
-          pensionable
-          taxable
-        }
-        benefits {
-          code
-          label
-          value
-        }
-        notes
-        createdAt
-      }
-      fundAccountsHistory {
-        id
-        kind
-        fundId
-        fundName
-        effectiveFrom
-        active
-        policyNumber
-        memberId
-        fundStartDate
-        employeeRate
-        employerRate
-        severanceRate
-        disabilityRate
-        section14
-        section14Coverage
-        salaryCap
-        notes
-      }
-      taxProfiles {
-        id
-        taxYear
-        effectiveFrom
-        maritalStatus
-        spouseHasIncome
-        singleParent
-        children {
-          birthDate
-          inCustody
-          receivesChildAllowance
-          disabled
-        }
-        disabled
-        newImmigrantSince
-        returningResidentSince
-        dischargedSoldierRelease
-        militaryServiceMonths
-        degrees {
-          kind
-          completedOn
-        }
-        eligibleTown
-        eligibleTownSince
-        paysAlimony
-        mainEmployer
-        hasOtherIncome
-        otherIncomeKind
-        coordinationCertificates {
-          reference
-          validFrom
-          validTo
-          taxRate
-          creditPointsHere
-          ceilingAmount
-          notes
-        }
-        authorityCreditPoints
-        signedDocumentId
-        signedAt
-        notes
-      }
-      monthInputs(fromMonth: $inputsFrom) {
-        id
-        month
-        status
-        workDays
-        workHours
-        vacationDays
-        sickDays
-        reserveDays
-        payItems {
-          code
-          label
-          amount
-          pensionable
-          taxable
-        }
-        otherEmployerSalary
-        otherEmployerTax
-        reserveDutyPay
-        employeeNote
-        ownerNote
-        submittedAt
-        approvedAt
-      }
+      ...WorkerActions_worker
+      ...ProfileTab_worker
+      ...TermsTab_worker
+      ...FundsTab_worker
+      ...TaxProfileTab_worker
+      ...MonthInputsTab_worker
     }
   }
 `;
@@ -195,34 +76,36 @@ function parseTab(value: string | null, allowed: readonly WorkerTab[]): WorkerTa
   return allowed.includes(value as WorkerTab) ? (value as WorkerTab) : WORKER_DEFAULT_TAB;
 }
 
-/** Month inputs are listed for the last two years. */
-function inputsFrom(): string {
-  const today = new Date();
-  return toPayrollMonth(new Date(today.getFullYear() - 2, today.getMonth(), 1));
+export function WorkerScreen(): ReactElement {
+  return (
+    <RelayProvider>
+      <WorkerDetails />
+    </RelayProvider>
+  );
 }
 
-export function WorkerScreen(): ReactElement {
+function WorkerDetails(): ReactElement {
   const { workerId = '' } = useParams<{ workerId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { isOwner } = usePayrollRole();
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: PayrollWorkerDocument,
-    variables: { id: workerId, inputsFrom: inputsFrom() },
-  });
-  const onChange = useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch]);
+  const [{ data, fetching, error }, onChange] = useSectionQuery<WorkerQuery>(
+    workerQuery,
+    { id: workerId, inputsFrom: monthInputsFrom() },
+    { quiet: true },
+  );
 
   const worker = data?.worker;
   if (!worker) {
     return (
-      <PageLayout title="Worker">
+      <PageLayout title={t('Worker')}>
         {fetching ? (
           <div className="flex justify-center">
             <AccounterBarSpinner />
           </div>
         ) : error ? (
-          <PayrollErrorAlert error={error} subject="the worker" />
+          <PayrollErrorAlert error={error} subject={t('the worker')} />
         ) : (
-          <p className="text-gray-500">No such worker.</p>
+          <p className="text-gray-500">{t('No such worker.')}</p>
         )}
       </PageLayout>
     );
@@ -239,43 +122,49 @@ export function WorkerScreen(): ReactElement {
       headerActions={<WorkerActions worker={worker} isOwner={isOwner} onChange={onChange} />}
     >
       <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm" data-testid="worker-facts">
-        <Fact label="Status">
+        <Fact label={t('Status')}>
           {worker.active ? (
             <Badge variant="outline" className="border-transparent bg-green-100 text-green-900">
-              Active
+              {t('Active')}
             </Badge>
           ) : (
-            <Badge variant="outline">Ended {worker.endDate}</Badge>
+            <Badge variant="outline">{t('Ended {date}', { date: worker.endDate ?? '' })}</Badge>
           )}
         </Fact>
-        <Fact label="Started">{worker.startDate}</Fact>
+        <Fact label={t('Started')}>{worker.startDate}</Fact>
         {isIsraeli && (
           <>
-            <Fact label="ID">{worker.nationalId ?? '—'}</Fact>
-            <Fact label="Base salary">
+            <Fact label={tc('national', 'ID')}>{worker.nationalId ?? '—'}</Fact>
+            <Fact label={t('Base salary')}>
               {formatIls(worker.terms?.baseSalary)}
               {worker.terms && worker.terms.jobPercentage !== 100
                 ? ` (${formatPercent(worker.terms.jobPercentage)})`
                 : ''}
             </Fact>
-            <Fact label="Payslips">
-              {worker.payslipConsent ? 'Digital (consented)' : 'No digital consent'}
+            <Fact label={t('Payslips')}>
+              {worker.payslipConsent ? t('Digital (consented)') : t('No digital consent')}
             </Fact>
-            {worker.controllingShareholder && <Fact label="Shareholder">Controlling</Fact>}
+            {worker.controllingShareholder && (
+              <Fact label={t('Shareholder')}>{t('Controlling')}</Fact>
+            )}
           </>
         )}
         {!isIsraeli && (
           <>
-            <Fact label="Contract">{worker.deelContractId ?? '—'}</Fact>
-            <Fact label="Currency">{worker.currency ?? '—'}</Fact>
+            <Fact label={t('Contract')}>{worker.deelContractId ?? '—'}</Fact>
+            <Fact label={t('Currency')}>{worker.currency ?? '—'}</Fact>
           </>
         )}
-        <Fact label="Self-service">
-          {worker.hasLogin ? 'Signed in' : worker.invitationPending ? 'Invited' : 'Not invited'}
+        <Fact label={t('Self-service')}>
+          {worker.hasLogin
+            ? t('Signed in')
+            : worker.invitationPending
+              ? t('Invited')
+              : t('Not invited')}
         </Fact>
       </div>
 
-      {error && <PayrollErrorAlert error={error} subject="the worker" />}
+      {error && <PayrollErrorAlert error={error} subject={t('the worker')} />}
 
       <Tabs
         value={tab}
@@ -309,35 +198,22 @@ export function WorkerScreen(): ReactElement {
         {isIsraeli && (
           <>
             <TabsContent value="terms">
-              <TermsTab
-                workerId={worker.id}
-                history={worker.termsHistory}
-                canEdit={isOwner}
-                onChange={onChange}
-              />
+              <TermsTab worker={worker} canEdit={isOwner} onChange={onChange} />
             </TabsContent>
             <TabsContent value="funds">
-              <FundsTab
-                workerId={worker.id}
-                history={worker.fundAccountsHistory}
-                canEdit={isOwner}
-                onChange={onChange}
-              />
+              <FundsTab worker={worker} canEdit={isOwner} onChange={onChange} />
             </TabsContent>
             <TabsContent value="tax">
-              <TaxProfileTab
-                workerId={worker.id}
-                profiles={worker.taxProfiles}
-                canEdit={isOwner}
-                onChange={onChange}
-              />
+              <TaxProfileTab worker={worker} canEdit={isOwner} onChange={onChange} />
             </TabsContent>
             <TabsContent value="inputs">
-              <MonthInputsTab
+              <MonthInputsTab worker={worker} canEdit={isOwner} onChange={onChange} />
+            </TabsContent>
+            <TabsContent value="leave">
+              <LeaveBalancesTab
                 workerId={worker.id}
-                inputs={worker.monthInputs}
+                startDate={worker.startDate}
                 canEdit={isOwner}
-                onChange={onChange}
               />
             </TabsContent>
             <TabsContent value="payslips">

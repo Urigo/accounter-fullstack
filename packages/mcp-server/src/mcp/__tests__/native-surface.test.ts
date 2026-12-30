@@ -5,7 +5,6 @@ import {
   twoBusinesses,
 } from '../../native/__tests__/native-harness.js';
 import { setNativeUpstream } from '../../native/upstream.js';
-import { toolRegistry } from '../../tools/registry-instance.js';
 import {
   dispatchMcpRequest,
   MCP_PROTOCOL_VERSION,
@@ -17,8 +16,8 @@ import type { JsonRpcErrorResponse, JsonRpcSuccess } from '../jsonrpc.js';
 import { JsonRpcErrorCode } from '../jsonrpc.js';
 
 /**
- * What a client sees of the server once the schema-native tools lead: the handshake, the tool
- * list in each `MCP_LEGACY_TOOLS` mode, and the two exposure controls applied to the new tools.
+ * What a client sees of the server: the handshake, the four tools, and the two exposure controls
+ * applied to them.
  */
 
 // Both are built from env; these tests are about the surface, not about transport or quotas.
@@ -60,17 +59,17 @@ const callTool = (
   );
 
 const NATIVE = ['accounter_search', 'accounter_query', 'accounter_mutate', 'accounter_feedback'];
-const LEGACY_READ = 'accounter_search_charges';
-const LEGACY_WRITE = 'accounter_update_charge';
+/** Names of tools this server had before the four. Nothing answers to them now. */
+const REMOVED = ['accounter_search_charges', 'accounter_update_charge', 'accounter_merge_charges'];
 
 afterEach(() => setNativeUpstream());
 
 describe('tools/list', () => {
-  it('leads with the four schema-native tools, fully described', async () => {
+  it('lists the four schema-native tools and nothing else, fully described', async () => {
     const tools = await listTools();
 
-    expect(tools.slice(0, 4).map(tool => tool.name)).toEqual(NATIVE);
-    for (const tool of tools.slice(0, 4)) {
+    expect(tools.map(tool => tool.name)).toEqual(NATIVE);
+    for (const tool of tools) {
       expect(tool.title).toBeTruthy();
       expect(tool.description.length).toBeGreaterThan(100);
       expect(tool.inputSchema['type']).toBe('object');
@@ -80,7 +79,7 @@ describe('tools/list', () => {
   });
 
   it('keeps the four definitions small: they are in context for the whole session', async () => {
-    const size = JSON.stringify((await listTools()).slice(0, 4)).length;
+    const size = JSON.stringify(await listTools()).length;
 
     // About 11,400 characters today. The ceiling is here to make growth a decision: every
     // sentence added to a description is paid for by every session, whatever it goes on to do.
@@ -106,80 +105,20 @@ describe('tools/list', () => {
     });
   });
 
-  describe('MCP_LEGACY_TOOLS=listed (the default)', () => {
-    it('keeps every per-capability tool in the list, as a stub', async () => {
-      const tools = await listTools();
-      const legacy = tools.slice(4);
-
-      expect(legacy.map(tool => tool.name)).toEqual(toolRegistry.list().map(tool => tool.name));
-      for (const tool of legacy) {
-        expect(tool.description).toMatch(/^Deprecated: use accounter_(query|mutate) /);
-        expect(tool.inputSchema).toEqual({ type: 'object' });
-      }
-    });
-
-    it('points a deprecated read at accounter_query and a write at accounter_mutate', async () => {
-      const byName = Object.fromEntries((await listTools()).map(tool => [tool.name, tool]));
-
-      expect(byName[LEGACY_READ]!.description).toContain('use accounter_query');
-      expect(byName[LEGACY_WRITE]!.description).toContain('use accounter_mutate');
-      expect(byName[LEGACY_WRITE]!.annotations).toMatchObject({ readOnlyHint: false });
-    });
-
-    it('costs a fraction of what the full descriptions did', async () => {
-      const stubs = JSON.stringify((await listTools()).slice(4)).length;
-      const full = JSON.stringify(toolRegistry.describe()).length;
-
-      expect(stubs).toBeLessThan(full / 5);
-    });
-
-    it('still validates a call to a stubbed tool against its real schema', async () => {
-      const response = (await callTool(LEGACY_READ, { notAField: 1 })) as JsonRpcSuccess;
-      const result = response.result as { isError?: boolean; structuredContent?: { code?: string } };
-
-      expect(result.isError).toBe(true);
-      expect(result.structuredContent?.code).toBe('VALIDATION_ERROR');
-    });
-  });
-
-  describe('MCP_LEGACY_TOOLS=callable', () => {
-    it('lists only the schema-native tools', async () => {
-      expect((await listTools({ legacyTools: 'callable' })).map(tool => tool.name)).toEqual(NATIVE);
-    });
-
-    it('still answers a page that calls an old tool by name', async () => {
-      const response = (await callTool(
-        LEGACY_READ,
-        { notAField: 1 },
-        { legacyTools: 'callable' },
-      )) as JsonRpcSuccess;
-
-      // It reached the tool (and its input validation), not "Unknown tool".
-      expect((response.result as { isError?: boolean }).isError).toBe(true);
-    });
-  });
-
-  describe('MCP_LEGACY_TOOLS=off', () => {
-    it('lists only the schema-native tools', async () => {
-      expect((await listTools({ legacyTools: 'off' })).map(tool => tool.name)).toEqual(NATIVE);
-    });
-
-    it('answers an old tool name like any unknown one', async () => {
-      const response = (await callTool(LEGACY_READ, {}, { legacyTools: 'off' })) as JsonRpcErrorResponse;
+  it('answers the name of a removed tool like any unknown one', async () => {
+    for (const name of REMOVED) {
+      const response = (await callTool(name, {})) as JsonRpcErrorResponse;
 
       expect(response.error.code).toBe(JsonRpcErrorCode.InvalidParams);
-      expect(response.error.message).toBe(`Unknown tool: ${LEGACY_READ}`);
-    });
+      expect(response.error.message).toBe(`Unknown tool: ${name}`);
+    }
   });
 
   describe('with write tools switched off', () => {
     it('offers no tool that changes the books, and keeps feedback', async () => {
       const names = (await listTools({ writeToolsEnabled: false })).map(tool => tool.name);
 
-      expect(names.slice(0, 3)).toEqual(['accounter_search', 'accounter_query', 'accounter_feedback']);
-      expect(names).not.toContain('accounter_mutate');
-      expect(names).not.toContain(LEGACY_WRITE);
-      expect(names).toContain(LEGACY_READ);
+      expect(names).toEqual(['accounter_search', 'accounter_query', 'accounter_feedback']);
     });
 
     it('answers accounter_mutate like an unknown tool', async () => {
@@ -272,13 +211,5 @@ describe('initialize', () => {
     expect(readOnly.instructions).not.toContain('accounter_mutate');
     expect(readOnly.instructions).toContain('read-only');
     expect(hidden.instructions).not.toContain('accounter_mutate');
-  });
-
-  it('says the old tools are deprecated only while they are listed', async () => {
-    const listed = await initialize({});
-    const unlisted = await initialize({}, { legacyTools: 'callable' });
-
-    expect(listed.instructions).toContain('deprecated');
-    expect(unlisted.instructions).not.toContain('deprecated');
   });
 });

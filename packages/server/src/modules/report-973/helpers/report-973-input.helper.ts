@@ -832,6 +832,9 @@ function partDInputOf(data: Report973Data): Form973Input['partD'] {
       ? {}
       : { unrelatedAbroadQualifying: partDInputs.unrelatedAbroadQualifying }),
     knowledgeAcquisitions: acquisitions,
+    toolsInIsraelTaxCategoryIds: Array.isArray(partDInputs.toolsInIsraelTaxCategoryIds)
+      ? partDInputs.toolsInIsraelTaxCategoryIds
+      : [],
     classificationOverrides: rndClassificationOverrides
       .filter(entry => entry.row === undefined || (entry.row >= 20 && entry.row <= 24))
       .map(entry => ({
@@ -940,18 +943,28 @@ export interface PartBBooksOptions {
   salaryRows: readonly Report973SalaryRow[];
 }
 
-type PartBLedger = Pick<OwnerLedger, 'ledgerRecords' | 'ledgerByYear' | 'financialEntitiesById'>;
+type PartBLedger = Pick<OwnerLedger, 'ledgerRecords' | 'ledgerByYear' | 'financialEntitiesById'> &
+  // absent reads every year with the current classification
+  Partial<Pick<OwnerLedger, 'classificationTimeline'>>;
+
+/** The entities as they were classified in a tax year. */
+const entitiesOfYear = (
+  ledger: Pick<PartBLedger, 'financialEntitiesById' | 'classificationTimeline'>,
+  year: number,
+) =>
+  ledger.classificationTimeline?.entitiesByIdAt(ledger.financialEntitiesById, year) ??
+  ledger.financialEntitiesById;
 
 /** The first year with a ledger record that touches an entity with a profit-and-loss sort code. */
 function firstProfitLossYear(ledger: PartBLedger): number | null {
-  const isProfitLoss = (entityId: string | null) =>
-    entityId !== null &&
-    PROFIT_LOSS_SORT_CODES.includes(ledger.financialEntitiesById.get(entityId)?.sort_code ?? -1);
   let first: number | null = null;
   for (const [recordYear, records] of ledger.ledgerByYear) {
     if (first !== null && recordYear >= first) {
       continue;
     }
+    const entities = entitiesOfYear(ledger, recordYear);
+    const isProfitLoss = (entityId: string | null) =>
+      entityId !== null && PROFIT_LOSS_SORT_CODES.includes(entities.get(entityId)?.sort_code ?? -1);
     if (
       records.some(
         record =>
@@ -988,7 +1001,8 @@ function salaryBookingOf(
   if (salaries === null || generalTaxCategories === null) {
     return null;
   }
-  const sortCodeOf = (entityId: string) => ledger.financialEntitiesById.get(entityId)?.sort_code;
+  const yearEntities = entitiesOfYear(ledger, year);
+  const sortCodeOf = (entityId: string) => yearEntities.get(entityId)?.sort_code;
   const chargeIds = new Set(
     options.salaryRows
       .filter(row => salaryMonthYear(row.month) === year && row.charge_id)
@@ -1014,7 +1028,7 @@ function salaryBookingOf(
     if (!entityId || Number(amount ?? 0) === 0 || otherCategories.has(entityId)) {
       return false;
     }
-    const entity = ledger.financialEntitiesById.get(entityId);
+    const entity = yearEntities.get(entityId);
     return (
       entity?.type === 'tax_category' &&
       entity.sort_code != null &&
@@ -1073,7 +1087,12 @@ export function partBBooksOf(
   const covered = partBYears(year).filter(
     found => firstCoveredYear !== null && found >= firstCoveredYear,
   );
-  const computed = profitLossByYears(ledger.ledgerRecords, ledger.financialEntitiesById, covered);
+  const computed = profitLossByYears(
+    ledger.ledgerRecords,
+    ledger.financialEntitiesById,
+    covered,
+    ledger.classificationTimeline,
+  );
   const years: Record<number, { revenue: number; rdExpenses: number } | null> = {};
   for (const found of partBYears(year)) {
     const amounts = covered.includes(found) ? computed.get(found)?.amounts : undefined;
@@ -1103,10 +1122,15 @@ export function partBBooksOf(
  * the lines Part D extracts, so `973.partD.booksMismatch` compares two independent readings.
  */
 export function gaapRndByYearOf(
-  ledger: Pick<PartBLedger, 'ledgerRecords' | 'financialEntitiesById'>,
+  ledger: Pick<PartBLedger, 'ledgerRecords' | 'financialEntitiesById' | 'classificationTimeline'>,
   years: readonly number[],
 ): Record<number, number> {
-  const computed = profitLossByYears(ledger.ledgerRecords, ledger.financialEntitiesById, years);
+  const computed = profitLossByYears(
+    ledger.ledgerRecords,
+    ledger.financialEntitiesById,
+    years,
+    ledger.classificationTimeline,
+  );
   return Object.fromEntries(
     years.map(found => [
       found,
@@ -1169,9 +1193,10 @@ async function loadPartDCounterparties(
  * The sources are independent and load in parallel; only the salaries wait for the regimes, which
  * say which two years make the baseline.
  *
- * - The books (the taxable income of the tax report) go through `withActiveOwnerBooks`: the tax
- *   computation reads session settings, so it only runs for the active business. A skipped or
- *   failed load is reported, never thrown.
+ * - The books (the taxable income of the tax report) go through `withActiveOwnerBooks`, so they
+ *   are only read for the active business. The tax computation no longer needs that (it reads
+ *   the owner it is given, #5207), so the guard can go in a follow-up. A skipped or failed load
+ *   is reported, never thrown.
  * - Field 5 is only asked of a preferred enterprise. The 901א competitiveness comes from the same
  *   loader's records and builder as `report901a`; a failure is reported, and the field is left to
  *   the profile.
@@ -1327,7 +1352,11 @@ export async function loadReport973Data(
       }
       try {
         const ledger = await ownerLedger();
-        const lines = extractRndLines(ledger.ledgerRecords, ledger.financialEntitiesById);
+        const lines = extractRndLines(
+          ledger.ledgerRecords,
+          ledger.financialEntitiesById,
+          recordYear => entitiesOfYear(ledger, recordYear),
+        );
         const [counterparties, adminContext] = await Promise.all([
           loadPartDCounterparties(injector, lines),
           injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),

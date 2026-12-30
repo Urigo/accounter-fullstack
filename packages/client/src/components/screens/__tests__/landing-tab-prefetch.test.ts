@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UserInfo } from '../../../providers/user-provider.js';
+import type { UserInfo } from '../../../providers/user-context.js';
 import { prefetchBusinessLandingTab } from '../businesses/business.js';
 import { prefetchTaxCategoryLandingTab } from '../tax-categories/tax-category.js';
 

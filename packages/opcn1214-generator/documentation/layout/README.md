@@ -19,6 +19,18 @@ generates `src/layout/<year>/layout.generated.ts` from them, see `../SPEC.md` §
   field lengths (`extractionNote` column). `extract_layout.py diff` reports exactly these 7 rows.
 - Curated by hand: the `key`, `kind` and `values` columns, and the English record descriptions.
 
+## Provenance (2025)
+
+- Extracted from `../specifications/1214-2025.pdf` (dated 01/03/2026) with
+  `../tools/extract_layout.py`, starting from a copy of `2024/` and reconciling every difference the
+  `diff` command reported. What changed is listed in `../SPEC.md` §14 and marked in the
+  `changes2025` column.
+- The 2025 PDF detaches the last Hebrew letter of many lines and leaves the header row out of the
+  record 2000 code table on its continuation pages; the extractor handles both.
+- Known extraction fixup: record 3051, page 39, positions 137/139/142/192/193 (as in 2024; 194 and
+  224 are extracted in 2025). `specPage` holds the 2025 PDF's page numbers.
+- `records.csv` and `countries.csv` are the same as in 2024.
+
 ## Files
 
 ### `records.csv` — one row per record type
@@ -54,7 +66,7 @@ generates `src/layout/<year>/layout.generated.ts` from them, see `../SPEC.md` §
 | `values`         | Allowed values: `;`-separated `n`, `n..m` or `n=label`                  |
 | `nameHe`         | Field name (Hebrew, from the spec)                                      |
 | `notesHe`        | Notes column (Hebrew, from the spec)                                    |
-| `changes2024`    | "שינויים ב-2024" column (what changed this year)                        |
+| `changes<year>`  | "שינויים ב-<year>" column (what changed this year)                      |
 | `specPage`       | PDF page                                                                |
 | `extractionNote` | Manual fixups made during extraction                                    |
 
@@ -72,7 +84,7 @@ generates `src/layout/<year>/layout.generated.ts` from them, see `../SPEC.md` §
 | `zeroAllowed`         | `yes` when the spec says the value may be 0 (otherwise 0 means "omit the code") |
 | `perCountryBreakdown` | 2000 only: `yes` when a 2200 record is required for a filled code               |
 | `notesHe`             | Notes column (Hebrew)                                                           |
-| `changes2024`         | "שינויים ב-2024" column                                                         |
+| `changes<year>`       | "שינויים ב-<year>" column                                                       |
 | `specPage`            | PDF page                                                                        |
 
 Code 3077 `501`–`505` are the five "code 50 – improvement N" entries ("שומרים קוד 50N").

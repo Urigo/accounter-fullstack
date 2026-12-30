@@ -41,8 +41,8 @@ const upsertReport1214Profile = sql<IUpsertReport1214ProfileQuery>`
     amount_overrides
   )
   VALUES (
-    $ownerId,
-    $year,
+    $ownerId!,
+    $year!,
     COALESCE($company::jsonb, '{}'::jsonb),
     COALESCE($declarations::jsonb, '{}'::jsonb),
     COALESCE($preparer::jsonb, '{}'::jsonb),

@@ -1,5 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { getTimelessDateYear } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -16,9 +18,11 @@ import type {
   AnnualAuditReportType,
   AnnualAuditStepStatus,
   AnnualAuditStepStatusResult,
+  ICompleteStepQuery,
   IGetBalanceChargeQuery,
   IGetStepStatusesQuery,
   IGetStepStatusQuery,
+  IRecordTrialBalanceExportQuery,
   IRemoveWorkingTemplateQuery,
   IRenameWorkingTemplateQuery,
   IResetStep09ForTemplateQuery,
@@ -45,7 +49,7 @@ const getStepStatus = sql<IGetStepStatusQuery>`
 const upsertStepStatus = sql<IUpsertStepStatusQuery>`
   INSERT INTO accounter_schema.annual_audit_step_status
     (owner_id, year, step_id, status, notes, completed_at)
-  VALUES ($ownerId, $year, $stepId, $status, $notes, CASE WHEN $status = 'COMPLETED' THEN now() ELSE NULL END)
+  VALUES ($ownerId!, $year!, $stepId!, $status!, $notes, CASE WHEN $status! = 'COMPLETED' THEN now() ELSE NULL END)
   ON CONFLICT (owner_id, year, step_id) DO UPDATE
     SET status       = EXCLUDED.status,
         notes        = EXCLUDED.notes,
@@ -59,12 +63,23 @@ const upsertStepStatus = sql<IUpsertStepStatusQuery>`
   RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
 `;
 
+// Marks a step as done and keeps its notes, its evidence and the time it was first completed
+const completeStep = sql<ICompleteStepQuery>`
+  INSERT INTO accounter_schema.annual_audit_step_status
+    (owner_id, year, step_id, status, completed_at)
+  VALUES ($ownerId!, $year!, $stepId!, 'COMPLETED', now())
+  ON CONFLICT (owner_id, year, step_id) DO UPDATE
+    SET status       = 'COMPLETED',
+        completed_at = COALESCE(annual_audit_step_status.completed_at, now())
+  RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
+`;
+
 const upsertStep09Status = sql<IUpsertStep09StatusQuery>`
   INSERT INTO accounter_schema.annual_audit_step_status
     (owner_id, year, step_id, status, notes, evidence_json, completed_at)
   VALUES (
-    $ownerId, $year, '9', $status, NULL, $evidenceJson::jsonb,
-    CASE WHEN $status = 'COMPLETED' THEN now() ELSE NULL END
+    $ownerId!, $year!, '9', $status!, NULL, $evidenceJson::jsonb,
+    CASE WHEN $status! = 'COMPLETED' THEN now() ELSE NULL END
   )
   ON CONFLICT (owner_id, year, step_id) DO UPDATE
     SET status        = EXCLUDED.status,
@@ -113,11 +128,25 @@ const resetStep09ForTemplate = sql<IResetStep09ForTemplateQuery>`
 const upsertStep05Evidence = sql<IUpsertStep05EvidenceQuery>`
   INSERT INTO accounter_schema.annual_audit_step_status
     (owner_id, year, step_id, status, evidence_json)
-  VALUES ($ownerId, $year, '5', 'PENDING', $patch::jsonb)
+  VALUES ($ownerId!, $year!, '5', 'PENDING', $patch::jsonb)
   ON CONFLICT (owner_id, year, step_id) DO UPDATE
     SET evidence_json =
       (COALESCE(annual_audit_step_status.evidence_json, '{}'::jsonb) - $removedKeys::text[])
       || EXCLUDED.evidence_json
+  RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
+`;
+
+/**
+ * Keeps the time of the last trial balance export in step 10's evidence. The status, the notes and
+ * any other evidence stay as they are.
+ */
+const recordTrialBalanceExport = sql<IRecordTrialBalanceExportQuery>`
+  INSERT INTO accounter_schema.annual_audit_step_status
+    (owner_id, year, step_id, status, evidence_json)
+  VALUES ($ownerId!, $year!, '10', 'PENDING', jsonb_build_object('lastExportedAt', now()))
+  ON CONFLICT (owner_id, year, step_id) DO UPDATE
+    SET evidence_json =
+      COALESCE(annual_audit_step_status.evidence_json, '{}'::jsonb) || EXCLUDED.evidence_json
   RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
 `;
 
@@ -330,6 +359,22 @@ export class AnnualAuditProvider {
     return this.mapStepStatusRow(row);
   }
 
+  /**
+   * Marks a step COMPLETED because the action it stands for was done, such as step 12 when the
+   * financial statements are finalized. Its notes and evidence stay, and so does the time it was
+   * first completed. Pass the `client` of the transaction the action writes in.
+   */
+  public async completeStep(
+    params: { ownerId: string; year: number; stepId: string },
+    client?: PoolClient,
+  ): Promise<AnnualAuditStepStatusResult> {
+    const [row] = await completeStep.run(params, client ?? this.db);
+    if (!row) {
+      throw new Error(`Failed to complete annual audit step ${params.stepId}`);
+    }
+    return this.mapStepStatusRow(row);
+  }
+
   public async setStep09Status(
     input: SetAnnualAuditStep09StatusInput,
   ): Promise<AnnualAuditStepStatusResult> {
@@ -434,6 +479,20 @@ export class AnnualAuditProvider {
   /** Forgets a deleted dynamic report template in every year's working templates. */
   public async removeWorkingTemplate(ownerId: string, templateName: string): Promise<void> {
     await removeWorkingTemplate.run({ ownerId, templateName }, this.db);
+  }
+
+  // ─── Step 10: trial balance export ───────────────────────────────────────
+
+  /** Records that the year-end trial balance was exported now. */
+  public async recordTrialBalanceExport(
+    ownerId: string,
+    year: number,
+  ): Promise<AnnualAuditStepStatusResult> {
+    const [row] = await recordTrialBalanceExport.run({ ownerId, year }, this.db);
+    if (!row) {
+      throw new Error('Failed to record the trial balance export');
+    }
+    return this.mapStepStatusRow(row);
   }
 
   private mapStepStatusRow(r: {

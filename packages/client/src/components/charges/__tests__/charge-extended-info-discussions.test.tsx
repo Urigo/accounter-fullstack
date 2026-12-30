@@ -68,6 +68,7 @@ const charge = (discussionSummary: { total: number; open: number }, extra: objec
       depreciationDisposalsCount: 0,
       isLedgerLocked: false,
       openDocuments: false,
+      paymentsAwaitingReceipt: [],
     },
     totalAmount: { raw: 0 },
     discussionSummary,
@@ -206,6 +207,7 @@ describe('ChargeExtendedInfoView: the Discussions section', () => {
       depreciationDisposalsCount: 0,
       isLedgerLocked: false,
       openDocuments: false,
+      paymentsAwaitingReceipt: [],
     },
     additionalDocuments: [
       {

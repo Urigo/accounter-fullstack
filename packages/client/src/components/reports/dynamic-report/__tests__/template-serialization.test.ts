@@ -167,3 +167,42 @@ describe('serializeReportTree', () => {
     expect(parsed.find(n => n.id === 'e-1')!.parent).toBe('child-br');
   });
 });
+
+describe('serializeReportTree — a branch splitting its accounts by side', () => {
+  const rule = { side: 'debit' as const, branchId: 'advances' };
+
+  it('persists the rule of a branch', () => {
+    const nodes: FlatNode<CustomData>[] = [
+      branch('advances', REPORT_ROOT),
+      { ...branch('suppliers', REPORT_ROOT), data: { ...branch('s', '').data, oppositeSide: rule } },
+    ];
+    const parsed = JSON.parse(serializeReportTree(nodes));
+    expect(parsed[1].data.oppositeSide).toEqual(rule);
+    expect(parsed[0].data.oppositeSide).toBeUndefined();
+  });
+
+  it('drops a rule whose branch is no longer in the report', () => {
+    const nodes: FlatNode<CustomData>[] = [
+      branch('advances', BANK_ROOT),
+      { ...branch('suppliers', REPORT_ROOT), data: { ...branch('s', '').data, oppositeSide: rule } },
+    ];
+    const parsed = JSON.parse(serializeReportTree(nodes));
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].data.oppositeSide).toBeUndefined();
+  });
+
+  it('never writes where a moved leaf is shown', () => {
+    const nodes: FlatNode<CustomData>[] = [
+      branch('suppliers', REPORT_ROOT),
+      {
+        ...entity('e-1', 'suppliers'),
+        data: {
+          ...entity('e-1', 'suppliers').data,
+          shownFrom: { branchId: 'suppliers', branchText: 'Suppliers', side: 'debit' },
+        },
+      },
+    ];
+    const parsed = JSON.parse(serializeReportTree(nodes));
+    expect(parsed[1].data.shownFrom).toBeUndefined();
+  });
+});

@@ -1,21 +1,21 @@
 import { useMemo, type ReactElement } from 'react';
-import { useQuery } from 'urql';
-import {
-  ValidatePcn874ReportsDocument,
-  type ValidatePcn874ReportsQueryVariables,
-} from '../../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type {
+  Pcn874MonthsQuery,
+  Pcn874MonthsQuery$variables,
+} from '../../../../relay/__generated__/Pcn874MonthsQuery.graphql.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Pcn874ReportPatch } from './rerport-patch.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ValidatePcn874Reports(
+const pcn874MonthsQuery = graphql`
+  query Pcn874MonthsQuery(
     $businessId: UUID
     $fromMonthDate: TimelessDate!
     $toMonthDate: TimelessDate!
   ) {
     pcnByDate(businessId: $businessId, fromMonthDate: $fromMonthDate, toMonthDate: $toMonthDate)
-      @stream {
+      @stream(initialCount: 0) {
       id
       business {
         id
@@ -29,15 +29,16 @@ import { Pcn874ReportPatch } from './rerport-patch.js';
 `;
 
 type Props = {
-  filter: ValidatePcn874ReportsQueryVariables;
+  filter: Pcn874MonthsQuery$variables;
 };
 
 export const Pcn874Validator = ({ filter }: Props): ReactElement => {
   // fetch data
-  const [{ data, fetching, hasNext }] = useQuery({
-    query: ValidatePcn874ReportsDocument,
-    variables: filter,
-  });
+  const [{ data, fetching, hasNext }] = useSectionQuery<Pcn874MonthsQuery>(
+    pcn874MonthsQuery,
+    filter,
+    { keepPreviousData: true },
+  );
 
   const reports = useMemo(() => {
     return [...(data?.pcnByDate ?? [])].sort((a, b) => {

@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   installStaleChunkReload,
   isChunkLoadError,
+  refreshBadSavedFiles,
   reloadForNewVersion,
+  reloadWithFreshFiles,
   STALE_CHUNK_RELOAD_COOLDOWN_MS,
 } from '../stale-chunk-reload.js';
 
@@ -87,23 +89,98 @@ describe('reloadForNewVersion', () => {
   });
 });
 
+/** A browser that saved `saved` files as HTML; the host answers `missing` files with HTML too. */
+function stubFetch({ saved = [], missing = [] }: { saved?: string[]; missing?: string[] }) {
+  const downloaded: string[] = [];
+  const fetchStub = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    const fromCache = init?.cache === 'force-cache';
+    if (!fromCache) {
+      downloaded.push(url);
+    }
+    const isHtml = (fromCache ? saved : missing).includes(url);
+    return new Response('', {
+      headers: { 'content-type': isHtml ? 'text/html; charset=utf-8' : 'application/javascript' },
+    });
+  });
+  vi.stubGlobal('fetch', fetchStub);
+  return { downloaded, fetchStub };
+}
+
+describe('refreshBadSavedFiles', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    document.head.innerHTML = '';
+  });
+
+  it('downloads again only the files saved as an HTML page', async () => {
+    const { downloaded } = stubFetch({ saved: ['/assets/header-1.js'] });
+
+    await refreshBadSavedFiles(['/assets/header-1.js', '/assets/table-1.js']);
+    expect(downloaded).toEqual(['/assets/header-1.js']);
+  });
+
+  it("checks the build's scripts and stylesheets that the page asked for, and nothing else", async () => {
+    const { fetchStub } = stubFetch({});
+    const { origin } = window.location;
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue(
+      [
+        `${origin}/assets/header-1.js`,
+        `${origin}/assets/index-1.css`,
+        `${origin}/assets/font-1.woff2`,
+        `${origin}/graphql`,
+        'https://elsewhere.example/assets/other-1.js',
+      ].map(name => ({ name }) as PerformanceEntry),
+    );
+    document.head.innerHTML = `
+      <link rel="modulepreload" href="/assets/header-1.js">
+      <link rel="modulepreload" href="/assets/sidebar-1.js">
+    `;
+
+    await refreshBadSavedFiles();
+    expect(fetchStub.mock.calls.map(([url]) => url)).toEqual([
+      `${origin}/assets/header-1.js`,
+      `${origin}/assets/index-1.css`,
+      `${origin}/assets/sidebar-1.js`,
+    ]);
+  });
+
+  it('reloads after the files are refreshed, and also when the network fails', async () => {
+    const { downloaded } = stubFetch({ saved: [`${window.location.origin}/assets/header-1.js`] });
+    document.head.innerHTML = '<link rel="modulepreload" href="/assets/header-1.js">';
+    const reload = vi.fn<() => void>(() => expect(downloaded).toHaveLength(1));
+    await reloadWithFreshFiles(reload);
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new TypeError('offline')));
+    const reloadOffline = vi.fn<() => void>();
+    await reloadWithFreshFiles(reloadOffline);
+    expect(reloadOffline).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('installStaleChunkReload', () => {
-  it("reloads once on Vite's preload error and stops listening when removed", () => {
+  it("reloads once on Vite's preload error and stops listening when removed", async () => {
     const target = new EventTarget() as Window;
     const reload = vi.fn<() => void>();
     const location = window.location;
-    Object.defineProperty(window, 'location', { configurable: true, value: { reload } });
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { reload, origin: location.origin },
+    });
     window.sessionStorage.clear();
 
     try {
       const uninstall = installStaleChunkReload(target);
       target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
       target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
-      expect(reload).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
 
       window.sessionStorage.clear();
       uninstall();
       target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+      expect(window.sessionStorage).toHaveLength(0);
       expect(reload).toHaveBeenCalledTimes(1);
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: location });

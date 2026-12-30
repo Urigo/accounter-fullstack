@@ -6,6 +6,7 @@ import {
   DiscussionKind,
   type DiscussionViewFieldsFragment,
 } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { ConfirmationModal } from '../../common/modals/confirmation-modal.js';
 import { DiscussionDraftForm } from './discussion-draft-form.js';
 
@@ -117,7 +118,7 @@ export function DiscussionActionsBar({
           onClick={() => void run(() => actions.onResolve(discussionId))}
           data-action="resolve"
         >
-          Resolve
+          {t('Resolve')}
         </Button>
       )}
       {allowed.reopen && (
@@ -129,7 +130,7 @@ export function DiscussionActionsBar({
           onClick={() => void run(() => actions.onReopen(discussionId))}
           data-action="reopen"
         >
-          Reopen
+          {t('Reopen')}
         </Button>
       )}
       {allowed.changeKindTo && (
@@ -147,7 +148,9 @@ export function DiscussionActionsBar({
           data-action="change-kind"
           data-kind={allowed.changeKindTo}
         >
-          {allowed.changeKindTo === DiscussionKind.Issue ? 'Make it an issue' : 'Make it a note'}
+          {allowed.changeKindTo === DiscussionKind.Issue
+            ? t('Make it an issue')
+            : t('Make it a note')}
         </Button>
       )}
     </div>
@@ -176,7 +179,7 @@ export function MessageActions({
     return null;
   }
   return (
-    <span className="ml-auto flex items-center gap-1" data-message-actions>
+    <span className="ms-auto flex items-center gap-1" data-message-actions>
       <Button
         type="button"
         size="sm"
@@ -187,7 +190,7 @@ export function MessageActions({
         data-action="edit"
       >
         <Pencil className="size-3" />
-        Edit
+        {t('Edit')}
       </Button>
       <Button
         type="button"
@@ -199,14 +202,16 @@ export function MessageActions({
         data-action="remove"
       >
         <Trash2 className="size-3" />
-        Remove
+        {t('Remove')}
       </Button>
       <ConfirmationModal
         open={confirmingRemoval}
         setOpen={setConfirmingRemoval}
-        title="Remove this message?"
-        description="Its text is erased for good and cannot be brought back. The replies stay, with a note that it was removed."
-        labels={{ cancel: 'Keep it', confirm: 'Remove message' }}
+        title={t('Remove this message?')}
+        description={t(
+          'Its text is erased for good and cannot be brought back. The replies stay, with a note that it was removed.',
+        )}
+        labels={{ cancel: t('Keep it'), confirm: t('Remove message') }}
         onConfirm={() => void run(() => actions.onRemoveMessage(message.id))}
       />
     </span>
@@ -235,10 +240,10 @@ export function MessageEditor({
   return (
     <DiscussionDraftForm
       businessId={businessId}
-      label="Edit message"
-      placeholder="Edit message…"
-      submitLabel="Save"
-      pendingLabel="Saving…"
+      label={t('Edit message')}
+      placeholder={t('Edit message…')}
+      submitLabel={t('Save')}
+      pendingLabel={t('Saving…')}
       dataAttribute="data-message-edit"
       compact
       initialText={message.content ?? ''}

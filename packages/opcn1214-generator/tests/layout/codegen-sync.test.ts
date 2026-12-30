@@ -8,8 +8,8 @@ import {
 } from '../../scripts/layout/sources.js';
 
 describe('generated layout modules', () => {
-  it('finds the 2024 layout data', () => {
-    expect(layoutYears()).toContain(2024);
+  it('finds the layout data of every supported year', () => {
+    expect(layoutYears()).toEqual([2024, 2025]);
   });
 
   it.each(layoutYears())(
@@ -23,7 +23,7 @@ describe('generated layout modules', () => {
 
   it('src/model/codes.generated.ts is in sync with the newest layout', async () => {
     const year = latestLayoutYear();
-    expect(year).toBe(2024);
+    expect(year).toBe(2025);
     const rendered = await renderCodesModule(year, readLayoutSources(year));
     expect(rendered).toBe(
       readFileSync(new URL('../../src/model/codes.generated.ts', import.meta.url), 'utf8'),

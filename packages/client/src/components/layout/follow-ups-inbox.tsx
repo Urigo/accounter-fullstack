@@ -1,6 +1,7 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Bell, X } from 'lucide-react';
 import { toast, type ToastT } from 'sonner';
+import { t, tc } from '../../i18n/index.js';
 import { useFollowUps } from '../../providers/follow-ups.js';
 import { Button } from '../ui/button.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.js';
@@ -31,12 +32,12 @@ function recentMessages(): ToastT[] {
 function timeAgo(timestamp: number): string {
   const minutes = Math.floor((Date.now() - timestamp) / 60_000);
   if (minutes < 1) {
-    return 'just now';
+    return t('just now');
   }
   if (minutes < 60) {
-    return `${minutes} min ago`;
+    return t('{minutes} min ago', { minutes });
   }
-  return `${Math.floor(minutes / 60)} h ago`;
+  return t('{hours} h ago', { hours: Math.floor(minutes / 60) });
 }
 
 /**
@@ -64,11 +65,15 @@ export function FollowUpsInbox(): ReactElement {
           variant="ghost"
           size="icon"
           className="relative"
-          aria-label={followUps.length ? `Follow-ups (${followUps.length} waiting)` : 'Follow-ups'}
+          aria-label={
+            followUps.length
+              ? t('Follow-ups ({count} waiting)', { count: followUps.length })
+              : t('Follow-ups')
+          }
         >
           <Bell className="size-5" />
           {followUps.length > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-xs leading-none text-white">
+            <span className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-xs leading-none text-white">
               {followUps.length}
             </span>
           )}
@@ -76,23 +81,25 @@ export function FollowUpsInbox(): ReactElement {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 p-0">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <h2 className="text-sm font-semibold">Follow-ups</h2>
+          <h2 className="text-sm font-semibold">{t('Follow-ups')}</h2>
           {followUps.length > 1 && (
             <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={dismissAll}>
-              Dismiss all
+              {t('Dismiss all')}
             </Button>
           )}
         </div>
         <div className="max-h-[70vh] overflow-y-auto">
           {followUps.length === 0 ? (
-            <p className="px-3 py-4 text-sm text-gray-500">Nothing waiting for you.</p>
+            <p className="px-3 py-4 text-sm text-gray-500">{t('Nothing waiting for you.')}</p>
           ) : (
             <ul className="divide-y">
               {followUps.map(item => (
                 <li key={item.id} className="flex items-start gap-2 px-3 py-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm">
-                      {item.count} similar charge{item.count === 1 ? '' : 's'} could get the same
+                      {item.count === 1
+                        ? t('1 similar charge could get the same')
+                        : t('{count} similar charges could get the same', { count: item.count })}
                     </p>
                     <p className="truncate text-xs text-gray-500" title={item.summary}>
                       {item.summary} · {timeAgo(item.createdAt)}
@@ -106,13 +113,13 @@ export function FollowUpsInbox(): ReactElement {
                       review(item.id);
                     }}
                   >
-                    Review
+                    {t('Review')}
                   </Button>
                   <Button
                     variant="ghost"
                     size="icon"
                     className="size-7"
-                    aria-label="Dismiss"
+                    aria-label={tc('close', 'Dismiss')}
                     onClick={() => dismiss(item.id)}
                   >
                     <X className="size-4 text-gray-500" />
@@ -124,7 +131,7 @@ export function FollowUpsInbox(): ReactElement {
           {messages.length > 0 && (
             <>
               <h3 className="border-t bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-500">
-                Recent errors and warnings
+                {t('Recent errors and warnings')}
               </h3>
               <ul className="divide-y">
                 {messages.map(message => (

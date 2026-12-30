@@ -1,10 +1,9 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import query from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import {
   getDefaultVatReportMonth,
   legacyVatReportHref,
-  readVatReportFilter,
   readVatReportFilterFromUrl,
   shiftVatReportMonth,
   VAT_REPORT_FILTER_PARAM,
@@ -13,7 +12,8 @@ import {
 } from '../../../components/reports/vat-monthly-report/utils.js';
 import { vatMonthlyReportLoader } from '../vat-monthly-report-loader.js';
 
-const { prefetchMock, readContextMock, rememberedMock } = vi.hoisted(() => ({
+const { canSendMock, prefetchMock, readContextMock, rememberedMock } = vi.hoisted(() => ({
+  canSendMock: vi.fn<() => boolean>(),
   prefetchMock: vi.fn<(...args: unknown[]) => void>(),
   readContextMock: vi.fn<() => Promise<unknown>>(),
   rememberedMock: vi.fn<() => unknown>(),
@@ -27,7 +27,7 @@ vi.mock('../root-loader.js', () => ({
 }));
 
 vi.mock('../../../providers/urql.js', () => ({
-  canSendAuthenticatedRequests: () => Promise.resolve(true),
+  canSendAuthenticatedRequests: canSendMock,
 }));
 
 /** Lets the loader's dynamic imports and the promises it chains settle. */
@@ -45,6 +45,8 @@ const filterParam = (filter: object) =>
 
 describe('vatMonthlyReportLoader', () => {
   beforeEach(() => {
+    canSendMock.mockReset();
+    canSendMock.mockReturnValue(true);
     prefetchMock.mockReset();
     readContextMock.mockReset();
     readContextMock.mockResolvedValue({ adminBusinessId: 'owner-1' });
@@ -100,6 +102,23 @@ describe('vatMonthlyReportLoader', () => {
     expect(prefetchMock).not.toHaveBeenCalled();
   });
 
+  it('starts nothing without a session, also for a business named in the URL', async () => {
+    canSendMock.mockReturnValue(false);
+    runLoader('/2025-10?business=business-2', '2025-10');
+    await settle();
+    await settle();
+
+    expect(prefetchMock).not.toHaveBeenCalled();
+  });
+
+  it('starts at once for a business named in the URL, without the user context', async () => {
+    readContextMock.mockReturnValue(new Promise(() => undefined));
+    runLoader('/2025-10?business=business-2', '2025-10');
+    await vi.waitFor(() => expect(prefetchMock).toHaveBeenCalledTimes(1));
+
+    expect(readContextMock).not.toHaveBeenCalled();
+  });
+
   it('sends an old link to the same report at its new address', async () => {
     rememberedMock.mockReturnValue({ adminBusinessId: 'owner-1' });
     const response = await runLoader(
@@ -140,6 +159,12 @@ describe('VAT report URLs', () => {
     expect(shiftVatReportMonth('2026-12', 1)).toBe('2027-01');
   });
 
+  it('opens the default report from a broken old link', () => {
+    expect(
+      legacyVatReportHref(new URLSearchParams(`${VAT_REPORT_FILTER_PARAM}=%7Bnot json`), 'owner-1'),
+    ).toBe(`/reports/vat-monthly/${getDefaultVatReportMonth().slice(0, 7)}`);
+  });
+
   it('points no other URL anywhere', () => {
     expect(legacyVatReportHref(new URLSearchParams('type=income'), 'owner-1')).toBeNull();
   });
@@ -159,11 +184,5 @@ describe('vatReportVariables', () => {
     ).toEqual({
       filters: { financialEntityId: 'b', monthDate: '2025-10-01', chargesType: 'INCOME' },
     });
-  });
-
-  it('opens the default report on a broken URL parameter', () => {
-    expect(readVatReportFilter('%7Bnot json', 'owner-1')).toEqual(
-      readVatReportFilter(null, 'owner-1'),
-    );
   });
 });

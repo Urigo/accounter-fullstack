@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { listYearsLatestFirst } from '../../../../hooks/use-business-year-range.js';
 import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Select,
   SelectContent,
@@ -32,7 +33,9 @@ export function YearPicker({ value, onChange, minYear, maxYear }: YearPickerProp
       onValueChange={year => onChange(Number(year))}
     >
       <SelectTrigger className="w-full">
-        <SelectValue placeholder={`Select year (${bounds.minYear}-${bounds.maxYear})`} />
+        <SelectValue
+          placeholder={t('Select year ({min}-{max})', { min: bounds.minYear, max: bounds.maxYear })}
+        />
       </SelectTrigger>
       <SelectContent>
         {availableYears.map(year => (

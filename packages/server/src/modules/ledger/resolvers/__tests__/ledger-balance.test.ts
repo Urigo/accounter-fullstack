@@ -28,7 +28,15 @@ const charge = {
   id: '00000000-0000-4000-8000-0000000000c1',
   type: 'BANK_DEPOSIT',
 } as IGetChargesByIdsResult;
-const context = {} as GraphQLModules.Context;
+const adminContext = { ownerId: 'owner', ledgerLock: undefined };
+const context = {
+  injector: {
+    get: () => ({
+      getVerifiedAdminContext: async () => adminContext,
+      adminContextByOwnerIdLoader: { load: async () => null },
+    }),
+  },
+} as unknown as GraphQLModules.Context;
 const info = {} as GraphQLResolveInfo;
 
 const balance = (isBalanced: boolean) => ({
@@ -80,5 +88,16 @@ describe('Ledger.balance', () => {
     });
     const result = await resolveBalance({ records: [], charge, errors: [] }, {}, context, info);
     expect(result).toBeNull();
+  });
+
+  it('generates nothing for a charge of another business than the one the request works in', async () => {
+    const result = await resolveBalance(
+      { records: [], charge: { ...charge, owner_id: 'another-owner' }, errors: [] },
+      {},
+      context,
+      info,
+    );
+    expect(result).toBeNull();
+    expect(ledgerGenerationByCharge).not.toHaveBeenCalled();
   });
 });

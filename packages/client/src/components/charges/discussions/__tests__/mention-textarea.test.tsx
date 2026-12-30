@@ -2,19 +2,22 @@ import { act, useState, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiscussionReplyBox } from '../discussion-reply-box.js';
+import type { MockedQueryOptions } from '../../../../relay/testing.js';
 import { MentionTextarea } from '../mention-textarea.js';
 import { BUSINESS_ID } from './discussion-fixtures.js';
 import { pressKey, submit, writeTextWithCaret } from './discussion-helpers.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type QueryOptions = { variables: { businessId: string }; pause?: boolean };
 
 const { useQueryMock } = vi.hoisted(() => ({
-  useQueryMock: vi.fn<(options: QueryOptions) => unknown>(),
+  useQueryMock: vi.fn<(options: MockedQueryOptions) => unknown>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
 
 const DANA = { userId: '0193a1b2-0000-7000-8000-000000000001', name: 'Dana Example' };
 const NOAM = { userId: '0193a1b2-0000-7000-8000-000000000002', name: 'Noam Sample' };

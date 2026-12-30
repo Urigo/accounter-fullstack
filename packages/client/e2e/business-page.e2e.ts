@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { expect, test, type Page } from '@playwright/test';
-import { GLOBEX } from './data.js';
+import { GLOBEX, STATEMENT_ACCOUNTS } from './data.js';
 import { e2eDatabase } from './env.js';
 import {
   chargeRow,
@@ -19,15 +19,22 @@ import {
 /**
  * The business page (`/businesses/:id`) against the real server and database.
  *
- * Each tab that loads data of its own fetches it before it opens: when the pointer rests on its
- * trigger, or, for the tab named in the URL, alongside the page query. The click that opens it
- * then sends nothing. Lookup lists (the business's years, all businesses, tags) are kept for a few
- * minutes, and a tab opened again shortly after reads what it already has. These tests count the
- * requests that leave the page to keep it that way.
+ * Each tab that loads data of its own fetches it before it opens: when the pointer heads for its
+ * trigger or rests on it, or, for the tab named in the URL, alongside the page query. The click
+ * that opens it then sends nothing. Lookup lists (the business's years, all businesses, tags) are
+ * kept for a few minutes, and a tab opened again shortly after reads what it already has. These
+ * tests count the requests that leave the page to keep it that way.
  */
 
-/** The tabs a plain business shows that load data of their own. */
-const PREFETCHED_TABS = ['Charges', 'Transactions', 'Documents', 'Ledger', 'Balance'] as const;
+/** The tabs a plain business shows that load data of their own, each with the query it reads. */
+const PREFETCHED_TABS = [
+  { label: 'Charges', query: 'FilteredChargesQuery' },
+  { label: 'Transactions', query: 'TransactionsSectionQuery' },
+  { label: 'Documents', query: 'RecentBusinessDocsQuery' },
+  { label: 'Ledger', query: 'LedgerSectionQuery' },
+  { label: 'Balance', query: 'BusinessExtendedInfoQuery' },
+  { label: 'Charts', query: 'ChartsSectionLedgerQuery' },
+] as const;
 
 let businessId: string;
 
@@ -76,18 +83,18 @@ async function openBusinessPage(page: Page): Promise<string[]> {
 test('a tab the pointer rested on opens without a request', async ({ page }) => {
   const operations = await openBusinessPage(page);
 
-  for (const label of PREFETCHED_TABS) {
+  for (const { label, query } of PREFETCHED_TABS) {
     const trigger = tabTrigger(page, label);
 
-    const beforeHover = operations.length;
     await trigger.hover();
     // The prefetch may load the tab's code before its query, and `settle` sees only GraphQL
-    // traffic, so wait for the query itself to leave.
+    // traffic, so wait for the query itself to leave. It may also have left already: on its way to
+    // the tab before this one, the pointer can seem to be heading here.
     await expect
-      .poll(() => operations.length, {
+      .poll(() => operations, {
         message: `resting on ${label} should fetch the tab's data before it opens`,
       })
-      .toBeGreaterThan(beforeHover);
+      .toContain(query);
     await settle(page);
 
     const beforeClick = operations.length;
@@ -124,7 +131,7 @@ test('landing on a tab fetches its data once, with the page', async ({ page }) =
   const count = (name: string) => operations.filter(operation => operation === name).length;
   expect(count('BusinessQuery'), 'the page query').toBe(1);
   expect(count('LedgerSectionQuery'), "the tab's own query").toBe(1);
-  expect(count('BusinessYearRange'), "the business's years").toBe(1);
+  expect(count('UseBusinessYearRangeQuery'), "the business's years").toBe(1);
 });
 
 test('a tab opened again shortly after sends nothing', async ({ page }) => {
@@ -137,9 +144,10 @@ test('a tab opened again shortly after sends nothing', async ({ page }) => {
   }
 
   // Back to each tab within the window in which its data counts as fresh: Relay's store holds the
-  // tab's query, the lookup cache its lists.
+  // tab's query and its lists. Never straight to a neighbour: on that short way the pointer can
+  // seem to be heading one tab further, and the page would load a tab that was not opened yet.
   const before = operations.length;
-  for (const label of ['Contact', 'Ledger', 'Balance', 'Transactions'] as const) {
+  for (const label of ['Ledger', 'Contact', 'Balance', 'Transactions'] as const) {
     await tabTrigger(page, label).click();
     await expect(tabTrigger(page, label)).toHaveAttribute('aria-selected', 'true');
   }
@@ -191,13 +199,13 @@ test('a cold load sends each of its requests once', async ({ page }) => {
 
   const count = (name: string) => operations.filter(operation => operation === name).length;
   expect(count('BusinessQuery'), 'the page query').toBe(1);
-  expect(count('UserContext'), 'the user context').toBe(1);
+  expect(count('SignedInUserProviderQuery'), 'the user context').toBe(1);
   // The Contact tab reads the page query; its country picker reads the (cached) country list.
   // Anything more is a request the load did not send before.
   expect(operations.toSorted(), 'what a load on the Contact tab sends').toEqual([
-    'AllCountries',
     'BusinessQuery',
-    'UserContext',
+    'SignedInUserProviderQuery',
+    'UseGetCountriesQuery',
   ]);
 });
 
@@ -262,7 +270,7 @@ test('a repeat visit starts the landing tab without waiting for the user context
   await openBusinessPage(page);
   // Hold the user context back, so a tab that waits for it would visibly leave after it.
   await page.route('**/graphql**', async route => {
-    if (graphqlOperation(route.request())?.operationName === 'UserContext') {
+    if (graphqlOperation(route.request())?.operationName === 'SignedInUserProviderQuery') {
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
     await route.continue();
@@ -273,7 +281,7 @@ test('a repeat visit starts the landing tab without waiting for the user context
   await expect(tabTrigger(page, 'Ledger')).toHaveAttribute('aria-selected', 'true');
   await settle(page);
 
-  const userContext = timeline.find(entry => entry.name === 'UserContext')!;
+  const userContext = timeline.find(entry => entry.name === 'SignedInUserProviderQuery')!;
   const tabQuery = timeline.find(entry => entry.name === 'LedgerSectionQuery')!;
   expect(userContext.doneAt).not.toBeNull();
   expect(tabQuery.sentAt, 'the Ledger query should not wait for the user context').toBeLessThan(
@@ -282,8 +290,8 @@ test('a repeat visit starts the landing tab without waiting for the user context
 });
 
 for (const [tab, label, lookups] of [
-  ['contact', 'Contact', ['AllCountries']],
-  ['config', 'Config', ['AllTags', 'AllTaxCategories']],
+  ['contact', 'Contact', ['UseGetCountriesQuery']],
+  ['config', 'Config', ['UseGetTagsQuery', 'UseGetTaxCategoriesQuery']],
 ] as const) {
   test(`the ${label} tab's lookup lists leave while the page query is still out`, async ({
     page,
@@ -372,6 +380,40 @@ test('lookup lists stay cached across a visit to All Charges', async ({ page }) 
   await settle(page);
 
   const count = (name: string) => operations.filter(operation => operation === name).length;
-  expect(count('UserContext'), 'the user context').toBe(1);
-  expect(count('BusinessYearRange'), "the business's years").toBe(1);
+  expect(count('SignedInUserProviderQuery'), 'the user context').toBe(1);
+  expect(count('UseBusinessYearRangeQuery'), "the business's years").toBe(1);
+});
+
+test('leads from the balance to the full-screen ledger, and back by the name', async ({ page }) => {
+  const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
+
+  await page.goto(businessUrl('balance'));
+  await expect(breadcrumb).toHaveText(`Businesses${GLOBEX.counterparty}Balance`);
+
+  const fullScreen = page.getByRole('link', { name: 'Open full-screen ledger' });
+  await fullScreen.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Open full-screen ledger');
+  await fullScreen.click();
+
+  await expect(page).toHaveURL(new RegExp(`/businesses/${businessId}/ledger`));
+  await expect(breadcrumb).toHaveText(`Businesses${GLOBEX.counterparty}Ledger`);
+
+  await breadcrumb.getByRole('link', { name: GLOBEX.counterparty }).click();
+  await expect(breadcrumb).toHaveText(`Businesses${GLOBEX.counterparty}Contact`);
+});
+
+// A tax category's full-screen ledger is the same table, and the seed has records for one.
+test('a full-screen ledger row opens from its first column', async ({ page }) => {
+  await page.goto(`/tax-categories/${STATEMENT_ACCOUNTS.bank.id}/ledger`);
+
+  const expand = page.getByRole('button', { name: 'Expand info' });
+  await expect(expand).toBeInViewport();
+  const details = page.getByRole('columnheader', { name: 'Counter Account' });
+  await expand.click();
+  await expect(details).toBeAttached();
+  await page.getByRole('button', { name: 'Collapse info' }).click();
+  await expect(details).toHaveCount(0);
+
+  await page.getByRole('cell', { name: STATEMENT_ACCOUNTS.bank.name }).click();
+  await expect(details).toBeAttached();
 });

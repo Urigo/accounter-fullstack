@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFilters, encodeFilters, normalizeFilter } from '@/router/routes.js';
-import {
-  AccountantStatus,
-  ChargeFilterType,
-  ChargeSortByField,
-  ChargeType,
-  MissingChargeInfo,
-} from '../../../../gql/graphql.js';
+import { AccountantStatus, ChargeFilterType, ChargeSortByField, ChargeType, MissingChargeInfo } from '../../../../gql/graphql.js';
 import { buildDefaultFormValues, buildEmptyFormValues } from '../constants.js';
 import { countActiveFilters, countCompleteness, countEntities } from '../counts.js';
 import {

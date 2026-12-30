@@ -6,6 +6,7 @@ import {
   type BusinessTripsScreenQuery,
 } from '../../gql/graphql.js';
 import type { FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { InsertBusinessTripModal, PrintToPdfButton, Tooltip } from '../common/index.js';
 import { PageLayout } from '../layout/page-layout.js';
@@ -62,13 +63,13 @@ export const BusinessTrips = (): ReactElement => {
     setFiltersContext(
       <div className="flex flex-row gap-x-5">
         <InsertBusinessTripModal />
-        <Tooltip content="Toggle business trips validation">
+        <Tooltip content={t('Toggle business trips validation')}>
           <div className="flex flex-row items-center gap-x-2">
             <Switch
               checked={shouldValidate ?? false}
               onCheckedChange={(checked): void => setShouldValidate(checked)}
             />
-            <span className="text-sm text-gray-500">Validate</span>
+            <span className="text-sm text-gray-500">{t('Validate')}</span>
           </div>
         </Tooltip>
         <PrintToPdfButton filename="business_trips" />
@@ -77,7 +78,7 @@ export const BusinessTrips = (): ReactElement => {
   }, [data, fetching, setFiltersContext, shouldValidate]);
 
   return (
-    <PageLayout title="Business Trips" description="Manage business trips">
+    <PageLayout title={t('Business Trips')} description={t('Manage business trips')}>
       {businessTrips.length === 0 && fetching ? (
         <AccounterBarSpinner className="self-center" />
       ) : (

@@ -2,7 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import { RefreshCw } from 'lucide-react';
 import { graphql } from 'react-relay';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -19,6 +19,7 @@ import {
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
 import { prefetchSectionQuery, useSectionQuery } from '@/relay/section-query.js';
 import { ROUTES } from '@/router/routes.js';
+import { t, tc } from '../../../i18n/index.js';
 import type { EmailLogCardQuery } from '../../../relay/__generated__/EmailLogCardQuery.graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import {
@@ -92,25 +93,25 @@ const OUTCOME_BADGE: Record<
   }
 > = {
   INSERTED: {
-    label: 'Charge created',
+    label: t('Charge created'),
     variant: 'secondary',
-    className: 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-50',
+    className: 'bg-green-100 text-green-900 ',
   },
-  DUPLICATE: { label: 'Duplicate', variant: 'outline' },
-  IGNORED: { label: 'Skipped', variant: 'outline' },
-  QUARANTINED: { label: 'Not processed', variant: 'destructive' },
-  REJECTED: { label: 'Rejected', variant: 'destructive' },
+  DUPLICATE: { label: t('Duplicate'), variant: 'outline' },
+  IGNORED: { label: t('Skipped'), variant: 'outline' },
+  QUARANTINED: { label: t('Not processed'), variant: 'destructive' },
+  REJECTED: { label: t('Rejected'), variant: 'destructive' },
 };
 
 function OutcomeBadge({ entry }: { entry: LogEntry }): ReactElement {
   if (entry.reasonCode === 'SERVER_ERROR') {
-    return <Badge variant="destructive">Failed</Badge>;
+    return <Badge variant="destructive">{t('Failed')}</Badge>;
   }
   if (!entry.outcome) {
     return isEmailLogProblem(entry) ? (
-      <Badge variant="destructive">Stuck</Badge>
+      <Badge variant="destructive">{t('Stuck')}</Badge>
     ) : (
-      <Badge variant="outline">Processing</Badge>
+      <Badge variant="outline">{t('Processing')}</Badge>
     );
   }
   const badge = OUTCOME_BADGE[entry.outcome];
@@ -161,10 +162,11 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Emails</CardTitle>
+        <CardTitle>{t('Emails')}</CardTitle>
         <CardDescription>
-          What happened to each email sent to this business&apos;s ingest address in the last 180
-          days: whether it became a charge and, when it did not, why.
+          {t(
+            "What happened to each email sent to this business's ingest address in the last 180 days: whether it became a charge and, when it did not, why.",
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -178,13 +180,13 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
                 setLimit(PAGE_SIZE);
               }}
             />
-            <Label htmlFor="email-log-problems-only">Problems only</Label>
+            <Label htmlFor="email-log-problems-only">{t('Problems only')}</Label>
           </div>
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Refresh the email log"
+            aria-label={t('Refresh the email log')}
             onClick={() => refetch()}
           >
             <RefreshCw className="size-4" />
@@ -197,17 +199,17 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
           </div>
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {problemsOnly ? 'No problems with recent emails.' : 'No emails received yet.'}
+            {problemsOnly ? t('No problems with recent emails.') : t('No emails received yet.')}
           </p>
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="whitespace-nowrap">Received</TableHead>
-                <TableHead>From</TableHead>
-                <TableHead>Subject</TableHead>
-                <TableHead>Outcome</TableHead>
-                <TableHead>What happened</TableHead>
+                <TableHead className="whitespace-nowrap">{t('Received')}</TableHead>
+                <TableHead>{tc('sender', 'From')}</TableHead>
+                <TableHead>{t('Subject')}</TableHead>
+                <TableHead>{t('Outcome')}</TableHead>
+                <TableHead>{t('What happened')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -230,11 +232,11 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
                     ) : null}
                     {entry.business ? (
                       <div className="truncate text-xs text-muted-foreground">
-                        Recognised as{' '}
+                        {t('Recognised as')}{' '}
                         <Link
                           to={ROUTES.BUSINESSES.DETAIL(entry.business.id)}
-                          className="text-primary underline-offset-4 hover:underline"
-                          title="The supplier whose email settings were used"
+                          className="text-hc-accent-fg underline-offset-4 hover:underline"
+                          title={t('The supplier whose email settings were used')}
                         >
                           {entry.business.name}
                         </Link>
@@ -256,16 +258,20 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
                       {entry.chargeId ? (
                         <Link
                           to={ROUTES.CHARGES.DETAIL(entry.chargeId)}
-                          className="text-xs text-primary underline-offset-4 hover:underline"
+                          className="text-xs text-hc-accent-fg underline-offset-4 hover:underline"
                         >
-                          Open charge
+                          {t('Open charge')}
                         </Link>
                       ) : null}
                     </div>
                   </TableCell>
                   <TableCell
                     className="min-w-40 text-sm whitespace-normal wrap-anywhere"
-                    title={entry.correlationId ? `Reference: ${entry.correlationId}` : undefined}
+                    title={
+                      entry.correlationId
+                        ? t('Reference: {id}', { id: entry.correlationId })
+                        : undefined
+                    }
                   >
                     {describeEmailLogEntry(entry)}
                   </TableCell>
@@ -282,7 +288,7 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
             disabled={fetching}
             onClick={() => setLimit(current => current + PAGE_SIZE)}
           >
-            Show more ({totalCount - items.length} older)
+            {t('Show more ({count} older)', { count: totalCount - items.length })}
           </Button>
         ) : null}
       </CardContent>

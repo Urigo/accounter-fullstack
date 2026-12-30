@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useFormContext, type Control } from 'react-hook-form';
 import type { TimelessDateString } from '../../../../helpers/dates.js';
+import { t } from '../../../../i18n/index.js';
 import { DatePickerInput } from '../../../common/inputs/date-picker-input.js';
 import { Button } from '../../../ui/button.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../../ui/form.js';
@@ -48,7 +49,7 @@ export function DateRangeSection({
           control={control}
           render={({ field, fieldState }): ReactElement => (
             <FormItem className="h-min">
-              <FormLabel htmlFor="from-any-date">From Date</FormLabel>
+              <FormLabel htmlFor="from-any-date">{t('From Date')}</FormLabel>
               <FormControl>
                 <DatePickerInput
                   id="from-any-date"
@@ -68,7 +69,7 @@ export function DateRangeSection({
           control={control}
           render={({ field, fieldState }): ReactElement => (
             <FormItem className="h-min">
-              <FormLabel htmlFor="to-any-date">To Date</FormLabel>
+              <FormLabel htmlFor="to-any-date">{t('To Date')}</FormLabel>
               <FormControl>
                 <DatePickerInput
                   id="to-any-date"

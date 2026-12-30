@@ -14,6 +14,7 @@ import {
 import type { ChargeType } from '@/helpers/index.js';
 import { ROUTES } from '@/router/routes.js';
 import { writeToClipboard } from '../../helpers/index.js';
+import { t } from '../../i18n/index.js';
 import { DepreciationDisposalModal } from '../common/depreciation/depreciation-disposal-modal.js';
 import { Depreciation } from '../common/depreciation/index.js';
 import {
@@ -106,7 +107,7 @@ export function ChargeActionsMenu({
             variant="ghost"
             size="icon"
             className="size-7"
-            aria-label="Charge actions"
+            aria-label={t('Charge actions')}
             onClick={event => event.stopPropagation()}
           >
             <MoreVertical className="size-4" />
@@ -118,78 +119,78 @@ export function ChargeActionsMenu({
           className="w-50"
           onClick={event => event.stopPropagation()}
         >
-          <DropdownMenuLabel variant="section">Charge</DropdownMenuLabel>
+          <DropdownMenuLabel variant="section">{t('Charge')}</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => setEditingCharge(true)}>
             <Edit className="size-4" />
-            Edit Charge
+            {t('Edit Charge')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onCopyLink}>
             <Link className="size-4" />
-            Copy Charge Link
+            {t('Copy Charge Link')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setStartingDiscussion(true)}>
             <MessageSquarePlus className="size-4" />
-            Start Discussion
+            {t('Start Discussion')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setConfirmDeleteOpen(true)}>
             <Trash className="size-4" />
-            Delete Charge
+            {t('Delete Charge')}
           </DropdownMenuItem>
 
           <DropdownMenuSeparator />
 
-          <DropdownMenuLabel variant="section">Documents</DropdownMenuLabel>
+          <DropdownMenuLabel variant="section">{t('Documents')}</DropdownMenuLabel>
 
           <DropdownMenuItem onSelect={() => setInsertingDocument(true)}>
             <ListPlus className="size-4" />
-            Insert Document
+            {t('Insert Document')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setUploadDocumentsOpen(true)}>
             <FilePlus2 className="size-4" />
-            Upload Documents
+            {t('Upload Documents')}
           </DropdownMenuItem>
           {isIncome && (
             <DropdownMenuItem onSelect={() => setPreviewIssueDocument(true)}>
               <ListPlus className="size-4" />
-              Issue Document
+              {t('Issue Document')}
             </DropdownMenuItem>
           )}
 
           <DropdownMenuSeparator />
 
-          <DropdownMenuLabel variant="section">Misc Expenses</DropdownMenuLabel>
+          <DropdownMenuLabel variant="section">{t('Misc Expenses')}</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => setMiscExpensesOpened(true)}>
             <ListPlus className="size-4" />
-            Add expense
+            {t('Add expense')}
           </DropdownMenuItem>
           {chargeType === 'CommonCharge' && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel variant="section">Depreciation</DropdownMenuLabel>
+              <DropdownMenuLabel variant="section">{t('Depreciation')}</DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => setDepreciationOpened(true)}>
                 <ArrowDownWideNarrow className="size-4" />
-                Depreciation
+                {t('Depreciation')}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setDisposalOpened(true)}>
                 <PackageMinus className="size-4" />
-                Record asset disposal / refund
+                {t('Record asset disposal / refund')}
               </DropdownMenuItem>
             </>
           )}
           {chargeType === 'SalaryCharge' && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel variant="section">Salaries</DropdownMenuLabel>
+              <DropdownMenuLabel variant="section">{t('Salaries')}</DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => setFillFromRunOpened(true)}>
                 <Calculator className="size-4" />
-                Fill from payroll run
+                {t('Fill from payroll run')}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => setUploadSalariesOpened(true)}
                 className="text-gray-500"
               >
                 <FilePlus2 className="size-4" />
-                Import from file (legacy)
+                {t('Import from file (legacy)')}
               </DropdownMenuItem>
             </>
           )}
@@ -206,7 +207,7 @@ export function ChargeActionsMenu({
         modalSize="xl"
         opened={depreciationOpened}
         onClose={closeDepreciation}
-        title="Depreciation"
+        title={t('Depreciation')}
         withCloseButton
         onClick={event => event.stopPropagation()}
       >
@@ -250,7 +251,7 @@ export function ChargeActionsMenu({
       <PopUpModal
         opened={uploadSalariesOpened}
         onClose={closeUploadSalaries}
-        title="Import payroll file (legacy)"
+        title={t('Import payroll file (legacy)')}
         withCloseButton
         onClick={event => event.stopPropagation()}
       >

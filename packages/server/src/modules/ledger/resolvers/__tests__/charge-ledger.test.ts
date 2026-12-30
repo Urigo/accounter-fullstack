@@ -2,6 +2,7 @@ import type { GraphQLResolveInfo } from 'graphql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_CLIENT_HEADER } from '@accounter/yoga-plugin-agent-api';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
+import { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { ledgerGenerationByCharge } from '../../helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../../providers/ledger.provider.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../types.js';
@@ -34,14 +35,31 @@ const record = (id: string, invoiceDate: string) =>
   ({ id, charge_id: charge.id, invoice_date: invoiceDate }) as IGetLedgerRecordsByChargesIdsResult;
 
 /** One request: one LedgerProvider, whose stored records the generation fills in. */
-function request(initial: IGetLedgerRecordsByChargesIdsResult[], headers: HeadersInit = {}) {
+function request(
+  initial: IGetLedgerRecordsByChargesIdsResult[],
+  {
+    headers = {},
+    readOnly = false,
+    roleId = 'accountant',
+  }: { headers?: HeadersInit; readOnly?: boolean; roleId?: string } = {},
+) {
   let stored = initial;
   const provider = new LedgerProvider({} as never, {} as never);
   provider.getLedgerRecordsByChargesIdLoader = {
     load: vi.fn(async () => stored),
   } as unknown as LedgerProvider['getLedgerRecordsByChargesIdLoader'];
   const context = {
-    injector: { get: (token: unknown) => (token === LedgerProvider ? provider : undefined) },
+    injector: {
+      get: (token: unknown) =>
+        token === LedgerProvider
+          ? provider
+          : token === AuthContextProvider
+            ? { getAuthContext: async () => ({ readOnly, user: { roleId } }) }
+            : {
+              getVerifiedAdminContext: async () => ({ ownerId: 'owner' }),
+              adminContextByOwnerIdLoader: { load: async () => null },
+            },
+    },
     request: new Request('http://localhost/graphql', { headers }),
   } as unknown as GraphQLModules.ModuleContext;
   const store = (records: IGetLedgerRecordsByChargesIdsResult[]) => {
@@ -88,6 +106,18 @@ describe('Charge.ledger', () => {
     expect(errorsLedger.records.map(r => r.id)).toEqual(['b', 'a']);
   });
 
+  it('stores nothing for a charge of another business than the one the request works in', async () => {
+    const { context } = request([]);
+    const result = await resolveLedger(
+      { ...charge, owner_id: 'another-owner' } as IGetChargesByIdsResult,
+      { generateIfMissing: true },
+      context,
+      info,
+    );
+    expect(result.records).toEqual([]);
+    expect(ledgerGenerationByCharge).not.toHaveBeenCalled();
+  });
+
   it('generates nothing for a charge that has records', async () => {
     const { context } = request([record('a', '2024-01-01')]);
     const result = await resolveLedger(charge, { generateIfMissing: true }, context, info);
@@ -102,11 +132,42 @@ describe('Charge.ledger', () => {
     expect(result.records).toEqual([]);
   });
 
+  describe('for access that only reads', () => {
+    it.each([
+      ['no records', []],
+      ['records', [record('a', '2024-01-01')]],
+    ])('refuses generateIfMissing for a charge with %s', async (_, stored) => {
+      const { context } = request(stored, { readOnly: true });
+      await expect(
+        resolveLedger(charge, { generateIfMissing: true }, context, info),
+      ).rejects.toThrow(/This access is only for reading/);
+      expect(ledgerGenerationByCharge).not.toHaveBeenCalled();
+    });
+
+    it('answers the plain read', async () => {
+      const { context } = request([record('a', '2024-01-01')], { readOnly: true });
+      const result = await resolveLedger(charge, {}, context, info);
+      expect(result.records.map(r => r.id)).toEqual(['a']);
+    });
+  });
+
+  describe('for a read-only member', () => {
+    it.each([
+      ['no records', [], []],
+      ['records', [record('a', '2024-01-01')], ['a']],
+    ])('ignores generateIfMissing for a charge with %s, and stores nothing', async (_, stored, ids) => {
+      const { context } = request(stored, { roleId: 'demo_viewer' });
+      const result = await resolveLedger(charge, { generateIfMissing: true }, context, info);
+      expect(result.records.map(r => r.id)).toEqual(ids);
+      expect(ledgerGenerationByCharge).not.toHaveBeenCalled();
+    });
+  });
+
   describe('for an agent', () => {
     const agent = { [AGENT_CLIENT_HEADER]: 'claude' };
 
     it('refuses generateIfMissing with a pointer to the read and to regenerateLedgerRecords', async () => {
-      const { context } = request([], agent);
+      const { context } = request([], { headers: agent });
       const answer = resolveLedger(charge, { generateIfMissing: true }, context, info);
       await expect(answer).rejects.toMatchObject({
         extensions: { code: 'AGENT_CLOSED_ARGUMENT', chargeId: charge.id },
@@ -116,14 +177,14 @@ describe('Charge.ledger', () => {
     });
 
     it('refuses it for a charge that has records as well, so the answer does not vary', async () => {
-      const { context } = request([record('a', '2024-01-01')], agent);
+      const { context } = request([record('a', '2024-01-01')], { headers: agent });
       await expect(
         resolveLedger(charge, { generateIfMissing: true }, context, info),
       ).rejects.toMatchObject({ extensions: { code: 'AGENT_CLOSED_ARGUMENT' } });
     });
 
     it('answers the plain read', async () => {
-      const { context } = request([record('a', '2024-01-01')], agent);
+      const { context } = request([record('a', '2024-01-01')], { headers: agent });
       const result = await resolveLedger(charge, {}, context, info);
       expect(result.records.map(r => r.id)).toEqual(['a']);
     });

@@ -64,6 +64,16 @@ export default gql`
     mailingAddress: String
     " Company details for form 1214: where the books are kept, when it differs from the business address "
     booksAddress: String
+    " Industry code (מספר ענף, 4 digits) of the form 6111 header "
+    industryCode: String
+    " Business type (סוג עסק) of the form 6111 header "
+    businessType: BusinessType
+    " Reporting method (שיטת דיווח) of the form 6111 header; accrual when not set "
+    reportingMethod: ReportingMethod
+    " Accounting method (שיטת חשבונאות) of the form 6111 header; double-entry when not set "
+    accountingMethod: AccountingMethod
+    " Accounting system (הנהלת חשבונות) of the form 6111 header; computerized when not set "
+    accountingSystem: AccountingSystem
   }
 
   " Represents an annual identifier for tax purposes. "
@@ -126,6 +136,16 @@ export default gql`
     mailingAddress: String
     " Where the books are kept (form 1214), when it differs from the business address. Omit to keep, null or empty to clear "
     booksAddress: String
+    " Industry code (מספר ענף) of the form 6111 header, 4 digits. Omit to keep, null or empty to clear "
+    industryCode: String
+    " Business type (סוג עסק) of the form 6111 header. Omit to keep, null to clear "
+    businessType: BusinessType
+    " Reporting method (שיטת דיווח) of the form 6111 header. Omit to keep, null to clear "
+    reportingMethod: ReportingMethod
+    " Accounting method (שיטת חשבונאות) of the form 6111 header. Omit to keep, null to clear "
+    accountingMethod: AccountingMethod
+    " Accounting system (הנהלת חשבונות) of the form 6111 header. Omit to keep, null to clear "
+    accountingSystem: AccountingSystem
   }
 
   " Input type representing an annual identifier for tax purposes. "

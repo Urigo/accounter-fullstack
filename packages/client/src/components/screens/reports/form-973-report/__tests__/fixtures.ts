@@ -1,12 +1,11 @@
-import type { Form973SheetFragmentDoc } from '../../../../../gql/graphql.js';
-import type { FragmentType } from '../../../../../gql/index.js';
+import type { Report973_report$key } from '../../../../../relay/__generated__/Report973_report.graphql.js';
 
 /**
  * Synthetic form 973 reports for the tests: an invented company with round numbers. The cell IDs,
  * kinds and labels follow the server's layout (form 973 updated to 10.2021).
  */
 
-export type SheetData = FragmentType<typeof Form973SheetFragmentDoc>;
+export type SheetData = Report973_report$key;
 
 type CellFields = {
   cellId: string;
@@ -70,7 +69,11 @@ const E_ROWS = [31, 32, 33, 34];
 const E_COLUMNS = ['baseline', 'year', 'changeAmount', 'changeRate'];
 const PART_E: CellFields[] = E_ROWS.flatMap(row =>
   E_COLUMNS.map(column =>
-    blank(`E.r${row}.${column}`, `row ${row} ${column}`, column === 'changeRate' ? 'PERCENT' : 'NUMBER'),
+    blank(
+      `E.r${row}.${column}`,
+      `row ${row} ${column}`,
+      column === 'changeRate' ? 'PERCENT' : 'NUMBER',
+    ),
   ),
 );
 
@@ -151,7 +154,9 @@ const B_TEXT_OPTIONS: Record<number, string[]> = { 12: ['מעל 75'], 15: ['מע
 
 const PART_B: CellFields[] = Object.entries(B_FORM_COLUMNS).flatMap(([row, columns]) =>
   columns.map(column =>
-    blank(`B.r${row}.${column}`, `${B_ROW_LABELS[Number(row)]}: ${column}`,
+    blank(
+      `B.r${row}.${column}`,
+      `${B_ROW_LABELS[Number(row)]}: ${column}`,
       B_PERCENT_ROWS.includes(Number(row)) ? 'PERCENT' : 'NUMBER',
       { options: B_TEXT_OPTIONS[Number(row)] ?? null },
     ),
@@ -221,7 +226,14 @@ export type TechOptions = {
   partBStatus?: 'AVAILABLE' | 'NOT_YET_COMPUTED';
   classification?: ClassificationFixture[];
   eligibility?: EligibilityFixture;
-  assets?: { id: string; kind: string; description: string; fromYear: number | null; toYear: number | null; productGroup: string | null }[];
+  assets?: {
+    id: string;
+    kind: string;
+    description: string;
+    fromYear: number | null;
+    toYear: number | null;
+    productGroup: string | null;
+  }[];
   nexusRatio?: number | null;
 };
 
@@ -234,7 +246,11 @@ export const ELIGIBLE_BY_RD_AND_VC: EligibilityFixture = {
     { test: 'VENTURE_CAPITAL', status: 'HOLDS', detail: 'Field 4 shows an investment in 2020.' },
     { test: 'REVENUE_GROWTH', status: 'UNKNOWN', detail: 'Revenue of 2020 is blank.' },
     { test: 'HEADCOUNT_GROWTH', status: 'FAILS', detail: 'Fewer than 50 employees in 2021.' },
-    { test: 'INNOVATION_AUTHORITY_APPROVAL', status: 'FAILS', detail: 'Field 3 shows no approval.' },
+    {
+      test: 'INNOVATION_AUTHORITY_APPROVAL',
+      status: 'FAILS',
+      detail: 'Field 3 shows no approval.',
+    },
   ],
 };
 
@@ -351,14 +367,17 @@ function techFields(
       columns: B_COLUMNS.map((column, index) => ({
         id: `b-col:${column}`,
         column: B_COLUMN_ENUMS[index],
-        label: column === 'avg' ? 'ממוצע' : column === 'year' ? 'שנת המס' : `שנת המס פחות ${4 - index}`,
+        label:
+          column === 'avg' ? 'ממוצע' : column === 'year' ? 'שנת המס' : `שנת המס פחות ${4 - index}`,
         year: column === 'avg' ? null : 2020 + index,
       })),
       rows: Object.keys(B_FORM_COLUMNS).map(row => ({
         id: `b-row:${row}`,
         row: Number(row),
         label: B_ROW_LABELS[Number(row)],
-        formColumns: B_FORM_COLUMNS[Number(row)].map(column => B_COLUMN_ENUMS[B_COLUMNS.indexOf(column)]),
+        formColumns: B_FORM_COLUMNS[Number(row)].map(
+          column => B_COLUMN_ENUMS[B_COLUMNS.indexOf(column)],
+        ),
         cellIds: B_FORM_COLUMNS[Number(row)].map(column => `B.r${row}.${column}`),
       })),
       cells: withValues(PART_B),

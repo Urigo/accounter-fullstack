@@ -8,6 +8,7 @@ import type {
   Resolver,
   ResolverTypeWrapper,
 } from '../../../__generated__/types.js';
+import { getLogger } from '../../../observability/log.js';
 import { Currency } from '../../../shared/enums.js';
 import { differenceInTimelessDays } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
@@ -32,6 +33,8 @@ import type {
   IGetBusinessTripsTravelAndSubsistenceExpensesByBusinessTripIdsResult,
 } from '../types.js';
 import { businessTripSummary } from './business-trip-summary.resolver.js';
+
+const { log } = getLogger(import.meta.url);
 
 export const creditShareholdersBusinessTripTravelAndSubsistence: Resolver<
   readonly ResolverTypeWrapper<string>[],
@@ -71,7 +74,7 @@ export const creditShareholdersBusinessTripTravelAndSubsistence: Resolver<
 
     const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-    if (ledgerLock && toDate < ledgerLock) {
+    if (ledgerLock && toDate <= ledgerLock) {
       throw new GraphQLError(
         `Cannot credit shareholders for business trip ${businessTrip.name}, because ledger is locked`,
       );
@@ -247,14 +250,14 @@ async function shareholdersPotentialAmountToDistributePromise(
   });
 
   await Promise.all(
-    Array.from(shareholdersMap.entries()).map(async ([id, shareholder]) => {
+    Array.from(shareholdersMap.keys()).map(async id => {
       const attendee = attendeesMap.get(id);
       if (!attendee) {
         throw new Error(`Attendee with id ${id} not found, but is a shareholder`);
       }
 
       if (!attendee.arrival || !attendee.departure) {
-        console.log(`Shareholder ${shareholder.first_name} is missing arrival or departure date`);
+        log('info', 'shareholder-trip-dates-missing', { businessId: id });
         return;
       }
 

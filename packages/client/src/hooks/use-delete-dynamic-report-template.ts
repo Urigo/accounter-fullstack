@@ -1,24 +1,22 @@
-import {
-  DeleteDynamicReportTemplateDocument,
-  type DeleteDynamicReportTemplateMutation,
-  type DeleteDynamicReportTemplateMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseDeleteDynamicReportTemplateMutation } from '../relay/__generated__/UseDeleteDynamicReportTemplateMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteDynamicReportTemplate($name: String!) {
+const mutation: MutationNode<UseDeleteDynamicReportTemplateMutation> = graphql`
+  mutation UseDeleteDynamicReportTemplateMutation($name: String!) {
     deleteDynamicReportTemplate(name: $name)
   }
 `;
 
 type DeleteDynamicReportTemplate =
-  DeleteDynamicReportTemplateMutation['deleteDynamicReportTemplate'];
+  UseDeleteDynamicReportTemplateMutation['response']['deleteDynamicReportTemplate'];
 
 type UseDeleteDynamicReportTemplate = {
   fetching: boolean;
   deleteDynamicReportTemplate: (
-    variables: DeleteDynamicReportTemplateMutationVariables,
+    variables: UseDeleteDynamicReportTemplateMutation['variables'],
   ) => Promise<DeleteDynamicReportTemplate | void>;
 };
 
@@ -29,12 +27,13 @@ export const useDeleteDynamicReportTemplate = (): UseDeleteDynamicReportTemplate
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: DeleteDynamicReportTemplateDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Deleting report template',
-    errorMessage: variables => `Error deleting report template "${variables.name}"`,
+    loadingMessage: t('Deleting report template'),
+    errorMessage: variables =>
+      t('Error deleting report template "{name}"', { name: variables.name }),
     select: data => data.deleteDynamicReportTemplate,
-    successToast: name => ({ description: `Report template "${name}" deleted` }),
+    successToast: name => ({ description: t('Report template "{name}" deleted', { name }) }),
   });
 
   return {

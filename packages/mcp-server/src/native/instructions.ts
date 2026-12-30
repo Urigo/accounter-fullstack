@@ -27,8 +27,6 @@ const MAX_NAMED_BUSINESSES = 12;
 export interface InstructionsOptions {
   /** Whether `accounter_mutate` is offered on this deployment. */
   writeToolsEnabled: boolean;
-  /** Whether the previous, per-capability tools are still in the tool list. */
-  legacyToolsListed?: boolean;
 }
 
 export function buildInstructions(auth: McpAuthContext, options: InstructionsOptions): string {
@@ -53,14 +51,10 @@ export function buildInstructions(auth: McpAuthContext, options: InstructionsOpt
         ? [
             `- Before a change you are unsure of, run it with "dryRun": it shows the result and saves nothing.`,
             `- A destructive change (a delete, a merge, anything that cannot be put back) returns a preview and a token instead of running. Tell the user what it will do, and send it again with "confirm" only when they agree.`,
+            `- To attach a file on your disk and you have a shell, do not send it as base64: call createDocumentUploadTarget, run the curl command it returns, then pass its fileUrl to batchUploadDocumentsFromUrls.`,
           ]
         : [`- This connection is read-only: there is no tool that changes data.`]),
       `- An error names what is wrong and includes the definition it is about. Fix the operation and send it again; do not retry it unchanged.`,
-      ...(options.legacyToolsListed
-        ? [
-            `- Every other accounter_* tool is deprecated and listed only for pages built on it. Use the tools named above.`,
-          ]
-        : []),
     ].join('\n'),
   );
 
@@ -88,7 +82,7 @@ function named(membership: BusinessMembership): string {
 function businessesParagraph(auth: McpAuthContext, options: InstructionsOptions): string {
   const memberships = auth.memberships;
   if (memberships.length === 0) {
-    return 'This user does not belong to a business in Accounter yet, so there is no data to read.';
+    return 'This user cannot read the books of any business in Accounter yet, so there is no data to read.';
   }
   if (memberships.length === 1) {
     return `The user works in one business: ${named(memberships[0]!)}. Every call is about it; there is no need to pass "business".`;

@@ -27,6 +27,7 @@ import {
   EodhdQuotaError,
   EodhdUnavailableError,
 } from '../../app-providers/eodhd-client.js';
+import { holdConnection } from '../../app-providers/hold-connection.js';
 import {
   chooseEodListing,
   closesStartLate,
@@ -134,7 +135,7 @@ const insertEodFetchedRange = sql<IInsertEodFetchedRangeQuery>`
   INSERT INTO accounter_schema.security_eod_fetched_ranges (
     provider, symbol, from_date, to_date, retry_after
   )
-  VALUES ($provider!, $symbol!, $fromDate::date, $toDate::date, $retryAfter::timestamptz);
+  VALUES ($provider!, $symbol!, $fromDate!::date, $toDate!::date, $retryAfter::timestamptz);
 `;
 
 /** Records whose wait is over: they no longer cover anything, so they are dropped */
@@ -149,7 +150,7 @@ const upsertEodPrices = sql<IUpsertEodPricesQuery>`
   INSERT INTO accounter_schema.security_eod_prices (
     provider, symbol, price_date, close, adjusted_close, currency, volume
   )
-  VALUES $$prices(provider, symbol, priceDate, close, adjustedClose, currency, volume)
+  VALUES $$prices(provider!, symbol!, priceDate!, close!, adjustedClose, currency, volume)
   ON CONFLICT (provider, symbol, price_date) DO UPDATE SET
     close = EXCLUDED.close,
     adjusted_close = EXCLUDED.adjusted_close,
@@ -299,7 +300,7 @@ export class SecurityEodPricesSyncProvider {
     }
     const today = instantToTimelessDate(options.now ?? new Date(), TENANT_TIMEZONE);
 
-    const lockClient = await this.dbProvider.pool.connect();
+    const { client: lockClient, isLost, release } = await holdConnection(this.dbProvider.pool);
     // A session lock outlives a failed unlock on a pooled connection, and every later run would
     // then skip. So a connection whose lock state is unknown is destroyed, not returned.
     let lockStateUnknown = true;
@@ -316,11 +317,14 @@ export class SecurityEodPricesSyncProvider {
         return await this.ensurePrices(targets, { today, maxRequests: options.maxRequests });
       } finally {
         fetchesInProgress--;
-        await releaseEodSyncLock.run(undefined, lockClient);
-        lockStateUnknown = false;
+        // A connection that dropped took its lock with it, and what the run did still counts.
+        if (!isLost()) {
+          await releaseEodSyncLock.run(undefined, lockClient);
+          lockStateUnknown = false;
+        }
       }
     } finally {
-      lockClient.release(lockStateUnknown);
+      release(lockStateUnknown);
     }
   }
 
@@ -330,7 +334,7 @@ export class SecurityEodPricesSyncProvider {
    * security, which applies to the application's own role too.
    */
   public async getHeldTargets(through: TimelessDateString): Promise<EodTarget[]> {
-    const client = await this.dbProvider.pool.connect();
+    const { client, release } = await holdConnection(this.dbProvider.pool);
     try {
       await client.query('BEGIN READ ONLY');
       const rows = await readHoldingExecutionsAcrossTenants(client);
@@ -340,7 +344,7 @@ export class SecurityEodPricesSyncProvider {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally {
-      client.release();
+      release();
     }
   }
 
@@ -591,7 +595,12 @@ export class SecurityEodPricesSyncProvider {
     };
   }
 
-  private async getFetchedRanges(symbols: readonly string[]): Promise<Map<string, DateRange[]>> {
+  /**
+   * The date ranges already asked of the provider per listing, those due to be asked again left
+   * out. A date inside one has every close the provider had of it; a date outside may still gain
+   * one.
+   */
+  public async getFetchedRanges(symbols: readonly string[]): Promise<Map<string, DateRange[]>> {
     const ranges = new Map<string, DateRange[]>();
     if (symbols.length === 0) {
       return ranges;
@@ -625,7 +634,7 @@ export class SecurityEodPricesSyncProvider {
     const records = fetchedRangesToRecord(range, received, today);
     const now = Date.now();
 
-    const client: PoolClient = await this.dbProvider.pool.connect();
+    const { client, release } = await holdConnection(this.dbProvider.pool);
     try {
       await client.query('BEGIN');
       if (prices.length > 0) {
@@ -665,7 +674,7 @@ export class SecurityEodPricesSyncProvider {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally {
-      client.release();
+      release();
     }
     return { stored: prices.length, startsLate: closesStartLate(range, received) };
   }

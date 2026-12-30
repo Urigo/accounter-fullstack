@@ -1,5 +1,9 @@
 import type { InvitationPayload } from '../../__generated__/types.js';
-import type { PayrollTotalsValue, WorkerDiff } from './helpers/payroll-calculation.helper.js';
+import type {
+  PayrollTotalsValue,
+  WorkerDiff,
+  WorkersOfMonth,
+} from './helpers/payroll-calculation.helper.js';
 import type { AuditFinding, PayslipResult, YtdState } from './helpers/payroll-engine.js';
 import type { SkippedRunFile } from './helpers/payroll-forms.js';
 import type {
@@ -12,6 +16,7 @@ import type {
   TaxProfileRow,
   TermsRow,
 } from './providers/employee-facts.provider.js';
+import type { LeaveDayRow } from './providers/leave-days.provider.js';
 import type { MonthInputsRow } from './providers/month-inputs.provider.js';
 import type { PayrollEmployerSettingsRow } from './providers/payroll-employer-settings.provider.js';
 import type {
@@ -29,6 +34,7 @@ export type * from './__generated__/types.js';
 export type * from './__generated__/workers.types.js';
 export type * from './__generated__/employee-facts.types.js';
 export type * from './__generated__/month-inputs.types.js';
+export type * from './__generated__/leave-days.types.js';
 export type * from './__generated__/payroll-runs.types.js';
 export type * from './__generated__/payroll-employer-settings.types.js';
 export type * from './__generated__/salary-reimbursements.types.js';
@@ -41,12 +47,14 @@ export type EmployeeTermsProto = TermsRow;
 export type EmployeeFundAccountProto = FundAccountRow;
 export type EmployeeTaxProfileProto = TaxProfileRow;
 export type PayrollMonthInputsProto = MonthInputsRow;
+export type PayrollLeaveDayProto = LeaveDayRow;
 export type PayrollRunProto = PayrollRunRow;
 export type PayrollRunFileProto = PayrollRunFileRow;
 export type PayrollRunCommentProto = StoredRunComment;
 export type PayrollReconciliationProto = Reconciliation;
 export type PayrollReconciliationLineProto = ReconciliationLine;
 export type PayrollWorkerDiffProto = WorkerDiff;
+export type PayrollEarlierMonthProto = WorkersOfMonth;
 export type PayrollTotalsProto = PayrollTotalsValue;
 export type PayslipYtdProto = YtdState;
 
@@ -78,6 +86,8 @@ export interface PayrollPreviewProto {
   payslips: PayslipProto[];
   totals: PayrollTotalsValue;
   skippedWorkers: PayrollSkippedWorkerProto[];
+  missingMonths: PayrollEarlierMonthProto[];
+  lateMonths: PayrollEarlierMonthProto[];
   unapprovedInputs: MonthInputsRow[];
   previousMonthDiff: WorkerDiff[];
 }

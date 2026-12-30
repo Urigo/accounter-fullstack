@@ -1,12 +1,14 @@
 import { useCallback, useEffect } from 'react';
+import { graphql } from 'react-relay';
 import { useQuery, type CombinedError } from 'urql';
 import {
   AgentFeedbackDocument,
-  NewAgentFeedbackCountDocument,
   type AgentFeedbackQuery,
   type AgentFeedbackStatus,
 } from '../gql/graphql.js';
 import { UNSCOPED_OPERATION_CONTEXT } from '../providers/urql.js';
+import type { UseAgentFeedbackCountQuery } from '../relay/__generated__/UseAgentFeedbackCountQuery.graphql.js';
+import { useSectionQuery } from '../relay/section-query.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -25,9 +27,8 @@ import { UNSCOPED_OPERATION_CONTEXT } from '../providers/urql.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query NewAgentFeedbackCount {
+const countQuery = graphql`
+  query UseAgentFeedbackCountQuery {
     agentFeedback(status: NEW, limit: 200) {
       id
     }
@@ -74,8 +75,8 @@ export const useAgentFeedback = (options: {
 const countListeners = new Set<() => void>();
 
 /**
- * Tells the sidebar badges that feedback changed state. urql keeps no cache here, so a query
- * elsewhere on the screen would otherwise keep its old count until the page is reloaded.
+ * Tells the sidebar badges that feedback changed state: the count would otherwise stay as it was
+ * until the page is reloaded.
  */
 export function notifyAgentFeedbackChanged(): void {
   for (const listener of countListeners) {
@@ -89,17 +90,17 @@ export function notifyAgentFeedbackChanged(): void {
  */
 export const useNewAgentFeedbackCount = (options?: { pause?: boolean }): number | null => {
   const pause = options?.pause ?? false;
-  const [{ data }, reexecute] = useQuery({
-    query: NewAgentFeedbackCountDocument,
-    context: UNSCOPED_OPERATION_CONTEXT,
-    pause,
-  });
+  const [{ data }, reexecute] = useSectionQuery<UseAgentFeedbackCountQuery>(
+    countQuery,
+    {},
+    { pause, unscoped: true },
+  );
 
   useEffect(() => {
     if (pause) {
       return;
     }
-    const listener = (): void => reexecute({ requestPolicy: 'network-only' });
+    const listener = (): void => void reexecute();
     countListeners.add(listener);
     return () => {
       countListeners.delete(listener);

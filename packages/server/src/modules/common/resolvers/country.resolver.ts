@@ -31,15 +31,15 @@ const validate = (value: unknown, ast?: ValueNode) => {
 export const GraphQLCountryCode = new GraphQLScalarType({
   name: 'CountryCode',
   description: 'A country code as defined by ISO 3166-1 alpha-3',
-  serialize(value) {
+  coerceOutputValue(value) {
     return validate(value);
   },
 
-  parseValue(value) {
+  coerceInputValue(value) {
     return validate(value);
   },
 
-  parseLiteral(ast) {
+  coerceInputLiteral(ast) {
     if (ast.kind !== Kind.STRING) {
       throw new GraphQLError(`Can only validate strings as country codes but got a: ${ast.kind}`, {
         nodes: [ast],

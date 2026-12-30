@@ -9,10 +9,9 @@ import { businessesResolvers } from '../businesses.resolver.js';
  *
  * Yoga's default `maskedErrors` replaces any error that is not a `GraphQLError`
  * with "Unexpected error.", so which class the resolver throws decides what the
- * caller sees. An unknown id is the caller's mistake and must say so — the MCP
- * `accounter_create_client` tool matches on that message to turn it into a
- * validation error. A failed load is an outage and must stay masked, so it is
- * not mistaken for a bad id.
+ * caller sees. An unknown id is the caller's mistake and must say so, so that
+ * an agent or a client can tell which id to fix. A failed load is an outage and
+ * must stay masked, so it is not mistaken for a bad id.
  */
 
 const KNOWN = { id: 'aa000000-0000-4000-8000-000000000001', name: 'Some Business' };

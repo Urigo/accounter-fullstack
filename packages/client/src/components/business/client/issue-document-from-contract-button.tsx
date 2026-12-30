@@ -12,6 +12,7 @@ import { NewDocumentDraftFragmentDoc } from '@/gql/graphql.js';
 import { getFragmentData } from '@/gql/index.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
+import { t } from '../../../i18n/index.js';
 import type { IssueDocumentFromContractButtonQuery } from '../../../relay/__generated__/IssueDocumentFromContractButtonQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
@@ -86,8 +87,10 @@ export const IssueDocumentFromContractModal = ({ contractId }: Props): ReactElem
       </DialogTrigger>
       <DialogContent className="w-[90vw] sm:max-w-[95%] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Issue Document for Contract</DialogTitle>
-          <DialogDescription>Issue periodically documents based on contract</DialogDescription>
+          <DialogTitle>{t('Issue Document for Contract')}</DialogTitle>
+          <DialogDescription>
+            {t('Issue periodically documents based on contract')}
+          </DialogDescription>
         </DialogHeader>
         {fetching ? (
           <AccounterLoader />
@@ -95,7 +98,7 @@ export const IssueDocumentFromContractModal = ({ contractId }: Props): ReactElem
           <EditIssueDocumentContent draft={documentDraft} onApprove={onSubmit} />
         ) : (
           <div className="text-center p-4 text-muted-foreground">
-            No document draft available to issue for this contract and period.
+            {t('No document draft available to issue for this contract and period.')}
           </div>
         )}
       </DialogContent>

@@ -4,19 +4,20 @@ import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import { encodeFilters } from '@/router/routes.js';
-import type { ValidatePcn874ReportsQueryVariables } from '../../../gql/graphql.js';
 import { type TimelessDateString } from '../../../helpers/index.js';
 import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { t } from '../../../i18n/index.js';
+import { UserContext } from '../../../providers/user-context.js';
+import type { Pcn874MonthsQuery$variables } from '../../../relay/__generated__/Pcn874MonthsQuery.graphql.js';
 import { PopUpModal } from '../../common/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
 import { Button } from '../../ui/button.js';
 
 interface ValidateReportsFilterFormProps {
-  filter: ValidatePcn874ReportsQueryVariables;
-  setFilter: (filter?: ValidatePcn874ReportsQueryVariables) => void;
+  filter: Pcn874MonthsQuery$variables;
+  setFilter: (filter?: Pcn874MonthsQuery$variables) => void;
   closeModal: () => void;
 }
 
@@ -25,7 +26,7 @@ function ValidateReportsFilterForm({
   setFilter,
   closeModal,
 }: ValidateReportsFilterFormProps): ReactElement {
-  const { control, handleSubmit, setValue } = useForm<ValidatePcn874ReportsQueryVariables>({
+  const { control, handleSubmit, setValue } = useForm<Pcn874MonthsQuery$variables>({
     defaultValues: { ...filter },
   });
   const {
@@ -42,14 +43,14 @@ function ValidateReportsFilterForm({
     }
   }, [soleAdminBusinessId, setValue]);
 
-  const onSubmit: SubmitHandler<ValidatePcn874ReportsQueryVariables> = data => {
+  const onSubmit: SubmitHandler<Pcn874MonthsQuery$variables> = data => {
     setFilter(data);
     closeModal();
   };
 
   return (
     <>
-      {feLoading ? <div>Loading...</div> : <div />}
+      {feLoading ? <div>{t('Loading…')}</div> : <div />}
       <form onSubmit={handleSubmit(onSubmit)}>
         <Controller
           name="businessId"
@@ -61,14 +62,14 @@ function ValidateReportsFilterForm({
               data={adminBusinesses}
               value={soleAdminBusinessId ?? field.value}
               disabled={feLoading || !!soleAdminBusinessId}
-              label="Report Issuer"
-              placeholder="Scroll to see all options"
+              label={t('Report Issuer')}
+              placeholder={t('Scroll to see all options')}
               error={fieldState.error?.message}
             />
           )}
         />
         <MonthPickerInput
-          label="From date"
+          label={t('From date')}
           defaultValue={filter?.fromMonthDate ? new Date(filter.fromMonthDate) : new Date()}
           defaultDate={filter?.fromMonthDate ? new Date(filter.fromMonthDate) : new Date()}
           onChange={date => {
@@ -80,7 +81,7 @@ function ValidateReportsFilterForm({
           }}
         />
         <MonthPickerInput
-          label="To date"
+          label={t('To date')}
           defaultValue={filter?.toMonthDate ? new Date(filter.toMonthDate) : new Date()}
           defaultDate={filter?.toMonthDate ? new Date(filter.toMonthDate) : new Date()}
           onChange={date => {
@@ -92,9 +93,9 @@ function ValidateReportsFilterForm({
           }}
         />
         <div className="flex justify-center mt-5 gap-3">
-          <Button type="submit">Filter</Button>
+          <Button type="submit">{t('Filter')}</Button>
           <Button type="button" onClick={closeModal}>
-            Cancel
+            {t('Cancel')}
           </Button>
         </div>
       </form>
@@ -103,8 +104,8 @@ function ValidateReportsFilterForm({
 }
 
 interface ValidateReportsFilterProps {
-  filter: ValidatePcn874ReportsQueryVariables;
-  setFilter: (filter: ValidatePcn874ReportsQueryVariables) => void;
+  filter: Pcn874MonthsQuery$variables;
+  setFilter: (filter: Pcn874MonthsQuery$variables) => void;
 }
 
 export function ValidateReportsFilter({
@@ -116,7 +117,7 @@ export function ValidateReportsFilter({
 
   const { userContext } = useContext(UserContext);
 
-  function onSetFilter(newFilter?: ValidatePcn874ReportsQueryVariables): void {
+  function onSetFilter(newFilter?: Pcn874MonthsQuery$variables): void {
     newFilter ||= {
       businessId: userContext?.context.adminBusinessId ?? filter.businessId,
       fromMonthDate: format(subYears(new Date(), 1), 'yyyy-MM-15') as TimelessDateString,

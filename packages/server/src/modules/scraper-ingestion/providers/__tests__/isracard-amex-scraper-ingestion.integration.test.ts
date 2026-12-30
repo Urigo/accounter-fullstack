@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDb, closeTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { createTriggerlessPool } from '../../../../__tests__/helpers/triggerless-pool.js';
 import type {
   AmexTransactionInput,
   IsracardTransactionInput,
@@ -20,13 +21,22 @@ import {
 } from './financial-accounts.fixtures.js';
 
 let pool: Pool;
+/** Stores the raw rows without what their insert triggers make of them. */
+let triggerlessPool: Pool;
 let provider: IsracardAmexScraperIngestionProvider;
 let businessId: string;
 
-const TRIGGER_TABLES = [
-  'isracard_creditcard_transactions',
-  'amex_creditcard_transactions',
-];
+/**
+ * This file's rows of each raw table, by the voucher numbers that its uploads carry. Cleanup and
+ * counts are scoped to them: other suites run in parallel against the same database, so emptying
+ * or counting the whole table makes any other suite that uses it flaky.
+ */
+const OWN_ROWS = {
+  isracard_creditcard_transactions: 'voucher_number BETWEEN 9001 AND 9099',
+  amex_creditcard_transactions: 'voucher_number BETWEEN 8001 AND 8099',
+} as const;
+
+type RawTable = keyof typeof OWN_ROWS;
 
 function createMockAuthContextProvider(): AuthContextProvider {
   return {
@@ -37,7 +47,6 @@ function createMockAuthContextProvider(): AuthContextProvider {
         tenant: { businessId: '00000000-0000-0000-0000-000000000000' },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -51,7 +60,8 @@ function createMockAuthContextProvider(): AuthContextProvider {
 beforeAll(async () => {
   pool = await connectTestDb();
   await runMigrationsIfNeeded(pool);
-  const dbProvider = new DBProvider(pool);
+  triggerlessPool = createTriggerlessPool();
+  const dbProvider = new DBProvider(triggerlessPool);
   const dbClient = new TenantAwareDBClient(dbProvider, createMockAuthContextProvider());
   provider = new IsracardAmexScraperIngestionProvider(
     dbClient,
@@ -62,35 +72,29 @@ beforeAll(async () => {
   for (const card of ['1234', '5678']) {
     await setUpAccount(pool, { accountNumber: card, type: 'CREDIT_CARD', ownerId: businessId });
   }
-
-  // Disable triggers so inserts don't cascade into charges/transactions,
-  // which require financial_accounts and owner_id to be set up.
-  for (const table of TRIGGER_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} DISABLE TRIGGER ALL`);
-  }
 });
 
 afterAll(async () => {
+  // Each table is cleared before its tests, not after, so the last test's rows are still there.
+  for (const table of Object.keys(OWN_ROWS) as RawTable[]) await removeRows(table);
   if (businessId) await removeAccountsOf(pool, businessId);
-  for (const table of TRIGGER_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} ENABLE TRIGGER ALL`);
-  }
+  await triggerlessPool.end();
   await closeTestDb();
 });
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-async function truncate(table: string) {
+async function removeRows(table: RawTable) {
   // DELETE, not TRUNCATE ... CASCADE: the raw bank tables are referenced by
   // transactions_raw_list, which `transactions` references in turn, so a cascading truncate
   // empties those for every integration suite running concurrently (and takes ACCESS EXCLUSIVE
-  // locks on them). Triggers are disabled in beforeAll, so no dependent rows exist here.
-  await pool.query(`DELETE FROM accounter_schema.${table}`);
+  // locks on them). The rows were stored without triggers, so no dependent rows exist here.
+  await triggerlessPool.query(`DELETE FROM accounter_schema.${table} WHERE ${OWN_ROWS[table]}`);
 }
 
-async function countRows(table: string): Promise<number> {
+async function countRows(table: RawTable): Promise<number> {
   const { rows } = await pool.query<{ count: string }>(
-    `SELECT count(*) FROM accounter_schema.${table}`,
+    `SELECT count(*) FROM accounter_schema.${table} WHERE ${OWN_ROWS[table]}`,
   );
   return Number(rows[0].count);
 }
@@ -98,7 +102,7 @@ async function countRows(table: string): Promise<number> {
 // ── Isracard ──────────────────────────────────────────────────────────────────
 
 describe('uploadIsracardTransactions', () => {
-  beforeEach(() => truncate('isracard_creditcard_transactions'));
+  beforeEach(() => removeRows('isracard_creditcard_transactions'));
 
   const baseTx: IsracardTransactionInput = {
     card: "1234",
@@ -111,7 +115,7 @@ describe('uploadIsracardTransactions', () => {
     isError: 'N',
     isCaptcha: 'N',
     isButton: 'N',
-    tablePageNum: 0 as unknown as boolean,
+    tablePageNum: false,
   };
 
   it('inserts new isracard transactions', async () => {
@@ -153,7 +157,7 @@ describe('uploadIsracardTransactions', () => {
       isError: 'N',
       isCaptcha: 'N',
       isButton: 'N',
-      tablePageNum: 0 as unknown as boolean,
+      tablePageNum: false,
     };
     const result = await provider.uploadIsracardTransactions([abroadTx]);
     expect(result.insertedTransactions).toEqual([
@@ -209,7 +213,7 @@ describe('uploadIsracardTransactions', () => {
 // ── Amex ──────────────────────────────────────────────────────────────────────
 
 describe('uploadAmexTransactions', () => {
-  beforeEach(() => truncate('amex_creditcard_transactions'));
+  beforeEach(() => removeRows('amex_creditcard_transactions'));
 
   const baseTx: AmexTransactionInput = {
     card: "5678",
@@ -222,7 +226,7 @@ describe('uploadAmexTransactions', () => {
     isError: 'N',
     isCaptcha: 'N',
     isButton: 'N',
-    tablePageNum: 0 as unknown as boolean,
+    tablePageNum: false,
   };
 
   it('inserts new amex transactions', async () => {

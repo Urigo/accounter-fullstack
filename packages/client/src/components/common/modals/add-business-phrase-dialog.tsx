@@ -1,9 +1,11 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
-import { BusinessPhrasesForDialogDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { phraseConflictError } from '../../../helpers/list-input-validation.js';
 import { useUpdateBusiness } from '../../../hooks/use-update-business.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { t } from '../../../i18n/index.js';
+import { UserContext } from '../../../providers/user-context.js';
+import type { AddBusinessPhraseDialogQuery } from '../../../relay/__generated__/AddBusinessPhraseDialogQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -18,9 +20,8 @@ import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Spinner } from '../../ui/spinner.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessPhrasesForDialog($businessId: UUID!) {
+const addBusinessPhraseDialogQuery = graphql`
+  query AddBusinessPhraseDialogQuery($businessId: UUID!) {
     business(id: $businessId) {
       __typename
       id
@@ -52,12 +53,11 @@ export function AddBusinessPhraseDialog({
   open,
   onOpenChange,
 }: Props): ReactElement {
-  const [{ data, fetching, error }] = useQuery({
-    query: BusinessPhrasesForDialogDocument,
-    variables: { businessId },
-    pause: !open,
-    requestPolicy: 'network-only',
-  });
+  const { data, fetching, error } = useFormQuery<AddBusinessPhraseDialogQuery>(
+    addBusinessPhraseDialogQuery,
+    { businessId },
+    { pause: !open },
+  );
   const { updateBusiness, fetching: updating } = useUpdateBusiness();
   const { userContext } = useContext(UserContext);
 
@@ -103,10 +103,13 @@ export function AddBusinessPhraseDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent onClick={event => event.stopPropagation()}>
         <DialogHeader>
-          <DialogTitle>Add to {business?.name ?? 'the business'}&apos;s phrases?</DialogTitle>
+          <DialogTitle>
+            {t("Add to {name}'s phrases?", { name: business?.name ?? t('the business') })}
+          </DialogTitle>
           <DialogDescription>
-            Transactions whose description contains this phrase will be suggested this counterparty.
-            Shorten it to the part that stays the same between transactions.
+            {t(
+              'Transactions whose description contains this phrase will be suggested this counterparty. Shorten it to the part that stays the same between transactions.',
+            )}
           </DialogDescription>
         </DialogHeader>
 
@@ -115,7 +118,7 @@ export function AddBusinessPhraseDialog({
             <Spinner />
           </div>
         ) : error ? (
-          <p className="text-sm text-red-600">Could not load the business&apos;s phrases.</p>
+          <p className="text-sm text-red-600">{t("Could not load the business's phrases.")}</p>
         ) : (
           <form
             className="flex flex-col gap-3"
@@ -125,7 +128,7 @@ export function AddBusinessPhraseDialog({
             }}
           >
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="business-phrase-input">Phrase</Label>
+              <Label htmlFor="business-phrase-input">{t('Phrase')}</Label>
               <Input
                 id="business-phrase-input"
                 value={phrase}
@@ -136,7 +139,7 @@ export function AddBusinessPhraseDialog({
             </div>
             {currentPhrases.length > 0 && (
               <div className="flex flex-col gap-1.5">
-                <span className="text-sm text-gray-500">Current phrases</span>
+                <span className="text-sm text-gray-500">{t('Current phrases')}</span>
                 <div className="flex flex-wrap gap-1">
                   {currentPhrases.map(existing => (
                     <Badge key={existing} variant="secondary">
@@ -148,11 +151,11 @@ export function AddBusinessPhraseDialog({
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Skip
+                {t('Skip')}
               </Button>
               <Button type="submit" disabled={!canAdd}>
                 {updating && <Spinner />}
-                Add phrase
+                {t('Add phrase')}
               </Button>
             </DialogFooter>
           </form>

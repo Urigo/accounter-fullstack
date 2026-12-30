@@ -1,8 +1,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reloadForNewVersion } from '../../lib/stale-chunk-reload.js';
+import { reloadForNewVersion, reloadWithFreshFiles } from '../../lib/stale-chunk-reload.js';
 import { ErrorBoundary } from '../error-boundary.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -10,6 +11,7 @@ import { ErrorBoundary } from '../error-boundary.js';
 vi.mock('../../lib/stale-chunk-reload.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../lib/stale-chunk-reload.js')>()),
   reloadForNewVersion: vi.fn<() => boolean>(() => true),
+  reloadWithFreshFiles: vi.fn<() => Promise<void>>(async () => undefined),
 }));
 
 describe('ErrorBoundary', () => {
@@ -55,6 +57,9 @@ describe('ErrorBoundary', () => {
     expect(container.textContent).toContain('New Version Available');
     expect(container.textContent).not.toContain('Unexpected Error');
     expect(reloadForNewVersion).toHaveBeenCalledTimes(1);
+
+    act(() => container.querySelector('button')?.click());
+    expect(reloadWithFreshFiles).toHaveBeenCalledTimes(1);
   });
 
   it('shows the generic error, without reloading, for any other error', async () => {

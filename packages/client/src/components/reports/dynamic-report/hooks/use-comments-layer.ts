@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, type CombinedError } from 'urql';
-import {
-  DynamicReportNodeKind,
-  DynamicReportThreadsDocument,
-  type DynamicReportThreadsQuery,
-} from '../../../../gql/graphql.js';
+import { graphql } from 'relay-runtime';
+import { DynamicReportNodeKind } from '../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../helpers/dates.js';
 import { useAddDynamicReportComment } from '../../../../hooks/use-add-dynamic-report-comment.js';
 import { useDeleteDynamicReportComment } from '../../../../hooks/use-delete-dynamic-report-comment.js';
 import { useEditDynamicReportComment } from '../../../../hooks/use-edit-dynamic-report-comment.js';
 import { useSetDynamicReportThreadResolved } from '../../../../hooks/use-set-dynamic-report-thread-resolved.js';
+import { useUnsavedChangesGuard } from '../../../../hooks/use-unsaved-changes-guard.js';
+import { t } from '../../../../i18n/index.js';
+import type {
+  UseCommentsLayerQuery,
+  UseCommentsLayerQuery$data,
+} from '../../../../relay/__generated__/UseCommentsLayerQuery.graphql.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import type { RowComments } from '../comment-indicator.js';
 import {
   buildCommentStats,
@@ -30,7 +33,35 @@ import {
 import type { CustomData, FlatNode, Owner } from '../utils/types.js';
 import { mergeVisibility, type RowVisibility } from '../utils/visibility.js';
 
-export type ThreadData = DynamicReportThreadsQuery['dynamicReportThreads'][number];
+// Comment threads come through their own query, never as a field of the template's: reading that one
+// again rebuilds both trees and would wipe unsaved drags and renames.
+const threadsQuery = graphql`
+  query UseCommentsLayerQuery($templateName: String!) {
+    dynamicReportThreads(templateName: $templateName) {
+      id
+      nodeId
+      nodeKind
+      nodeLabel
+      createdAt
+      resolvedAt
+      resolvedBy
+      messages {
+        id
+        content
+        createdAt
+        editedAt
+        deletedAt
+        author
+        isMine
+        fromDate
+        toDate
+        scopeOwnerId
+      }
+    }
+  }
+`;
+
+export type ThreadData = UseCommentsLayerQuery$data['dynamicReportThreads'][number];
 
 export type CommentsLayerInput = {
   /** The saved template on screen, or null when none is loaded. Threads hang off it. */
@@ -47,6 +78,15 @@ export type CommentsLayerInput = {
   owners?: readonly Owner[];
   /** The Needs review overlay, which a reveal is merged into. */
   reviewVisibility: RowVisibility | null;
+};
+
+/** An edit of a message that was not saved yet, with the text it started from. */
+export type MessageEdit = { nodeId: string; text: string; original: string };
+
+/** What was written on one template and not sent: composer drafts by node, edits by message. */
+type Unsent = {
+  drafts: ReadonlyMap<string, string>;
+  edits: ReadonlyMap<string, MessageEdit>;
 };
 
 /** What the side sheet shows: one node's thread, or every discussion of the template. */
@@ -69,7 +109,7 @@ export type ActiveThreadNode = {
 export type CommentsLayer = {
   threads: readonly CommentThread[];
   threadsFetching: boolean;
-  threadsError: CombinedError | undefined;
+  threadsError: Error | undefined;
   /** Unresolved threads, attached or not. */
   openCount: number;
   /** Why comments are unavailable, or null. Only a missing saved template disables them. */
@@ -106,6 +146,17 @@ export type CommentsLayer = {
   closeSheet: () => void;
   /** From the Discussions list: reveals the node's row (when it has one) and opens its thread. */
   selectThread: (nodeId: string) => void;
+  /**
+   * Edits of messages that were not saved yet, by message id: they outlive the sheet, like the
+   * composer drafts.
+   */
+  edits: ReadonlyMap<string, MessageEdit>;
+  /** Starts or changes the edit of a message; null ends it. */
+  setEdit: (commentId: string, edit: MessageEdit | null) => void;
+  /** After a template was renamed: what was written on it and not sent goes with it. */
+  renameUnsent: (from: string, to: string) => void;
+  /** After a template was deleted: what was written on it and not sent goes with it. */
+  dropUnsent: (templateName: string) => void;
   /** The composer draft of the node in the sheet. */
   draft: string;
   setDraft: (content: string) => void;
@@ -130,12 +181,33 @@ const NO_THREADS: readonly ThreadData[] = [];
 const NO_GHOSTS: readonly FlatNode<CustomData>[] = [];
 const SHOW_EVERY_ROW: RowVisibility = { visibleIds: null, forceOpenIds: new Set() };
 const NO_IDS: ReadonlySet<string> = new Set();
+const NOTHING_UNSENT: Unsent = { drafts: new Map(), edits: new Map() };
 
-const REMOVED_SINCE_SAVE =
-  'This row was removed from the report since the last save. Add it back to continue the discussion.';
-const NOT_IN_REPORT =
-  'This row is no longer in the report. Add it back to continue the discussion.';
-const SEND_FAILED = 'Your message wasn’t sent. It is kept here so you can try again.';
+/** The nodes with text a person would miss: whitespace, or an edit back to the same text, is none. */
+function unsentNodeIds({ drafts, edits }: Unsent): Set<string> {
+  return new Set([
+    ...[...drafts].filter(([, text]) => text.trim() !== '').map(([nodeId]) => nodeId),
+    ...[...edits.values()]
+      .filter(({ text, original }) => text.trim() !== original.trim())
+      .map(({ nodeId }) => nodeId),
+  ]);
+}
+
+/** The map with `key` set to `value`, or without it when the value is null. */
+function withEntry<V>(map: ReadonlyMap<string, V>, key: string, value: V | null): Map<string, V> {
+  const next = new Map(map);
+  if (value === null) next.delete(key);
+  else next.set(key, value);
+  return next;
+}
+
+const REMOVED_SINCE_SAVE = t(
+  'This row was removed from the report since the last save. Add it back to continue the discussion.',
+);
+const NOT_IN_REPORT = t(
+  'This row is no longer in the report. Add it back to continue the discussion.',
+);
+const SEND_FAILED = t('Your message wasn’t sent. It is kept here so you can try again.');
 
 /** Finds a report row by node id; ids may hold characters a CSS selector would need escaped. */
 function findReportRow(nodeId: string): HTMLElement | undefined {
@@ -147,11 +219,13 @@ function findReportRow(nodeId: string): HTMLElement | undefined {
 /**
  * The comment-threads layer: its own threads query (never the template's, so posting can't rebuild
  * the trees), the per-row rollup, detached threads, the side sheet's state, the reveal overlay, the
- * composer drafts, and the mutations. Comments are live writes: nothing here touches the dirty
- * flag, staged statuses or the scope guard.
+ * unsent text, and the mutations. Comments are live writes: nothing here touches the dirty flag,
+ * staged statuses or the scope guard.
  *
- * Sheet state, the reveal and drafts all belong to the template they were made on, and are
- * dropped on a template switch (a rename counts as one too, since threads are fetched by name).
+ * Sheet state and the reveal belong to the template they were made on, and are dropped on a
+ * template switch (a rename counts as one too, since threads are fetched by name). Text that was
+ * written and not sent is kept per template while the report is open: its row is marked, coming
+ * back to the template finds it, and leaving the report asks first.
  */
 export function useCommentsLayer({
   templateName,
@@ -163,27 +237,15 @@ export function useCommentsLayer({
   owners,
   reviewVisibility,
 }: CommentsLayerInput): CommentsLayer {
-  const [threadsResult, refetchThreads] = useQuery({
-    query: DynamicReportThreadsDocument,
-    variables: { templateName: templateName ?? '' },
-    pause: !templateName,
-  });
+  const [{ data: threadsData, fetching: threadsFetching, error: threadsError }, refetchThreads] =
+    useSectionQuery<UseCommentsLayerQuery>(
+      threadsQuery,
+      { templateName: templateName ?? '' },
+      { pause: !templateName },
+    );
+  const threads = (templateName && threadsData?.dynamicReportThreads) || NO_THREADS;
 
-  // A result for another template (or one left over from before a pause) is not this template's.
-  const resultTemplate = threadsResult.operation?.variables.templateName;
-  const threadsData = threadsResult.data;
-  const threads = useMemo(
-    () =>
-      templateName && resultTemplate === templateName
-        ? (threadsData?.dynamicReportThreads ?? NO_THREADS)
-        : NO_THREADS,
-    [templateName, resultTemplate, threadsData],
-  );
-
-  const refresh = useCallback(
-    () => refetchThreads({ requestPolicy: 'network-only' }),
-    [refetchThreads],
-  );
+  const refresh = useCallback(() => void refetchThreads(), [refetchThreads]);
 
   const disabledReason = commentsDisabledReason({ hasTemplate: !!templateName });
 
@@ -207,33 +269,72 @@ export function useCommentsLayer({
     [reportTree, ghosts],
   );
 
-  // ── Sheet, reveal and drafts ────────────────────────────────────────────────────────────
+  // ── Sheet, reveal and unsent text ───────────────────────────────────────────────────────
   const [sheet, setSheet] = useState<SheetState | null>(null);
   // A fresh object per reveal, so re-selecting the same thread scrolls to it again.
   const [reveal, setReveal] = useState<{ nodeId: string } | null>(null);
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [unsentByTemplate, setUnsentByTemplate] = useState<ReadonlyMap<string, Unsent>>(
+    () => new Map(),
+  );
+  const { drafts, edits } = (templateName && unsentByTemplate.get(templateName)) || NOTHING_UNSENT;
   const [sendErrorNodeId, setSendErrorNodeId] = useState<string | null>(null);
 
-  // All of it belongs to the template it was made on, so a template switch drops it — during
+  // The rest of it belongs to the template it was made on, so a template switch drops it — during
   // render, so nothing from the previous template is ever committed alongside the new one.
   const [stateTemplate, setStateTemplate] = useState(templateName);
   if (stateTemplate !== templateName) {
     setStateTemplate(templateName);
     setSheet(null);
     setReveal(null);
-    setDrafts(new Map());
     setSendErrorNodeId(null);
   }
 
+  const changeUnsent = useCallback(
+    (template: string, change: (unsent: Unsent) => Unsent) =>
+      setUnsentByTemplate(prev =>
+        withEntry(prev, template, change(prev.get(template) ?? NOTHING_UNSENT)),
+      ),
+    [],
+  );
   const writeDraft = useCallback(
-    (nodeId: string, content: string) =>
-      setDrafts(prev => {
-        const next = new Map(prev);
-        if (content) next.set(nodeId, content);
-        else next.delete(nodeId);
-        return next;
+    (template: string, nodeId: string, content: string) =>
+      changeUnsent(template, unsent => ({
+        ...unsent,
+        drafts: withEntry(unsent.drafts, nodeId, content || null),
+      })),
+    [changeUnsent],
+  );
+  const setEdit = useCallback(
+    (commentId: string, edit: MessageEdit | null) => {
+      if (!templateName) return;
+      changeUnsent(templateName, unsent => ({
+        ...unsent,
+        edits: withEntry(unsent.edits, commentId, edit),
+      }));
+    },
+    [templateName, changeUnsent],
+  );
+  const renameUnsent = useCallback(
+    (from: string, to: string) =>
+      setUnsentByTemplate(prev => {
+        const unsent = prev.get(from);
+        return unsent && from !== to ? withEntry(withEntry(prev, from, null), to, unsent) : prev;
       }),
     [],
+  );
+  const dropUnsent = useCallback(
+    (template: string) => setUnsentByTemplate(prev => withEntry(prev, template, null)),
+    [],
+  );
+
+  const unsentIds = useMemo(() => unsentNodeIds({ drafts, edits }), [drafts, edits]);
+  const hasUnsent = useMemo(
+    () => [...unsentByTemplate.values()].some(unsent => unsentNodeIds(unsent).size > 0),
+    [unsentByTemplate],
+  );
+  useUnsavedChangesGuard(
+    hasUnsent,
+    t('A comment in the dynamic report was written and not sent. Discard it and leave?'),
   );
 
   const openThread = useCallback((nodeId: string) => setSheet({ mode: 'node', nodeId }), []);
@@ -320,12 +421,24 @@ export function useCommentsLayer({
   const draft = (activeNodeId && drafts.get(activeNodeId)) || '';
   const setDraft = useCallback(
     (content: string) => {
-      if (activeNodeId) writeDraft(activeNodeId, content);
+      if (templateName && activeNodeId) writeDraft(templateName, activeNodeId, content);
     },
-    [activeNodeId, writeDraft],
+    [templateName, activeNodeId, writeDraft],
   );
 
   // ── Rows ──────────────────────────────────────────────────────────────────────────────────
+  // The rows with unsent text, and the branches above them, which may be closed over them.
+  const unsentAbove = useMemo(() => {
+    const above = new Set<string>();
+    for (const nodeId of unsentIds) {
+      let parent = reportNodeById.get(nodeId)?.parent;
+      while (parent && !above.has(String(parent))) {
+        above.add(String(parent));
+        parent = reportNodeById.get(String(parent))?.parent;
+      }
+    }
+    return above;
+  }, [unsentIds, reportNodeById]);
   const rowComments = useMemo(() => {
     return (node: FlatNode<CustomData>, isGhost: boolean): RowComments | undefined => {
       if (disabledReason) return undefined;
@@ -341,12 +454,13 @@ export function useCommentsLayer({
       return {
         own: stats?.own,
         openBelow: stats?.openBelow ?? 0,
+        unsent: unsentIds.has(node.id) ? 'here' : unsentAbove.has(node.id) ? 'below' : undefined,
         isActive,
         label: node.text,
         onOpen,
       };
     };
-  }, [disabledReason, activeNodeId, openThread, index, commentStats]);
+  }, [disabledReason, activeNodeId, openThread, index, commentStats, unsentIds, unsentAbove]);
 
   // ── Mutations ─────────────────────────────────────────────────────────────────────────────
   const { addDynamicReportComment } = useAddDynamicReportComment();
@@ -391,18 +505,17 @@ export function useCommentsLayer({
           scopeOwnerId,
         },
       });
-      // The template changed while the post was in flight: its draft, error and refetch belong to
-      // the old one, and the new template's state (and query) must not be touched. `refresh` would
+      // The template changed while the post was in flight: its error and refetch belong to the old
+      // one, and the new template's state (and query) must not be touched. `refresh` would
       // re-run the query of the render that started the post, i.e. the old template's.
       const isSameTemplate = templateNameRef.current === templateName;
       if (!result) {
         if (isSameTemplate) setSendErrorNodeId(node.id);
         return false;
       }
-      if (isSameTemplate) {
-        writeDraft(node.id, '');
-        refresh();
-      }
+      // Its draft is kept under the old one, and was sent.
+      writeDraft(templateName, node.id, '');
+      if (isSameTemplate) refresh();
       return true;
     } finally {
       sendingRef.current = false;
@@ -426,10 +539,11 @@ export function useCommentsLayer({
       if (!isSendable(content)) return false;
       const result = await editDynamicReportComment({ id: commentId, content: content.trim() });
       if (!result) return false;
+      setEdit(commentId, null);
       refresh();
       return true;
     },
-    [editDynamicReportComment, refresh],
+    [editDynamicReportComment, setEdit, refresh],
   );
 
   const deleteComment = useCallback(
@@ -488,8 +602,8 @@ export function useCommentsLayer({
 
   return {
     threads,
-    threadsFetching: threadsResult.fetching,
-    threadsError: threadsResult.error,
+    threadsFetching,
+    threadsError,
     openCount,
     disabledReason,
     commentStats,
@@ -507,6 +621,10 @@ export function useCommentsLayer({
     openDiscussions,
     closeSheet,
     selectThread,
+    edits,
+    setEdit,
+    renameUnsent,
+    dropUnsent,
     draft,
     setDraft,
     isSending,

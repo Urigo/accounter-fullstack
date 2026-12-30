@@ -1,6 +1,6 @@
 import 'reflect-metadata';
-import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { defaultExclude, defineConfig } from 'vitest/config';
 
@@ -30,7 +30,7 @@ export default defineConfig({
   resolve: {
     alias: [
       // Same single-`graphql`-copy pin as the root `vitest.config.ts`.
-      { find: /^graphql$/, replacement: createRequire(import.meta.url).resolve('graphql') },
+      { find: /^graphql$/, replacement: fileURLToPath(import.meta.resolve('graphql')) },
       {
         find: '@accounter/green-invoice-graphql',
         replacement: path.resolve(__dirname, '../green-invoice-graphql/src/index.js'),

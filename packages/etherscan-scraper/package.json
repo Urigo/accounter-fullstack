@@ -15,8 +15,8 @@
     "pg-promise": "12.9.0"
   },
   "devDependencies": {
-    "@typescript/native": "npm:typescript@7.1.2",
-    "tsup": "9.0.0"
+    "tsup": "9.0.0",
+    "typescript": "7.1.2"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { graphql } from 'react-relay';
 import {
@@ -11,9 +11,12 @@ import {
 } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { Currency, type BusinessTransactionsFilter } from '../../gql/graphql.js';
+import { formatTimelessDate } from '../../helpers/dates.js';
+import { t } from '../../i18n/index.js';
 import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { Pagination } from '../common/index.js';
+import { useOwnerScopeIds } from '../financial-entity/use-owner-scope-ids.js';
 import { Button } from '../ui/button.js';
 import {
   DropdownMenu,
@@ -28,12 +31,22 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { getAllColumns, getInitialColumnVisibility } from './business-extended-info-columns.js';
 import { BusinessExtendedInfoRow } from './business-extended-info-row.js';
 import { DownloadCSV } from './download-csv.js';
+import { withRunningBalances } from './running-balances.js';
+
+// The chart library is large, and most of the tables that use this card have no chart.
+const BusinessBalanceChart = lazy(() =>
+  import('./balance-chart.js').then(module => ({ default: module.BusinessBalanceChart })),
+);
 
 const businessExtendedInfoQuery = graphql`
-  query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter) {
+  query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter, $withOpening: Boolean!) {
     businessTransactionsFromLedgerRecords(filters: $filters) {
       ... on BusinessTransactionsFromLedgerRecordsSuccessfulResult {
         __typename
+        openingBalance @include(if: $withOpening) {
+          formatted
+          raw
+        }
         businessTransactions {
           amount {
             formatted
@@ -81,25 +94,44 @@ type ExtendedInfoFilter = Pick<BusinessTransactionsFilter, 'fromDate' | 'ownerId
 interface Props {
   businessID: string;
   filter?: ExtendedInfoFilter;
+  /**
+   * Whether the card starts from the account's opening balance. The caller decides, so the card
+   * agrees with the row or screen it belongs to: a report row without an opening balance expands to
+   * a card without one. On by default, for a card shown on its own.
+   */
+  showOpeningBalance?: boolean;
+  /** A line above the table, for what the caller has to say about the card's numbers. */
+  note?: string;
+  /**
+   * Draws the movements over time above the table. For the card of a business: the chart says what
+   * is owed, which means nothing for a tax category.
+   */
+  showChart?: boolean;
 }
 
 /** The table's query variables. Its prefetch builds the same ones. */
-function businessExtendedInfoVariables(
+export function businessExtendedInfoVariables(
   businessID: string,
   filter: ExtendedInfoFilter | undefined,
+  showOpeningBalance = true,
 ): BusinessExtendedInfoQuery['variables'] {
   const { fromDate, ownerIds, toDate } = filter ?? {};
-  return { filters: { fromDate, ownerIds, toDate, businessIDs: [businessID] } };
+  return {
+    filters: { fromDate, ownerIds, toDate, businessIDs: [businessID] },
+    // The server computes the opening balance only when it is selected.
+    withOpening: showOpeningBalance,
+  };
 }
 
 /** Fetches the table's ledger records before it is shown (see `prefetchSectionQuery`). */
 export function prefetchBusinessExtendedInfo(
   businessID: string,
   filter: ExtendedInfoFilter | undefined,
+  showOpeningBalance = true,
 ): Promise<void> | null {
   return prefetchSectionQuery<BusinessExtendedInfoQuery>(
     businessExtendedInfoQuery,
-    businessExtendedInfoVariables(businessID, filter),
+    businessExtendedInfoVariables(businessID, filter, showOpeningBalance),
   );
 }
 
@@ -109,7 +141,13 @@ const STORAGE_KEYS = {
   COLUMN_VISIBILITY: `${STORAGE_KEY_PREFIX}_columnVisibility`,
 } as const;
 
-export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElement {
+export function BusinessExtendedInfo({
+  businessID,
+  filter,
+  showOpeningBalance = true,
+  note,
+  showChart = false,
+}: Props): ReactElement {
   // Load initial state from localStorage
   const [sorting, setSorting] = useState<SortingState>(() => {
     try {
@@ -138,7 +176,7 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
   // Another period keeps the table in place until its rows are in.
   const [{ data, fetching }] = useSectionQuery<BusinessExtendedInfoQuery>(
     businessExtendedInfoQuery,
-    businessExtendedInfoVariables(businessID, filter),
+    businessExtendedInfoVariables(businessID, filter, showOpeningBalance),
     { keepPreviousData: true },
   );
 
@@ -155,35 +193,31 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
     [data],
   );
 
-  const extendedLedgerRecords: Array<ExtendedLedger> = useMemo(() => {
-    const records: Array<ExtendedLedger> = [];
-    for (let i = 0; i < ledgerRecords.length; i++) {
-      const coreRecord = ledgerRecords[i];
-      const ilsBalance =
-        i === 0 ? coreRecord.amount.raw : (records[i - 1].ilsBalance ?? 0) + coreRecord.amount.raw;
-      const foreignCurrenciesBalance: Record<string, number> = {};
-      Object.values(Currency).map(currency => {
-        if (currency !== Currency.Ils) {
-          const key = `${currency.toLowerCase()}Balance`;
-          foreignCurrenciesBalance[key] =
-            i === 0
-              ? ((coreRecord.foreignAmount?.currency === currency
-                  ? coreRecord.foreignAmount?.raw
-                  : 0) ?? 0)
-              : (records[i - 1]?.[key] ?? 0) +
-                (coreRecord.foreignAmount?.currency === currency
-                  ? coreRecord.foreignAmount?.raw
-                  : 0);
-        }
-      });
-      records.push({
-        ...coreRecord,
-        ilsBalance,
-        ...foreignCurrenciesBalance,
-      } as ExtendedLedger);
-    }
-    return records;
-  }, [ledgerRecords]);
+  // Whose records the card shows: the owners in the filter, or everyone in scope without one.
+  const ownerScopeIds = useOwnerScopeIds();
+  const ownerCount = new Set(filter?.ownerIds?.length ? filter.ownerIds : ownerScopeIds).size;
+
+  const answered =
+    data?.businessTransactionsFromLedgerRecords.__typename ===
+    'BusinessTransactionsFromLedgerRecordsSuccessfulResult';
+
+  // Null when the card has none: the caller turned it off, no from date, records of several
+  // businesses, or the server answered with an error.
+  const openingBalance =
+    data?.businessTransactionsFromLedgerRecords.__typename ===
+    'BusinessTransactionsFromLedgerRecordsSuccessfulResult'
+      ? (data.businessTransactionsFromLedgerRecords.openingBalance ?? null)
+      : null;
+
+  const extendedLedgerRecords: Array<ExtendedLedger> = useMemo(
+    () =>
+      withRunningBalances(
+        ledgerRecords,
+        openingBalance?.raw ?? 0,
+        Object.values(Currency).filter(currency => currency !== Currency.Ils),
+      ) as Array<ExtendedLedger>,
+    [ledgerRecords, openingBalance?.raw],
+  );
 
   const activeCurrencies = useMemo(
     () =>
@@ -293,22 +327,34 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
 
   return (
     <div className="flex flex-col gap-4 max-w-[90vw] m-2">
+      {showChart && (ledgerRecords.length > 0 || !!openingBalance?.raw) && (
+        // As tall as the chart with its caption, so the table does not jump when it arrives
+        <Suspense fallback={<Skeleton className="h-80 w-full" />}>
+          <BusinessBalanceChart
+            movements={ledgerRecords}
+            // From the first record on, an account starts at zero. Later, only the server knows.
+            openingBalance={filter?.fromDate ? (openingBalance?.raw ?? null) : 0}
+            fromDate={filter?.fromDate}
+            toDate={filter?.toDate}
+          />
+        </Suspense>
+      )}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
+            <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-500" />
             <Input
-              placeholder="Search reference, details, business..."
+              placeholder={t('Search reference, details, business...')}
               value={globalFilter ?? ''}
               onChange={e => setGlobalFilter(e.target.value)}
-              className="pl-8"
+              className="ps-8"
             />
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm">
-                <ChevronDown className="mr-2 h-4 w-4" />
-                Columns
+                <ChevronDown className="me-2 h-4 w-4" />
+                {t('Columns')}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-96 overflow-y-auto">
@@ -332,11 +378,30 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
         </div>
         <DownloadCSV
           ledgerRecords={extendedLedgerRecords}
+          openingBalance={openingBalance?.raw}
           businessName={businessName}
           fromDate={filter?.fromDate ?? undefined}
           toDate={filter?.toDate ?? undefined}
         />
       </div>
+      {showOpeningBalance && filter?.fromDate && answered && !openingBalance && (
+        <p className="text-sm text-gray-700" data-testid="no-opening-balance-note">
+          {ownerCount > 1
+            ? t(
+                'This card covers several businesses, so it starts from zero and leaves out the balance from before {date}. To see the opening balance, choose one owner in the filter.',
+                { date: formatTimelessDate(filter.fromDate, 'dd/MM/yyyy') },
+              )
+            : t(
+                'The opening balance could not be calculated, so this card starts from zero and leaves out the balance from before {date}.',
+                { date: formatTimelessDate(filter.fromDate, 'dd/MM/yyyy') },
+              )}
+        </p>
+      )}
+      {note && (
+        <p className="text-sm text-gray-700" data-testid="account-card-note">
+          {note}
+        </p>
+      )}
       <div className="rounded-md border overflow-x-auto">
         <Table>
           <TableHeader className="sticky top-0 z-20 bg-white border-b">
@@ -351,6 +416,15 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
                 ))}
               </TableRow>
             ))}
+            {/* In the header, not the body: it stays in place on every page and in every sort
+                order, as the balance the running balances start from. */}
+            {openingBalance && (
+              <TableRow className="bg-gray-100 font-medium" data-testid="opening-balance-row">
+                <TableHead colSpan={columns.length} className="text-foreground">
+                  {t('Opening balance: {amount}', { amount: openingBalance.formatted })}
+                </TableHead>
+              </TableRow>
+            )}
           </TableHeader>
           <TableBody>
             {table.getRowModel().rows?.length ? (
@@ -360,7 +434,7 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  No transactions found.
+                  {t('No transactions found.')}
                 </TableCell>
               </TableRow>
             )}
@@ -370,17 +444,19 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2">
           <p className="text-sm text-gray-700">
-            Showing {table.state.pagination.pageIndex * table.state.pagination.pageSize + 1} to{' '}
-            {Math.min(
-              (table.state.pagination.pageIndex + 1) * table.state.pagination.pageSize,
-              table.getFilteredRowModel().rows.length,
-            )}{' '}
-            of {table.getFilteredRowModel().rows.length} transactions
+            {t('Showing {from} to {to} of {total} transactions', {
+              from: table.state.pagination.pageIndex * table.state.pagination.pageSize + 1,
+              to: Math.min(
+                (table.state.pagination.pageIndex + 1) * table.state.pagination.pageSize,
+                table.getFilteredRowModel().rows.length,
+              ),
+              total: table.getFilteredRowModel().rows.length,
+            })}
           </p>
         </div>
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-medium">Rows per page:</p>
+            <p className="text-sm font-medium">{t('Rows per page:')}</p>
             <Select
               value={String(table.state.pagination.pageSize)}
               onValueChange={value => {

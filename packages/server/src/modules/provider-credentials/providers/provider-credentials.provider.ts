@@ -51,7 +51,7 @@ export type ProviderTaxCategories = {
 
 const upsertProviderCredentials = sql<IUpsertProviderCredentialsQuery>`
   INSERT INTO accounter_schema.provider_credentials (owner_id, provider, payload, business_id)
-  VALUES (accounter_schema.get_current_business_id(), $provider, $encrypted, $businessId)
+  VALUES (accounter_schema.get_current_business_id(), $provider!, $encrypted!, $businessId)
   ON CONFLICT (owner_id, provider) DO UPDATE SET
     payload = EXCLUDED.payload,
     business_id = COALESCE(EXCLUDED.business_id, provider_credentials.business_id),

@@ -21,10 +21,11 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Does not update anything, do not use: the input carries no trip id, and the resolver creates a new business trip from the given fields and returns the new trip's id. "
+    " Edit a business trip: rename it, or change its destination or purpose. Returns its id. Its dates come from its attendees: change them with updateBusinessTripAttendee "
     updateBusinessTrip(fields: UpdateBusinessTripInput!): UUID!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
   }
 
   " the input for creating a business trip "
@@ -41,10 +42,15 @@ export default gql`
     tripPurpose: String
   }
 
-  " the input of updateBusinessTrip. It has no trip id, so it cannot address an existing trip (see updateBusinessTrip) "
+  " the changes updateBusinessTrip makes. A field that is omitted or null keeps its value "
   input UpdateBusinessTripInput {
+    " the trip to edit "
+    id: UUID!
+    " new trip name; not empty and not used by another trip "
     name: String
+    " destination country as a 3-letter country code (ISO 3166-1 alpha-3, e.g. USA), as listed by allCountries "
     destinationCode: String
+    " free-text purpose of the trip "
     tripPurpose: String
   }
 

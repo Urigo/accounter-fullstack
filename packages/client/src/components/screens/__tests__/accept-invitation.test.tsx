@@ -8,20 +8,18 @@ import { AcceptInvitationPage } from '../accept-invitation.js';
 import { ROUTES } from '../../../router/routes.js';
 
 const {
-  useAuth0Mock,
+  session,
   useAcceptInvitationMock,
-  loginWithRedirectMock,
   acceptInvitationMock,
-  logoutMock,
+  signOutMock,
   navigateMock,
   hookState,
   routeToken,
 } = vi.hoisted(() => ({
-  useAuth0Mock: vi.fn(),
+  session: { opensSignedIn: true },
   useAcceptInvitationMock: vi.fn(),
-  loginWithRedirectMock: vi.fn(),
   acceptInvitationMock: vi.fn(),
-  logoutMock: vi.fn(),
+  signOutMock: vi.fn(),
   navigateMock: vi.fn(),
   hookState: {
     fetching: false,
@@ -30,20 +28,20 @@ const {
   routeToken: { value: 'invite-token-123' },
 }));
 
-vi.mock('@auth0/auth0-react', () => ({
-  useAuth0: useAuth0Mock,
+vi.mock('../../../lib/cookie-session.js', () => ({
+  get opensSignedIn() {
+    return session.opensSignedIn;
+  },
 }));
+
+vi.mock('../../../lib/sign-out.js', () => ({ signOut: signOutMock }));
 
 vi.mock('../../../hooks/use-accept-invitation.js', () => ({
   useAcceptInvitation: useAcceptInvitationMock,
 }));
 
-vi.mock('../../../hooks/use-logout.js', () => ({
-  useLogout: () => logoutMock,
-}));
-
-vi.mock('react-router-dom', async () => {
-  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
+vi.mock('react-router', async () => {
+  const actual = await vi.importActual<typeof import('react-router')>('react-router');
 
   return {
     ...actual,
@@ -86,20 +84,6 @@ async function renderScreen(): Promise<{ container: HTMLDivElement; cleanup: () 
   return { container, cleanup };
 }
 
-function mockAuthState({
-  isAuthenticated,
-  isLoading,
-}: {
-  isAuthenticated: boolean;
-  isLoading?: boolean;
-}) {
-  useAuth0Mock.mockReturnValue({
-    isAuthenticated,
-    isLoading: isLoading ?? false,
-    loginWithRedirect: loginWithRedirectMock,
-  });
-}
-
 function mockMutationState({
   fetching = false,
   error,
@@ -114,6 +98,7 @@ function mockMutationState({
 describe('AcceptInvitationPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    session.opensSignedIn = true;
     routeToken.value = 'invite-token-123';
     acceptInvitationMock.mockResolvedValue({
       success: true,
@@ -129,7 +114,7 @@ describe('AcceptInvitationPage', () => {
   });
 
   it('shows login prompt for unauthenticated users and hides accept action', async () => {
-    mockAuthState({ isAuthenticated: false });
+    session.opensSignedIn = false;
 
     const { container, cleanup } = await renderScreen();
 
@@ -140,8 +125,8 @@ describe('AcceptInvitationPage', () => {
     await cleanup();
   });
 
-  it('preserves token in Auth0 login appState.returnTo', async () => {
-    mockAuthState({ isAuthenticated: false });
+  it('leads back to the invitation from the sign-in screen', async () => {
+    session.opensSignedIn = false;
 
     const { container, cleanup } = await renderScreen();
 
@@ -155,21 +140,14 @@ describe('AcceptInvitationPage', () => {
       await Promise.resolve();
     });
 
-    expect(loginWithRedirectMock).toHaveBeenCalledWith({
-      authorizationParams: {
-        audience: import.meta.env.VITE_AUTH0_AUDIENCE,
-        scope: 'openid profile email offline_access',
-        redirect_uri: `${window.location.origin}${ROUTES.AUTH_CALLBACK}`,
-      },
-      appState: { returnTo: ROUTES.ACCEPT_INVITATION('invite-token-123') },
+    expect(navigateMock).toHaveBeenCalledWith(ROUTES.LOGIN, {
+      state: { returnTo: ROUTES.ACCEPT_INVITATION('invite-token-123') },
     });
 
     await cleanup();
   });
 
   it('shows accept button for authenticated users', async () => {
-    mockAuthState({ isAuthenticated: true });
-
     const { container, cleanup } = await renderScreen();
 
     expect(container.textContent).toContain('Accept Invitation');
@@ -178,7 +156,6 @@ describe('AcceptInvitationPage', () => {
   });
 
   it('redirects to home after successful invitation acceptance', async () => {
-    mockAuthState({ isAuthenticated: true });
     acceptInvitationMock.mockResolvedValue({
       success: true,
       businessId: 'business-1',
@@ -204,7 +181,6 @@ describe('AcceptInvitationPage', () => {
   });
 
   it('shows mutation error message when acceptance fails', async () => {
-    mockAuthState({ isAuthenticated: true });
     mockMutationState({
       error: { graphQLErrors: [{ message: 'Invitation could not be accepted' }] },
     });
@@ -217,7 +193,6 @@ describe('AcceptInvitationPage', () => {
   });
 
   it('falls back to a message for the error code when the server sends none', async () => {
-    mockAuthState({ isAuthenticated: true });
     mockMutationState({
       error: { graphQLErrors: [{ message: '', extensions: { code: 'TOKEN_EXPIRED' } }] },
     });
@@ -231,7 +206,6 @@ describe('AcceptInvitationPage', () => {
   });
 
   it('names both addresses on an email mismatch and offers to sign out', async () => {
-    mockAuthState({ isAuthenticated: true });
     mockMutationState({
       error: {
         graphQLErrors: [
@@ -257,24 +231,23 @@ describe('AcceptInvitationPage', () => {
       signOut?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await Promise.resolve();
     });
-    expect(logoutMock).toHaveBeenCalledOnce();
+    expect(signOutMock).toHaveBeenCalledOnce();
 
     await cleanup();
   });
 
-  it('offers to sign out when the signed-in email is not verified', async () => {
-    mockAuthState({ isAuthenticated: true });
+  it('offers to sign out when the account has no email address', async () => {
     mockMutationState({
       error: {
         graphQLErrors: [
-          { message: 'Your email is not verified', extensions: { code: 'EMAIL_NOT_VERIFIED' } },
+          { message: 'Your account has no email address', extensions: { code: 'EMAIL_NOT_VERIFIED' } },
         ],
       },
     });
 
     const { container, cleanup } = await renderScreen();
 
-    expect(container.textContent).toContain('Your email is not verified');
+    expect(container.textContent).toContain('Your account has no email address');
     expect(container.textContent).toContain('Sign out');
 
     await cleanup();

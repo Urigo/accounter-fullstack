@@ -1,7 +1,10 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
 import { DocumentType } from '../../../shared/enums.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
 import {
+  getDocumentFromFile,
   getOcrData,
   releaseDbConnectionForExternalWork,
   resolveOwnerSideFromUuids,
@@ -146,5 +149,55 @@ describe('getOcrData', () => {
     await expect(ocrDateFor(null)).resolves.toBeUndefined();
     await expect(ocrDateFor('2026-02-30')).resolves.toBeUndefined();
     await expect(ocrDateFor('2026-13-01')).resolves.toBeUndefined();
+  });
+});
+
+describe('getDocumentFromFile', () => {
+  function injectorWithStorage() {
+    const uploadInvoiceToCloudinary = vi.fn().mockResolvedValue({
+      fileUrl: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf',
+      imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.jpg',
+    });
+    const injector = {
+      get: (token: unknown) => {
+        if (token === CloudinaryProvider) return { uploadInvoiceToCloudinary };
+        if (token === AdminContextProvider) {
+          return { getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }) };
+        }
+        return { releaseIdleConnection: vi.fn().mockResolvedValue(undefined) };
+      },
+    } as unknown as Injector;
+    return { injector, uploadInvoiceToCloudinary };
+  }
+  const pdf = () => new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+
+  it('stores the file in file storage', async () => {
+    const { injector, uploadInvoiceToCloudinary } = injectorWithStorage();
+
+    const document = await getDocumentFromFile(injector, pdf(), null, true);
+
+    expect(uploadInvoiceToCloudinary).toHaveBeenCalledTimes(1);
+    expect(document.file).toBe('https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf');
+  });
+
+  it('records a file already in storage under its own URL, without storing it again', async () => {
+    const { injector, uploadInvoiceToCloudinary } = injectorWithStorage();
+    const stored = 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf';
+
+    const document = await getDocumentFromFile(
+      injector,
+      pdf(),
+      null,
+      true,
+      undefined,
+      undefined,
+      stored,
+    );
+
+    expect(uploadInvoiceToCloudinary).not.toHaveBeenCalled();
+    expect(document.file).toBe(stored);
+    expect(document.image).toBe(
+      'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.jpg',
+    );
   });
 });

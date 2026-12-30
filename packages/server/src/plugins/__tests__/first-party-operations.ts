@@ -9,8 +9,18 @@ import {
   type FragmentDefinitionNode,
   type OperationDefinitionNode,
 } from 'graphql';
-import ts from 'typescript';
+import * as ts from 'typescript/ast';
+import { API } from 'typescript/sync';
+import { afterAll } from 'vitest';
 import { measureOperation, type OperationMeasurement } from '@accounter/yoga-plugin-agent-api';
+import { operations as catalogOperations } from '../../agent/catalog/operations.js';
+
+/**
+ * TypeScript 7's parser runs in a separate process that `API` talks to; one is started on first use
+ * and stopped when the importing test file is done.
+ */
+let typescript: API | undefined;
+afterAll(() => typescript?.close());
 
 /**
  * Finds and measures every GraphQL operation this repo sends to the server, for
@@ -54,21 +64,24 @@ export type OperationSource = {
 /**
  * Every package that sends GraphQL to the server. Each `src` is searched whole, so a document in a
  * new folder is measured without a change here. `minOperations` is a floor well under what each
- * had when it was set (262, 6, 21, 2, 56 and 2), there to catch a search that went blind.
+ * had when it was set (109, 330, 21, 2 and 2), there to catch a search that went blind. The MCP
+ * server sends few documents of its own: what it sends for an agent is mostly the operations of the
+ * server's agent catalog, measured as `AGENT_CATALOG`.
  */
 export const FIRST_PARTY_SOURCES: OperationSource[] = [
   {
     name: 'client (urql)',
     roots: ['packages/client/src'],
     templates: 'untagged',
-    minOperations: 200,
+    // Falls with every screen that moves to Relay; this source goes when urql does.
+    minOperations: 40,
   },
   {
     name: 'client (Relay)',
     roots: ['packages/client/src'],
     templates: 'tagged',
     relay: true,
-    minOperations: 20,
+    minOperations: 200,
   },
   { name: 'scraper-app', roots: ['packages/scraper-app/src'], minOperations: 15 },
   {
@@ -76,10 +89,19 @@ export const FIRST_PARTY_SOURCES: OperationSource[] = [
     roots: ['packages/email-ingestion-gateway/src'],
     minOperations: 2,
   },
-  { name: 'mcp-server', roots: ['packages/mcp-server/src'], minOperations: 40 },
-  // Frozen, and kept only for a rollback: drop this entry when the package goes.
-  { name: 'gmail-listener', roots: ['packages/gmail-listener/src'], minOperations: 2 },
+  { name: 'mcp-server', roots: ['packages/mcp-server/src'], minOperations: 2 },
 ];
+
+/**
+ * The operations of the agent catalog (`src/agent/catalog/operations.ts`), which the MCP server sends
+ * by name for an agent. They are strings in a list, not templates a search finds, so they are read
+ * from the module. `minOperations` is a floor well under the 52 it had when it was set.
+ */
+export const AGENT_CATALOG = {
+  name: 'agent catalog (sent by mcp-server)',
+  file: 'packages/server/src/agent/catalog/operations.ts',
+  minOperations: 40,
+};
 
 /** The Relay compiler's output: git-ignored, so measured only when it is there. */
 export const RELAY_ARTIFACTS = {
@@ -149,13 +171,19 @@ export function graphqlTemplates(fileName: string, source: string): GraphQLTempl
   if (!/graphql|gql/i.test(source)) {
     return [];
   }
-  const sourceFile = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  typescript ??= new API();
+  // The parser wants an absolute name; the script kind is what the name used to tell it.
+  const retained = typescript.createSourceFile(join('/', fileName), source, {
+    scriptKind: fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  });
+  try {
+    return templatesIn(retained.sourceFile, source);
+  } finally {
+    retained.dispose();
+  }
+}
+
+function templatesIn(sourceFile: ts.SourceFile, source: string): GraphQLTemplate[] {
   const templates: GraphQLTemplate[] = [];
 
   const isGraphQL = (node: ts.TemplateLiteral): boolean => {
@@ -200,7 +228,7 @@ export function graphqlTemplates(fileName: string, source: string): GraphQLTempl
         nestedInterpolation,
       });
     }
-    ts.forEachChild(node, walk);
+    node.forEachChild(walk);
   };
   walk(sourceFile);
   return templates;
@@ -380,9 +408,134 @@ function measureRelayArtifacts(repoRoot: string): SourceReport | null {
   return report;
 }
 
+/** Each operation of the agent catalog, as the MCP server sends it. */
+function measureAgentCatalog(): SourceReport {
+  const report: SourceReport = { source: AGENT_CATALOG.name, operations: [], problems: [] };
+  for (const [index, { document }] of catalogOperations.entries()) {
+    try {
+      const parsed = parse(document, { noLocation: true });
+      for (const definition of parsed.definitions) {
+        if (definition.kind === Kind.OPERATION_DEFINITION) {
+          const operation = definition.name?.value ?? `(anonymous, entry ${index})`;
+          report.operations.push({
+            source: AGENT_CATALOG.name,
+            operation,
+            file: AGENT_CATALOG.file,
+            measurement: measureOperation(parsed, definition.name?.value),
+          });
+        }
+      }
+    } catch (error) {
+      report.problems.push(`entry ${index}: does not parse (${(error as Error).message})`);
+    }
+  }
+  return report;
+}
+
+export type FirstPartyDocument = {
+  source: string;
+  /** The operation's name, or where it is when it has none. */
+  operation: string;
+  /** Repo-relative path of the file that defines it, with the line where that is known. */
+  file: string;
+  type: OperationDefinitionNode['operation'];
+  /** The operation with the fragments it spreads and no others: a document the server accepts. */
+  document: DocumentNode;
+};
+
+/** The fragments an operation spreads, directly or through other fragments. */
+function fragmentsOf(
+  operation: OperationDefinitionNode,
+  fragments: ReadonlyMap<string, Located<FragmentDefinitionNode>>,
+): FragmentDefinitionNode[] {
+  const used = new Map<string, FragmentDefinitionNode>();
+  const follow = (node: OperationDefinitionNode | FragmentDefinitionNode): void => {
+    visit(node, {
+      FragmentSpread(spread) {
+        const fragment = fragments.get(spread.name.value)?.node;
+        if (fragment && !used.has(spread.name.value)) {
+          used.set(spread.name.value, fragment);
+          follow(fragment);
+        }
+      },
+    });
+  };
+  follow(operation);
+  return [...used.values()];
+}
+
+/**
+ * The documents the web client sends, each one ready to execute: for a test that runs them
+ * against the real schema, where the measurements above only count their fields.
+ *
+ * The urql documents are read from the source, as above. Relay's are read from the compiler's
+ * artifacts, because a Relay source document is not what is sent: it carries directives only the
+ * compiler knows, and arguments the compiler turns into variables. The artifacts are generated
+ * (`yarn generate`) and git-ignored; without them this reports a problem instead of leaving
+ * Relay's operations out.
+ */
+export function clientDocuments(repoRoot: string): {
+  documents: FirstPartyDocument[];
+  problems: string[];
+} {
+  const problems: string[] = [];
+  const documents: FirstPartyDocument[] = [];
+
+  const urql = FIRST_PARTY_SOURCES.find(({ name }) => name === 'client (urql)')!;
+  const { operations, fragments } = collectDefinitions(repoRoot, urql, problems);
+  for (const { node, file, line } of operations) {
+    const where = `${file}:${line}`;
+    const unknown = unknownFragments(node, fragments);
+    if (unknown.length) {
+      problems.push(`${node.name?.value ?? where} spreads unknown ${unknown.join(', ')}`);
+      continue;
+    }
+    documents.push({
+      source: urql.name,
+      operation: node.name?.value ?? `(anonymous at ${where})`,
+      file: where,
+      type: node.operation,
+      document: { kind: Kind.DOCUMENT, definitions: [node, ...fragmentsOf(node, fragments)] },
+    });
+  }
+
+  const directory = join(repoRoot, RELAY_ARTIFACTS.directory);
+  if (!existsSync(directory)) {
+    problems.push(`${RELAY_ARTIFACTS.directory} does not exist: run \`yarn generate\` first.`);
+    return { documents, problems };
+  }
+  for (const name of readdirSync(directory).sort()) {
+    const text = /^\s*"text": (".*"),?$/m.exec(readFileSync(join(directory, name), 'utf8'))?.[1];
+    if (!text) {
+      continue;
+    }
+    const file = `${RELAY_ARTIFACTS.directory}/${name}`;
+    try {
+      const document = parse(JSON.parse(text) as string, { noLocation: true });
+      for (const definition of document.definitions) {
+        if (definition.kind === Kind.OPERATION_DEFINITION) {
+          documents.push({
+            source: RELAY_ARTIFACTS.name,
+            operation: definition.name?.value ?? `(anonymous in ${file})`,
+            file,
+            type: definition.operation,
+            document,
+          });
+        }
+      }
+    } catch (error) {
+      problems.push(`${file}: cannot read its request text (${(error as Error).message})`);
+    }
+  }
+  return { documents, problems };
+}
+
 /** Measures every first-party operation, one report per source. */
 export function measureFirstPartyOperations(repoRoot: string): SourceReport[] {
-  const reports = FIRST_PARTY_SOURCES.map(source => measureSource(repoRoot, source));
+  const reports = [
+    ...FIRST_PARTY_SOURCES.map(source => measureSource(repoRoot, source)),
+    measureAgentCatalog(),
+  ];
   const artifacts = measureRelayArtifacts(repoRoot);
   return artifacts ? [...reports, artifacts] : reports;
 }

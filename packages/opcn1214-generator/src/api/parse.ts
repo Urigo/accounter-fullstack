@@ -5,9 +5,8 @@ import type { IsoDate, Report1214Input } from '../model/input.js';
 import type { NormalizedReport } from '../model/normalized.js';
 import type { ParseOptions } from '../model/options.js';
 import { denormalize } from '../normalize/denormalize.js';
-import { provisionalLayoutIssues } from '../pipeline.js';
 import { runRules } from '../validate/engine.js';
-import { compareIssues, type Issue } from '../validate/issue.js';
+import type { Issue } from '../validate/issue.js';
 
 /** The outcome of parse1214 (SPEC §6.2). */
 export interface ParseResult {
@@ -18,10 +17,7 @@ export interface ParseResult {
    * may differ from it.
    */
   report: Report1214Input;
-  /**
-   * Validation of the parsed content (errors and warnings), sorted (SPEC §9.1), including
-   * struct.taxYear.provisionalLayout for a file of a provisional tax year.
-   */
+  /** Validation of the parsed content (errors and warnings), sorted (SPEC §9.1). */
   issues: Issue[];
   /** From 1000@165; '' when the file has none (field.required is then in `issues`). */
   saveDate: IsoDate;
@@ -32,9 +28,7 @@ export interface ParseResult {
 /** The ParseResult of a parsed report; its issues carry `reportIndex` when one is given. */
 function parseResult(normalized: NormalizedReport, reportIndex?: number): ParseResult {
   const report = denormalize(normalized);
-  const issues = [...provisionalLayoutIssues(report.taxYear), ...runRules(normalized)].sort(
-    compareIssues,
-  );
+  const issues = runRules(normalized);
   return {
     report,
     issues: reportIndex === undefined ? issues : issues.map(issue => ({ ...issue, reportIndex })),

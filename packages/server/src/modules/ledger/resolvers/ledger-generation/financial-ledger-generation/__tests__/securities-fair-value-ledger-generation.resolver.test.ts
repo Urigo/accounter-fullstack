@@ -7,6 +7,7 @@ import { AdminContextProvider } from '../../../../../admin-context/providers/adm
 import { ExchangeProvider } from '../../../../../exchange-rates/providers/exchange.provider.js';
 import { ForeignSecuritiesProvider } from '../../../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../../../../foreign-securities/providers/security-businesses.provider.js';
+import { SecurityEodPricesProvider } from '../../../../../foreign-securities/providers/security-eod-prices.provider.js';
 import { SecurityMarketPricesProvider } from '../../../../../foreign-securities/providers/security-market-prices.provider.js';
 import { SecurityPricesProvider } from '../../../../../foreign-securities/providers/security-prices.provider.js';
 import { generateMiscExpensesLedger } from '../../../../helpers/misc-expenses-ledger.helper.js';
@@ -126,6 +127,11 @@ function mockInjector(
     [ForeignSecuritiesProvider, { getExecutionsBySecurityBusiness: async () => executions }],
     [SecurityPricesProvider, { getPricesByOwnerAndDate }],
     [SecurityMarketPricesProvider, { getMarketPrice, getMarketPriceGap }],
+    // the market-data provider has no close of anything here
+    [
+      SecurityEodPricesProvider,
+      { eodPriceLoader: { loadMany: async (keys: readonly unknown[]) => keys.map(() => null) } },
+    ],
     [ExchangeProvider, { getExchangeRates: async () => USD_RATE }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;

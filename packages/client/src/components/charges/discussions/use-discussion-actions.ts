@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
-import type { DiscussionKind, ReplyToDiscussionInput } from '../../../gql/graphql.js';
+import type { DiscussionKind } from '../../../gql/graphql.js';
+import type { ReplyToDiscussionInput } from '../../../gql/schema-types.js';
 import { useEditDiscussionMessage } from '../../../hooks/use-edit-discussion-message.js';
 import { useRemoveDiscussionMessage } from '../../../hooks/use-remove-discussion-message.js';
 import { useReopenDiscussion } from '../../../hooks/use-reopen-discussion.js';

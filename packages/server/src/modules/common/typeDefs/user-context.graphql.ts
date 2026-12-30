@@ -6,7 +6,7 @@ export default gql`
     userContext: UserContext @requiresAuth
   }
 
-  " a business the authenticated user belongs to " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- identified by (user, business); no single id
+  " a business the authenticated user belongs to "
   type BusinessMembership {
     businessId: UUID!
     " id of the caller's role in that business, for example business_owner or accountant "

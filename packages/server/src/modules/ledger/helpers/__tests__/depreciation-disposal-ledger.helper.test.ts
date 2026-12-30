@@ -4,6 +4,7 @@ import { Currency } from '../../../../shared/enums.js';
 import type { LedgerProto, TimelessDateString } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { getChargeTaxCategoryId } from '../../../charges/helpers/common.helper.js';
+import { DepreciationCategoryAccountsProvider } from '../../../depreciation/providers/depreciation-category-accounts.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type {
   AssetDepreciationInput,
@@ -499,6 +500,9 @@ describe('generateDepreciationDisposalsLedger', () => {
       }
       if (token === ChargesProvider) {
         return { getChargeByIdLoader: { load: async () => ({ user_description: null }) } };
+      }
+      if (token === DepreciationCategoryAccountsProvider) {
+        return { getAccountsByOwnerIdLoader: { load: async () => [] } };
       }
       throw new Error(`Unexpected provider token: ${String(token)}`);
     },

@@ -62,8 +62,8 @@ const upsertReport973Profile = sql<IUpsertReport973ProfileQuery>`
     rnd_classification_overrides
   )
   VALUES (
-    $ownerId,
-    $year,
+    $ownerId!,
+    $year!,
     COALESCE($groupFigures::jsonb, '{}'::jsonb),
     COALESCE($partEBaseline::jsonb, '{}'::jsonb),
     COALESCE($competitiveEnterprise::jsonb, '{}'::jsonb),

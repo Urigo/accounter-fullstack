@@ -1,5 +1,11 @@
 # Accounter MCP Implementation Blueprint and Incremental Prompt Pack
 
+> **History.** Written for this server's first design, one MCP tool per capability
+> (`accounter_search_charges` and 43 more). Those tools were removed: the server now offers four
+> tools over the GraphQL schema, described in [`README.md`](../README.md) and
+> [`docs/agent-api`](../../../docs/agent-api/README.md). This document is kept as the record of how
+> the transport, the sign-in and the tenant scoping came to be; do not follow it for new work.
+
 Status: Draft for execution Related spec: docs/mcp/spec.md Last updated: 2026-07-26
 
 > Progress note: Prompts 01–08 are merged into the `mcp-setup` branch. Prompts 08a/08b (server-side

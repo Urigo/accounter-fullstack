@@ -7,6 +7,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import type { NodeChange } from './utils/diff.js';
 import { formatCurrency } from './utils/types.js';
 
@@ -26,27 +27,32 @@ function signed(delta: number): string {
 function explain(change: NodeChange): string {
   switch (change.kind) {
     case 'value':
-      return `Was ${formatCurrency(change.previous)}, now ${formatCurrency(change.previous + change.delta)}`;
+      return t('Was {previous}, now {current}', {
+        previous: formatCurrency(change.previous),
+        current: formatCurrency(change.previous + change.delta),
+      });
     case 'added':
-      return 'Added since the last save';
+      return t('Added since the last save');
     case 'removed':
-      return `Removed since the last save — contributed ${formatCurrency(change.previousValue)}`;
+      return t('Removed since the last save — contributed {amount}', {
+        amount: formatCurrency(change.previousValue),
+      });
     case 'moved':
-      return `Moved from ${change.previousParentText}`;
+      return t('Moved from {parent}', { parent: change.previousParentText });
     case 'renamed':
-      return `Was named "${change.previousText}"`;
+      return t('Was named "{name}"', { name: change.previousText });
     case 'records':
-      return 'Ledger records changed — total unchanged';
+      return t('Ledger records changed — total unchanged');
   }
 }
 
 /** The short label a structural change earns beside the value. */
 function marker(changes: NodeChange[]): string | null {
-  if (changes.some(change => change.kind === 'added')) return 'new';
-  if (changes.some(change => change.kind === 'removed')) return 'removed';
-  if (changes.some(change => change.kind === 'moved')) return 'moved';
-  if (changes.some(change => change.kind === 'renamed')) return 'renamed';
-  if (changes.some(change => change.kind === 'records')) return 'edited';
+  if (changes.some(change => change.kind === 'added')) return t('new');
+  if (changes.some(change => change.kind === 'removed')) return t('removed');
+  if (changes.some(change => change.kind === 'moved')) return t('moved');
+  if (changes.some(change => change.kind === 'renamed')) return t('renamed');
+  if (changes.some(change => change.kind === 'records')) return t('edited');
   return null;
 }
 

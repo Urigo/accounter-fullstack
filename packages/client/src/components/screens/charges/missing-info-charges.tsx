@@ -6,6 +6,7 @@ import { MissingInfoChargesDocument } from '../../../gql/graphql.js';
 import { isObjectEmpty } from '../../../helpers/form.js';
 import { useStableValue } from '../../../hooks/use-stable-value.js';
 import { useUrlPage } from '../../../hooks/use-url-page.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { ChargesFilters, useChargesFilter } from '../../charges/charges-filters/index.js';
 import { Tooltip } from '../../common/index.js';
@@ -68,7 +69,7 @@ export const MissingInfoCharges = (): ReactElement => {
           totalPages={totalPages}
           withDefaultDateRange={false}
         />
-        <Tooltip content="Expand all accounts">
+        <Tooltip content={t('Expand all accounts')}>
           <Button
             variant="outline"
             size="icon"
@@ -97,8 +98,8 @@ export const MissingInfoCharges = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Missing Info Charges"
-      description="Review charges with missing required details"
+      title={t('Missing Info Charges')}
+      description={t('Review charges with missing required details')}
     >
       {fetching && !data ? (
         <AccounterBarSpinner className="self-center" />

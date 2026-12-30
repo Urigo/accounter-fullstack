@@ -9,10 +9,11 @@ export default gql`
       " the business to report for, which must be within your read scope; the request's business when omitted "
       businessId: UUID
     ): Shaam6111Report! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Not implemented: the field has no resolver, so it always fails. Call shaam6111 once per year instead "
+    " Never implemented: always fails. Use shaam6111, once per year "
     shaam6111ByYear(businessId: UUID, fromYear: Int!, toYear: Int!): [Shaam6111Report!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @deprecated(reason: "Never implemented: always fails. Query shaam6111 once per year")
   }
 
   extend type Mutation {
@@ -20,6 +21,40 @@ export default gql`
     updateShaam6111(businessId: UUID, year: Int!, content: String!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @deprecated(reason: "Never implemented: use updateShaam6111Settings")
+    " Stores what only form 6111 prints for a year (the audit opinion, amounts in thousands, the IFRS option and year, the partnership count and share) and/or the year's manual tax-adjustment amounts, audit-logged. Facts other forms share are not stored here: industry code, business type and methods are set on the admin business (updateAdminBusiness), the currency comes from the admin context, and whether IFRS applies or the company is a partner from the year's 1214 declarations (882, 876). Only the business you're working in can be written "
+    updateShaam6111Settings(
+      " the business; the request's business when omitted "
+      businessId: UUID
+      " the tax year, 2000 to 2100 "
+      year: Int!
+      " Fields to store for the year, merged into what it has. A null unsets a field for the year; fields left out keep the year's value, or come from earlier years (except the audit opinion) "
+      header: Shaam6111HeaderInput
+      " Replaces the year's manual tax-adjustment amounts; lines 100, 104 and the totals (370, 400, 500) are always computed "
+      taxAdjustmentOverrides: [Shaam6111LineOverrideInput!]
+    ): Boolean! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
+  " The 6111 header fields only form 6111 prints, stored per year "
+  input Shaam6111HeaderInput {
+    " The year the company started applying accounting standards (4 digits); used when the year's 1214 declares that it applies them (882) "
+    ifrsImplementationYear: String
+    " The IFRS reporting alternative; used when the year's 1214 declares that the company applies accounting standards (882) "
+    ifrsReportingOption: IFRSReportingOption
+    " Number of partnerships; used when the year's 1214 declares a partner in a partnership (876) "
+    partnershipCount: Int
+    " Share of the partnerships' profit, in percent; used when the year's 1214 declares a partner in a partnership (876) "
+    partnershipProfitShare: Int
+    " Whether the report's amounts are in thousands of shekels "
+    amountsInThousands: Boolean
+    " Set every year, from the auditor's opinion "
+    auditOpinionType: AuditOpinionType
+  }
+
+  " A manual amount for a tax-adjustment line "
+  input Shaam6111LineOverrideInput {
+    code: Int!
+    amount: Int!
   }
 
   " record of Shaam6111 report "
@@ -27,6 +62,8 @@ export default gql`
     id: ID!
     " the business the report is for "
     business: Business!
+    " The company's registered name (השם הרשום) as the annual forms print it: the registered name of the year's form 1214 profile, else the business's Hebrew name, else its name. The same name the financial statements and form 1214 show "
+    companyName: String!
     " the tax year "
     year: Int!
     " The file to upload to SHAAM. Null (with an error) while the report has blocking validation issues, so data and validation still resolve alongside it "
@@ -35,6 +72,14 @@ export default gql`
     data: Shaam6111Data!
     " SHAAM validation rules applied to the report, plus data-quality diagnostics "
     validation: Shaam6111Validation!
+    " The year's manual tax-adjustment amounts "
+    taxAdjustmentOverrides: [Shaam6111LineOverride!]!
+  }
+
+  " A manual amount for a 6111 line "
+  type Shaam6111LineOverride {
+    code: Int!
+    amount: Int!
   }
 
   " Shaam6111 file content "
@@ -82,7 +127,7 @@ export default gql`
   " Shaam6111 report data "
   type Shaam6111Data {
     id: ID!
-    " the file header. The tax year, the registration and file numbers and the entry counts come from the business and the report; the descriptive values (industry code, business description, business type, reporting and accounting methods, IFRS, currency, audit opinion, partnership) are fixed defaults, not stored per business "
+    " the file header. The tax year, the file numbers and the entry counts come from the business and the report. Industry code, business type, reporting and accounting methods and accounting system come from the admin business (updateAdminBusiness); the business description from the year's form 1214 profile, else the admin business; the currency from the admin context's local currency; whether IFRS applies and whether the company is a partner in a partnership from the year's form 1214 declarations (882, 876); the audit opinion, amounts in thousands, the IFRS option and year and the partnership count and share from the year's 6111 settings (updateShaam6111Settings). An unset fact is null or empty and is named in validation.issues "
     header: Shaam6111Header!
     " profit and loss section for the tax year: one entry per code of the form, in code order, zero lines included "
     profitAndLoss: [Shaam6111ReportEntry!]!
@@ -197,7 +242,7 @@ export default gql`
     "Business description (50 characters max) - right-aligned Hebrew text (תאור העסק)"
     businessDescription: String
     "Business type - mandatory field (סוג עסק)"
-    businessType: BusinessType!
+    businessType: BusinessType
     "Reporting method - mandatory field (שיטת דיווח)"
     reportingMethod: ReportingMethod!
     "Accounting method - mandatory field (שיטת חשבונאות)"
@@ -244,5 +289,7 @@ export default gql`
     amount: Int!
     " the line's name in the form, in Hebrew "
     label: String!
+    " The amount before manual amounts were applied, when they changed this line "
+    computedAmount: Int
   }
 `;

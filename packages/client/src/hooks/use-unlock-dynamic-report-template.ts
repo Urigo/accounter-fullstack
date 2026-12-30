@@ -1,13 +1,11 @@
-import {
-  UnlockDynamicReportTemplateDocument,
-  type UnlockDynamicReportTemplateMutation,
-  type UnlockDynamicReportTemplateMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseUnlockDynamicReportTemplateMutation } from '../relay/__generated__/UseUnlockDynamicReportTemplateMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UnlockDynamicReportTemplate($name: String!) {
+const mutation: MutationNode<UseUnlockDynamicReportTemplateMutation> = graphql`
+  mutation UseUnlockDynamicReportTemplateMutation($name: String!) {
     unlockDynamicReportTemplate(name: $name) {
       id
       name
@@ -20,22 +18,25 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUnlockDynamicReportTemplate = {
   fetching: boolean;
   unlockDynamicReportTemplate: (
-    variables: UnlockDynamicReportTemplateMutationVariables,
-  ) => Promise<UnlockDynamicReportTemplateMutation['unlockDynamicReportTemplate'] | void>;
+    variables: UseUnlockDynamicReportTemplateMutation['variables'],
+  ) => Promise<
+    UseUnlockDynamicReportTemplateMutation['response']['unlockDynamicReportTemplate'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'unlockDynamicReportTemplate';
 
 export const useUnlockDynamicReportTemplate = (): UseUnlockDynamicReportTemplate => {
   const { fetching, execute } = useApiMutation({
-    document: UnlockDynamicReportTemplateDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Unlocking report template...',
-    errorMessage: variables => `Error unlocking report template "${variables.name}"`,
+    loadingMessage: t('Unlocking report template...'),
+    errorMessage: variables =>
+      t('Error unlocking report template "{name}"', { name: variables.name }),
     select: data => data.unlockDynamicReportTemplate,
     successToast: template => ({
-      title: 'Unlocked',
-      description: `Report template "${template.name}" is now unlocked`,
+      title: t('Unlocked'),
+      description: t('Report template "{name}" is now unlocked', { name: template.name }),
     }),
   });
 

@@ -17,6 +17,8 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
+import { textDirection } from '../../../../helpers/text-direction.js';
+import { t } from '../../../../i18n/index.js';
 import { type CustomData, type FlatNode } from '../utils/types.js';
 
 export interface RenameBranchDialogRef {
@@ -62,8 +64,8 @@ export const RenameBranchDialog = forwardRef<RenameBranchDialogRef, Props>(
       <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Rename Branch</DialogTitle>
-            <DialogDescription>Enter a new name for this branch.</DialogDescription>
+            <DialogTitle>{t('Rename Branch')}</DialogTitle>
+            <DialogDescription>{t('Enter a new name for this branch.')}</DialogDescription>
           </DialogHeader>
           <form
             className="grid gap-4"
@@ -73,9 +75,10 @@ export const RenameBranchDialog = forwardRef<RenameBranchDialogRef, Props>(
             }}
           >
             <div className="py-4">
-              <Label htmlFor="rename-input">Name</Label>
+              <Label htmlFor="rename-input">{t('Name')}</Label>
               <Input
                 id="rename-input"
+                dir={textDirection(renameValue, undefined)}
                 value={renameValue}
                 onChange={e => setRenameValue(e.target.value)}
                 className="mt-2"
@@ -83,9 +86,9 @@ export const RenameBranchDialog = forwardRef<RenameBranchDialogRef, Props>(
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setRenameDialogOpen(false)}>
-                Cancel
+                {t('Cancel')}
               </Button>
-              <Button type="submit">Save</Button>
+              <Button type="submit">{t('Save')}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

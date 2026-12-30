@@ -63,7 +63,7 @@ export const Score = ({ value, size = 'xl' }: ScoreProps): ReactElement => {
           cy="18"
           r="16"
           fill="none"
-          className="stroke-current text-gray-200 dark:text-neutral-700"
+          className="stroke-current text-gray-200 "
           strokeWidth="1"
           strokeDasharray="75 100"
           strokeLinecap="round"

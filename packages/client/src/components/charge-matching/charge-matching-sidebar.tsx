@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 import { CheckCircle2, Circle, CircleSlash, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import type { ChargeMatchItemStatus } from '../../hooks/use-charge-match-queue.js';
+import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { Button } from '../ui/button.js';
 import { ScrollArea } from '../ui/scroll-area.js';
@@ -25,11 +26,11 @@ type Props = {
 function StatusIcon({ status }: { status: ChargeMatchItemStatus }): ReactElement {
   switch (status) {
     case 'matched':
-      return <CheckCircle2 className="size-4 shrink-0 text-green-600" aria-label="Matched" />;
+      return <CheckCircle2 className="size-4 shrink-0 text-green-600" aria-label={t('Matched')} />;
     case 'skipped':
-      return <CircleSlash className="size-4 shrink-0 text-gray-400" aria-label="Skipped" />;
+      return <CircleSlash className="size-4 shrink-0 text-gray-400" aria-label={t('Skipped')} />;
     default:
-      return <Circle className="size-4 shrink-0 text-gray-300" aria-label="Pending" />;
+      return <Circle className="size-4 shrink-0 text-gray-300" aria-label={t('Pending')} />;
   }
 }
 
@@ -44,19 +45,23 @@ export const ChargeMatchingSidebar = ({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 border-r pr-3 transition-all',
+        'flex flex-col gap-2 border-e pe-3 transition-all',
         collapsed ? 'w-10' : 'w-72 shrink-0',
       )}
     >
       <div className="flex items-center justify-between">
-        {!collapsed && <h3 className="text-sm font-semibold">Awaiting Matches</h3>}
+        {!collapsed && <h3 className="text-sm font-semibold">{t('Awaiting Matches')}</h3>}
         <Button
           variant="ghost"
           size="icon"
           onClick={onToggleCollapsed}
-          aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+          aria-label={collapsed ? t('Show sidebar') : t('Hide sidebar')}
         >
-          {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+          {collapsed ? (
+            <PanelLeftOpen className="size-4 rtl:-scale-x-100" />
+          ) : (
+            <PanelLeftClose className="size-4 rtl:-scale-x-100" />
+          )}
         </Button>
       </div>
       {!collapsed && (
@@ -72,7 +77,7 @@ export const ChargeMatchingSidebar = ({
                     onClick={() => onSelectItem(item.id)}
                     aria-current={item.id === activeId ? 'true' : undefined}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors',
                       status !== 'matched' && 'hover:bg-accent/60',
                       item.id === activeId && 'bg-accent',
                       status === 'skipped' && 'opacity-50',
@@ -91,7 +96,9 @@ export const ChargeMatchingSidebar = ({
               );
             })}
             {items.length === 0 && (
-              <li className="px-2 py-1.5 text-sm text-gray-500">No charges awaiting match</li>
+              <li className="px-2 py-1.5 text-sm text-gray-500">
+                {t('No charges awaiting match')}
+              </li>
             )}
           </ul>
         </ScrollArea>

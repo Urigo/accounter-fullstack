@@ -3,6 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import type { ChargeType } from '@/helpers/charges.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import type { TransactionForTransactionsTableFieldsFragment } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import {
   DiscussionCounter,
   type DiscussionCounts,
@@ -83,12 +84,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Counterparty
+          {t('Counterparty')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -110,12 +111,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Event Date
+          {t('Event Date')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -137,12 +138,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Debit Date
+          {t('Debit Date')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -159,12 +160,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Amount
+          {t('Amount')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -181,12 +182,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Account
+          {t('Account')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -203,12 +204,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Description
+          {t('Description')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -225,12 +226,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Reference#
+          {t('Reference#')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -245,7 +246,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
 export const discussionsColumn: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableRowType> =
   {
     id: 'discussions',
-    header: () => <span className="sr-only">Discussions</span>,
+    header: () => <span className="sr-only">{t('Discussions')}</span>,
     enableSorting: false,
     cell: ({ row }) => (
       <DiscussionCounter
@@ -257,14 +258,14 @@ export const discussionsColumn: ColumnDef<PaginatedTableFeaturesConfig, Transact
 
 export const actionsColumn: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableRowType> = {
   accessorKey: 'id',
-  header: 'Actions',
+  header: t('Actions'),
   cell: ({ row }) => {
     if (row.original.enableEdit) {
       return (
         <>
           <EditMiniButton
             onClick={() => row.original.editTransaction(row.original.id)}
-            tooltip="Edit Transaction"
+            tooltip={t('Edit Transaction')}
           />
           <InsertMiscExpenseModal
             chargeId={row.original.chargeId}

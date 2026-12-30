@@ -41,6 +41,7 @@ import {
   TAX_ADJUSTMENT_CODE_NAMES,
 } from '@accounter/shaam6111-generator/code-names';
 import { getIrsCodeName, isIrsSummaryCode } from '../../../../helpers/irs-codes.js';
+import { t } from '../../../../i18n/index.js';
 import type { ClassificationNode } from './types.js';
 
 export const IRS_INVALID_NODE_ID = 'irs-invalid';
@@ -235,18 +236,18 @@ function build(): { nodes: ClassificationNode[]; targets: Set<number> } {
     children.set(d.node.parentId!, list);
   }
   const roots: ClassificationNode[] = [
-    { id: SECTION_PL, parentId: null, label: 'Profit & loss', kind: 'section' },
-    { id: SECTION_BS, parentId: null, label: 'Balance sheet', kind: 'section' },
+    { id: SECTION_PL, parentId: null, label: t('Profit & loss'), kind: 'section' },
+    { id: SECTION_BS, parentId: null, label: t('Balance sheet'), kind: 'section' },
     {
       id: SECTION_TAX,
       parentId: null,
-      label: 'Tax adjustments',
-      hint: 'Not used by the 6111 computation in Accounter',
+      label: t('Tax adjustments'),
+      hint: t('Not used by the 6111 computation in Accounter'),
       kind: 'section',
     },
   ];
   const result: ClassificationNode[] = [
-    { id: IRS_INVALID_NODE_ID, parentId: null, label: 'Invalid codes', kind: 'invalid' },
+    { id: IRS_INVALID_NODE_ID, parentId: null, label: t('Invalid codes'), kind: 'invalid' },
   ];
   const emit = (parentId: string) => {
     const list = (children.get(parentId) ?? []).sort((a, b) => a.sortKey - b.sortKey);

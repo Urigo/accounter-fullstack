@@ -20,7 +20,7 @@ vi.mock('../../../../relay/section-query.js', () => ({
   useSectionQuery: () => [{ data: undefined, fetching: false, error: undefined }, vi.fn()],
 }));
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }));
 

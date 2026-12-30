@@ -29,11 +29,11 @@ import {
   ChargesTableVatFieldsFragmentDoc,
   MissingChargeInfo,
   type ChargeForChargesTableFieldsFragment,
-  type ChargeMutationResultFieldsFragmentDoc,
 } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import type { ChargeType } from '../../helpers/index.js';
 import { useStableValue } from '../../hooks/use-stable-value.js';
+import { t } from '../../i18n/index.js';
 import { ChargeRefreshProvider } from '../../providers/charge-refresh.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 import type { AmountProps } from './cells/amount.js';
@@ -72,6 +72,12 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
       }
       transactionIds
     }
+    generalFeesSuggestion {
+      taxCategory {
+        id
+        name
+      }
+    }
   }
 `;
 
@@ -85,8 +91,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
   }
 `;
 
-// What a row shows as soon as the charge loads: one fragment per cell. A charge mutation returns
-// exactly this (`ChargeMutationResultFields`, hooks/charge-mutation-result.graphql.ts).
+// What a row shows as soon as the charge loads: one fragment per cell.
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableRowFields on Charge {
@@ -123,24 +128,24 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
   }
 `;
 
-/** What a charge mutation hands back: the fields of a charges-table row. */
-export type SavedCharge = FragmentType<typeof ChargeMutationResultFieldsFragmentDoc>;
+/** The charge a save handed back. Its row's fields are in Relay's store already. */
+export type SavedCharge = { readonly id: string };
 
 export interface ChargeRow {
   id: string;
   /** Loads the charge again from the server. For an action that did not hand back the row. */
   onChange: () => void;
   /**
-   * For an edit whose mutation result carried the row's fields (see `ChargesTableRowFields`), which
-   * the caller passes along as `saved`. A table whose rows come from a store (All Charges, on
-   * Relay) writes them into it, and sends nothing. The urql tables have no store, so they load the
-   * charge again, as `onChange` does; so does any table when `saved` is not given.
+   * For an edit whose mutation hands the charge back, which the caller passes along as `saved`: the
+   * payload carries the row's fields (`ChargeRows_charges`), and is in Relay's store by then. A
+   * table whose rows come from the store has nothing more to do. The urql tables load the charge
+   * again, as `onChange` does; so does any table when `saved` is not given.
    */
   onSaved: (saved?: SavedCharge) => void;
   /**
    * For a change of the accountant status, which the mutation answers with the new status alone.
-   * A table whose rows come from a store sets this and writes the status into it. Where it is not
-   * set, the row is loaded again through `onSaved`.
+   * The hook sets it on the charge in Relay's store. A table whose rows come from the store sets
+   * this. Where it is not set, the row is loaded again through `onSaved`.
    */
   onApprovalSaved?: (status: AccountantStatus) => void;
   /**
@@ -203,6 +208,7 @@ export function convertChargeFragmentToTableRow(
   const suggestionFields = fieldsOf(ChargesTableSuggestionsFieldsFragmentDoc, fragmentData);
   const missingInfoSuggestions = suggestionFields?.missingInfoSuggestions;
   const counterpartySuggestion = suggestionFields?.counterpartySuggestion;
+  const generalFeesSuggestion = suggestionFields?.generalFeesSuggestion;
   return {
     id: fragmentData.id,
     onChange: () => {},
@@ -264,6 +270,12 @@ export function convertChargeFragmentToTableRow(
                   name: counterpartySuggestion.counterparty.name,
                 },
                 transactionIds: [...counterpartySuggestion.transactionIds],
+              }
+            : undefined,
+          generalFees: generalFeesSuggestion
+            ? {
+                id: generalFeesSuggestion.taxCategory.id,
+                name: generalFeesSuggestion.taxCategory.name,
               }
             : undefined,
         }
@@ -533,7 +545,7 @@ export const ChargesTable = ({
                 ) : (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="h-24 text-center">
-                      No results.
+                      {t('No results.')}
                     </TableCell>
                   </TableRow>
                 )}

@@ -1,15 +1,9 @@
-import { generateUniformFormatReport } from '@accounter/shaam-uniform-format-generator';
 import { formatFinancialAmount, formatFinancialIntAmount } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { getEntryTypeByRecord } from '../helpers/pcn.helper.js';
-import {
-  accountsForUniformFormat,
-  businessForUniformFormat,
-  journalEntriesForUniformFormat,
-} from '../helpers/uniform-format.helper.js';
 import type { ReportsModule } from '../types.js';
 import {
   corporateTaxRulingComplianceReport,
@@ -23,8 +17,10 @@ import {
   reportCommentarySubRecordMapper,
 } from './reports/profit-and-loss-report.resolver.js';
 import { taxReport, taxReportYearMapper } from './reports/tax-report.js';
+import { uniformFormat } from './reports/uniform-format.resolver.js';
 import {
   vatReport,
+  vatReportIncompleteDocumentMapper,
   vatReportRecordMapper,
   vatReportResultMapper,
 } from './reports/vat-report.resolver.js';
@@ -38,63 +34,10 @@ export const reportsResolvers: ReportsModule.Resolvers = {
     corporateTaxRulingComplianceReport,
     yearlyLedgerReport,
     irsCodesReport,
-    uniformFormat: async (_, { fromDate, toDate }, context, info) => {
-      const { injector } = context;
-      const accountsPromise = accountsForUniformFormat(context, info, fromDate, toDate).catch(
-        err => {
-          const message = `Failed to fetch accounts for uniform format: ${err.message}`;
-          console.error(`${message}: ${err}`);
-          throw new Error(message);
-        },
-      );
-      const businessPromise = businessForUniformFormat(injector, fromDate, toDate).catch(err => {
-        const message = `Failed to fetch main business info for uniform format: ${err.message}`;
-        console.error(`${message}: ${err}`);
-        throw new Error(message);
-      });
-      const journalEntriesPromise = journalEntriesForUniformFormat(
-        injector,
-        fromDate,
-        toDate,
-      ).catch(err => {
-        const message = `Failed to fetch journal entries for uniform format: ${err.message}`;
-        console.error(`${message}: ${err}`);
-        throw new Error(message);
-      });
-      const [accounts, business, journalEntries] = await Promise.all([
-        accountsPromise,
-        businessPromise,
-        journalEntriesPromise,
-      ]);
-
-      // generate files
-      const report = generateUniformFormatReport(
-        {
-          journalEntries,
-          accounts,
-          business,
-          documents: [],
-          inventory: [],
-        },
-        { fileNameBase: '', validationMode: 'collect-all' },
-      );
-
-      if (report.summary.errors && report.summary.errors.length > 0) {
-        throw new Error(
-          `Uniform format report generation failed with validation errors: ${report.summary.errors
-            .map(err => `${err.recordType}[${err.recordIndex}].${err.field}: ${err.message}`)
-            .join(', ')}`,
-        );
-      }
-
-      // return files as a response
-      return {
-        ini: report.iniText,
-        bkmvdata: report.dataText,
-      };
-    },
+    uniformFormat,
   },
   VatReportResult: vatReportResultMapper,
+  VatReportIncompleteDocument: vatReportIncompleteDocumentMapper,
   VatReportRecord: {
     ...vatReportRecordMapper,
     allocationNumber: raw => raw.allocationNumber ?? null,

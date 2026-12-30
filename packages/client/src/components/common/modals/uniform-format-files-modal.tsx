@@ -7,6 +7,10 @@ import { Calendar, Download, Loader2 } from 'lucide-react';
 import { useQuery } from 'urql';
 import { UniformFormatDocument } from '../../../gql/graphql.js';
 import { downloadFile, type TimelessDateString } from '../../../helpers/index.js';
+import { encodeIso88598 } from '../../../helpers/iso-8859-8.js';
+import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
+import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../providers/urql-error-handler.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -25,6 +29,7 @@ import { Label } from '../../ui/label.js';
     uniformFormat(fromDate: $fromDate, toDate: $toDate) {
       bkmvdata
       ini
+      warnings
     }
   }
 `;
@@ -44,10 +49,13 @@ export function UniformFormatFilesDownloadModal({
   const [toDate, setToDate] = useState<TimelessDateString>(defaultToDate);
   const [isLoading, setIsLoading] = useState(false);
   const [formError, setFormError] = useState('');
+  const [warnings, setWarnings] = useState<string[]>([]);
 
   const [uniformFormatResult, refetchUniformFormat] = useQuery({
     pause: true,
     query: UniformFormatDocument,
+    // a failure is shown in the dialog, so it does not also raise the global toast
+    context: SUPPRESS_ERROR_TOAST_CONTEXT,
     variables: {
       fromDate,
       toDate,
@@ -58,53 +66,53 @@ export function UniformFormatFilesDownloadModal({
     // Handle the query result when it changes
     if (isLoading && !uniformFormatResult.fetching) {
       if (uniformFormatResult.error) {
-        setFormError('Failed to fetch uniform format data. Please try again.');
+        // what the server refuses an export for is written for the user, and arrives translated
+        setFormError(
+          uniformFormatResult.error.graphQLErrors[0]?.message ??
+            t('Failed to fetch uniform format data. Please try again.'),
+        );
         console.error('GraphQL error:', uniformFormatResult.error);
         setIsLoading(false);
         return;
       }
 
       if (uniformFormatResult.data?.uniformFormat) {
-        const { bkmvdata, ini } = uniformFormatResult.data.uniformFormat;
+        const { bkmvdata, ini, warnings: fileWarnings } = uniformFormatResult.data.uniformFormat;
 
         if (!bkmvdata || !ini) {
-          setFormError('Incomplete data received from the server. Please try again.');
+          setFormError(t('Incomplete data received from the server. Please try again.'));
           setIsLoading(false);
           return;
         }
 
-        // `iconv-lite` (and its Node polyfills) is only needed to encode the downloads, so it is
-        // loaded on demand instead of shipping in the initial bundle.
-        import('iconv-lite')
-          .then(({ default: iconv }) => {
-            // Create files from the response data
-            const bkmvdataFile = new File(
-              [new Uint8Array(iconv.encode(bkmvdata, 'ISO-8859-8'))],
-              'bkmvdata.txt',
-              {
-                type: 'text/plain',
-              },
-            );
-            const iniFile = new File([new Uint8Array(iconv.encode(ini, 'ISO-8859-8'))], 'ini.txt', {
-              type: 'text/plain',
-            });
+        try {
+          // Create files from the response data
+          const bkmvdataFile = new File([encodeIso88598(bkmvdata)], 'bkmvdata.txt', {
+            type: 'text/plain',
+          });
+          const iniFile = new File([encodeIso88598(ini)], 'ini.txt', { type: 'text/plain' });
 
-            // Download both files
-            downloadFile(iniFile);
-            setTimeout(() => downloadFile(bkmvdataFile), 100); // Small delay to avoid browser blocking
+          // Download both files
+          downloadFile(iniFile);
+          setTimeout(() => downloadFile(bkmvdataFile), 100); // Small delay to avoid browser blocking
 
+          if (fileWarnings.length > 0) {
+            // the files are downloaded; the dialog stays open to say what to know about them
+            setWarnings(fileWarnings);
+          } else {
             // Close modal and reset form
             onOpenChange(false);
             setFromDate(defaultFromDate);
             setToDate(defaultToDate);
-          })
-          .catch(error => {
-            setFormError('Failed to encode the files. Please try again.');
-            console.error('Encoding error:', error);
-          })
-          .finally(() => setIsLoading(false));
+          }
+        } catch (error) {
+          setFormError(t('Failed to encode the files. Please try again.'));
+          console.error('Encoding error:', error);
+        } finally {
+          setIsLoading(false);
+        }
       } else if (uniformFormatResult.stale && !uniformFormatResult.data?.uniformFormat) {
-        setFormError('No data returned from the server. Please try again.');
+        setFormError(t('No data returned from the server. Please try again.'));
         setIsLoading(false);
       }
     }
@@ -121,9 +129,10 @@ export function UniformFormatFilesDownloadModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
+    setWarnings([]);
 
     if (!fromDate || !toDate) {
-      setFormError('Please select both from and to dates');
+      setFormError(t('Please select both from and to dates'));
       return;
     }
 
@@ -131,12 +140,12 @@ export function UniformFormatFilesDownloadModal({
     const to = new Date(toDate);
 
     if (from >= to) {
-      setFormError('From date must be before to date');
+      setFormError(t('From date must be before to date'));
       return;
     }
 
     if (to > new Date()) {
-      setFormError('To date cannot be in the future');
+      setFormError(t('To date cannot be in the future'));
       return;
     }
 
@@ -146,7 +155,7 @@ export function UniformFormatFilesDownloadModal({
       // Trigger the query
       refetchUniformFormat({ requestPolicy: 'network-only' });
     } catch (err) {
-      setFormError('Failed to generate files. Please try again.');
+      setFormError(t('Failed to generate files. Please try again.'));
       console.error('Error generating files:', err);
       setIsLoading(false);
     }
@@ -160,6 +169,7 @@ export function UniformFormatFilesDownloadModal({
         setFromDate(defaultFromDate);
         setToDate(defaultToDate);
         setFormError('');
+        setWarnings([]);
       }
     }
   };
@@ -170,16 +180,16 @@ export function UniformFormatFilesDownloadModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Calendar className="h-5 w-5" />
-            Generate Uniform Files
+            {t('Generate Uniform Files')}
           </DialogTitle>
           <DialogDescription>
-            Select the date range to generate and download uniform files.
+            {t('Select the date range to generate and download uniform files.')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="from-date">From Date</Label>
+              <Label htmlFor="from-date">{t('From Date')}</Label>
               <Input
                 id="from-date"
                 type="date"
@@ -190,7 +200,7 @@ export function UniformFormatFilesDownloadModal({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="to-date">To Date</Label>
+              <Label htmlFor="to-date">{t('To Date')}</Label>
               <Input
                 id="to-date"
                 type="date"
@@ -203,7 +213,28 @@ export function UniformFormatFilesDownloadModal({
           </div>
 
           {formError && (
-            <div className="text-sm text-red-600 bg-red-50 p-3 rounded-md">{formError}</div>
+            <div
+              role="alert"
+              className="max-h-64 overflow-y-auto whitespace-pre-line break-words text-sm text-red-600 bg-red-50 p-3 rounded-md"
+            >
+              {formError}
+            </div>
+          )}
+
+          {warnings.length > 0 && (
+            <div
+              role="status"
+              className="max-h-64 overflow-y-auto break-words text-sm text-amber-800 bg-amber-50 p-3 rounded-md"
+            >
+              <p className="font-medium">
+                {t('The files were downloaded. Before you hand them over, note:')}
+              </p>
+              <ul className="mt-1 list-disc space-y-1 ps-5">
+                {warnings.map(warning => (
+                  <li key={warning}>{serverText(warning)}</li>
+                ))}
+              </ul>
+            </div>
           )}
 
           <DialogFooter className="gap-2">
@@ -213,18 +244,18 @@ export function UniformFormatFilesDownloadModal({
               onClick={() => handleOpenChange(false)}
               disabled={isLoading}
             >
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={isLoading} className="gap-2">
               {isLoading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Generating...
+                  {t('Generating...')}
                 </>
               ) : (
                 <>
                   <Download className="h-4 w-4" />
-                  Generate & Download
+                  {t('Generate & Download')}
                 </>
               )}
             </Button>

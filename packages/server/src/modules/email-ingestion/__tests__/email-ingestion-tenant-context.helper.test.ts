@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import {
   isConnectionLevelError,
   withPoolReadRetry,
@@ -13,6 +13,8 @@ import {
 interface FakeClient {
   query: ReturnType<typeof vi.fn>;
   release: ReturnType<typeof vi.fn>;
+  on: ReturnType<typeof vi.fn>;
+  off: ReturnType<typeof vi.fn>;
 }
 
 function connectionError(message = 'Connection terminated unexpectedly'): Error {
@@ -25,21 +27,26 @@ function connectionError(message = 'Connection terminated unexpectedly'): Error 
  * (#4348) — can be reproduced without a database.
  */
 function makePool(clients: FakeClient[]): { pool: Pool; connect: ReturnType<typeof vi.fn> } {
-  const connect = vi.fn().mockImplementation(() => {
+  const connect = vi.fn().mockImplementation((done: (error: undefined, client: FakeClient) => void) => {
     const next = clients.shift();
     if (!next) throw new Error('pool ran out of scripted clients');
-    return Promise.resolve(next as unknown as PoolClient);
+    done(undefined, next);
   });
   return { pool: { connect } as unknown as Pool, connect };
 }
 
 function healthyClient(): FakeClient {
-  return { query: vi.fn().mockResolvedValue({ rows: [] }), release: vi.fn() };
+  return {
+    query: vi.fn().mockResolvedValue({ rows: [] }),
+    release: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+  };
 }
 
 /** A client whose first statement (BEGIN) fails because the socket is dead. */
 function deadClient(err: Error = connectionError()): FakeClient {
-  return { query: vi.fn().mockRejectedValue(err), release: vi.fn() };
+  return { ...healthyClient(), query: vi.fn().mockRejectedValue(err) };
 }
 
 // ---------------------------------------------------------------------------
@@ -203,13 +210,13 @@ describe('withTenantContext', () => {
 
   it('does NOT retry a statement error — it would repeat the rejected work', async () => {
     const client: FakeClient = {
+      ...healthyClient(),
       query: vi.fn().mockImplementation((text: string) => {
         if (text === 'BEGIN' || text.includes('set_config') || text === 'ROLLBACK') {
           return Promise.resolve({ rows: [] });
         }
         return Promise.resolve({ rows: [] });
       }),
-      release: vi.fn(),
     };
     const { pool, connect } = makePool([client]);
     const fn = vi.fn().mockRejectedValue(new Error('duplicate key value violates unique constraint'));
@@ -225,11 +232,11 @@ describe('withTenantContext', () => {
   // double-apply the work.
   it('does NOT retry when the connection dies during COMMIT', async () => {
     const client: FakeClient = {
+      ...healthyClient(),
       query: vi.fn().mockImplementation((text: string) => {
         if (text === 'COMMIT') return Promise.reject(connectionError());
         return Promise.resolve({ rows: [] });
       }),
-      release: vi.fn(),
     };
     const { pool, connect } = makePool([client]);
 

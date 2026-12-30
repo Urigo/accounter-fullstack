@@ -1,4 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import { t } from '../../i18n/index.js';
 import {
   prefetchRecentBusinessDocs,
   RecentBusinessDocs,
@@ -22,9 +23,9 @@ export function DocumentsSection({ businessId }: Props) {
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
-            <CardTitle>Documents</CardTitle>
+            <CardTitle>{t('Documents')}</CardTitle>
             <CardDescription>
-              Invoices, proformas, receipts, and other accounting documents
+              {t('Invoices, proformas, receipts, and other accounting documents')}
             </CardDescription>
           </div>
         </div>

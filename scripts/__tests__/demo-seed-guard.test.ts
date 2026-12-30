@@ -166,6 +166,7 @@ describe('classifyDemoSeedTarget', () => {
       'accounter-stage',
       'accounter_demo',
       'accounter_test',
+      'accounter_demo_seed_test',
       'accounter_testing',
       'pr_1234_preview',
       'sandbox1',

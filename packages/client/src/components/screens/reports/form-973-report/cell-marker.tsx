@@ -1,4 +1,6 @@
 import { useState, type ReactElement } from 'react';
+import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { cn } from '../../../../lib/utils.js';
 import { Button } from '../../../ui/button.js';
 import { Checkbox } from '../../../ui/checkbox.js';
@@ -78,7 +80,7 @@ export function OverrideForm({
             checked={draft === 'true'}
             onCheckedChange={checked => setDraft(checked === true ? 'true' : 'false')}
           />
-          <Label htmlFor={inputId}>Ticked</Label>
+          <Label htmlFor={inputId}>{t('Ticked')}</Label>
         </div>
       );
       break;
@@ -87,7 +89,7 @@ export function OverrideForm({
       input = (
         <Select value={draft} onValueChange={setDraft}>
           <SelectTrigger id={inputId}>
-            <SelectValue placeholder="Choose" />
+            <SelectValue placeholder={t('Choose')} />
           </SelectTrigger>
           <SelectContent>
             {cell.options.map(option => (
@@ -112,12 +114,12 @@ export function OverrideForm({
           {textOptions && (
             <div
               role="radiogroup"
-              aria-label="Value type"
+              aria-label={t('Value type')}
               data-testid="override-value-type"
-              className="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
+              className="inline-flex rounded-lg bg-gray-100 p-1 "
             >
               {[
-                { label: 'Number', value: null },
+                { label: t('Number'), value: null },
                 ...textOptions.map(o => ({ label: o, value: o })),
               ].map(option => {
                 const active = option.value === null ? !printsText : draft.trim() === option.value;
@@ -132,8 +134,8 @@ export function OverrideForm({
                     className={cn(
                       'rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
                       active
-                        ? 'bg-white text-gray-950 shadow-sm dark:bg-gray-950 dark:text-gray-50'
-                        : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100',
+                        ? 'bg-white text-gray-950 shadow-sm '
+                        : 'text-gray-500 hover:text-gray-900 ',
                     )}
                   >
                     {option.label}
@@ -170,12 +172,14 @@ export function OverrideForm({
         </Label>
         <p className="mt-1 text-xs text-muted-foreground">
           {hasComputed
-            ? `Computed: ${displayValue({
-                ...cell,
-                numberValue: cell.computedNumberValue,
-                textValue: cell.computedTextValue,
-              })}`
-            : 'Nothing is computed for this cell.'}
+            ? t('Computed: {value}', {
+                value: displayValue({
+                  ...cell,
+                  numberValue: cell.computedNumberValue,
+                  textValue: cell.computedTextValue,
+                }),
+              })
+            : t('Nothing is computed for this cell.')}
         </p>
       </div>
       {input}
@@ -187,14 +191,14 @@ export function OverrideForm({
       <div className="flex flex-wrap justify-end gap-2">
         {saved && (
           <Button type="button" variant="outline" size="sm" disabled={saving} onClick={onClear}>
-            Clear override
+            {t('Clear override')}
           </Button>
         )}
         <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onCancel}>
-          Cancel
+          {t('Cancel')}
         </Button>
         <Button type="button" size="sm" disabled={saving} onClick={submit}>
-          Save override
+          {t('Save override')}
         </Button>
       </div>
     </div>
@@ -210,7 +214,7 @@ function CellIssues({ issues }: { issues: readonly CellIssue[] }): ReactElement 
     <ul data-testid="cell-issues" className="space-y-1 text-xs text-red-700">
       {issues.map(issue => (
         <li key={issue.id}>
-          <span className="font-semibold">{issue.severity}</span> {issue.message}
+          <span className="font-semibold">{issue.severity}</span> {serverText(issue.message)}
         </li>
       ))}
     </ul>
@@ -240,8 +244,8 @@ function OverridePopover({
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`Edit ${cell.label}`}
-          title={note ?? 'Click to override the value'}
+          aria-label={t('Edit {label}', { label: cell.label })}
+          title={note ?? t('Click to override the value')}
           data-testid="cell-edit"
           className="absolute inset-0 cursor-pointer rounded-sm hover:bg-blue-500/10 focus-visible:outline-2 focus-visible:outline-blue-500"
         />
@@ -256,13 +260,13 @@ function OverridePopover({
             onSave={value =>
               save(
                 withOverride(editing.overrides, { cellId: cell.cellId, ...value }),
-                `override of ${cell.label}`,
+                t('override of {label}', { label: cell.label }),
               )
             }
             onClear={() =>
               save(
                 withoutOverride(editing.overrides, cell.cellId),
-                `cleared override of ${cell.label}`,
+                t('cleared override of {label}', { label: cell.label }),
               )
             }
             onCancel={() => setOpen(false)}
@@ -295,7 +299,7 @@ export function CellMarker({
   if (note === null && !editable && !hasIssues) {
     return null;
   }
-  const issueNote = cell.issues.map(issue => issue.message).join('\n');
+  const issueNote = cell.issues.map(issue => serverText(issue.message)).join('\n');
   // with an edit target over the cell the marks sit under it and cannot be hovered: its tooltip
   // carries what they say. Without one the marks take the pointer themselves.
   const hover = editable ? 'pointer-events-none' : 'pointer-events-auto size-2.5';

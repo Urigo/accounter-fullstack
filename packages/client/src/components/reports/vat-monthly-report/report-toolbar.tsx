@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { Search } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Switch } from '../../ui/switch.js';
@@ -16,12 +17,12 @@ export function ReportToolbar({
   return (
     <div className="flex flex-wrap items-center gap-4">
       <div className="relative w-full max-w-sm">
-        <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+        <Search className="absolute start-2.5 top-2.5 size-4 text-muted-foreground" />
         <Input
           type="search"
-          placeholder="Search counterparty, document, description"
-          aria-label="Search the report"
-          className="pl-8"
+          placeholder={t('Search counterparty, document, description')}
+          aria-label={t('Search the report')}
+          className="ps-8"
           value={value.search}
           onChange={event => onChange({ ...value, search: event.target.value })}
         />
@@ -32,7 +33,7 @@ export function ReportToolbar({
           checked={value.onlyNotApproved}
           onCheckedChange={checked => onChange({ ...value, onlyNotApproved: checked })}
         />
-        <Label htmlFor="vat-report-only-not-approved">Only not approved</Label>
+        <Label htmlFor="vat-report-only-not-approved">{t('Only not approved')}</Label>
       </div>
     </div>
   );

@@ -1,5 +1,11 @@
 # Owner-Scoping Work — Review Report
 
+> **History.** Written for this server's first design, one MCP tool per capability
+> (`accounter_search_charges` and 43 more). Those tools were removed: the server now offers four
+> tools over the GraphQL schema, described in [`README.md`](../README.md) and
+> [`docs/agent-api`](../../../docs/agent-api/README.md). This document is kept as the record of how
+> the transport, the sign-in and the tenant scoping came to be; do not follow it for new work.
+
 Review of the completed owner/business-scoping effort on the `mcp-owner-scoping` branch, covering
 all seven phases of
 [`../../../docs/coherent-owner-scoping-for-mcp/plan.md`](../../../docs/coherent-owner-scoping-for-mcp/plan.md).

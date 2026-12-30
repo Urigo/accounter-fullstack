@@ -50,7 +50,8 @@ function profile(company: Report1214ProfileProto['company'] = {}): Report1214Pro
     qualifyingCompany: {},
     relatedCompanies: [],
     rdInvestments: [],
-    amountOverrides: {},
+    // the defaulted codes answered, so their note stays out of the company block's issues
+    amountOverrides: { '072': 0, '081': 0, '122': 2, '162': 9, '263': 9 },
     updatedAt: null,
   };
 }

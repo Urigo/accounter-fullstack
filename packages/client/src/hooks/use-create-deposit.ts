@@ -1,12 +1,15 @@
 import { useCallback } from 'react';
+import { graphql } from 'react-relay';
 import type { TimelessDateString } from '@/helpers/index.js';
-import { CreateDepositDocument, type Currency } from '../gql/graphql.js';
+import { type Currency } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
+import type { UseCreateDepositMutation } from '../relay/__generated__/UseCreateDepositMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CreateDeposit(
+const mutation: MutationNode<UseCreateDepositMutation> = graphql`
+  mutation UseCreateDepositMutation(
     $name: String!
     $currency: Currency!
     $openDate: TimelessDate!
@@ -36,16 +39,19 @@ const NOTIFICATION_ID = 'createDeposit';
 
 export const useCreateDeposit = (): UseCreateDeposit => {
   const { fetching, execute } = useApiMutation({
-    document: CreateDepositDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables =>
       `${NOTIFICATION_ID}-${variables.name}-${variables.currency}-${variables.openDate}-${variables.accountId ?? 'noAccount'}`,
-    loadingMessage: 'Creating deposit',
-    errorMessage: variables => `Error creating new deposit ${variables.name}`,
+    loadingMessage: t('Creating deposit'),
+    errorMessage: variables => t('Error creating new deposit {name}', { name: variables.name }),
     select: data => data.createDeposit,
     successToast: deposit => ({
-      title: 'Deposit created',
-      description: `Deposit ${deposit.id} (${deposit.currency}) created successfully`,
+      title: t('Deposit created'),
+      description: t('Deposit {id} ({currency}) created successfully', {
+        id: deposit.id,
+        currency: String(deposit.currency),
+      }),
     }),
   });
 

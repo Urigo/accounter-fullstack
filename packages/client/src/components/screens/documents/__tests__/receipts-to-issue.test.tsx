@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReceiptsToIssueDocument } from '../../../../gql/graphql.js';
 import { notifyDocumentIssued } from '../../../../hooks/use-on-document-issued.js';
@@ -95,6 +95,34 @@ describe('ReceiptsToIssuePage', () => {
       expect.stringContaining('Wire c1'),
       expect.stringContaining('Wire c2'),
     ]);
+  });
+
+  it('lists a charge paid in parts by the payment still waiting, with what is left of it', () => {
+    const paidInParts = charge('part', 'a', '2026-03-05');
+    paidInParts.node.transactions.push({
+      id: 'part-tx2',
+      effectiveDate: '2026-03-12',
+      isFee: false,
+      sourceDescription: 'Wire part 2',
+    });
+    const node = Object.assign(paidInParts.node, {
+      metadata: {
+        paymentsAwaitingReceipt: [
+          { id: 'part-tx2', effectiveDate: '2026-03-12', amount: { formatted: '$400.00' } },
+        ],
+      },
+    });
+    // The server sorts by the charge's first payment, which already has its receipt
+    answer([{ node }, charge('c1', 'a', '2026-03-08')]);
+    render();
+
+    expect(rows().map(row => row.querySelector('td')!.textContent)).toEqual([
+      '08/03/2026',
+      '12/03/2026',
+    ]);
+    expect(rows()[1]!.textContent).toContain('$400.00');
+    expect(rows()[1]!.textContent).toContain('left of $1,000.00');
+    expect(rows().map(row => row.hasAttribute('data-next'))).toEqual([true, false]);
   });
 
   it('marks the first payment of each business as the next one', () => {

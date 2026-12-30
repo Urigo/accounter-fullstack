@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -7,6 +6,7 @@ import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { copyAdminContext } from '../../../__tests__/helpers/admin-context-builder.js';
 import { TestDatabase } from '../../../__tests__/helpers/db-setup.js';
+import { ensureUserAccount } from '../../../__tests__/helpers/seed-helpers.js';
 import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../../../environment.js';
@@ -23,9 +23,6 @@ import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
  * The suite has a business of its own: `autoMatchCharges` merges any matching charges of the
  * caller's business, and must not reach the charges other suites create meanwhile.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -358,6 +355,7 @@ beforeAll(async () => {
     );
     // Mutations resolve the write target through the owner's admin context.
     await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,

@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { renderWithRouter } from '../render-with-router.js';
 

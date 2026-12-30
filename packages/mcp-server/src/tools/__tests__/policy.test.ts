@@ -7,7 +7,7 @@ import type { ToolAuthPolicy, ToolDefinition } from '../registry.js';
 function authContext(memberships: Array<{ memberBusinessId: string; roleId: string }>): McpAuthContext {
   const principal: AuthPrincipal = {
     subject: 'user-1',
-    issuer: 'https://tenant.auth0.com/',
+    issuer: 'https://api.example.com',
     audience: 'aud',
     // Coarse OAuth transport scopes only — business roles are never read from
     // the token, they ride on the memberships resolved upstream (spec §6.4/§7.1).
@@ -132,7 +132,7 @@ describe('evaluateToolPolicy — mutating tools', () => {
       expect(decision.error.code).toBe('AUTHORIZATION_ERROR');
       // The message names the count so the caller knows to narrow, not retry.
       expect(decision.error.message).toMatch(/exactly one business, but the request resolved to 2/);
-      expect(decision.error.message).toMatch(/memberBusinessId/);
+      expect(decision.error.message).toMatch(/Name the one business/);
     }
   });
 

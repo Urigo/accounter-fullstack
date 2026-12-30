@@ -1,14 +1,12 @@
-import {
-  SetAnnualAuditWorkingTemplateDocument,
-  type SetAnnualAuditWorkingTemplateMutation,
-  type SetAnnualAuditWorkingTemplateMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseSetAnnualAuditWorkingTemplateMutation } from '../relay/__generated__/UseSetAnnualAuditWorkingTemplateMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 import { reportTypeLabel } from './use-set-annual-audit-step09-status.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetAnnualAuditWorkingTemplate($input: SetAnnualAuditWorkingTemplateInput!) {
+const mutation: MutationNode<UseSetAnnualAuditWorkingTemplateMutation> = graphql`
+  mutation UseSetAnnualAuditWorkingTemplateMutation($input: SetAnnualAuditWorkingTemplateInput!) {
     setAnnualAuditWorkingTemplate(input: $input) {
       id
       ownerId
@@ -26,25 +24,32 @@ import { reportTypeLabel } from './use-set-annual-audit-step09-status.js';
 type UseSetAnnualAuditWorkingTemplate = {
   fetching: boolean;
   setWorkingTemplate: (
-    variables: SetAnnualAuditWorkingTemplateMutationVariables,
-  ) => Promise<SetAnnualAuditWorkingTemplateMutation['setAnnualAuditWorkingTemplate'] | void>;
+    variables: UseSetAnnualAuditWorkingTemplateMutation['variables'],
+  ) => Promise<
+    UseSetAnnualAuditWorkingTemplateMutation['response']['setAnnualAuditWorkingTemplate'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'setAnnualAuditWorkingTemplate';
 
 export const useSetAnnualAuditWorkingTemplate = (): UseSetAnnualAuditWorkingTemplate => {
   const { fetching, execute } = useApiMutation({
-    document: SetAnnualAuditWorkingTemplateDocument,
+    mutation,
     notificationId: ({ input }) =>
       `${NOTIFICATION_ID}-${input.ownerId}-${input.year}-${input.reportType ?? 'ALL'}`,
-    loadingMessage: 'Saving working template...',
-    errorMessage: 'Error saving working dynamic report template',
+    loadingMessage: t('Saving working template...'),
+    errorMessage: t('Error saving working dynamic report template'),
     select: data => data.setAnnualAuditWorkingTemplate,
     successToast: (_result, { input }) => ({
-      title: 'Working template updated',
+      title: t('Working template updated'),
       description: input.templateName
-        ? `${reportTypeLabel(input.reportType)}: "${input.templateName}"`
-        : `${reportTypeLabel(input.reportType)}: back to last year's template`,
+        ? t('{reportType}: "{templateName}"', {
+            reportType: reportTypeLabel(input.reportType),
+            templateName: input.templateName,
+          })
+        : t("{reportType}: back to last year's template", {
+            reportType: reportTypeLabel(input.reportType),
+          }),
     }),
     // This flow keeps sonner's default toast lifetime rather than the app-wide long-lived one.
     errorToast: { duration: undefined, closeButton: undefined },

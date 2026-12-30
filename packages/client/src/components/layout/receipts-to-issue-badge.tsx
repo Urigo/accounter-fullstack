@@ -1,20 +1,20 @@
 import { useContext, useMemo, type ReactElement } from 'react';
 import { ReceiptText } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { useQuery } from 'urql';
-import { HeaderReceiptsToIssueCountDocument } from '../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { Link } from 'react-router';
 import { formatTimelessDateString } from '../../helpers/dates.js';
 import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { useOnDocumentIssued } from '../../hooks/use-on-document-issued.js';
+import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../providers/urql-error-handler.js';
+import type { ReceiptsToIssueBadgeQuery } from '../../relay/__generated__/ReceiptsToIssueBadgeQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
 import { receiptsToIssueFilter } from '../documents/receipts-to-issue/receipts-to-issue.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query HeaderReceiptsToIssueCount($filters: ChargeFilter) {
+const query = graphql`
+  query ReceiptsToIssueBadgeQuery($filters: ChargeFilter) {
     charges(filters: $filters, first: 0) {
       totalCount
     }
@@ -26,9 +26,16 @@ export function ReceiptsToIssueBadgeView({ count }: { count: number }): ReactEle
   if (count === 0) {
     return null;
   }
-  const payments = `${count} payment${count === 1 ? '' : 's'} waiting for a receipt`;
+  const payments =
+    count === 1
+      ? t('1 payment waiting for a receipt')
+      : t('{count} payments waiting for a receipt', { count });
+  const openOldest =
+    count === 1
+      ? t('1 payment waiting for a receipt: open the oldest')
+      : t('{count} payments waiting for a receipt: open the oldest', { count });
   return (
-    <Tooltip asChild content={`${payments}: open the oldest`}>
+    <Tooltip asChild content={openOldest}>
       <Link
         to={ROUTES.DOCUMENTS.RECEIPTS_TO_ISSUE(true)}
         aria-label={payments}
@@ -37,7 +44,7 @@ export function ReceiptsToIssueBadgeView({ count }: { count: number }): ReactEle
       >
         <ReceiptText className="size-4" />
         <span>{count.toLocaleString()}</span>
-        <span className="hidden xl:inline">to issue</span>
+        <span className="hidden xl:inline">{t('to issue')}</span>
       </Link>
     </Tooltip>
   );
@@ -54,12 +61,11 @@ export function ReceiptsToIssueBadge(): ReactElement | null {
     () => receiptsToIssueFilter(ledgerLock, formatTimelessDateString(new Date())),
     [ledgerLock],
   );
-  const [{ data }, refetch] = useQuery({
-    query: HeaderReceiptsToIssueCountDocument,
-    variables: { filters },
-    context: SUPPRESS_ERROR_TOAST_CONTEXT,
-    pause: !useAfterPageLoad(),
-  });
-  useOnDocumentIssued(() => refetch({ requestPolicy: 'network-only' }));
+  const [{ data }, refetch] = useSectionQuery<ReceiptsToIssueBadgeQuery>(
+    query,
+    { filters },
+    { pause: !useAfterPageLoad(), quiet: true },
+  );
+  useOnDocumentIssued(() => void refetch());
   return <ReceiptsToIssueBadgeView count={data?.charges.totalCount ?? 0} />;
 }

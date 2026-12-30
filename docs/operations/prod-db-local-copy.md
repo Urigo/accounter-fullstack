@@ -97,7 +97,7 @@ granting `BYPASSRLS` to the app's role: both switch off tenant isolation for the
 The server admin creates it once. Connect as the admin, with the certificate checked:
 
 ```sh
-docker run --rm -it postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58 psql \
+docker run --rm -it postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 psql \
   "host=<server>.postgres.database.azure.com dbname=<database> user=<admin-user> sslmode=verify-full sslrootcert=system"
 ```
 
@@ -149,11 +149,14 @@ It asks for the password, then:
 2. checks that the role can read every tenant's rows, and warns if it can do more than read;
 3. dumps production into `~/accounter-backups/prod-dump-<timestamp>/` (`pg_dump -Fd -j 4`);
 4. creates `accounter_prod_<timestamp>` locally and restores into it;
-5. prints the table count, the number of tables with forced RLS, and the latest applied migration
+5. runs `ANALYZE` on it. A restore carries no planner statistics, and without them the planner picks
+   plans that never finish on real volumes (the charges page filtered to financial charges times
+   out);
+6. prints the table count, the number of tables with forced RLS, and the latest applied migration
    next to the newest migration in the repo;
-6. locks the copy down so it enforces tenant isolation (see [Tenant isolation](#tenant-isolation)),
+7. locks the copy down so it enforces tenant isolation (see [Tenant isolation](#tenant-isolation)),
    and stops if it cannot prove that it does;
-7. deletes the dump files.
+8. deletes the dump files.
 
 If the run fails or you stop it, the script removes the partial dump and the incomplete local
 database. Pass `--keep-dump` to keep the dump files after a successful run (for example to restore
@@ -216,10 +219,10 @@ POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=accounter_local_app \
 - **Tests do not use the copy.** DB-backed tests always run against their own `accounter_test`.
 - **Seeds refuse it.** `yarn seed:staging-demo` refuses any database whose name carries `prod`, so
   it cannot wipe a copy.
-- **Login.** Users are matched by `business_users.auth0_user_id`, which in the copy holds
-  production's Auth0 IDs. To sign in locally, set your user's `auth0_user_id` **in the copy** to the
-  ID of your user in your local or dev Auth0 tenant. Do not point the local app at the production
-  Auth0 tenant, and do not add `localhost` callback URLs to the production Auth0 application.
+- **Login.** Sign in at your local server with a link to your own address: run it with
+  `EMAIL_PROVIDER=console`, which prints the link in the server's log instead of sending it (see
+  `packages/server/.env.template`). If that opens `/welcome`, the copy does not know your address:
+  set `email` of your row in `user_accounts`, **in the copy**.
 
 ### Tenant isolation
 
@@ -255,8 +258,8 @@ It is safe to run again. The server also logs `db-role-bypasses-rls` at startup 
 a role that skips RLS. Against the dev database that is expected; against a copy it means the
 `POSTGRES_USER` above was not used.
 
-Some admin work needs to see every tenant, such as finding your user to change its `auth0_user_id`
-(see Login above). Do that in `psql` as `postgres`, not through the server.
+Some admin work needs to see every tenant, such as finding your user to set its `email` (see Login
+above). Do that in `psql` as `postgres`, not through the server.
 
 ## Handling the data
 
@@ -285,7 +288,11 @@ yarn db:fetch-prod list                                  # name and size of each
 yarn db:fetch-prod drop accounter_prod_20261202_1309     # drop one
 yarn db:fetch-prod lockdown accounter_prod_20261202_1309 # enforce tenant isolation on one
 yarn db:fetch-prod migrate accounter_prod_20261202_1309  # apply new migrations, then lock down
+yarn db:fetch-prod analyze accounter_prod_20261202_1309  # rebuild planner statistics on one
 ```
+
+`migrate` also runs `ANALYZE` after the migrations. Run `analyze` yourself on a copy fetched before
+the script did it, or after changing many rows in one.
 
 `drop` only accepts names of the form `accounter_prod_YYYYMMDD_HHMM`, so it cannot drop the dev
 database or anything else.

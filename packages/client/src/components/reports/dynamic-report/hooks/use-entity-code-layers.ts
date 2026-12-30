@@ -6,6 +6,7 @@ import {
 } from '../../../../helpers/irs-codes.js';
 import { useUpdateBusiness } from '../../../../hooks/use-update-business.js';
 import { useUpdateTaxCategory } from '../../../../hooks/use-update-tax-category.js';
+import { t } from '../../../../i18n/index.js';
 import type { CodeDisplay } from '../code-slot.js';
 import type { EntityCodeLayer } from '../tree-panel.js';
 import { isEntityCodeEditable, type EditableEntityTypename } from '../utils/entity-codes.js';
@@ -132,11 +133,11 @@ function useSaveEntityFields(
 const readIrsCode = (sum: EntityCodeSource): number | null => sum.business.irsCode ?? null;
 
 const IRS_CODE_DISPLAY: CodeDisplay = {
-  noun: 'IRS code',
-  plural: 'IRS codes',
+  noun: t('IRS code'),
+  plural: t('IRS codes'),
   format: formatIrsCode,
   options: getIrsCodeOptions(),
-  describeUnlisted: code => (isIrsSummaryCode(code) ? 'Summary code: not assignable' : ''),
+  describeUnlisted: code => (isIrsSummaryCode(code) ? t('Summary code: not assignable') : ''),
 };
 
 /** The IRS codes layer. Null while it is off. */
@@ -200,10 +201,10 @@ export function useSortCodesLayer({
 
   const display = useMemo<CodeDisplay>(() => {
     const names = new Map(sortCodes.map(sortCode => [sortCode.key, sortCode.name ?? null]));
-    const format = (key: number): string => `${names.get(key) ?? 'Unknown'} (${key})`;
+    const format = (key: number): string => `${names.get(key) ?? t('Unknown')} (${key})`;
     return {
-      noun: 'sort code',
-      plural: 'sort codes',
+      noun: t('sort code'),
+      plural: t('sort codes'),
       format,
       options: [...sortCodes]
         .sort((a, b) => a.key - b.key)

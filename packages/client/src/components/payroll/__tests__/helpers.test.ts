@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { CombinedError } from 'urql';
 import { GraphQLError } from 'graphql';
-import { PayrollAuditSeverity, WorkerEmploymentType } from '../../../gql/graphql.js';
-import { addMonths, describePayrollError, isUnavailableError, relativeChange } from '../../../helpers/payroll.js';
+import { PayrollAuditSeverity, WorkerEmploymentType } from '../../../gql/schema-types.js';
+import {
+  addMonths,
+  behindPreview,
+  describePayrollError,
+  isUnavailableError,
+  relativeChange,
+} from '../../../helpers/payroll.js';
 import { groupFindings } from '../audit/index.js';
 import { workerTabsFor } from '../worker/index.js';
 
@@ -31,6 +37,13 @@ describe('payroll helpers', () => {
     expect(isUnavailableError(finalized)).toBe(false);
   });
 
+  it('says who sets the deduction file number a form is missing', () => {
+    const missing = describePayrollError(errorWithCode('PAYROLL_EMPLOYER_SETTINGS_MISSING'));
+    expect(missing.message).toContain('deduction file number');
+    expect(missing.message).toContain('The business owner sets it');
+    expect(isUnavailableError(missing)).toBe(false);
+  });
+
   it('explains invalid inputs and missing rules, keeping the server’s detail', () => {
     const invalid = describePayrollError(errorWithCode('PAYROLL_INPUT_INVALID'));
     expect(invalid.code).toBe('PAYROLL_INPUT_INVALID');
@@ -41,6 +54,48 @@ describe('payroll helpers', () => {
     expect(rules.message).toContain('rules');
     expect(rules.message).toContain('server message');
     expect(isUnavailableError(rules)).toBe(false);
+  });
+});
+
+describe('a run against the month as it is calculated now', () => {
+  /** The month's gross, and how many months each worker's year-to-date amounts count. */
+  const month = (gross: number, monthsCounted: Record<string, number>) => ({
+    totals: { gross },
+    payslips: Object.entries(monthsCounted).map(([workerId, months]) => ({
+      workerId,
+      ytd: { months },
+    })),
+  });
+  const preview = month(45_000, { w1: 11, w2: 11 });
+  const upToDate = { grossDiffers: false, leavesOutStoredMonth: false };
+
+  it('is up to date with the same amounts, give or take rounding', () => {
+    expect(behindPreview(month(45_000.4, { w1: 11, w2: 11 }), preview)).toEqual(upToDate);
+  });
+
+  it('is behind when the gross changed, either way', () => {
+    for (const gross of [44_000, 46_000]) {
+      expect(behindPreview(month(gross, { w1: 11, w2: 11 }), preview)).toEqual({
+        grossDiffers: true,
+        leavesOutStoredMonth: false,
+      });
+    }
+  });
+
+  it('is behind when one worker’s amounts count fewer months, with the same gross', () => {
+    expect(behindPreview(month(45_000, { w1: 11, w2: 10 }), preview)).toEqual({
+      grossDiffers: false,
+      leavesOutStoredMonth: true,
+    });
+  });
+
+  it('is not behind for a worker the preview leaves out', () => {
+    expect(behindPreview(month(45_000, { w1: 11, w3: 2 }), preview)).toEqual(upToDate);
+  });
+
+  it('is not said to be behind while one of the two is not there', () => {
+    expect(behindPreview(null, preview)).toEqual(upToDate);
+    expect(behindPreview(preview, undefined)).toEqual(upToDate);
   });
 });
 

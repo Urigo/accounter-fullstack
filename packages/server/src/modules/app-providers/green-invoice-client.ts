@@ -9,6 +9,7 @@ import {
   updateClient_mutationMutationVariables,
   type Sdk,
 } from '@accounter/green-invoice-graphql';
+import { isRequestAbandoned } from '../../observability/abandoned-request.js';
 import {
   getLogger,
   markLogged,
@@ -505,14 +506,17 @@ function failure(
   const upstream = upstreamErrorDetails(error);
   // Cleaned like Green Invoice's own message: an error here can embed upstream text.
   const errorMessage = cleanUpstreamMessage(error instanceof Error ? error.message : String(error));
-  log('error', 'green-invoice-call-failed', {
-    // Not `operation`: easy to mistake for the GraphQL `operationName` this line also carries.
-    greenInvoiceCall,
-    ...fields,
-    ...upstream,
-    message: errorMessage,
-    causes: causeChain(error),
-  });
+  // A page left while it loaded is no failed call: see `RequestAbandonedError`.
+  if (!isRequestAbandoned(error)) {
+    log('error', 'green-invoice-call-failed', {
+      // Not `operation`: easy to mistake for the GraphQL `operationName` this line also carries.
+      greenInvoiceCall,
+      ...fields,
+      ...upstream,
+      message: errorMessage,
+      causes: causeChain(error),
+    });
+  }
   const reason = upstream?.upstreamMessage ?? (error instanceof Error ? errorMessage : undefined);
   const wrapped = new Error(reason ? `${message}: ${reason}` : message, { cause: error });
   markLogged(wrapped);

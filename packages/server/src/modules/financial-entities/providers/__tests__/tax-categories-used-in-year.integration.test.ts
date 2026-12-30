@@ -7,6 +7,7 @@ import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { TaxCategoriesProvider } from '../tax-categories.provider.js';
+import { ClassificationHistoryProvider } from '../classification-history.provider.js';
 
 let pool: Pool;
 
@@ -33,7 +34,6 @@ function createProvider(): TaxCategoriesProvider {
         tenant: { businessId: OWNER_ID },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -45,9 +45,13 @@ function createProvider(): TaxCategoriesProvider {
   const adminContextProvider = {
     getVerifiedAdminContext: () => Promise.resolve({ ownerId: OWNER_ID }),
   } as unknown as AdminContextProvider;
+  // The year query reads through the DB client only.
   return new TaxCategoriesProvider(
     new TenantAwareDBClient(new DBProvider(pool), authContextProvider),
     adminContextProvider,
+    {} as never,
+    {} as never,
+    new ClassificationHistoryProvider(new TenantAwareDBClient(new DBProvider(pool), authContextProvider)),
   );
 }
 

@@ -2,17 +2,19 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { makeUUID } from '../../../shared/helpers/deterministic-uuid.js';
+import { assertRoleCanBeGranted } from '../../../shared/helpers/read-only-role.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { Auth0ManagementProvider } from '../../auth/providers/auth0-management.provider.js';
 import { BusinessUsersProvider } from '../../auth/providers/business-users.provider.js';
+import { InvitationDeliveryProvider } from '../../auth/providers/invitation-delivery.provider.js';
 import { InvitationsProvider } from '../../auth/providers/invitations.provider.js';
 import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
 import { getCountryByCode, seedCountries } from '../../countries/helpers/seed-countries.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { EntityEnsureProvider } from '../../financial-entities/providers/entity-ensure.provider.js';
+import { workspaceRequestOwnerMismatchError } from '../helpers/workspace-request.helper.js';
 import type {
   IExpireActiveInvitationsQuery,
   IGetBootstrapBusinessQuery,
@@ -23,6 +25,7 @@ import type {
   ISetRlsContextQuery,
   ISetSelfOwnerQuery,
 } from '../types.js';
+import { AdminWorkspaceRequestsProvider } from './admin-workspace-requests.provider.js';
 
 export interface BootstrapClientInput {
   businessName: string;
@@ -38,11 +41,18 @@ export interface BootstrapClientInput {
   initialAccounterYear?: number | null;
   ownerEmail: string;
   ownerRole: string;
+  /**
+   * The open workspace request this tenant answers. The owner must be its requester; creating
+   * the tenant approves the request and links the two.
+   */
+  workspaceRequestId?: string | null;
 }
 
 export interface BootstrapClientResult {
   adminEntityId: string;
   invitationToken: string;
+  /** Whether the owner was emailed the invitation. If not, its link has to be passed on. */
+  invitationEmailSent: boolean;
   business: IGetBootstrapBusinessResult;
   adminContext: AdminContext;
 }
@@ -103,15 +113,20 @@ export class AdminOnboardingProvider {
     private adminContextProvider: AdminContextProvider,
     private businessUsersProvider: BusinessUsersProvider,
     private adminBusinessesProvider: AdminBusinessesProvider,
-    private auth0Management: Auth0ManagementProvider,
     private invitationsProvider: InvitationsProvider,
+    private invitationDelivery: InvitationDeliveryProvider,
     private superAdminProvider: SuperAdminProvider,
+    private workspaceRequestsProvider: AdminWorkspaceRequestsProvider,
   ) {}
 
   async bootstrapNewClient(input: BootstrapClientInput): Promise<BootstrapClientResult> {
     const superAdmin = await this.superAdminProvider.requireSuperAdmin();
+    // `ownerRole` is free text. Checked before anything is created, here and at Auth0: the
+    // providers that write the membership and the invitation refuse the same roles, but by then
+    // the invited user may exist.
+    assertRoleCanBeGranted(input.ownerRole);
 
-    return this.db.transaction(async client => {
+    const { invitation, ...tenant } = await this.db.transaction(async client => {
       const {
         businessName,
         governmentId: rawGovernmentId,
@@ -122,6 +137,7 @@ export class AdminOnboardingProvider {
         initialAccounterYear,
         ownerEmail,
         ownerRole,
+        workspaceRequestId,
       } = input;
 
       // The admin record exposes both as non-null, and every report keyed on the business needs
@@ -140,6 +156,20 @@ export class AdminOnboardingProvider {
           'dateEstablished is deprecated: a business has one start date, registrationDate. Omit dateEstablished, or send the same date in both.',
           { extensions: { code: 'BAD_USER_INPUT' } },
         );
+      }
+
+      // The address the invitation is matched by when its owner accepts or claims it.
+      const invitedEmail = ownerEmail.trim().toLowerCase();
+
+      // A tenant created for a workspace request is for the person who asked: the request is
+      // locked until this transaction ends, so it cannot be approved twice or declined meanwhile,
+      // and the owner has to be its requester, or the invitation would go to somebody else while
+      // the requester is told they were approved.
+      const workspaceRequest = workspaceRequestId
+        ? await this.workspaceRequestsProvider.lockOpenRequest(workspaceRequestId, client)
+        : null;
+      if (workspaceRequest && invitedEmail !== workspaceRequest.email) {
+        throw workspaceRequestOwnerMismatchError(workspaceRequest.email);
       }
 
       // 0. Ensure country reference data (no RLS on countries table). The whole list, not only
@@ -328,28 +358,31 @@ export class AdminOnboardingProvider {
         [adminEntityId, ...Object.values(contextCols)],
       );
 
-      // 7. Create Auth0 user (blocked) + invitation
+      // 7. The super-admin's own membership, and the owner's invitation
       // Expire any standing invitations so insertInvitation can create a fresh one
-      await expireActiveInvitations.run({ businessId: adminEntityId, email: ownerEmail }, client);
+      await expireActiveInvitations.run({ businessId: adminEntityId, email: invitedEmail }, client);
 
-      const { userId: auth0UserId, created: auth0UserCreated } =
-        await this.auth0Management.createBlockedUser(ownerEmail);
+      await this.businessUsersProvider.insertBusinessUser(
+        { userId: superAdmin.userId, roleId: ownerRole, ownerId: adminEntityId },
+        client,
+      );
 
-      await this.businessUsersProvider.insertBusinessUser({
-        userId: superAdmin.userId,
-        auth0UserId: superAdmin.auth0UserId,
+      const invitation = await this.invitationsProvider.insertInvitation({
+        email: invitedEmail,
         roleId: ownerRole,
-        ownerId: adminEntityId,
-      });
-
-      const { token: invitationToken } = await this.invitationsProvider.insertInvitation({
-        email: ownerEmail,
-        roleId: ownerRole,
-        auth0UserId,
-        auth0UserCreated,
         invitedByUserId: superAdmin.userId,
         ownerId: adminEntityId,
       });
+
+      // The request is approved by the tenant it asked for, in the same transaction: a failure
+      // above leaves it open, and a tenant is never left without its request marked.
+      if (workspaceRequest) {
+        await this.workspaceRequestsProvider.markApproved(
+          workspaceRequest.id,
+          adminEntityId,
+          client,
+        );
+      }
 
       // 8. Fetch business and adminContext while RLS context is still set to adminEntityId
       const [businessResults, contextResults] = await Promise.all([
@@ -373,12 +406,13 @@ export class AdminOnboardingProvider {
 
       const adminContext = this.adminContextProvider.normalizeContext(rawContext);
 
-      return {
-        adminEntityId,
-        invitationToken,
-        business,
-        adminContext,
-      };
+      return { adminEntityId, invitation, business, adminContext };
     });
+
+    return {
+      ...tenant,
+      invitationToken: invitation.token,
+      invitationEmailSent: await this.invitationDelivery.deliver(invitation),
+    };
   }
 }

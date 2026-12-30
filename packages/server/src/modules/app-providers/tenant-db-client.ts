@@ -2,8 +2,14 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { RequestAbandonedError } from '../../observability/abandoned-request.js';
 import { getLogger, LOG_SCOPES, serializeError } from '../../observability/log.js';
 import { resolveWriteTargetBusinessId } from '../../shared/helpers/auth-scope.js';
+import {
+  isReadOnlyAuth,
+  isReadOnlyTransactionError,
+  readOnlyWriteError,
+} from '../../shared/helpers/read-only-role.js';
 import type { AuthContext } from '../../shared/types/auth.js';
 import type { DbRequestState } from '../../shared/types/index.js';
 import { AuthContextProvider } from '../auth/providers/auth-context.provider.js';
@@ -35,6 +41,20 @@ export function isDataModifyingQuery(text: string): boolean {
 const MAX_ABORTED_SESSION_RETRIES = 5;
 
 /** Postgres 25P02: a statement ran in a transaction that an earlier statement had already failed. */
+/**
+ * The statement's first non-blank line, cut to 120 characters, for the leak watchdog. Unlike
+ * `text.trim().split('\n')[0]` it copies only that line, not the whole statement.
+ */
+function firstLine(text: string): string {
+  let start = 0;
+  while (start < text.length && text.charCodeAt(start) <= 32) {
+    start++;
+  }
+  const newline = text.indexOf('\n', start);
+  const end = Math.min(newline === -1 ? text.length : newline, start + 120);
+  return text.slice(start, end).trimEnd();
+}
+
 function isAbortedTransactionError(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === '25P02';
 }
@@ -53,13 +73,29 @@ function setPipelineMode(client: PoolClient, on: boolean): void {
  *
  * `siblings` orders the work issued directly in the scope: a nested scope holds it exclusively
  * for as long as its savepoint is open, and a stand-alone write holds it shared. Reads do not take
- * it. Each scope has its own, so a nested scope never waits for the scope that contains it.
+ * it, and neither does what a callback sends on the connection it is handed. Each scope has its
+ * own, so a nested scope never waits for the scope that contains it.
+ *
+ * A scope whose callback returned closes when the writes and nested scopes under way in it are
+ * done, so they are saved with it. One whose callback failed closes at once, and whatever is still
+ * under way in it goes down with it: see {@link scopeIsOver}.
  */
 interface TransactionScope {
   siblings: SessionLock;
+  /** The scope this one is nested in, or null for the outermost. */
+  parent: TransactionScope | null;
+  /** 1 for the outermost scope, 2 for one nested in it, and so on. Names a nested one's savepoint. */
+  depth: number;
+  /**
+   * Set when the callback of a nested scope has returned. What the scope starts from then on takes
+   * its turn in the scope around it: see {@link siblingsOf}.
+   */
+  returned: boolean;
+  /** Set when a nested scope is rolled back to its savepoint. */
+  undone: boolean;
   /**
    * The outermost scope this one is part of: its own for the outermost, shared by every scope
-   * nested in it. `ended` is set once that transaction has been committed or rolled back.
+   * nested in it. `ended` is set when that transaction is about to be committed or rolled back.
    *
    * Work started inside a transaction can outlive it: a call that was not awaited, or the
    * resolvers still running when a failed operation is rolled back. It still carries the scope,
@@ -69,12 +105,64 @@ interface TransactionScope {
   root: { ended: boolean };
 }
 
+function newScope(parent: TransactionScope | null): TransactionScope {
+  return {
+    siblings: new SessionLock(),
+    parent,
+    depth: parent ? parent.depth + 1 : 1,
+    returned: false,
+    undone: false,
+    root: parent ? parent.root : { ended: false },
+  };
+}
+
+/**
+ * What orders the work issued in `scope`: its own `siblings` or, once its callback has returned,
+ * those of the nearest scope around it whose callback has not.
+ */
+function siblingsOf(scope: TransactionScope): SessionLock {
+  let current = scope;
+  while (current.returned && current.parent) {
+    current = current.parent;
+  }
+  return current.siblings;
+}
+
+/**
+ * Whether it is too late for `scope` to change anything: its transaction has ended, or this scope
+ * or one around it was rolled back to its savepoint.
+ */
+function scopeIsOver(scope: TransactionScope): boolean {
+  if (scope.root.ended) {
+    return true;
+  }
+  for (let current: TransactionScope | null = scope; current; current = current.parent) {
+    if (current.undone) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function ensureNotOver(scope: TransactionScope): void {
+  if (scopeIsOver(scope)) {
+    throw transactionEnded();
+  }
+}
+
 /** The error for a write that belongs to a transaction which is already over. */
 function transactionEnded(): GraphQLError {
   return new GraphQLError(
     'This write belongs to a database transaction that has already ended, so it was not run: it could no longer be saved or undone with the rest.',
     { extensions: { code: 'TRANSACTION_ENDED' } },
   );
+}
+
+/** The error for work whose commit did not happen, or no longer can: its connection was lost. */
+function transactionNotCommitted(): GraphQLError {
+  return new GraphQLError('The transaction could not be committed; nothing was saved.', {
+    extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
+  });
 }
 
 /**
@@ -220,7 +308,7 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
  * RLS Enforcement:
  * - app.current_business_id: Set to the authenticated user's active business
  * - app.current_user_id: Set to the authenticated user's ID (or NULL for API keys)
- * - app.auth_type: Set to 'jwt' or 'apiKey'
+ * - app.auth_type: Set to the request's `AuthType`, such as 'session' or 'apiKey'
  *
  * **Usage:**
  * Inject into Operation-scoped providers via constructor DI:
@@ -247,10 +335,22 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
  *   uncommitted read-only work is discarded — writes were already committed.
  * - `dispose()` (invoked by dbCleanupPlugin at request/stream end) commits any
  *   open read session and releases the connection back to the pool.
+ * - A query sent with credentials that only read runs in `READ ONLY` transactions: Postgres
+ *   refuses a write with 25006.
+ *
+ * Read-only members:
+ * - When the caller's role is read-only (`demo_viewer`, see `read-only-role.ts`), every
+ *   transaction this client opens is `READ ONLY`. Postgres then refuses whatever writes: a
+ *   statement, a function that writes, a row lock. This is the second layer under the plugin
+ *   that refuses mutations, and the one that covers a query that stores something on the way.
+ * - Such a refusal reaches the caller as a `READ_ONLY_ROLE` error ({@link readOnlyWriteError}),
+ *   with the database's own error as its cause.
+ * - It covers only what goes through this client. A provider that takes the pool itself
+ *   (`DBProvider`) is not covered.
  *
  * Transaction Management:
  * - Supports nested transactions via SAVEPOINTs
- * - Automatically rolls back on error
+ * - Automatically rolls back on error, together with the scopes still open inside
  * - Automatically releases connection on dispose
  *
  * **DO NOT** access from Yoga context - use DI injection instead.
@@ -283,9 +383,11 @@ export class TenantAwareDBClient {
   private storage = new AsyncLocalStorage<TransactionScope>();
   private activeClient: PoolClient | null = null;
   private sessionOpen = false;
-  private transactionDepth = 0;
+  /** The latest `transaction()` that was given the session. */
+  private latestTransaction: TransactionScope['root'] | null = null;
   private isDisposed = false;
   private disposalRequested = false;
+  private lateReadLogged = false;
   private authContext: AuthContext | null = null;
   private authContextInitialized = false;
   private clientErrorListener: ((error: Error) => void) | null = null;
@@ -334,6 +436,20 @@ export class TenantAwareDBClient {
   /** The request that owns this client, for log lines. */
   public get requestId(): string | null {
     return this.request?.requestId ?? null;
+  }
+
+  /**
+   * Credentials that only read (an access token, an assistant) get read-only transactions, so a
+   * query that also stores something cannot change the books with them. Their mutations are refused
+   * by the auth directives, except the few that such credentials may run, which do write.
+   *
+   * A read-only member gets them for everything: no mutation of theirs runs at all.
+   */
+  private get mayWrite(): boolean {
+    if (isReadOnlyAuth(this.authContext)) {
+      return false;
+    }
+    return !this.authContext?.readOnly || this.request?.operationType === 'mutation';
   }
 
   /** Names the request this client belongs to, on every log line it writes. */
@@ -386,14 +502,18 @@ export class TenantAwareDBClient {
   }
 
   /**
-   * The same connection, except that every `query` records activity at its
-   * start and its end, as {@link query} does.
+   * The connection as the callback of `scope` gets it. Every `query` records activity at its
+   * start and its end, as {@link query} does, and is refused once the scope is over: the connection
+   * is no longer the scope's by then.
    */
-  private withActivityTracking(client: PoolClient): PoolClient {
+  private connectionFor(scope: TransactionScope, client: PoolClient): PoolClient {
     return new Proxy(client, {
       get: (target, property) => {
         if (property === 'query') {
           return (...args: unknown[]) => {
+            if (scopeIsOver(scope)) {
+              return Promise.reject(transactionEnded());
+            }
             const [config] = args;
             const text =
               typeof config === 'string'
@@ -417,7 +537,7 @@ export class TenantAwareDBClient {
   /** Records query activity so the watchdog can tell a busy client from a leaked one. */
   private markActivity(text: string): void {
     this.lastActivityAt = Date.now();
-    this.lastQuery = text.trim().split('\n')[0]?.slice(0, 120) ?? null;
+    this.lastQuery = firstLine(text);
   }
 
   /**
@@ -428,7 +548,7 @@ export class TenantAwareDBClient {
     text: string,
     params?: unknown[],
   ): Promise<QueryResult<T> & { rowCount: number }> {
-    this.ensureNotDisposed();
+    this.ensureNotDisposed(text);
     await this.ensureAuthContext();
 
     if (!this.authContext) {
@@ -440,11 +560,18 @@ export class TenantAwareDBClient {
 
     // Inside an explicit transaction() scope — run on its client directly.
     const scope = this.storage.getStore();
-    if (scope?.root.ended && isDataModifyingQuery(text)) {
-      // A read is left alone: it changes nothing, and it finds a session or fails on RLS.
+    if (scope && scopeIsOver(scope) && isDataModifyingQuery(text)) {
+      // A read is left alone: it changes nothing.
       throw transactionEnded();
     }
-    if (scope && this.activeClient) {
+    if (scope && !scope.root.ended && this.transactionLost) {
+      // The way below waits for the session's lock, which this very scope holds until it ends.
+      throw transactionNotCommitted();
+    }
+    // A read that outlived its transaction joins the one that is open by now, which may be waiting
+    // for it. With none open it is a read of the request like any other, and takes the lock: the
+    // connection must not be handed back while it is in flight.
+    if (scope && this.inTransaction && this.activeClient) {
       const client = this.activeClient;
       const run = async () => {
         this.markActivity(text);
@@ -452,9 +579,15 @@ export class TenantAwareDBClient {
         this.markActivity(text);
         return { ...result, rowCount: result.rowCount ?? 0 };
       };
+      if (!isDataModifyingQuery(text)) {
+        return run();
+      }
       // A write waits for a nested scope that is open beside it: issued in the middle of that
       // scope's savepoint, it would be undone with it if the nested scope rolled back.
-      return isDataModifyingQuery(text) ? scope.siblings.runShared(run) : run();
+      return siblingsOf(scope).runShared(() => {
+        ensureNotOver(scope);
+        return run();
+      });
     }
 
     try {
@@ -474,13 +607,17 @@ export class TenantAwareDBClient {
       return this.readOnSession<T>(text, params);
     }
     return this.mutex.runExclusive(async () => {
-      this.ensureNotDisposed();
+      this.ensureNotDisposed(text);
       const client = await this.ensureSession();
+      const generation = this.sessionGeneration;
       try {
         this.markActivity(text);
         const result = await client.query<T>(text, params);
         this.markActivity(text);
-        if (this.autoRelease || isDataModifyingQuery(text)) {
+        if (isDataModifyingQuery(text)) {
+          await this.commitSession(client, generation);
+        } else if (this.autoRelease) {
+          // A read has its answer already, whatever becomes of the session.
           await this.endSession('COMMIT');
         }
         return { ...result, rowCount: result.rowCount ?? 0 };
@@ -488,7 +625,7 @@ export class TenantAwareDBClient {
         // The failed statement aborted the transaction; roll back so the next
         // query gets a fresh session instead of 25P02 errors.
         await this.endSession('ROLLBACK');
-        throw error;
+        throw this.asRefusedWrite(error);
       } finally {
         if (this.autoRelease) {
           this.releaseClient();
@@ -519,7 +656,7 @@ export class TenantAwareDBClient {
     let generation: number | null = null;
     let failure: unknown;
     try {
-      this.ensureNotDisposed();
+      this.ensureNotDisposed(text);
       const client = await this.ensureSessionShared();
       generation = this.sessionGeneration;
       this.markActivity(text);
@@ -556,7 +693,8 @@ export class TenantAwareDBClient {
       });
       return this.readOnSession<T>(text, params, retries + 1);
     }
-    throw failure;
+    // A statement that reads by its text can still write: a function, a row lock.
+    throw this.asRefusedWrite(failure);
   }
 
   /**
@@ -574,6 +712,11 @@ export class TenantAwareDBClient {
     return this.sessionOpening;
   }
 
+  /** Whether a `transaction()` has the session open: until just before it commits or rolls back. */
+  private get inTransaction(): boolean {
+    return this.latestTransaction?.ended === false;
+  }
+
   /**
    * Whether a read has failed on the open session, which leaves its transaction aborted: Postgres
    * refuses every further statement on it with 25P02.
@@ -587,9 +730,17 @@ export class TenantAwareDBClient {
   }
 
   /**
+   * Whether the running `transaction()` has lost its connection. Postgres has rolled it back by
+   * then, and nothing more can join it: a statement or a nested scope that belongs to it fails.
+   */
+  private get transactionLost(): boolean {
+    return this.inTransaction && !this.activeClient;
+  }
+
+  /**
    * Execute a function within a transaction block.
    * Handles nested transactions using SAVEPOINTs. The outermost scope is
-   * committed immediately on success.
+   * committed immediately on success. A scope that rejects has saved nothing.
    */
   public async transaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     this.ensureNotDisposed();
@@ -603,37 +754,39 @@ export class TenantAwareDBClient {
     }
 
     const parent = this.storage.getStore();
-    if (parent?.root.ended) {
-      throw transactionEnded();
-    }
     if (parent) {
+      ensureNotOver(parent);
       // Nested scopes opened side by side (`Promise.all` of two transactional provider calls) run
       // one after the other. Their savepoints live on one connection and are named by depth, so
       // interleaved they would release or roll back each other's work.
-      return parent.siblings.runExclusive(() =>
-        this.storage.run({ siblings: new SessionLock(), root: parent.root }, () =>
-          this.executeTransactionInternal(fn),
-        ),
-      );
+      return siblingsOf(parent).runExclusive(() => {
+        // The scope around this one can end while it waits for its turn.
+        ensureNotOver(parent);
+        if (this.transactionLost) {
+          // It would open a session of its own, outside the transaction it is part of.
+          throw transactionNotCommitted();
+        }
+        const scope = newScope(parent);
+        return this.storage.run(scope, () => this.executeTransactionInternal(scope, fn));
+      });
     }
 
-    const root = { ended: false };
     return this.mutex.runExclusive(() => {
       this.ensureNotDisposed();
-      return this.storage.run({ siblings: new SessionLock(), root }, async () => {
-        try {
-          return await this.executeTransactionInternal(fn);
-        } finally {
-          root.ended = true;
-        }
-      });
+      const scope = newScope(null);
+      return this.storage.run(scope, () => this.executeTransactionInternal(scope, fn));
     });
   }
 
-  private async executeTransactionInternal<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  private async executeTransactionInternal<T>(
+    scope: TransactionScope,
+    fn: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const { parent } = scope;
     const client = await this.ensureSession();
+    ensureNotOver(scope);
     const generation = this.sessionGeneration;
-    this.transactionDepth++;
+    this.latestTransaction = scope.root;
 
     try {
       let result: T;
@@ -641,55 +794,56 @@ export class TenantAwareDBClient {
       // The callback queries the raw connection, bypassing query(), so its
       // statements must record activity too: otherwise a long transaction looks
       // idle to the watchdog from its first statement on.
-      const trackedClient = this.withActivityTracking(client);
+      const trackedClient = this.connectionFor(scope, client);
 
       // Use a savepoint for all nested scopes (depth > 1) to isolate failures
       // and allow partial success/failure within the shared transaction.
-      if (this.transactionDepth > 1) {
-        const savepointName = `sp_${this.transactionDepth}`;
+      if (parent) {
+        const savepointName = `sp_${scope.depth}`;
+        // Outside the `try`: only a savepoint that this scope opened is rolled back to. One that an
+        // earlier scope of the same depth opened goes by the same name.
+        await client.query(`SAVEPOINT ${savepointName}`);
+        ensureNotOver(scope);
         try {
-          await client.query(`SAVEPOINT ${savepointName}`);
           result = await fn(trackedClient);
-          await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+          scope.returned = true;
+          await scope.siblings.runExclusive(() => {
+            ensureNotOver(scope);
+            return client.query(`RELEASE SAVEPOINT ${savepointName}`);
+          });
         } catch (error) {
-          await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`);
+          // A scope that is over by now was undone with the one around it, savepoint included.
+          if (!scopeIsOver(scope)) {
+            scope.undone = true;
+            await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`);
+          }
           throw error;
         }
       } else {
         result = await fn(trackedClient);
+        // Once what is under way in it is done, nothing joins the transaction any more.
+        await scope.siblings.runExclusive(() => {
+          scope.root.ended = true;
+        });
         // Outermost scope: commit promptly — explicit transactions are used by
-        // mutations whose success response must reflect durable state. So a commit that did not
-        // happen is an error, never a success: the caller would report work that was not saved.
-        //
-        // The session to commit must be the one this scope opened. If the connection was lost
-        // while the callback ran, Postgres has already rolled the work back, and there is no
-        // open session left to say so: `endSession` would have nothing to do and report success.
-        const lost =
-          this.activeClient !== client ||
-          !this.sessionOpen ||
-          this.sessionGeneration !== generation;
-        if (lost || !(await this.endSession('COMMIT'))) {
-          throw new GraphQLError('The transaction could not be committed; nothing was saved.', {
-            extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
-          });
-        }
+        // mutations whose success response must reflect durable state.
+        await this.commitSession(client, generation);
       }
 
       return result;
     } catch (error) {
       // Nested savepoint rollbacks are handled above; an error reaching the
-      // outermost scope rolls back the whole session.
-      if (this.transactionDepth === 1) {
+      // outermost scope rolls back the whole session, whatever is still open in it.
+      if (!parent) {
+        scope.root.ended = true;
         await this.endSession('ROLLBACK');
       }
-      throw error;
+      throw this.asRefusedWrite(error);
     } finally {
-      this.transactionDepth--;
-
-      if (this.transactionDepth === 0 && this.autoRelease) {
-        this.releaseClient();
-      }
-      if (this.transactionDepth === 0) {
+      if (!parent) {
+        if (this.autoRelease) {
+          this.releaseClient();
+        }
         this.disposeIfRequested();
       }
     }
@@ -709,6 +863,20 @@ export class TenantAwareDBClient {
 
     if (!this.activeClient) {
       const client = await this.dbProvider.pool.connect();
+
+      // The wait for a connection can outlast the request: under a saturated
+      // pool it runs up to `connectionTimeoutMillis`, and `dispose()` with no
+      // connection yet only marks the client disposed. A connection that
+      // arrives after that has nothing left to release it, so it would sit
+      // checked out, `idle in transaction`, until Postgres ended the session —
+      // and every such slot makes the next request wait longer, which makes
+      // the next leak likelier. The watchdog would not help: it calls
+      // `dispose()`, which returns at once for a disposed client. Hand the
+      // connection straight back instead.
+      if (this.isDisposed) {
+        client.release();
+        throw new Error('TenantAwareDBClient is already disposed');
+      }
 
       // pg removes its own idle-client error handler while a client is checked
       // out, leaving the borrower responsible for it. Without a listener here,
@@ -749,7 +917,8 @@ export class TenantAwareDBClient {
     if (!this.sessionOpen) {
       const client = this.activeClient;
       try {
-        await client.query('BEGIN');
+        // Setting the RLS variables below is not a write: `set_config` is allowed in both.
+        await client.query(this.mayWrite ? 'BEGIN' : 'BEGIN READ ONLY');
         await this.setRLSVariables(client);
         this.sessionOpen = true;
         this.sessionGeneration++;
@@ -795,6 +964,22 @@ export class TenantAwareDBClient {
     }
   }
 
+  /**
+   * Commit what a stand-alone write or an outermost `transaction()` did. A commit that did not
+   * happen is an error, never a success: the caller would report work that was not saved.
+   *
+   * The session to commit must be the one the work ran on, `generation` of `client`. If the
+   * connection was lost in the meantime, Postgres has already rolled the work back, and there is
+   * no open session left to say so: `endSession` would have nothing to do and report success.
+   */
+  private async commitSession(client: PoolClient, generation: number): Promise<void> {
+    const lost =
+      this.activeClient !== client || !this.sessionOpen || this.sessionGeneration !== generation;
+    if (lost || !(await this.endSession('COMMIT'))) {
+      throw transactionNotCommitted();
+    }
+  }
+
   private releaseClient(destroy = false): void {
     connectionHolders.delete(this);
     if (this.activeClient) {
@@ -810,6 +995,16 @@ export class TenantAwareDBClient {
       }
       this.activeClient = null;
     }
+  }
+
+  /**
+   * A write that Postgres refused in a read-only member's transaction, as the error the caller is
+   * meant to see; any other error as it is.
+   */
+  private asRefusedWrite(error: unknown): unknown {
+    return isReadOnlyAuth(this.authContext) && isReadOnlyTransactionError(error)
+      ? readOnlyWriteError(error)
+      : error;
   }
 
   /**
@@ -885,7 +1080,7 @@ export class TenantAwareDBClient {
     }
 
     await this.mutex.runExclusive(async () => {
-      if (this.isDisposed || this.transactionDepth > 0 || !this.activeClient) {
+      if (this.isDisposed || this.inTransaction || !this.activeClient) {
         return;
       }
       await this.endSession('COMMIT');
@@ -953,11 +1148,12 @@ export class TenantAwareDBClient {
     // Use a timeout to prevent hanging indefinitely if a query is stuck
     // holding the mutex — we don't want to block the request handler.
     const TIMEOUT_MS = 5000;
+    const lock = this.mutex.acquire();
     let release: (() => void) | undefined;
 
     try {
       release = await Promise.race([
-        this.mutex.acquire(),
+        lock,
         new Promise<() => void>((_, reject) =>
           setTimeout(() => reject(new Error('Timeout acquiring mutex')), TIMEOUT_MS),
         ),
@@ -970,12 +1166,16 @@ export class TenantAwareDBClient {
       });
       // Mark disposed to prevent further usage, and schedule cleanup for when
       // the in-flight operation finishes — otherwise the held connection would
-      // leak from the pool.
+      // leak from the pool. That is when the lock asked for above is granted.
       this.markDisposed();
-      void this.mutex
-        .runExclusive(async () => {
-          await this.endSession('ROLLBACK');
-          this.releaseClient();
+      void lock
+        .then(async releaseLock => {
+          try {
+            await this.endSession('ROLLBACK');
+            this.releaseClient();
+          } finally {
+            releaseLock();
+          }
         })
         .catch(e2 => {
           log('error', 'db-deferred-cleanup-failed', {
@@ -1004,10 +1204,23 @@ export class TenantAwareDBClient {
     connectionHolders.delete(this);
   }
 
-  private ensureNotDisposed() {
-    if (this.isDisposed) {
-      throw new Error('TenantAwareDBClient is already disposed');
+  /**
+   * @param text the statement about to run, when there is one. A read whose caller has left is
+   * expected here, and logged once per request; anything else is a fault. See
+   * {@link RequestAbandonedError}.
+   */
+  private ensureNotDisposed(text?: string) {
+    if (!this.isDisposed) {
+      return;
     }
+    if (this.request?.abandoned && text !== undefined && !isDataModifyingQuery(text)) {
+      if (!this.lateReadLogged) {
+        this.lateReadLogged = true;
+        log('info', 'db-read-after-caller-left', { query: firstLine(text), ...this.logFields });
+      }
+      throw new RequestAbandonedError();
+    }
+    throw new Error('TenantAwareDBClient is already disposed');
   }
 
   /**

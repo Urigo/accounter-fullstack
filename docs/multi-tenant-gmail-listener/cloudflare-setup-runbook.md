@@ -401,25 +401,28 @@ the gateway correlation IDs for each test and verify they appear in the structur
 
 ---
 
-## 7. Rollback to Legacy Listener
+## 7. Turning the Gateway Off
 
-The legacy Gmail listener (`packages/gmail-listener`) remains active throughout the rollout. Rolling
-back requires only a configuration change — no code deployment or data migration.
+The legacy Gmail listener was removed from the repository, so there is no second ingestion path to
+roll back to. Turning the gateway off stops ingestion and keeps the mail: the Worker forwards each
+message to `FALLBACK_EMAIL`, from where its documents have to be uploaded by hand or the message
+sent to the alias again. Check that `FALLBACK_EMAIL` is set first; without it nothing but the
+archive copy (`EMAIL_FORWARD_DESTINATION`) remains.
 
-### Immediate rollback
+### Immediate stop
 
 1. Set `EMAIL_INGESTION_V2_ENABLED=0` in the gateway environment.
 2. Deploy (or restart) the gateway.
 
-The gateway returns `503 Service Unavailable` for all webhook calls. The legacy listener continues
-processing Gmail push notifications independently; it was never disabled.
+The gateway returns `503 Service Unavailable` for all webhook calls, and the Worker forwards each
+message to `FALLBACK_EMAIL`.
 
 ### Full shutdown of v2 path
 
 If the gateway deployment itself needs to be torn down:
 
 1. Remove the Cloudflare Worker Email Routing rule that forwards to the gateway.
-2. All inbound email now lands only in Gmail and is processed by the legacy listener.
+2. Route the aliases to a mailbox someone reads. Nothing ingests that mail automatically.
 
 ### Shadow-mode rollback
 
@@ -431,7 +434,7 @@ If running in shadow mode (`EMAIL_INGESTION_SHADOW_MODE=1`):
 ### Data safety
 
 - No v2 ingest writes occur when `V2_ENABLED=0`.
-- In shadow mode, v2 writes are fire-and-forget and do not affect legacy writes.
+- In shadow mode, v2 writes are fire-and-forget.
 - All idempotency keys and dedup fingerprints on the server use the message_id as the key, so a
   re-delivery after rollback and re-cutover is handled safely.
 

@@ -3,8 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderWithRouter } from '@/test-utils/render-with-router.js';
 import { Counterparty } from '../counterparty.js';
 
-const { updateTransactions } = vi.hoisted(() => ({
+const { updateTransactions, updateCharge, regenerateLedgerRecords } = vi.hoisted(() => ({
   updateTransactions: vi.fn(async (_variables: unknown): Promise<string[]> => ['t-1']),
+  updateCharge: vi.fn(async (_variables: unknown): Promise<unknown> => ({ id: 'c-1' })),
+  regenerateLedgerRecords: vi.fn(async (_chargeIds: string[]): Promise<void> => {}),
+}));
+vi.mock('../../../../hooks/use-update-charge.js', () => ({
+  useUpdateCharge: () => ({ updateCharge, fetching: false }),
+}));
+vi.mock('../../../../hooks/use-regenerate-ledger-records.js', () => ({
+  useRegenerateLedgerRecords: () => ({ regenerateLedgerRecords, fetching: false }),
 }));
 vi.mock('../../../../hooks/use-update-transactions.js', () => ({
   useUpdateTransactions: () => ({ updateTransactions, fetching: false }),
@@ -75,6 +83,61 @@ describe('charges table counterparty cell', () => {
       fields: { counterpartyId: 'b-1' },
     });
     expect(onChange).toHaveBeenCalled();
+  });
+
+  it('offers a charge of fees alone the general fees booking, not a counterparty', async () => {
+    const onChange = vi.fn();
+    const { container } = renderWithRouter(
+      <Counterparty
+        counterparty={undefined}
+        type="CommonCharge"
+        isMissing
+        chargeId="c-1"
+        onChange={onChange}
+        generalFees={{ id: 'tc-fees', name: 'General Fee' }}
+      />,
+    );
+    const buttons = container.querySelectorAll('button');
+    expect(buttons).toHaveLength(1);
+    const [book] = buttons;
+    expect(book.textContent).toBe('Book as General Fee');
+    await act(async () => {
+      book.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(updateCharge).toHaveBeenCalledWith({
+      chargeId: 'c-1',
+      fields: { type: 'COMMON', defaultTaxCategoryID: 'tc-fees' },
+    });
+    expect(regenerateLedgerRecords).toHaveBeenCalledWith(['c-1']);
+    expect(updateTransactions).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it('suggests the counterparty of the fees first, when the fees have none yet', async () => {
+    const { container } = renderWithRouter(
+      <Counterparty
+        counterparty={undefined}
+        type="CommonCharge"
+        isMissing
+        chargeId="c-1"
+        suggestion={{
+          counterparty: { id: 'b-swift', __typename: 'LtdFinancialEntity', name: 'Swift' },
+          transactionIds: ['t-fee'],
+        }}
+        generalFees={{ id: 'tc-fees', name: 'General Fee' }}
+      />,
+    );
+    const [pill, accept] = container.querySelectorAll('button');
+    expect(pill.textContent).toBe('Swift');
+    expect(container.textContent).not.toContain('Book as General Fee');
+    updateTransactions.mockClear();
+    await act(async () => {
+      accept.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(updateTransactions).toHaveBeenCalledWith({
+      transactionIds: ['t-fee'],
+      fields: { counterpartyId: 'b-swift' },
+    });
   });
 
   it('lists the securities of a multi-security charge as business links', async () => {

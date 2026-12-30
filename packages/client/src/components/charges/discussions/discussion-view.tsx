@@ -10,6 +10,7 @@ import {
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { getDocumentNameFromType } from '../../../helpers/documents.js';
+import { dateLocale, t, tc } from '../../../i18n/index.js';
 import {
   DiscussionActionsBar,
   MessageActions,
@@ -83,7 +84,7 @@ type Person = DiscussionViewFieldsFragment['startedBy'];
 type Message = DiscussionViewFieldsFragment['messages'][number];
 
 export function formatDiscussionDate(value: Date | string): string {
-  return new Date(value).toLocaleString(undefined, {
+  return new Date(value).toLocaleString(dateLocale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -96,7 +97,7 @@ function documentName(documentType: DocumentType | null | undefined): string {
   try {
     return getDocumentNameFromType(documentType ?? DocumentType.Unprocessed);
   } catch {
-    return 'Document';
+    return t('Document');
   }
 }
 
@@ -121,7 +122,7 @@ export function transactionItemLabel(transaction: {
   sourceDescription?: string | null;
 }): string {
   return [
-    'Transaction',
+    t('Transaction'),
     transaction.eventDate,
     transaction.amountFormatted,
     transaction.sourceDescription,
@@ -131,7 +132,7 @@ export function transactionItemLabel(transaction: {
 }
 
 /** The label of a discussion that is on the charge itself. */
-export const CHARGE_ITEM_LABEL = 'The charge';
+export const CHARGE_ITEM_LABEL = t('The charge');
 
 /**
  * Which item a discussion is on, as the charge's details name it (F1): the charge itself, one of
@@ -140,7 +141,7 @@ export const CHARGE_ITEM_LABEL = 'The charge';
  */
 export function discussionItemLabel(discussion: DiscussionViewFieldsFragment): string {
   if (discussion.removedItemLabel) {
-    return `${discussion.removedItemLabel} (deleted)`;
+    return t('{label} (deleted)', { label: discussion.removedItemLabel });
   }
   const document = discussion.onDocument;
   if (document) {
@@ -166,7 +167,7 @@ function PersonName({ person }: { person: Person }): ReactElement {
     <span className="font-medium">
       {person.name}
       {person.isFormerMember && (
-        <span className="font-normal text-muted-foreground"> (former member)</span>
+        <span className="font-normal text-muted-foreground"> {t('(former member)')}</span>
       )}
     </span>
   );
@@ -177,13 +178,13 @@ function MessageBody({ message }: { message: Message }): ReactElement {
     case DiscussionContentState.Removed:
       return (
         <p className="italic text-muted-foreground" data-message-removed>
-          This message was removed.
+          {t('This message was removed.')}
         </p>
       );
     case DiscussionContentState.Withheld:
       return (
         <p className="italic text-muted-foreground" data-message-withheld>
-          Written by an assistant. Its text is not shown to assistants.
+          {t('Written by an assistant. Its text is not shown to assistants.')}
         </p>
       );
     default:
@@ -207,17 +208,17 @@ function DiscussionMessageView({
         {message.byAssistant && (
           <Badge variant="outline" className="gap-1" data-assistant-mark>
             <Bot className="size-3" />
-            via assistant
+            {t('via assistant')}
           </Badge>
         )}
         <span className="text-muted-foreground">{formatDiscussionDate(message.createdAt)}</span>
         {message.editedAt && !message.removedAt && (
           <span
             className="text-muted-foreground"
-            title={`Edited ${formatDiscussionDate(message.editedAt)}`}
+            title={t('Edited {date}', { date: formatDiscussionDate(message.editedAt) })}
             data-message-edited
           >
-            (edited)
+            {t('(edited)')}
           </span>
         )}
         {actions && (
@@ -283,7 +284,7 @@ export function DiscussionView({ data, actions, children, context }: Props): Rea
             {discussionItemLabel(discussion)}
           </span>
           <Badge variant="secondary" data-discussion-kind>
-            {isIssue ? 'Issue' : 'Note'}
+            {isIssue ? tc('discussion', 'Issue') : t('Note')}
           </Badge>
           {isIssue &&
             (discussion.isOpen ? (
@@ -292,15 +293,15 @@ export function DiscussionView({ data, actions, children, context }: Props): Rea
                 className="border-amber-300 text-amber-800"
                 data-discussion-state="open"
               >
-                Open
+                {t('Open')}
               </Badge>
             ) : (
               <Badge variant="outline" data-discussion-state="resolved">
-                Resolved
+                {tc('status', 'Resolved')}
               </Badge>
             ))}
           {actions && (
-            <span className="ml-auto">
+            <span className="ms-auto">
               <DiscussionActionsBar
                 discussionId={discussion.id}
                 discussion={discussion}
@@ -310,18 +311,18 @@ export function DiscussionView({ data, actions, children, context }: Props): Rea
           )}
         </div>
         <p className="text-xs text-muted-foreground">
-          Started by <PersonName person={discussion.startedBy} />,{' '}
+          {t('Started by')} <PersonName person={discussion.startedBy} />,{' '}
           {formatDiscussionDate(discussion.createdAt)}
           {isIssue && !discussion.isOpen && discussion.resolvedBy && discussion.resolvedAt && (
             <span data-discussion-resolved-by>
               {' '}
-              · Resolved by <PersonName person={discussion.resolvedBy} />,{' '}
+              · {t('Resolved by')} <PersonName person={discussion.resolvedBy} />,{' '}
               {formatDiscussionDate(discussion.resolvedAt)}
             </span>
           )}
         </p>
       </header>
-      <ol className="flex flex-col gap-3 border-l-2 pl-3">
+      <ol className="flex flex-col gap-3 border-s-2 ps-3">
         {discussion.messages.map(message => (
           <DiscussionMessageView key={message.id} message={message} actions={actions} />
         ))}

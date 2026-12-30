@@ -5,17 +5,16 @@ import { LedgerLockError } from '../../../../shared/errors.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
-import { ledgerGenerationByCharge } from '../../helpers/ledger-by-charge-type.helper.js';
+import { SalariesProvider } from '../../../salaries/providers/salaries.provider.js';
+import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
+import { generateChargeLedger } from '../../helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../../providers/ledger.provider.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../types.js';
 import { ledgerResolvers } from '../ledger.resolver.js';
 
 vi.mock('../../helpers/ledger-by-charge-type.helper.js', () => ({
+  generateChargeLedger: vi.fn(),
   ledgerGenerationByCharge: vi.fn(),
-}));
-vi.mock('../../helpers/ledger-lock.js', async importOriginal => ({
-  ...(await importOriginal<typeof import('../../helpers/ledger-lock.js')>()),
-  isChargeLocked: vi.fn(async () => false),
 }));
 vi.mock('../../../accountant-approval/helpers/degrade-charges.helper.js', () => ({
   degradeChargesAccountantApproval: vi.fn(async () => new Map()),
@@ -65,11 +64,22 @@ const generatedRecord = {
   value_date: '2024-03-10',
 } as unknown as IGetLedgerRecordsByChargesIdsResult;
 
-function contextWith(ledgerProvider: Partial<LedgerProvider>) {
+const BALANCED = {
+  isBalanced: true,
+  unbalancedEntities: [],
+  balanceSum: 0,
+  financialEntities: [],
+};
+
+function contextWith(ledgerProvider: Partial<LedgerProvider>, ledgerLock: string | null = null) {
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
-      { getVerifiedAdminContext: async () => ({ ownerId, ledgerLock: null }) },
+      {
+        getVerifiedAdminContext: async () => ({ ownerId, ledgerLock }),
+        // the lock date the write's transaction reads
+        getLedgerLockForWrite: async () => ledgerLock,
+      },
     ],
     [ChargesProvider, { getChargeByIdLoader: { load: async () => ({ id: chargeId }) } }],
     [TenantAwareDBClient, { transaction: (fn: (client: unknown) => unknown) => fn({}) }],
@@ -88,16 +98,36 @@ describe('regenerateLedgerRecords', () => {
     setLogWriter(line => {
       logged.push(line);
     });
-    vi.mocked(ledgerGenerationByCharge).mockResolvedValue({
+    vi.mocked(generateChargeLedger).mockResolvedValue({
       records: [generatedRecord],
       charge: { id: chargeId },
-      balance: { isBalanced: true, unbalancedEntities: [], balanceSum: 0, financialEntities: [] },
+      balance: BALANCED,
       errors: [],
     } as never);
   });
 
   afterEach(() => {
     setLogWriter();
+  });
+
+  it('generates the ledger as one that is going to be stored', async () => {
+    const context = contextWith({
+      lockChargeLedger: async () => [],
+      deleteLedgerRecordsOnClient: async () => {},
+      insertLedgerRecords: vi.fn(),
+      clearCache: () => {},
+    });
+
+    await regenerate({}, { chargeIds: [chargeId] }, context, info);
+
+    // The resolver stores the records itself, so nothing else tells the generator that it is not
+    // read only: a salary charge gets its month's payroll by it.
+    expect(generateChargeLedger).toHaveBeenLastCalledWith(
+      { id: chargeId },
+      { insertLedgerRecordsIfNotExists: false, storedByCaller: true },
+      context,
+      info,
+    );
   });
 
   it('logs a storage failure and answers with a generic message', async () => {
@@ -142,5 +172,166 @@ describe('regenerateLedgerRecords', () => {
     expect(logged.some(entry => entry.includes('Failed to store regenerated ledger records'))).toBe(
       false,
     );
+  });
+
+  it('keeps frozen records and posts the change after the lock date', async () => {
+    // The stored record is locked; the generation now books 150 instead of 100.
+    const frozen = { ...generatedRecord, locked: true };
+    vi.mocked(generateChargeLedger).mockResolvedValue({
+      records: [{ ...generatedRecord, credit_local_amount1: '150', debit_local_amount1: '150' }],
+      charge: { id: chargeId },
+      balance: BALANCED,
+      errors: [],
+    } as never);
+    const deleteLedgerRecordsOnClient = vi.fn(async () => {});
+    const insertLedgerRecords = vi.fn(async () => []);
+    const context = contextWith(
+      {
+        lockChargeLedger: async () => [frozen],
+        deleteLedgerRecordsOnClient,
+        insertLedgerRecords,
+        clearCache: () => {},
+      },
+      '2024-12-31',
+    );
+
+    const [result] = await regenerate({}, { chargeIds: [chargeId] }, context, info);
+
+    expect(result?.__typename).toBeUndefined();
+    expect(deleteLedgerRecordsOnClient).toHaveBeenCalledWith([], expect.anything());
+    const inserted = (
+      insertLedgerRecords.mock.calls as unknown as [
+        { ledgerRecords: Record<string, unknown>[] },
+      ][]
+    )[0][0].ledgerRecords;
+    expect(inserted).toHaveLength(2);
+    // the reversal of the frozen record, then the corrected record, both on the first open day
+    expect(inserted[0]).toMatchObject({
+      invoiceDate: '2025-01-01',
+      valueDate: '2025-01-01',
+      debitEntity1: generatedRecord.credit_entity1,
+      creditEntity1: generatedRecord.debit_entity1,
+      debitLocalAmount1: 100,
+    });
+    expect(inserted[1]).toMatchObject({
+      invoiceDate: '2025-01-01',
+      valueDate: '2025-01-01',
+      debitEntity1: generatedRecord.debit_entity1,
+      debitLocalAmount1: 150,
+    });
+  });
+
+  it('changes nothing when the generation still produces the frozen records', async () => {
+    const insertLedgerRecords = vi.fn(async () => []);
+    const context = contextWith(
+      {
+        lockChargeLedger: async () => [{ ...generatedRecord, locked: true }],
+        deleteLedgerRecordsOnClient: vi.fn(async () => {}),
+        insertLedgerRecords,
+      },
+      '2024-12-31',
+    );
+
+    const [result] = await regenerate({}, { chargeIds: [chargeId] }, context, info);
+
+    expect(result?.__typename).toBeUndefined();
+    expect(insertLedgerRecords).not.toHaveBeenCalled();
+  });
+
+  describe('with salary charges in the batch', () => {
+    interface BatchCharge {
+      type: 'COMMON' | 'PAYROLL';
+      paidOn: string;
+      hasSalaryRecords?: boolean;
+    }
+
+    /** Regenerates `charges` in one call. `events` tells when the generation of each ran. */
+    async function regenerateBatch(charges: Record<string, BatchCharge | Error>) {
+      const events: string[] = [];
+      vi.mocked(generateChargeLedger).mockImplementation(async charge => {
+        events.push(`start ${charge.id}`);
+        await new Promise(resolve => setTimeout(resolve, 1));
+        events.push(`end ${charge.id}`);
+        return { records: [], charge, balance: BALANCED, errors: [] };
+      });
+      const chargeOf = async (id: string) => {
+        const charge = charges[id];
+        if (charge instanceof Error) {
+          throw charge;
+        }
+        return charge;
+      };
+      const providers = new Map<unknown, unknown>([
+        [
+          ChargesProvider,
+          { getChargeByIdLoader: { load: async (id: string) => ({ id, ...(await chargeOf(id)) }) } },
+        ],
+        [
+          SalariesProvider,
+          {
+            getSalaryRecordsByChargeIdLoader: {
+              load: async (id: string) => ((await chargeOf(id)).hasSalaryRecords ? [{}] : []),
+            },
+          },
+        ],
+        [
+          TransactionsProvider,
+          {
+            transactionsByChargeIDLoader: {
+              load: async (id: string) => [{ event_date: (await chargeOf(id)).paidOn }],
+            },
+          },
+        ],
+      ]);
+      const { injector } = contextWith({ lockChargeLedger: async () => [] });
+      const context = {
+        injector: { get: (token: never) => providers.get(token) ?? injector.get(token) },
+      } as unknown as GraphQLModules.ModuleContext;
+
+      const results = await regenerate({}, { chargeIds: Object.keys(charges) }, context, info);
+      return { events, results: results as Array<{ charge?: { id: string }; message?: string }> };
+    }
+
+    it('generates those without salary records one at a time, oldest month first', async () => {
+      const charges: Record<string, BatchCharge> = {
+        july: { type: 'PAYROLL', paidOn: '2026-08-09' },
+        invoice: { type: 'COMMON', paidOn: '2026-01-05' },
+        recorded: { type: 'PAYROLL', paidOn: '2026-10-08', hasSalaryRecords: true },
+        may: { type: 'PAYROLL', paidOn: '2026-06-08' },
+        rent: { type: 'COMMON', paidOn: '2026-01-06' },
+        // the next charges to run, after five at once
+        phone: { type: 'COMMON', paidOn: '2026-01-07' },
+        april: { type: 'PAYROLL', paidOn: '2026-05-07' },
+        june: { type: 'PAYROLL', paidOn: '2026-07-08' },
+      };
+      const { events, results } = await regenerateBatch(charges);
+
+      const months = ['april', 'may', 'june', 'july'];
+      expect(events.filter(event => months.includes(event.split(' ')[1]))).toEqual(
+        months.flatMap(month => [`start ${month}`, `end ${month}`]),
+      );
+      // the others keep their place, and still run at once
+      expect(events.slice(0, 4).sort()).toEqual([
+        'start april',
+        'start invoice',
+        'start recorded',
+        'start rent',
+      ]);
+      // each answer stands where its charge was asked for
+      expect(results.map(result => result.charge?.id)).toEqual(Object.keys(charges));
+    });
+
+    it('goes on when a charge cannot be read', async () => {
+      const { results } = await regenerateBatch({
+        june: { type: 'PAYROLL', paidOn: '2026-07-08' },
+        broken: new Error('cannot be read'),
+        may: { type: 'PAYROLL', paidOn: '2026-06-08' },
+      });
+      expect(results).toEqual([
+        expect.objectContaining({ charge: expect.objectContaining({ id: 'june' }) }),
+        { __typename: 'CommonError', message: expect.stringContaining('cannot be read') },
+        expect.objectContaining({ charge: expect.objectContaining({ id: 'may' }) }),
+      ]);
+    });
   });
 });

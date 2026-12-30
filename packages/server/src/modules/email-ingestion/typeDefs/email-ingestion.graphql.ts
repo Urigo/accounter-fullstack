@@ -39,6 +39,7 @@ export default gql`
   }
 
   extend type Mutation {
+    " Store the documents of an email received by the legacy mail listener, on a new charge "
     insertEmailDocuments(
       documents: [FileScalar!]!
       userDescription: String!

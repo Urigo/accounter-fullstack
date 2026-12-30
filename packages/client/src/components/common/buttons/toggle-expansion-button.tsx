@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { PanelTopClose, PanelTopOpen } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Tooltip } from '../index.js';
 
@@ -11,7 +12,7 @@ export function ToggleExpansionButton(props: {
   const { toggleExpansion, isExpanded, onClickAction } = props;
 
   return (
-    <Tooltip content="Expand info">
+    <Tooltip content={t('Expand info')}>
       <Button
         variant={isExpanded ? 'default' : 'outline'}
         onClick={event => {

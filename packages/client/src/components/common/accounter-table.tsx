@@ -1,8 +1,11 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
+import { isRowToggleClick } from '../charges/row-toggle-click.js';
 import { Button } from '../ui/button.js';
 import { Card } from '../ui/card.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
+import { ExpandRowButton } from './expand-row-button.js';
 
 export interface AccounterTableProps<T, U> {
   striped?: boolean;
@@ -29,12 +32,41 @@ export interface AccountTableRow<T, U> {
 }
 
 export function AccounterTableRow<T, U>(props: AccountTableRow<T, U>): ReactElement {
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(props.isShowAll);
+  const [lastShowAll, setLastShowAll] = useState(props.isShowAll);
+  // "Show all" opens or closes every row; each can still be toggled on its own afterwards.
+  if (lastShowAll !== props.isShowAll) {
+    setLastShowAll(props.isShowAll);
+    setOpened(props.isShowAll);
+  }
   const moreInfoValue = props.moreInfo ? props.moreInfo(props.item) : null;
+  const canExpand = moreInfoValue !== null;
+  const toggle = (): void => setOpened(prev => !prev);
 
   return (
     <>
-      <TableRow>
+      <TableRow
+        className={cn(canExpand && 'cursor-pointer')}
+        onClick={
+          canExpand
+            ? (event: MouseEvent<HTMLTableRowElement>): void => {
+                if (isRowToggleClick(event)) {
+                  toggle();
+                }
+              }
+            : undefined
+        }
+      >
+        {/* First, so opening a row never takes a horizontal scroll, however wide the table is. */}
+        {props.moreInfo && (
+          <TableCell>
+            {canExpand ? (
+              <ExpandRowButton isExpanded={opened} onToggle={toggle} />
+            ) : (
+              <p>{t('No Data Related')}</p>
+            )}
+          </TableCell>
+        )}
         {props.columns.map((c, index) =>
           c.disabled ? null : (
             <TableCell key={String(index)} style={c.style}>
@@ -42,19 +74,8 @@ export function AccounterTableRow<T, U>(props: AccountTableRow<T, U>): ReactElem
             </TableCell>
           ),
         )}
-        {props.moreInfo && (
-          <TableCell>
-            {moreInfoValue === null ? (
-              <p>No Data Related</p>
-            ) : (
-              <Button onClick={(): void => setOpened(!opened)} className="ml-auto">
-                More Info
-              </Button>
-            )}
-          </TableCell>
-        )}
       </TableRow>
-      {(props.isShowAll || opened) && moreInfoValue !== null && (
+      {opened && canExpand && (
         <TableRow>
           <TableCell colSpan={12}>
             <Card className="w-full shadow-lg">{moreInfoValue}</Card>
@@ -62,6 +83,15 @@ export function AccounterTableRow<T, U>(props: AccountTableRow<T, U>): ReactElem
         </TableRow>
       )}
     </>
+  );
+}
+
+/** The header of the expand buttons' column, for a table that renders `AccounterTableRow` itself */
+export function MoreInfoTableHead(): ReactElement {
+  return (
+    <TableHead className="w-0">
+      <span className="sr-only">{t('More Info')}</span>
+    </TableHead>
   );
 }
 
@@ -78,7 +108,7 @@ export function AccounterTable<T, U>(props: AccounterTableProps<T, U>): ReactNod
               setIsShowAll(prev => !prev);
             }}
           >
-            {isShowAll ? 'Hide All' : 'Show All'}
+            {isShowAll ? t('Hide All') : t('Show All')}
           </Button>
         ) : null}
       </div>
@@ -86,14 +116,14 @@ export function AccounterTable<T, U>(props: AccounterTableProps<T, U>): ReactNod
           unconditionally, so a prop that could only ever turn it off — and which no caller
           passed as false — would have been API that did nothing. Mantine's striped selector
           was `> tbody > tr:nth-of-type(odd)`; the child combinators matter because these
-          tables nest a table in their "More Info" row. */}
+          tables nest a table in their expanded row. */}
       <Table className={cn(props.striped && '[&>tbody>tr:nth-child(odd)]:bg-gray-50')}>
         <TableHeader className={cn(props.stickyHeader && 'sticky top-0 z-20')}>
-          <TableRow className="px-10 py-10 title-font tracking-wider font-medium text-gray-900 text-sm bg-gray-100 rounded-tl rounded-bl">
+          <TableRow className="px-10 py-10 title-font tracking-wider font-medium text-gray-900 text-sm bg-gray-100 rounded-ss rounded-es">
+            {props.moreInfo && <MoreInfoTableHead />}
             {props.columns.map((c, index) =>
               c.disabled ? null : <TableHead key={String(index)}>{c.title}</TableHead>,
             )}
-            {props.moreInfo && <TableHead>More Info</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>

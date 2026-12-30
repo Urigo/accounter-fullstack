@@ -68,7 +68,13 @@ export class ShaamImportProvider {
 
       const newSortCodes = [...sortCodeMap]
         .filter(([key]) => !existingKeys.has(key))
-        .map(([key, name]) => ({ key, name: name ?? null, defaultIrsCode: null, ownerId }));
+        .map(([key, name]) => ({
+          key,
+          // sort_codes.name is NOT NULL: a sort code the file names no name for gets its key
+          name: name ?? `Sort code ${key}`,
+          defaultIrsCode: null,
+          ownerId,
+        }));
 
       if (newSortCodes.length > 0) {
         await this.sortCodesProvider.addSortCodes({ sortCodes: newSortCodes }, client);

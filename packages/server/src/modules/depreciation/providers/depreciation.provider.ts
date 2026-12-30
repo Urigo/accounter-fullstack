@@ -3,7 +3,8 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -17,6 +18,7 @@ import type {
   IGetDepreciationRecordsByDatesParams,
   IGetDepreciationRecordsByDatesQuery,
   IGetDepreciationRecordsByIdsQuery,
+  IGetUsedDepreciationCategoryIdsQuery,
   IInsertDepreciationRecordParams,
   IInsertDepreciationRecordQuery,
   IReplaceDepreciationRecordsChargeIdParams,
@@ -59,6 +61,11 @@ const getDepreciationRecordsActivatedBy = sql<IGetDepreciationRecordsActivatedBy
   WHERE d.activation_date <= $date
     AND d.owner_id = $ownerId
   ORDER BY d.activation_date, d.id;`;
+
+const getUsedDepreciationCategoryIds = sql<IGetUsedDepreciationCategoryIdsQuery>`
+  SELECT DISTINCT d.category
+  FROM accounter_schema.depreciation d
+  WHERE d.owner_id = $ownerId;`;
 
 const replaceDepreciationRecordsChargeId = sql<IReplaceDepreciationRecordsChargeIdQuery>`
   UPDATE accounter_schema.depreciation
@@ -107,7 +114,7 @@ const updateDepreciationRecord = sql<IUpdateDepreciationRecordQuery>`
 
 const insertDepreciationRecord = sql<IInsertDepreciationRecordQuery>`
   INSERT INTO accounter_schema.depreciation (charge_id, amount, local_amount, currency, activation_date, type, category, asset_tax_category_id, owner_id)
-  VALUES ($chargeId, $amount, $localAmount, $currency, $activationDate, $type, $categoryId, $assetTaxCategoryId, $ownerId)
+  VALUES ($chargeId!, $amount, $localAmount, $currency, $activationDate!, $type, $categoryId!, $assetTaxCategoryId, $ownerId!)
   RETURNING *`;
 
 const deleteDepreciationRecord = sql<IDeleteDepreciationRecordQuery>`
@@ -139,7 +146,7 @@ export class DepreciationProvider {
       },
       this.db,
     );
-    return depreciationRecordIds.map(id => records.find(record => record.id === id));
+    return findByKeys(depreciationRecordIds, records, record => record.id);
   }
 
   public getDepreciationRecordByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -156,7 +163,7 @@ export class DepreciationProvider {
     records.map(record => {
       this.getDepreciationRecordByIdLoader.prime(record.id, record);
     });
-    return chargeIds.map(id => records.filter(record => record.charge_id === id));
+    return filterByKeys(chargeIds, records, record => record.charge_id);
   }
 
   public getDepreciationRecordsByChargeIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -197,12 +204,26 @@ export class DepreciationProvider {
     return records;
   }
 
+  private usedCategoryIds: Promise<Set<string>> | undefined;
+
+  /**
+   * The categories the business being written to has an asset in. Read once per operation, so a
+   * list of categories asks once however long it is.
+   */
+  public getUsedCategoryIds(): Promise<Set<string>> {
+    this.usedCategoryIds ??= this.adminContextProvider
+      .getVerifiedAdminContext()
+      .then(({ ownerId }) => getUsedDepreciationCategoryIds.run({ ownerId }, this.db))
+      .then(rows => new Set(rows.map(row => row.category)));
+    return this.usedCategoryIds;
+  }
+
   public updateDepreciationRecord(params: IUpdateDepreciationRecordParams) {
     this.clearCache();
     return updateDepreciationRecord.run(params, this.db);
   }
 
-  public async insertDepreciationRecord(params: IInsertDepreciationRecordParams) {
+  public async insertDepreciationRecord(params: OptionalOwnerId<IInsertDepreciationRecordParams>) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertDepreciationRecord.run(reassureOwnerIdExists(params, ownerId), this.db);
@@ -227,6 +248,7 @@ export class DepreciationProvider {
   }
 
   public clearCache() {
+    this.usedCategoryIds = undefined;
     this.getDepreciationRecordByIdLoader.clearAll();
     this.getDepreciationRecordsByChargeIdLoader.clearAll();
   }

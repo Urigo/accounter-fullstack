@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -12,6 +11,7 @@ import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * Form 1214 shareholders API end to end: `setShareholders`, `shareholders` and
@@ -21,9 +21,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * The suite only touches years 2091-2099 of its owners, so it cannot collide with real data or
  * other suites.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -302,6 +299,7 @@ beforeAll(async () => {
        ON CONFLICT DO NOTHING`,
       [OWNER_ID],
     );
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -314,6 +312,7 @@ beforeAll(async () => {
        ON CONFLICT DO NOTHING`,
       [OTHER_OWNER_ID],
     );
+    await ensureUserAccount(client, OTHER_USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -533,6 +532,110 @@ describe('report 1214 shareholders', () => {
     expect(stray).toMatchObject({ businessId: OTHER_OWNER_ID, business: null });
   });
 
+  it('reads the gross salary of the shareholder from its payroll salary records', async () => {
+    const workerId = makeUUID('business', 'report-1214-shareholders-worker');
+    // another tenant's worker with the same national ID: its salary is not this owner's
+    const foreignWorkerId = makeUUID('business', 'report-1214-shareholders-foreign-worker');
+    const workerIds = [workerId, foreignWorkerId];
+    const removeWorker = () =>
+      withSuperuserClient(async client => {
+        await client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE employee_id = ANY($1)`, [
+          workerIds,
+        ]);
+        await client.query(`DELETE FROM ${qualifyTable('employees')} WHERE business_id = ANY($1)`, [
+          workerIds,
+        ]);
+        await client.query(
+          `UPDATE ${qualifyTable('financial_entities')} SET owner_id = NULL WHERE id = ANY($1)`,
+          [workerIds],
+        );
+        await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = ANY($1)`, [
+          workerIds,
+        ]);
+        await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
+          workerIds,
+        ]);
+      });
+    await removeWorker();
+    try {
+      await withSuperuserClient(async client => {
+        await ensureBusiness(client, workerId, OWNER_ID, 'Dana Cohen (worker)');
+        // the national ID is stored unpadded: it still matches the shareholder's 000000042
+        await client.query(
+          `INSERT INTO ${qualifyTable('employees')}
+             (business_id, owner_id, employer, start_work_date, national_id)
+           VALUES ($1, $2, $2, '2020-01-01', '42')`,
+          [workerId, OWNER_ID],
+        );
+        await ensureBusiness(client, foreignWorkerId, OTHER_OWNER_ID, 'Dana Cohen (elsewhere)');
+        await client.query(
+          `INSERT INTO ${qualifyTable('employees')}
+             (business_id, owner_id, employer, start_work_date, national_id)
+           VALUES ($1, $2, $2, '2020-01-01', '42')`,
+          [foreignWorkerId, OTHER_OWNER_ID],
+        );
+        await client.query(
+          `INSERT INTO ${qualifyTable('salaries')}
+             (month, employee_id, owner_id, employer, direct_payment_amount, base_salary,
+              job_percentage)
+           VALUES ($1, $2, $3, $3, 7000, 7777, 100)`,
+          [`${YEAR}-05`, foreignWorkerId, OTHER_OWNER_ID],
+        );
+        // 10,000 base and a 500 bonus a month; the employer's pension is not salary. The December
+        // before and the January after belong to other years
+        for (const month of [
+          `${YEAR - 1}-12`,
+          ...Array.from({ length: 12 }, (_, i) => `${YEAR}-${String(i + 1).padStart(2, '0')}`),
+          `${YEAR + 1}-01`,
+        ]) {
+          await client.query(
+            `INSERT INTO ${qualifyTable('salaries')}
+               (month, employee_id, owner_id, employer, direct_payment_amount, base_salary, bonus,
+                pension_employer_amount, job_percentage)
+             VALUES ($1, $2, $3, $3, 9000, 10000, 500, 650, 100)`,
+            [month, workerId, OWNER_ID],
+          );
+        }
+      });
+      await setShareholders(YEAR, [
+        { ...dana, salaryMonths1To9: null, salaryMonths10To12: 1 },
+        holdco,
+      ]);
+
+      const { shareholders } = await execute<{
+        shareholders: Array<Record<string, number | null>>;
+      }>(
+        /* GraphQL */ `
+          query Report1214ShareholderPayroll($ownerId: UUID, $year: Int!) {
+            shareholders(ownerId: $ownerId, year: $year) {
+              salaryMonths1To9
+              salaryMonths10To12
+              payrollSalaryMonths1To9
+              payrollSalaryMonths10To12
+            }
+          }
+        `,
+        { ownerId: OWNER_ID, year: YEAR },
+      );
+      expect(shareholders).toEqual([
+        {
+          salaryMonths1To9: null,
+          salaryMonths10To12: 1,
+          payrollSalaryMonths1To9: 94_500,
+          payrollSalaryMonths10To12: 31_500,
+        },
+        {
+          salaryMonths1To9: null,
+          salaryMonths10To12: null,
+          payrollSalaryMonths1To9: null,
+          payrollSalaryMonths10To12: null,
+        },
+      ]);
+    } finally {
+      await removeWorker();
+    }
+  });
+
   it('reports the first bad linked business in row order', async () => {
     const error = await expectError(SET_SHAREHOLDERS_MUTATION, {
       ownerId: OWNER_ID,
@@ -548,7 +651,7 @@ describe('report 1214 shareholders', () => {
   });
 
   describe('copyShareholdersFromYear', () => {
-    it('copies into an empty year, keeping order and values', async () => {
+    it('copies into an empty year, keeping order and values but not the amounts', async () => {
       const source = await setShareholders(YEAR, [
         { ...holdco, businessId: LINKED_BUSINESS_ID },
         dana,
@@ -557,8 +660,22 @@ describe('report 1214 shareholders', () => {
         copyShareholdersFromYear: Shareholder[];
       }>(COPY_SHAREHOLDERS_MUTATION, { ownerId: OWNER_ID, fromYear: YEAR, toYear: OTHER_YEAR });
 
+      // a year's amounts are not another year's: the salaries are left for the new year's payroll,
+      // and the other payments to be entered
+      expect(source[1]).toMatchObject({
+        salaryMonths1To9: 90_000,
+        salaryMonths10To12: 30_000.5,
+        otherPayments: 0,
+      });
       const strip = ({ id: _id, year: _year, ...rest }: Shareholder) => rest;
-      expect(copied.map(strip)).toEqual(source.map(strip));
+      expect(copied.map(strip)).toEqual(
+        source.map(strip).map(row => ({
+          ...row,
+          salaryMonths1To9: null,
+          salaryMonths10To12: null,
+          otherPayments: null,
+        })),
+      );
       expect(copied[0].businessId).toBe(LINKED_BUSINESS_ID);
       expect(copied.every(s => s.year === OTHER_YEAR)).toBe(true);
       expect(copied.some(s => source.some(src => src.id === s.id))).toBe(false);
@@ -638,6 +755,7 @@ describe('report 1214 shareholders', () => {
       // business_owner of the suite's owner (the active business, most recent) and only an
       // employee of the other owner: the directive passes on the active business's role
       await withSuperuserClient(async client => {
+        await ensureUserAccount(client, WEAK_MEMBER_USER_ID);
         await client.query(
           `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id, updated_at)
            VALUES ($1, $2, 'employee', now() - interval '1 day'),
@@ -683,6 +801,7 @@ describe('report 1214 shareholders', () => {
       // other owner, which the header selects. The switch carries the user's role in the selected
       // business, so the role directive itself refuses before any 1214 check runs.
       await withSuperuserClient(async client => {
+        await ensureUserAccount(client, WEAK_MEMBER_USER_ID);
         await client.query(
           `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id, updated_at)
            VALUES ($1, $2, 'employee', now() - interval '1 day'),

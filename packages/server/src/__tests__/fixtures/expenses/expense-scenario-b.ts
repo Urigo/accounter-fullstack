@@ -25,9 +25,9 @@ import {
   createTransaction,
   createTaxCategory,
   createFinancialAccount,
-} from '../../factories';
+} from '../../factories/index.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
-import type { Fixture } from '../../helpers/fixture-types';
+import type { Fixture } from '../../helpers/fixture-types.js';
 import { CountryCode, Currency } from '../../../shared/enums.js';
 
 const ADMIN_ID = makeUUID('business', 'admin-business-usd');

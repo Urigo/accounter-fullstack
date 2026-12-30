@@ -1,15 +1,13 @@
-import {
-  UpdatePayrollEmployerSettingsDocument,
-  type UpdatePayrollEmployerSettingsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UsePayrollEmployerSettingsMutation } from '../relay/__generated__/UsePayrollEmployerSettingsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdatePayrollEmployerSettings($input: PayrollEmployerSettingsInput!) {
+const mutation: MutationNode<UsePayrollEmployerSettingsMutation> = graphql`
+  mutation UsePayrollEmployerSettingsMutation($input: PayrollEmployerSettingsInput!) {
     updatePayrollEmployerSettings(input: $input) {
       id
-      ...PayrollEmployerSettingsFields
     }
   }
 `;
@@ -18,15 +16,15 @@ import { useApiMutation } from './use-api-mutation.js';
 export function useUpdatePayrollEmployerSettings(): {
   fetching: boolean;
   /** Resolves to true when the server accepted the settings. */
-  execute: (variables: UpdatePayrollEmployerSettingsMutationVariables) => Promise<boolean>;
+  execute: (variables: UsePayrollEmployerSettingsMutation['variables']) => Promise<boolean>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: UpdatePayrollEmployerSettingsDocument,
+    mutation,
     notificationId: 'updatePayrollEmployerSettings',
-    loadingMessage: 'Saving payroll settings',
-    errorMessage: 'Error saving the payroll settings',
+    loadingMessage: t('Saving payroll settings'),
+    errorMessage: t('Error saving the payroll settings'),
     select: (): true => true,
-    successToast: { description: 'Payroll settings saved' },
+    successToast: { description: t('Payroll settings saved') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }

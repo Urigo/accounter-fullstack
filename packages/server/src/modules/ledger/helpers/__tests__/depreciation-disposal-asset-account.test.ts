@@ -9,6 +9,8 @@ import {
 } from '../../../charges/helpers/common.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { DepreciationCategoriesProvider } from '../../../depreciation/providers/depreciation-categories.provider.js';
+import type { DepreciationCategoryAccountRow } from '../../../depreciation/helpers/depreciation-category-accounts.helper.js';
+import { DepreciationCategoryAccountsProvider } from '../../../depreciation/providers/depreciation-category-accounts.provider.js';
 import { DepreciationDisposalsProvider } from '../../../depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../../../depreciation/providers/depreciation.provider.js';
 import type {
@@ -99,11 +101,17 @@ function usdRefund(depreciationId: string, amount: string): IGetDepreciationDisp
 function makeInjector(
   records: IGetDepreciationRecordsByIdsResult[],
   refunds: IGetDepreciationDisposalsByIdsResult[],
+  categoryAccounts: DepreciationCategoryAccountRow[] = [],
 ): Injector {
   const providers = new Map<unknown, unknown>([
     [
+      DepreciationCategoryAccountsProvider,
+      { getAccountsByOwnerIdLoader: { load: async () => categoryAccounts } },
+    ],
+    [
       AdminContextProvider,
       {
+        adminContextByOwnerIdLoader: { load: async () => null },
         getVerifiedAdminContext: async () => ({
           defaultLocalCurrency: Currency.Ils,
           depreciation: {
@@ -688,5 +696,84 @@ describe('a cost refund booked by its record', () => {
     );
 
     expect(ledger.proceedsToAssetAccount).toBe(false);
+  });
+});
+
+describe('the accumulated depreciation account of a disposal', () => {
+  /*
+   * The business keeps an accumulated depreciation account per asset group (all fictional): the
+   * software category has its own account from 2024 on. The refund of 2024-04-14 reverses
+   * depreciation of the software and of the customer relationships, which have no account of
+   * their own.
+   */
+  const SOFTWARE_AD = 'tax-category-accumulated-depreciation-software';
+  const assets = [
+    asset('software', '160000', 'category-software', 'tax-category-software'),
+    asset(
+      'customer-relationships',
+      '200000',
+      'category-customer-relationships',
+      'tax-category-customer-relationships',
+    ),
+  ];
+  const refunds = [usdRefund('software', '16000'), usdRefund('customer-relationships', '20000')];
+  const charge = { id: REFUND_CHARGE_ID, owner_id: OWNER_ID };
+
+  /** [debit, credit] of the rows that touch an accumulated depreciation account */
+  const accumulatedRows = (entries: LedgerProto[]) =>
+    entries
+      .filter(entry => entry.creditAccountID1 === CORRECTION)
+      .map(entry => [entry.debitAccountID1, entry.creditAccountID1]);
+
+  beforeEach(() => {
+    vi.mocked(getChargeTaxCategoryId).mockReset();
+  });
+
+  it("debits the account of the asset's category, and the business's one account for a category without one", async () => {
+    const ledger = await generateDepreciationDisposalsLedger(
+      refunds,
+      charge,
+      makeInjector(assets, refunds, [
+        {
+          category_id: 'category-software',
+          effective_from_year: 2024,
+          accumulated_depreciation_tax_category_id: SOFTWARE_AD,
+        },
+      ]),
+      CLEARING,
+    );
+
+    expect(ledger.errors).toEqual([]);
+    expect(accumulatedRows(ledger.entries)).toEqual([
+      [SOFTWARE_AD, CORRECTION],
+      [AD, CORRECTION],
+    ]);
+  });
+
+  it('keeps the one account for an event dated before the first year of the category account', async () => {
+    const withoutMapping = await generateDepreciationDisposalsLedger(
+      refunds,
+      charge,
+      makeInjector(assets, refunds),
+      CLEARING,
+    );
+    const mappedFromNextYear = await generateDepreciationDisposalsLedger(
+      refunds,
+      charge,
+      makeInjector(assets, refunds, [
+        {
+          category_id: 'category-software',
+          effective_from_year: 2025,
+          accumulated_depreciation_tax_category_id: SOFTWARE_AD,
+        },
+      ]),
+      CLEARING,
+    );
+
+    expect(accumulatedRows(withoutMapping.entries)).toEqual([
+      [AD, CORRECTION],
+      [AD, CORRECTION],
+    ]);
+    expect(mappedFromNextYear.entries).toEqual(withoutMapping.entries);
   });
 });

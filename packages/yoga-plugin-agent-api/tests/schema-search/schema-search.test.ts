@@ -1025,7 +1025,8 @@ describe('SchemaSearch', () => {
         'leaves a required argument out',
         'query NoArgument { charge { id } }',
         'NoArgument',
-        /argument "chargeId" of type "UUID!" is required/,
+        // `argument "chargeId"` in graphql 16, `Argument "Query.charge(chargeId:)"` in 17.
+        /argument .*chargeId.* of type "UUID!" is required/i,
       ],
       [
         'uses a fragment it does not define',

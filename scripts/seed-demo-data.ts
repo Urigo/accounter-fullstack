@@ -13,6 +13,7 @@ import type {
   FixtureAccountTaxCategories,
 } from '../packages/server/src/__tests__/helpers/fixture-types.js';
 import { assertOptInsNotInTestEnvFiles } from '../packages/server/src/__tests__/helpers/test-db-config.js';
+import { seedDemoCompany } from '../packages/server/src/demo-fixtures/company/index.js';
 import { makeUUID } from '../packages/server/src/demo-fixtures/helpers/deterministic-uuid.js';
 import { resolveAdminPlaceholders } from '../packages/server/src/demo-fixtures/helpers/placeholder.js';
 import { seedDemoUsers } from '../packages/server/src/demo-fixtures/helpers/seed-demo-users.js';
@@ -117,7 +118,7 @@ function convertUseCaseFixtureToFixture(useCaseFixtures: FixtureSpec): Fixture {
       accounts: useCaseFixtures.financialAccounts.map(fa => ({
         accountNumber: fa.accountNumber,
         type: fa.type,
-        privateBusiness: 'Private',
+        privateBusiness: 'BUSINESS',
         ownerId: fa.ownerId,
       })),
     };
@@ -392,11 +393,42 @@ async function seedDemoData() {
 
         await insertFixture(client, fixture, adminBusinessId);
       }
+
+      // The use-cases say nothing of the bank and branch of their accounts, and the web app shows
+      // both. The numbers are made up.
+      await client.query(
+        `INSERT INTO accounter_schema.financial_bank_accounts (id, bank_number, branch_number, owner_id)
+         SELECT id, 12, 600, owner_id
+         FROM accounter_schema.financial_accounts
+         WHERE owner_id = $1 AND type = 'BANK_ACCOUNT'`,
+        [adminBusinessId],
+      );
       await client.query('COMMIT');
       console.log('✅ All use-cases seeded successfully');
     } catch (fixtureError) {
       await client.query('ROLLBACK');
       throw new DemoSeedError('Fixture insertion failed', fixtureError);
+    }
+
+    // 6. The demo company: a year of books of one invented software company, owned by the same
+    // admin business, which it names. `--he` loads its names and descriptions in Hebrew.
+    //
+    // It writes no ledger records. The ledger is the server's to generate: a charge gets one
+    // the first time it is opened, or all at once with `generateDemoLedger`
+    // (packages/server/src/demo-fixtures/company/generate-ledger.ts) against a running server.
+    const locale = process.argv.includes('--he') ? 'he' : 'en';
+    await client.query('BEGIN');
+    try {
+      const company = await seedDemoCompany(client, { ownerId: adminBusinessId, locale });
+      await client.query('COMMIT');
+      console.log(
+        `✅ Demo company "${company.profile.name}" seeded: ${company.charges.length} charges, ` +
+          `${company.transactions.length} transactions, ${company.documents.length} documents, ` +
+          `${company.payroll.months.length} payroll months`,
+      );
+    } catch (companyError) {
+      await client.query('ROLLBACK');
+      throw new DemoSeedError('Demo company insertion failed', companyError);
     }
 
     console.log('✅ Demo data seed complete');

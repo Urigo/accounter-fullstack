@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { BusinessTripReportOtherFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Table,
   TableBody,
@@ -43,8 +44,8 @@ export const Other = ({ data, onChange }: Props): ReactElement => {
         <TableHeader>
           <TableRow>
             <CoreExpenseHeader />
-            <TableHead>Description</TableHead>
-            <TableHead>Deductible Expense</TableHead>
+            <TableHead>{t('Description')}</TableHead>
+            <TableHead>{t('Deductible Expense')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>

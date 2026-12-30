@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
+import { t } from '../../../i18n/index.js';
 import type { MissingInfoTable_report$key } from '../../../relay/__generated__/MissingInfoTable_report.graphql.js';
 import { ChargesList, ReportSection, type ChargesSectionProps } from './charges-section.js';
 
@@ -24,8 +25,10 @@ export const MissingInfoTable = ({
   return (
     <ReportSection
       id="to-fix-before-filing"
-      title="To fix before filing"
-      description="Charges of the month with missing information, or with a VAT document the report could not compute. The cells to fill are marked in each row."
+      title={t('To fix before filing')}
+      description={t(
+        'Charges of the month with missing information, or with a VAT document the report could not compute. The cells to fill are marked in each row.',
+      )}
       count={missingInfo.length}
       tone="warning"
       defaultOpen={missingInfo.length > 0}

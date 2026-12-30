@@ -48,25 +48,25 @@ const uploadLeumiIlsTransactions = sql<IUploadLeumiIlsTransactionsQuery>`
     owner_id
   )
   VALUES $$transactions(
-    accountNumber,
-    date,
-    effectiveDate,
-    amount,
-    credit,
-    debit,
-    description,
+    accountNumber!,
+    date!,
+    effectiveDate!,
+    amount!,
+    credit!,
+    debit!,
+    description!,
     additionalData,
-    runningBalance,
-    referenceNumber,
-    checkNumber,
-    fitid,
-    typeCode,
-    additionalActivityType,
-    extensionTypeCode,
-    segmentationFlag,
-    creditCardIndex,
-    ifLink,
-    ownerId
+    runningBalance!,
+    referenceNumber!,
+    checkNumber!,
+    fitid!,
+    typeCode!,
+    additionalActivityType!,
+    extensionTypeCode!,
+    segmentationFlag!,
+    creditCardIndex!,
+    ifLink!,
+    ownerId!
   )
   ON CONFLICT (owner_id, account_number, fitid, amount, running_balance) DO NOTHING
   RETURNING id, account_number, date, description, amount;
@@ -85,15 +85,15 @@ const uploadLeumiForeignTransactions = sql<IUploadLeumiForeignTransactionsQuery>
     owner_id
   )
   VALUES $$transactions(
-    accountNumber,
-    currency,
-    date,
-    description,
-    reference,
-    debit,
-    credit,
-    balance,
-    ownerId
+    accountNumber!,
+    currency!,
+    date!,
+    description!,
+    reference!,
+    debit!,
+    credit!,
+    balance!,
+    ownerId!
   )
   ON CONFLICT (owner_id, account_number, date, reference, description, debit, credit, balance) DO NOTHING
   RETURNING id, account_number, date, description, debit, credit;
@@ -117,20 +117,20 @@ const uploadLeumiCreditCardTransactions = sql<IUploadLeumiCreditCardTransactions
     owner_id
   )
   VALUES $$transactions(
-    cardLast4,
-    relatedAccountNumber,
-    cardTransactionId,
-    dealDate,
-    debitDate,
-    merchantName,
+    cardLast4!,
+    relatedAccountNumber!,
+    cardTransactionId!,
+    dealDate!,
+    debitDate!,
+    merchantName!,
     dealDescription,
-    dealAmount,
-    dealCurrencyCode,
-    chargeAmount,
-    chargeCurrency,
-    transactionType,
-    tableId,
-    ownerId
+    dealAmount!,
+    dealCurrencyCode!,
+    chargeAmount!,
+    chargeCurrency!,
+    transactionType!,
+    tableId!,
+    ownerId!
   )
   ON CONFLICT (owner_id, card_last4, card_transaction_id, debit_date) DO NOTHING
   RETURNING id, card_last4, deal_date, merchant_name, charge_amount;
@@ -188,6 +188,18 @@ export class LeumiScraperIngestionProvider {
     return this.businessIdCache;
   }
 
+  /**
+   * The business the upload is stored for. Its rows' owner_id is NOT NULL, and row-level security
+   * refuses them without one, so refuse the upload here with a clear message.
+   */
+  private async requireBusinessId(): Promise<string> {
+    const ownerId = await this.getBusinessId();
+    if (!ownerId) {
+      throw new Error('No business to store the upload for');
+    }
+    return ownerId;
+  }
+
   private toResult(
     received: number,
     insertedTransactions: InsertedTransactionSummary[],
@@ -219,7 +231,7 @@ export class LeumiScraperIngestionProvider {
     transactions: readonly LeumiIlsTransactionInput[],
   ): Promise<ScraperUploadResult> {
     if (transactions.length === 0) return EMPTY_RESULT;
-    const ownerId = await this.getBusinessId();
+    const ownerId = await this.requireBusinessId();
     await this.assertAccountsSetUp(
       ownerId,
       transactions.map(t => t.accountNumber),
@@ -268,7 +280,7 @@ export class LeumiScraperIngestionProvider {
     transactions: readonly LeumiForeignTransactionInput[],
   ): Promise<ScraperUploadResult> {
     if (transactions.length === 0) return EMPTY_RESULT;
-    const ownerId = await this.getBusinessId();
+    const ownerId = await this.requireBusinessId();
     await this.assertAccountsSetUp(
       ownerId,
       transactions.map(t => t.accountNumber),
@@ -307,7 +319,7 @@ export class LeumiScraperIngestionProvider {
     transactions: readonly LeumiCreditCardTransactionInput[],
   ): Promise<ScraperUploadResult> {
     if (transactions.length === 0) return EMPTY_RESULT;
-    const ownerId = await this.getBusinessId();
+    const ownerId = await this.requireBusinessId();
     await this.assertAccountsSetUp(
       ownerId,
       transactions.map(t => t.cardLast4),

@@ -4,12 +4,15 @@ import type { Readable, Writable } from 'node:stream';
 import { ReadStream, WriteStream } from 'node:tty';
 import type { Page } from 'playwright';
 import {
+  acceptAnyErrorBody,
+  BankResponseError,
   captureMytradeSession,
   fetchGetWithinPage,
   fetchPoalimMytradeWithinPage,
   fetchPoalimXSRFGetWithinPage,
   fetchPoalimXSRFWithinPage,
   MytradeSessionTimeoutError,
+  type AcceptErrorBody,
   type MytradeSession,
 } from '../utils/fetch.js';
 import { openScraperTab } from '../utils/playwright-browser.js';
@@ -126,6 +129,18 @@ const NO_CONTENT_MESSAGE = 'the bank returned no content';
 function isUnreachableBody(data: unknown): boolean {
   const record = data as Record<string, unknown> | null;
   return record?.['messageCode'] === 0 && record['severity'] === 'E';
+}
+
+/**
+ * A GET of the REST API. A failed status throws, except with the "unreachable" error body, which
+ * the getters report in words of their own.
+ */
+function getFromPoalim<TResult>(
+  page: Page,
+  url: string,
+  acceptErrorBody: AcceptErrorBody = isUnreachableBody,
+): Promise<TResult | null> {
+  return fetchGetWithinPage<TResult>(page, url, acceptErrorBody);
 }
 
 /** One call on a mytrade session, from the tab that holds it. */
@@ -641,7 +656,7 @@ export async function hapoalim(
       HapoalimResult<HapoalimAccountData> & { unreadableRows?: number[] }
     > => {
       const accountDataUrl = `${apiSiteUrl}/general/accounts`;
-      const data = await fetchGetWithinPage<HapoalimAccountData>(page, accountDataUrl);
+      const data = await getFromPoalim<HapoalimAccountData>(page, accountDataUrl);
       if (!options?.validateSchema) {
         return { data, isValid: null };
       }
@@ -663,6 +678,7 @@ export async function hapoalim(
         page,
         ILSCheckingTransactionsUrl,
         '/current-account/transactions',
+        isUnreachableBody,
       );
       if (options?.validateSchema || options?.getTransactionsDetails) {
         const data = await getIlsTransactionsFunction;
@@ -674,6 +690,7 @@ export async function hapoalim(
                 page,
                 ILSCheckingTransactionsUrl,
                 transaction.pfmDetails,
+                acceptAnyErrorBody,
               );
               // TODO: create schema and make this attribute string / object for inputing data
             }
@@ -682,6 +699,7 @@ export async function hapoalim(
                 page,
                 ILSCheckingTransactionsUrl,
                 transaction.details,
+                acceptAnyErrorBody,
               );
               // TODO: create schema and make this attribute string / object for inputing data
             }
@@ -747,7 +765,7 @@ export async function hapoalim(
         isBusiness ? '&type=business' : ''
       }&view=details&retrievalEndDate=${endDateString}&retrievalStartDate=${foreignStartString}&currencyCodeList=19,27,51,100,140,248&detailedAccountTypeCodeList=142&lang=he`;
       const note = historyNote ? { historyNote } : {};
-      const getForeignTransactionsFunction = fetchGetWithinPage<HapoalimForeignTransactions>(
+      const getForeignTransactionsFunction = getFromPoalim<HapoalimForeignTransactions>(
         page,
         foreignTransactionsUrl,
       );
@@ -784,7 +802,7 @@ export async function hapoalim(
     }): Promise<HapoalimResult<SwiftTransactions>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const foreignSwiftTransactionsUrl = `${apiSiteUrl}/foreign-trade/swiftTransactions?accountId=${fullAccountNumber}&endDate=${endDateString}&startDate=20190501`;
-      const getForeignSwiftTransactionsFunction = fetchGetWithinPage<SwiftTransactions>(
+      const getForeignSwiftTransactionsFunction = getFromPoalim<SwiftTransactions>(
         page,
         foreignSwiftTransactionsUrl,
       );
@@ -814,7 +832,7 @@ export async function hapoalim(
     ): Promise<HapoalimResult<SwiftTransaction>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const foreignSwiftTransactionUrl = `${apiSiteUrl}/foreign-trade/swiftTransactions/${transferCatenatedId}?accountId=${fullAccountNumber}&dataOriginCode=${dataOriginCode}&lang=he`;
-      const getForeignSwiftTransactionFunction = fetchGetWithinPage<SwiftTransaction>(
+      const getForeignSwiftTransactionFunction = getFromPoalim<SwiftTransaction>(
         page,
         foreignSwiftTransactionUrl,
       );
@@ -858,14 +876,20 @@ export async function hapoalim(
 
       const fetched = await fetchAllTransferOrders(params => {
         if (!params) {
-          return fetchGetWithinPage<HapoalimForeignTransferOrdersStrict>(page, firstPageUrl);
+          return getFromPoalim<HapoalimForeignTransferOrdersStrict>(page, firstPageUrl);
         }
         const url = new URL(firstPageUrl);
         url.searchParams.set('offset', params.offset);
         if (params.limit) {
           url.searchParams.set('limit', params.limit);
         }
-        return fetchGetWithinPage<HapoalimForeignTransferOrdersStrict>(page, url.toString());
+        // An error on a later page keeps the orders already read: the paging reports the rest as
+        // not fetched
+        return getFromPoalim<HapoalimForeignTransferOrdersStrict>(
+          page,
+          url.toString(),
+          acceptAnyErrorBody,
+        );
       });
       const { firstPage, orders } = fetched;
       // what was left unread: pages the bank did not serve, or years it no longer keeps
@@ -914,7 +938,16 @@ export async function hapoalim(
     ): Promise<HapoalimResult<HapoalimForeignTransferOrder>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const orderUrl = `${apiSiteUrl}/foreign-trade/v3/orders/${orderNumber}?accountId=${fullAccountNumber}&lang=he`;
-      const data = await fetchGetWithinPage<HapoalimForeignTransferOrder>(page, orderUrl);
+      let data: HapoalimForeignTransferOrder | null;
+      try {
+        data = await getFromPoalim<HapoalimForeignTransferOrder>(page, orderUrl);
+      } catch (error) {
+        // One order the bank fails to show must not cost the others, so it is reported as an order
+        // with no data. (Its error body cannot be left to the core schema, which has no required
+        // field and would take it for the order.)
+        if (!options?.validateSchema || !(error instanceof BankResponseError)) throw error;
+        return { data: null, isValid: false, errors: [error.message] };
+      }
       if (options?.validateSchema) {
         if (isUnreachableBody(data)) {
           return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
@@ -939,7 +972,7 @@ export async function hapoalim(
     }): Promise<HapoalimResult<HapoalimForeignTransferBeneficiaries>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const url = `${apiSiteUrl}/foreign-trade/beneficiaries?accountId=${fullAccountNumber}&lang=he`;
-      const data = await fetchGetWithinPage<HapoalimForeignTransferBeneficiaries>(page, url);
+      const data = await getFromPoalim<HapoalimForeignTransferBeneficiaries>(page, url);
       if (options?.validateSchema) {
         if (!data) {
           return { data: null, isValid: true };
@@ -966,7 +999,7 @@ export async function hapoalim(
     }): Promise<HapoalimResult<HapoalimDeposits>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const depositsUrl = `${apiSiteUrl}/deposits-and-savings/deposits?accountId=${fullAccountNumber}&view=details&lang=he`;
-      const getDepositsFunction = fetchGetWithinPage<HapoalimDeposits>(page, depositsUrl);
+      const getDepositsFunction = getFromPoalim<HapoalimDeposits>(page, depositsUrl);
       if (options?.validateSchema) {
         const data = await getDepositsFunction;
         if (!data) {
@@ -1037,7 +1070,7 @@ export async function hapoalim(
     }): Promise<HapoalimResult<HapoalimForeignDeposits>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const depositsUrl = `${apiSiteUrl}/foreign-currency/revaluedDeposit?accountId=${fullAccountNumber}&lang=he`;
-      const getDepositsFunction = fetchGetWithinPage<HapoalimForeignDeposits>(page, depositsUrl);
+      const getDepositsFunction = getFromPoalim<HapoalimForeignDeposits>(page, depositsUrl);
       if (options?.validateSchema) {
         const data = await getDepositsFunction;
         const validation = HapoalimForeignDepositsSchema.safeParse(data);

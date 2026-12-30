@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { EntryType, pcnGenerator } from '@accounter/pcn874-generator';
 import type { Pcn874RecordType } from '../../../__generated__/types.js';
+import { getLogger } from '../../../observability/log.js';
 import {
   getTimelessDateYearMonth,
   idValidator,
@@ -13,8 +14,11 @@ import { getVatRecords } from '../resolvers/get-vat-records.resolver.js';
 import type { VatReportResultProto } from '../types.js';
 import {
   describeIncompleteVatReportDocuments,
+  incompleteDocumentsOfTheMonth,
   type RawVatReportRecord,
 } from './vat-report.helper.js';
+
+const { log } = getLogger(import.meta.url);
 
 type GeneratorParameters = Parameters<typeof pcnGenerator>;
 type Header = GeneratorParameters[0];
@@ -86,7 +90,7 @@ export const getPcn874Totals = (transactions: ExtendedPCNTransaction[]): Pcn874T
         break;
       }
       default: {
-        console.debug(`Transaction EntryType  ${t.entryType} is not implemented yet`);
+        log('warn', 'pcn-entry-type-not-implemented', { entryType: t.entryType });
       }
     }
   }
@@ -265,7 +269,7 @@ export const transactionsFromVatReportRecords = (
   }> = [];
   for (const t of vatRecords) {
     if (!t.documentDate) {
-      console.debug(`Document ${t.documentId} has no tax_invoice_date. Skipping it.`);
+      log('info', 'pcn-document-without-date-skipped', { documentId: t.documentId });
       continue;
     }
     const entryType = getEntryTypeByRecord(t);
@@ -325,9 +329,11 @@ export async function getPcn874VatRecords(
     injector,
     { includeChargeBuckets: false },
   );
-  if (!skipIncompleteDocuments && incompleteDocuments.length) {
+  // A document that belongs to no month (no date at all) is listed on the report and refuses nothing.
+  const blocking = incompleteDocumentsOfTheMonth(incompleteDocuments);
+  if (!skipIncompleteDocuments && blocking.length) {
     throw new Error(
-      `Cannot build the PCN874 records for ${monthDate}: ${describeIncompleteVatReportDocuments(incompleteDocuments)}`,
+      `Cannot build the PCN874 records for ${monthDate}: ${describeIncompleteVatReportDocuments(blocking)}`,
     );
   }
   return [...income, ...expenses];

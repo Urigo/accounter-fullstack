@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import { useAddTag } from '@/hooks/use-add-tag.js';
+import { t } from '../../i18n/index.js';
 import { TagDialog } from './tag-dialog.js';
 
 type Props = {
@@ -36,7 +37,7 @@ export function AddTag({ onDone, children }: Props) {
       ) : (
         <Button onClick={() => setIsOpen(true)} className="w-full sm:w-auto">
           <Plus className="size-4 me-2" />
-          Create Tag
+          {t('Create Tag')}
         </Button>
       )}
 

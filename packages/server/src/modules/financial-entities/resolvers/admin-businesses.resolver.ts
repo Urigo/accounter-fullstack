@@ -1,4 +1,10 @@
 import { GraphQLError } from 'graphql';
+import type {
+  AccountingMethod,
+  AccountingSystem,
+  BusinessType,
+  ReportingMethod,
+} from '../../../__generated__/types.js';
 import {
   taxAdvancesRatesSchema,
   toClearableText,
@@ -51,6 +57,11 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
           occupationDescription: toClearableText(fields.occupationDescription),
           mailingAddress: toClearableText(fields.mailingAddress),
           booksAddress: toClearableText(fields.booksAddress),
+          industryCode: toClearableText(fields.industryCode),
+          businessType: toClearableText(fields.businessType),
+          reportingMethod: toClearableText(fields.reportingMethod),
+          accountingMethod: toClearableText(fields.accountingMethod),
+          accountingSystem: toClearableText(fields.accountingSystem),
         });
 
         const updatedAdminBusiness = await injector
@@ -117,6 +128,11 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
     occupationDescription: admin => admin.occupation_description,
     mailingAddress: admin => admin.mailing_address,
     booksAddress: admin => admin.books_address,
+    industryCode: admin => admin.industry_code,
+    businessType: admin => admin.business_type as BusinessType | null,
+    reportingMethod: admin => admin.reporting_method as ReportingMethod | null,
+    accountingMethod: admin => admin.accounting_method as AccountingMethod | null,
+    accountingSystem: admin => admin.accounting_system as AccountingSystem | null,
   },
   LtdFinancialEntity: {
     adminInfo: async (parentBusiness, _, { injector }) => {

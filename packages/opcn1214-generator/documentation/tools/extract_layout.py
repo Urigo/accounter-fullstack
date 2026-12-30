@@ -29,6 +29,8 @@ LTR = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9./,%:+_\-׳’']*[A-Za-z0-9%])?")
 TYPES = {'נומרי': 'numeric', 'אלפאנומרי': 'alphanumeric', 'אלפא נומרי': 'alphanumeric'}
 LABELS = [('שם שדה', 'name'), ('אורך', 'length'), ('סוג', 'type'), ('מפוזיציה', 'position'), ('הערות', 'notes'),
           ('פירוט', 'perCountry'), ('שינוי', 'changes'), ('חובה', 'required'), ('שדה', 'required')]
+DETACHED_LAST_LETTER = re.compile(r'([\u05d0-\u05ea"]) ([\u05d0-\u05ea][.,:)]?)$')
+LAST_CODE_COLUMNS = []  # [table x-extent, columns] of the last header that has a per-country column
 PREFIX_POSITIONS = {1, 5, 9}  # form type, record type, 128-zero filler: identical in every record
 
 
@@ -37,8 +39,9 @@ def logical(cell):
         return ''
     lines = []
     for line in cell.split('\n'):
-        line = line[::-1]
-        lines.append(LTR.sub(lambda m: m.group(0)[::-1], line).strip())
+        line = LTR.sub(lambda m: m.group(0)[::-1], line[::-1]).strip()
+        # The 2025 PDF detaches the last Hebrew letter of a line ("נומר י", "ל א"): join it back.
+        lines.append(DETACHED_LAST_LETTER.sub(r'\1\2', line))
     return re.sub(r'\s+', ' ', ' '.join(lines)).strip()
 
 
@@ -68,6 +71,13 @@ def table_rows(page):
                 label = label_of(logical(txt)) if bbox and txt else None
                 if label:
                     columns.append((label, (bbox[0], bbox[2])))
+            has_per_country = any(label == 'perCountry' for label, _ in columns)
+            LAST_CODE_COLUMNS[:] = [(round(tbl.bbox[0]), round(tbl.bbox[2])), columns] if has_per_country else []
+        elif LAST_CODE_COLUMNS and LAST_CODE_COLUMNS[0] == (round(tbl.bbox[0]), round(tbl.bbox[2])):
+            # A code table that continues on the next page without its header row (2025 PDF,
+            # record 2000): same horizontal extent, so the previous header's columns still apply.
+            # Only needed where "required" and "per-country" cannot be told apart by position.
+            columns = LAST_CODE_COLUMNS[1]
         for i, (row, txt_row) in enumerate(zip(rows, texts)):
             if header_idx is not None and i <= header_idx:
                 continue

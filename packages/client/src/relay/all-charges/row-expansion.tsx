@@ -8,6 +8,7 @@ import type { ChargeExpansionQuery } from '../__generated__/ChargeExpansionQuery
 import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.js';
 import { Button } from '../../components/ui/button.js';
+import { t } from '../../i18n/index.js';
 import { wasSentRecently } from '../network.js';
 import { useStoreQuery, type StoreQueryPolicy } from '../use-store-query.js';
 import { ChargeExpansionPanel } from './charge-expansion-panel.js';
@@ -119,16 +120,20 @@ function OwnDetails({
   }
   const charge = data.node?.charge;
   // No charge with this id any more, or one outside the read scope.
-  return charge ? render(charge) : <p>Error fetching extended information for this charge</p>;
+  return charge ? (
+    render(charge)
+  ) : (
+    <p>{t('Error fetching extended information for this charge')}</p>
+  );
 }
 
 function DetailsError({ resetErrorBoundary }: FallbackProps): ReactElement {
   return (
     <Alert variant="destructive">
-      <AlertTitle>The charge’s details could not be loaded</AlertTitle>
+      <AlertTitle>{t('The charge’s details could not be loaded')}</AlertTitle>
       <AlertDescription>
         <Button variant="outline" size="sm" onClick={resetErrorBoundary}>
-          Try again
+          {t('Try again')}
         </Button>
       </AlertDescription>
     </Alert>

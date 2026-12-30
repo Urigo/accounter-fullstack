@@ -1,4 +1,4 @@
-import { buildSchema, DirectiveLocation, parse } from 'graphql';
+import { buildSchema, DirectiveLocation, parse, print } from 'graphql';
 import { createYoga } from 'graphql-yoga';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -12,6 +12,7 @@ import {
   agentApiDirectives,
   agentDirectiveOfMutation,
 } from '../src/agent-directive.js';
+import { defaultLiteralOf } from '../src/schema-search/slice.js';
 import { buildExecutableFixtureSchema } from './schema-search/fixture-schema.js';
 
 /**
@@ -123,9 +124,11 @@ describe('agentApiDirectives', () => {
     const agent = schema.getDirective('agent')!;
 
     expect(agent.locations).toEqual([DirectiveLocation.FIELD_DEFINITION]);
-    expect(agent.args.map(arg => [arg.name, String(arg.type), arg.defaultValue])).toEqual([
-      ['destructive', 'Boolean!', false],
-      ['external', 'Boolean!', false],
+    expect(
+      agent.args.map(arg => [arg.name, String(arg.type), print(defaultLiteralOf(arg)!)]),
+    ).toEqual([
+      ['destructive', 'Boolean!', 'false'],
+      ['external', 'Boolean!', 'false'],
     ]);
   });
 

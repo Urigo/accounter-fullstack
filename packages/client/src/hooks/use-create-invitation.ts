@@ -1,43 +1,62 @@
-import type { CombinedError } from 'urql';
-import { CreateInvitationDocument, type CreateInvitationMutation } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { refusedWith } from '../helpers/refused-with.js';
+import type { ResponseError } from '../helpers/response-error.js';
+import { t } from '../i18n/index.js';
+import type { UseCreateInvitationMutation } from '../relay/__generated__/UseCreateInvitationMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CreateInvitation($email: String!, $roleId: String!) {
-    createInvitation(email: $email, roleId: $roleId) {
+const mutation: MutationNode<UseCreateInvitationMutation> = graphql`
+  mutation UseCreateInvitationMutation(
+    $email: String!
+    $roleId: String!
+    $inviteRemovedMember: Boolean
+  ) {
+    createInvitation(email: $email, roleId: $roleId, inviteRemovedMember: $inviteRemovedMember) {
       id
       email
       roleId
+      emailSent
       expiresAt
       token
     }
   }
 `;
 
+type NewInvitation = UseCreateInvitationMutation['response']['createInvitation'];
+
 type UseCreateInvitation = {
   fetching: boolean;
-  error: CombinedError | undefined;
-  createInvitation: (input: {
-    email: string;
-    roleId: string;
-  }) => Promise<CreateInvitationMutation['createInvitation'] | void>;
+  error: ResponseError | undefined;
+  /**
+   * Resolves to `REMOVED_MEMBER` when nobody was invited because somebody who was removed from the
+   * business still signs in with the address. `inviteRemovedMember` says that it is still theirs.
+   */
+  createInvitation: (
+    input: UseCreateInvitationMutation['variables'],
+  ) => Promise<NewInvitation | 'REMOVED_MEMBER' | void>;
 };
 
 const NOTIFICATION_ID = 'createInvitation';
 
-const MESSAGE = 'Error creating invitation';
+const MESSAGE = t('Error creating invitation');
 
 export const useCreateInvitation = (): UseCreateInvitation => {
   const { fetching, error, execute } = useApiMutation({
-    document: CreateInvitationDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Creating invitation',
+    loadingMessage: t('Creating invitation'),
     errorMessage: MESSAGE,
-    select: data => data.createInvitation,
-    successToast: { description: 'Invitation created: copy the link and send it' },
+    select: (data): NewInvitation | 'REMOVED_MEMBER' => data.createInvitation,
+    refusal: refusedWith('REMOVED_MEMBER'),
+    successToast: result => ({
+      description:
+        result !== 'REMOVED_MEMBER' && result.emailSent
+          ? t('Invitation emailed to {email}', { email: result.email })
+          : t('Invitation created: copy the link and send it'),
+    }),
     // Surface the specific server message (e.g. "An active invitation already
     // exists for this user") so the user understands why it failed.
     errorDescription: e => (e instanceof Error ? e.message : MESSAGE),

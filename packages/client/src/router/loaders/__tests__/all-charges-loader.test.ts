@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allChargesLoader } from '../all-charges-loader.js';
 
@@ -9,11 +9,14 @@ import { allChargesLoader } from '../all-charges-loader.js';
 
 const { preloadAllCharges, canSendAuthenticatedRequests } = vi.hoisted(() => ({
   preloadAllCharges: vi.fn<(filter: Record<string, unknown>) => void>(),
-  canSendAuthenticatedRequests: vi.fn<() => Promise<boolean>>(),
+  canSendAuthenticatedRequests: vi.fn<() => boolean>(),
 }));
 
 vi.mock('../../../relay/all-charges/all-charges-screen.js', () => ({ preloadAllCharges }));
-vi.mock('../../../providers/urql.js', () => ({ canSendAuthenticatedRequests }));
+vi.mock('../../../providers/urql.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../providers/urql.js')>()),
+  canSendAuthenticatedRequests,
+}));
 
 const FILTER = { freeText: 'acme', sortBy: { asc: true, field: 'DATE' } };
 
@@ -28,7 +31,7 @@ function withFilter(filter: Record<string, unknown>): string {
   return `?${params}`;
 }
 
-/** Lets the loader's chunk import and session check resolve. */
+/** Lets the loader's chunk import resolve. */
 const flush = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
 
 // The loader imports the filter schema when it runs. Loaded once up front, that import resolves
@@ -39,7 +42,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   preloadAllCharges.mockReset();
-  canSendAuthenticatedRequests.mockReset().mockResolvedValue(true);
+  canSendAuthenticatedRequests.mockReset().mockReturnValue(true);
 });
 
 describe('allChargesLoader', () => {
@@ -57,11 +60,10 @@ describe('allChargesLoader', () => {
     await flush();
 
     expect(preloadAllCharges).not.toHaveBeenCalled();
-    expect(canSendAuthenticatedRequests).not.toHaveBeenCalled();
   });
 
   it('starts nothing without a session', async () => {
-    canSendAuthenticatedRequests.mockResolvedValue(false);
+    canSendAuthenticatedRequests.mockReturnValue(false);
 
     load(withFilter(FILTER));
     await flush();

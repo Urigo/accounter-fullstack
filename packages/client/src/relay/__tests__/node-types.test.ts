@@ -25,4 +25,11 @@ describe('the store keys', () => {
     expect(getDataID({ id: 'b-1' }, 'AdminBusiness')).toBe('AdminBusiness:b-1');
     expect(getDataID({ name: 'no id' }, 'Client')).toBeUndefined();
   });
+
+  it('files an object by its place when its id is the same in every parent', () => {
+    // A row of a dynamic report is known by its account, in the draft and in each saved baseline;
+    // an asset has the same id in every year's depreciation report.
+    expect(getDataID({ id: 'account-1' }, 'DynamicReportNode')).toBeUndefined();
+    expect(getDataID({ id: 'asset-1' }, 'DepreciationReportRecord')).toBeUndefined();
+  });
 });

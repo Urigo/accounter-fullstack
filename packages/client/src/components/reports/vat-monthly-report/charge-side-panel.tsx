@@ -7,6 +7,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { t } from '../../../i18n/index.js';
 import { useRefreshCharge } from '../../../relay/all-charges/charges-list.js';
 import { RowExpansion } from '../../../relay/all-charges/row-expansion.js';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../../ui/sheet.js';
@@ -47,8 +48,10 @@ export function ChargeSidePanel({
       <Sheet open={chargeId != null} onOpenChange={open => !open && setChargeId(null)}>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-5xl">
           <SheetHeader>
-            <SheetTitle>Charge</SheetTitle>
-            <SheetDescription>Edits here show in the report as soon as they save.</SheetDescription>
+            <SheetTitle>{t('Charge')}</SheetTitle>
+            <SheetDescription>
+              {t('Edits here show in the report as soon as they save.')}
+            </SheetDescription>
           </SheetHeader>
           {chargeId && (
             <div className="px-4 pb-4">

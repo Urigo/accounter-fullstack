@@ -1,7 +1,8 @@
 import { useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler, type UseFormReturn } from 'react-hook-form';
-import type { AddSortCodeMutationVariables } from '../../../gql/graphql.js';
 import { useAddSortCode } from '../../../hooks/use-add-sort-code.js';
+import { t } from '../../../i18n/index.js';
+import type { UseAddSortCodeMutation } from '../../../relay/__generated__/UseAddSortCodeMutation.graphql.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -20,11 +21,11 @@ export function InsertSortCode({ onAdd }: { onAdd?: () => void }): ReactElement 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button>Add Sort Code</Button>
+        <Button>{t('Add Sort Code')}</Button>
       </DialogTrigger>
       <DialogContent className="w-[90vw] max-w-screen-md">
         <DialogHeader>
-          <DialogTitle>Add New Sort Code</DialogTitle>
+          <DialogTitle>{t('Add New Sort Code')}</DialogTitle>
         </DialogHeader>
         <CreateSortCodeForm close={() => setOpen(false)} onAdd={onAdd} />
       </DialogContent>
@@ -38,12 +39,12 @@ type CreateSortCodeFormProps = {
 };
 
 function CreateSortCodeForm({ close, onAdd }: CreateSortCodeFormProps): ReactElement {
-  const formManager = useForm<AddSortCodeMutationVariables>({});
+  const formManager = useForm<UseAddSortCodeMutation['variables']>({});
   const { handleSubmit } = formManager;
 
   const { addSortCode, fetching: addingInProcess } = useAddSortCode();
 
-  const onSubmit: SubmitHandler<AddSortCodeMutationVariables> = data => {
+  const onSubmit: SubmitHandler<UseAddSortCodeMutation['variables']> = data => {
     data.key &&= parseInt(data.key.toString());
     data.defaultIrsCode &&= parseInt(data.defaultIrsCode.toString());
     addSortCode(data).then(() => {
@@ -66,7 +67,7 @@ function CreateSortCodeForm({ close, onAdd }: CreateSortCodeFormProps): ReactEle
 
         <div className="flex justify-end mt-4">
           <Button type="submit" disabled={addingInProcess}>
-            Add Sort Code
+            {t('Add Sort Code')}
           </Button>
         </div>
       </form>

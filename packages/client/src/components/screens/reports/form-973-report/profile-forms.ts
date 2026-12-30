@@ -1,4 +1,4 @@
-import type { Report973ProfileInput } from '../../../../gql/graphql.js';
+import type { Report973ProfileInput } from '../../../../gql/schema-types.js';
 import { parseOptionalNumber } from '../form-1214-report/editors/form-values.js';
 import type { LabelKey, Message } from './i18n.js';
 

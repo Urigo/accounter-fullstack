@@ -2,12 +2,15 @@ import { z } from 'zod';
 import {
   Report1214ConsolidatedReport,
   Report1214Form6111Obligation,
-  type Report1214CompanyOverridesInput,
-  type Report1214DeclarationsInput,
-  type Report1214PhoneInput,
-  type Report1214PreparerInput,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
+import type {
+  Report1214CompanyOverridesInput,
+  Report1214DeclarationsInput,
+  Report1214PhoneInput,
+  Report1214PreparerInput,
+} from '../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../helpers/index.js';
+import { t } from '../../../../i18n/index.js';
 
 /**
  * Pure conversions between the form 1214 profile blocks (as the API reads them back) and the
@@ -87,10 +90,10 @@ const phoneSchema = z
       return;
     }
     if (!(FORM_1214_PHONE_PREFIXES as readonly string[]).includes(prefix)) {
-      ctx.addIssue({ code: 'custom', path: ['prefix'], message: 'Choose a prefix' });
+      ctx.addIssue({ code: 'custom', path: ['prefix'], message: t('Choose a prefix') });
     }
     if (!/^\d{7}$/.test(number)) {
-      ctx.addIssue({ code: 'custom', path: ['number'], message: 'Exactly 7 digits' });
+      ctx.addIssue({ code: 'custom', path: ['number'], message: t('Exactly 7 digits') });
     }
   });
 
@@ -98,10 +101,10 @@ const optionalDigits = (max: number) =>
   z
     .string()
     .refine(value => value.trim() === '' || new RegExp(`^\\d{1,${max}}$`).test(value.trim()), {
-      message: `Up to ${max} digits`,
+      message: t('Up to {max} digits', { max }),
     });
 
-const optionalText = z.string().max(200, { message: 'At most 200 characters' });
+const optionalText = z.string().max(200, { message: t('At most 200 characters') });
 
 // ---------------------------------------------------------------------------------------------
 // Company overrides
@@ -254,7 +257,10 @@ type DeclarationField = {
   /** Field number(s) on the form (record 1000 positions). */
   field: string;
   label: string;
-  /** The form's wording, verbatim from the generator's layout (`nameHe`). */
+  /**
+   * The wording printed on form 1214 itself (part A of the 2025 form), not the SHAAM layout's
+   * field name. 833 and 1064 have no item on the printed form and keep the layout's `nameHe`.
+   */
   labelHe: string;
 };
 
@@ -263,44 +269,46 @@ export const REQUIRED_DECLARATIONS = [
   {
     key: 'hasTaxPlanningAction',
     field: '878',
-    label: 'The company took a tax planning action',
-    labelHe: 'קיימת פעולת תכנון מס',
+    label: t('The company took a tax planning action'),
+    labelHe: 'קיימת פעולה שהיא תכנון מס החייב בדיווח מכוח סעיף 131(ז) לפקודה',
   },
   {
     key: 'hadRelatedPartyTransactions',
     field: '879',
-    label: 'The company had transactions with related parties',
-    labelHe: 'סימון לחברה היו עסקאות עם צדדים קשורים',
+    label: t('The company had transactions with related parties'),
+    labelHe: 'לחברה היו עסקאות עם צדדים קשורים בחו"ל כמשמעותן בסעיף 85א',
   },
   {
     key: 'controlsBodyOfPersons',
     field: '880',
-    label: 'The company controls a body of persons',
-    labelHe: 'החברה בעלת שליטה בחבר בני אדם',
+    label: t('The company controls a body of persons'),
+    labelHe: 'החברה בעלת שליטה בחבר בני אדם תושב חוץ נסחר בחו"ל',
   },
   {
     key: 'holdsRightsInBodyOfPersons',
     field: '881',
-    label: 'The company holds rights in a body of persons',
-    labelHe: 'החברה בעלת זכויות בחבר בני אדם',
+    label: t('The company holds rights in a body of persons'),
+    labelHe: 'החברה בעלת זכויות בחבר בני אדם תושב חוץ שאינו נסחר',
   },
   {
     key: 'appliesAccountingStandards',
     field: '882',
-    label: 'The company applies accounting standards',
-    labelHe: 'סימון תקנים חשבונאים',
+    label: t('The company applies accounting standards'),
+    labelHe:
+      'החברה ישמה בדוחותיה הכספיים תקני דיווח בינלאומיים (IFRS) ו/או תקני חשבונאות ישראלים המבוססים עליהם',
   },
   {
     key: 'directorsReceivedOpinion',
     field: '1029',
-    label: "Directors' declaration: the company received an opinion",
-    labelHe: 'הצהרת מנהלי החברה – החברה קבלה "חוות דעת"',
+    label: t("Directors' declaration: the company received an opinion"),
+    labelHe: 'החברה קיבלה "חוות דעת" חייבת בדיווח המאפשרת יתרון מס, כאמור בסעיף 131ד לפקודה',
   },
   {
     key: 'tookReportablePosition',
     field: '1030',
-    label: 'The company took a reportable position',
-    labelHe: 'החברה נקטה בעמדה חייבת בדיווח',
+    label: t('The company took a reportable position'),
+    labelHe:
+      'החברה נקטה בעמדה חייבת בדיווח הכלולה ברשימה שפרסמה רשות המסים כאמור בסעיף 131ה לפקודה',
   },
 ] as const satisfies readonly DeclarationField[];
 
@@ -309,20 +317,56 @@ export const OPTIONAL_YES_NO_DECLARATIONS = [
   {
     key: 'requestsAdvancePayments',
     field: '883',
-    label: 'The company requests advance payments',
-    labelHe: 'סימון החברה דורשת מקדמות',
+    label: t('The company requests advance payments'),
+    labelHe: 'החברה דורשת מקדמות בגין הוצאות עודפות ששולמו בשנים קודמות וטרם קוזזו מהמס',
   },
   {
     key: 'hasBuildingIncome',
     field: '884',
-    label: 'The company has income from a building',
-    labelHe: 'לחברה יש הכנסות מבניין',
+    label: t('The company has income from a building'),
+    labelHe: 'חברה שיש לה הכנסות מבנין לפי סעיף 8א(ג) לפקודה: דיווח על סיום בניית הפרוייקט',
   },
   {
     key: 'partOfMultinationalGroup',
     field: '1033',
-    label: 'The company is part of a multinational group',
-    labelHe: 'סימון החברה היא חלק מקבוצה רב לאומית',
+    label: t('The company is part of a multinational group'),
+    labelHe: 'החברה היא חלק מקבוצה רב לאומית כמשמעותה בסעיף 85א',
+  },
+  // A mark in tax year 2024 ("no" is written like blank); a required yes/no from tax year 2025
+  {
+    key: 'fewMembersCompany62A',
+    field: '1032',
+    label: t('Company of few members (section 62A); required from tax year 2025'),
+    labelHe: 'החברה היא חברת מעטים שחל עליה סעיף 62א לפקודה',
+  },
+  // The form has this field from tax year 2025; the report of an earlier year leaves it out
+  {
+    key: 'undistributedProfitsSection6Applies',
+    field: '1103',
+    label: t(
+      'Section 6 of the temporary order on undistributed profits applies to the company in the tax year (from tax year 2025)',
+    ),
+    labelHe: 'בשנת המס חל על החברה סעיף 6 להוראת השעה רווחים לא מחולקים',
+  },
+] as const satisfies readonly DeclarationField[];
+
+/**
+ * Declarations the form only marks, whose answer the report takes from the books while the profile
+ * saves none (`declarationDefaults` of the report). They are asked as yes, no or "follow the
+ * books", because an unmarked checkbox could not tell a "no" from no answer.
+ */
+export const BOOK_ANSWERED_DECLARATIONS = [
+  {
+    key: 'form1344Attached',
+    field: '848',
+    label: t('Form 1344 attached'),
+    labelHe: 'הוגש טופס 1344 - הפסדים מועברים',
+  },
+  {
+    key: 'dividendDistributed',
+    field: '862',
+    label: t('Dividend distributed'),
+    labelHe: 'חולק דיבידנד בשנת המס. יש למלא דוח על חלוקת דיבידנד על גבי טופס 1214ב',
   },
 ] as const satisfies readonly DeclarationField[];
 
@@ -331,85 +375,69 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
   {
     key: 'financialStatementsAttached',
     field: '835',
-    label: 'Financial statements and reconciliation report attached',
-    labelHe: 'סימון צורפו לדו"ח דוחות כספיים ודו"ח התאמה',
+    label: t('Financial statements and reconciliation report attached'),
+    labelHe: 'צורפו לדוח דוחות כספיים ודו"ח התאמה לצרכי מס ודוחות נוספים כנדרש בחוק ובתקנות',
   },
   {
     key: 'isHouseCompany',
     field: '846',
-    label: 'House company',
-    labelHe: 'סימון חברת בית',
+    label: t('House company'),
+    labelHe: 'החברה היא "חברת בית" לפי סעיף 64 לפקודה. יש לצרף טופס 246/א',
   },
   {
     key: 'form1343Attached',
     field: '847',
-    label: 'Form 1343 attached',
-    labelHe: 'סימון טופס – 1343',
-  },
-  {
-    key: 'form1344Attached',
-    field: '848',
-    label: 'Form 1344 attached',
-    labelHe: 'סימון טופס – 1344',
+    label: t('Form 1343 attached'),
+    labelHe: 'הוגש טופס 1343 - ניכוי נוסף בשל פחת, בהתאם להוראות ממשיכות לחוק התיאומים',
   },
   {
     key: 'claimsCapitalInvestmentLawBenefits',
     field: '849',
-    label: 'Claims benefits under the Law for the Encouragement of Capital Investments',
-    labelHe: 'סימון נתבעות הטבות לפי חוק לעידוד השקעות הון',
+    label: t('Claims benefits under the Law for the Encouragement of Capital Investments'),
+    labelHe:
+      'נתבעות הטבות לפי חוק לעידוד השקעות הון, התשי"ט-1959, יש לצרף טפסים ואישורי ביצוע כנדרש בחוק',
   },
   {
     key: 'preferredEnterprise',
     field: '850',
-    label: 'Preferred enterprise',
-    labelHe: 'סימון במפעל מועדף',
-  },
-  {
-    key: 'dividendDistributed',
-    field: '862',
-    label: 'Dividend distributed',
-    labelHe: 'סימון חולק דיבידנד',
+    label: t('Preferred enterprise'),
+    labelHe: 'במפעל מועדף/טכנולוגי, יש לצרף טופס 901א וכן טופס 973 בכל אחת משנות ההטבה',
   },
   {
     key: 'foreignInvestors',
     field: '874',
-    label: 'Foreign investors',
-    labelHe: 'סימון משקיעי חוץ',
+    label: t('Foreign investors'),
+    labelHe: 'החברה היא חברת משקיעי חוץ המנהלת ספרים עפ"י התקנות הדולריות',
   },
   {
     key: 'partnerInPartnership',
     field: '876',
-    label: 'The company is a partner in a partnership',
-    labelHe: 'סימון התאגיד שותף בשותפות',
+    label: t('The company is a partner in a partnership'),
+    labelHe: 'התאגיד שותף בשותפות. יש לצרף טופס 1504',
   },
   {
     key: 'isKibbutz',
     field: '877',
-    label: 'Kibbutz',
-    labelHe: 'סימון קיבוץ',
+    label: t('Kibbutz'),
+    labelHe: 'קיבוץ - יש לצרף טופס 1228, קיבוץ מתחדש - יצרף בנוסף טופס 1229 ו-1229א',
   },
   {
     key: 'isTrustBeneficiary',
     field: '886',
-    label: 'The company is a trust beneficiary',
-    labelHe: 'סימון החברה היא נהנה בנאמנות',
+    label: t('The company is a trust beneficiary'),
+    labelHe:
+      'החברה היא נהנה בנאמנות שממנה היו לה חלוקות (פטורות/חייבות) בשנת המס כהגדרתן בסעיף 75ג, הרשומות בדוח זה בשדה 271',
   },
   {
     key: 'nonDeductibleSalaryExpenses',
     field: '1031',
-    label: 'There are salary expenses not allowed as a deduction',
-    labelHe: 'סימון קיימות הוצאות שכר שלא מותרות בניכוי',
-  },
-  {
-    key: 'fewMembersCompany62A',
-    field: '1032',
-    label: 'Company of few members (section 62A)',
-    labelHe: "סימון חברת מעטים לפי סעיף 62א'",
+    label: t('There are salary expenses not allowed as a deduction'),
+    labelHe: 'קיימות הוצאות שכר שלא מותרות בניכוי לפי סעיף 32(17) לפקודה, מצ"ב טופס 1347',
   },
   {
     key: 'noBankAccount',
     field: '1064',
-    label: 'The company has no bank account',
+    label: t('The company has no bank account'),
     labelHe: 'סימון – לא קיים חשבון בנק',
   },
   // 833 only forces "yes": a stored `false` reads back unchecked and is then left out, which lets
@@ -417,16 +445,19 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
   {
     key: 'hasCapitalGainsAppendix',
     field: '833',
-    label:
+    label: t(
       'Force "capital-gains appendix exists" (otherwise derived from the appendices and the untransmitted count)',
+    ),
     labelHe: 'קיים נספח רווח הון',
   },
 ] as const satisfies readonly DeclarationField[];
 
 export type RequiredDeclarationKey = (typeof REQUIRED_DECLARATIONS)[number]['key'];
 export type OptionalYesNoDeclarationKey = (typeof OPTIONAL_YES_NO_DECLARATIONS)[number]['key'];
+export type BookAnsweredDeclarationKey = (typeof BOOK_ANSWERED_DECLARATIONS)[number]['key'];
 export type FlagDeclarationKey = (typeof OPTIONAL_FLAG_DECLARATIONS)[number]['key'];
-export type TriStateKey = RequiredDeclarationKey | OptionalYesNoDeclarationKey;
+export type TriStateKey =
+  RequiredDeclarationKey | OptionalYesNoDeclarationKey | BookAnsweredDeclarationKey;
 
 /**
  * Every member of the declarations input has a control: the catalogues above, plus the selects,
@@ -449,32 +480,26 @@ export type _DeclarationsInputCovered = AssertNever<
 const TRI_STATE_KEYS = [
   ...REQUIRED_DECLARATIONS.map(item => item.key),
   ...OPTIONAL_YES_NO_DECLARATIONS.map(item => item.key),
+  ...BOOK_ANSWERED_DECLARATIONS.map(item => item.key),
 ] as [TriStateKey, ...TriStateKey[]];
 const FLAG_KEYS = OPTIONAL_FLAG_DECLARATIONS.map(item => item.key) as [
   FlagDeclarationKey,
   ...FlagDeclarationKey[],
 ];
 
-export const FORM_6111_OBLIGATION_OPTIONS = [
-  {
-    value: Report1214Form6111Obligation.Obliged,
-    label: 'Turnover above the threshold: must file form 6111',
-  },
-  { value: Report1214Form6111Obligation.NotObliged, label: 'Not obliged to file form 6111' },
-  { value: Report1214Form6111Obligation.NotRelevant, label: 'Not relevant' },
-] as const;
+/**
+ * The unanswered 834: the report sets it from the turnover (code 094) against the year's
+ * threshold, and an answer here overrides that.
+ */
+export const FORM_6111_OBLIGATION_UNSET_LABEL = t('Not answered: follow the turnover (094)');
 
-export const CONSOLIDATED_REPORT_OPTIONS = [
-  {
-    value: Report1214ConsolidatedReport.ConsolidatedUnderSection_23,
-    label: 'This report is consolidated under section 23',
-  },
-  {
-    value: Report1214ConsolidatedReport.ConsolidatesWithParent,
-    label: 'The company consolidates with its parent',
-  },
-  { value: Report1214ConsolidatedReport.NotRelevant, label: 'Not relevant' },
-] as const;
+/**
+ * What the books say about each book-answered declaration (`declarationDefaults` of the report);
+ * null or absent where they cannot tell.
+ */
+export type BookDeclarationAnswers = {
+  readonly [K in BookAnsweredDeclarationKey]?: boolean | null;
+};
 
 /** Reportable positions the form has room for; more can be saved, the report validation flags it. */
 export const FORM_1214_MAX_REPORTABLE_POSITIONS = 5;
@@ -513,17 +538,17 @@ export const declarationsFormSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['representativeFileNumber'],
-        message: '1 to 9 digits',
+        message: t('1 to 9 digits'),
       });
     }
     if (form.isBeneficiaryEnterprise && !isIsoDate(form.beneficiaryNoticeDate)) {
-      ctx.addIssue({ code: 'custom', path: ['beneficiaryNoticeDate'], message: 'Pick a date' });
+      ctx.addIssue({ code: 'custom', path: ['beneficiaryNoticeDate'], message: t('Pick a date') });
     }
     if (form.isSpecialYear && !isIsoDate(form.specialYearBalanceSheetDate)) {
       ctx.addIssue({
         code: 'custom',
         path: ['specialYearBalanceSheetDate'],
-        message: 'Pick a date',
+        message: t('Pick a date'),
       });
     }
     // The positions are shown, saved and checked only while 1030 is answered yes
@@ -538,7 +563,7 @@ export const declarationsFormSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['reportablePositions', index, 'value'],
-          message: 'A whole number from 1 to 999',
+          message: t('A whole number from 1 to 999'),
         });
       }
     }
@@ -550,17 +575,57 @@ function isIsoDate(value: string): value is TimelessDateString {
   return /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
 }
 
+/**
+ * What the business's tax incentive regimes of the year say about item 9 (`declarationDefaults`
+ * of the report): the report answers "yes" where the profile leaves the declaration unset.
+ */
+export type RegimeDeclarationDefaults = {
+  readonly claimsCapitalInvestmentLawBenefits: boolean;
+  readonly preferredEnterprise: boolean;
+};
+
+/**
+ * The flags of item 9 the report marks from the tax incentive regimes: the profile stores no
+ * answer and the regimes say yes. As in the report, a stored "no" to 849 leaves 850 unanswered.
+ */
+export function regimeDefaultedFlags(
+  declarations: DeclarationsValue | null | undefined,
+  regimeDefaults: RegimeDeclarationDefaults | null | undefined,
+): ReadonlySet<FlagDeclarationKey> {
+  const defaulted = new Set<FlagDeclarationKey>();
+  if (!regimeDefaults) {
+    return defaulted;
+  }
+  const unset = (key: FlagDeclarationKey): boolean => typeof declarations?.[key] !== 'boolean';
+  if (
+    regimeDefaults.claimsCapitalInvestmentLawBenefits &&
+    unset('claimsCapitalInvestmentLawBenefits')
+  ) {
+    defaulted.add('claimsCapitalInvestmentLawBenefits');
+  }
+  if (
+    regimeDefaults.preferredEnterprise &&
+    unset('preferredEnterprise') &&
+    declarations?.claimsCapitalInvestmentLawBenefits !== false
+  ) {
+    defaulted.add('preferredEnterprise');
+  }
+  return defaulted;
+}
+
 export function declarationsToForm(
   declarations: DeclarationsValue | null | undefined,
+  /** Flags the report marks from the tax incentive regimes show as marked while unset. */
+  regimeDefaults?: RegimeDeclarationDefaults | null,
 ): DeclarationsFormState {
+  const defaulted = regimeDefaultedFlags(declarations, regimeDefaults);
   return {
     answers: Object.fromEntries(
       TRI_STATE_KEYS.map(key => [key, booleanToTriState(declarations?.[key])]),
     ) as Record<TriStateKey, TriState>,
-    flags: Object.fromEntries(FLAG_KEYS.map(key => [key, declarations?.[key] === true])) as Record<
-      FlagDeclarationKey,
-      boolean
-    >,
+    flags: Object.fromEntries(
+      FLAG_KEYS.map(key => [key, declarations?.[key] === true || defaulted.has(key)]),
+    ) as Record<FlagDeclarationKey, boolean>,
     form6111Obligation: declarations?.form6111Obligation ?? '',
     consolidatedReport: declarations?.consolidatedReport ?? '',
     isFamilyCompany: !!declarations?.familyCompany,
@@ -590,10 +655,21 @@ export function reportablePositionsFromForm(
  * not marked and an unanswered yes/no are left out; a nested object is sent only while its toggle
  * is on. The reportable positions are sent only while 1030 (`tookReportablePosition`) is answered
  * yes; otherwise they are left out, which clears any stored ones.
+ *
+ * A flag the report marks from the tax incentive regimes (`regimeDefaults`) is left out while it
+ * stays marked, so it keeps following the regimes; unmarked, it is saved as an explicit `false`,
+ * the only answer that stops the report from marking it again.
  */
 export function declarationsFormToInput(
   form: DeclarationsFormState,
+  /**
+   * The stored block. A flag stored as an explicit `false` (set through the API) that is still not
+   * marked stays `false`: left out, the report could fill it in again from a default.
+   */
+  stored?: DeclarationsValue | null,
+  regimeDefaults?: RegimeDeclarationDefaults | null,
 ): Report1214DeclarationsInput | null {
+  const defaulted = regimeDefaultedFlags(stored, regimeDefaults);
   const input: Report1214DeclarationsInput = {};
   for (const key of TRI_STATE_KEYS) {
     const value = triStateToBoolean(form.answers[key] ?? '');
@@ -603,7 +679,11 @@ export function declarationsFormToInput(
   }
   for (const key of FLAG_KEYS) {
     if (form.flags[key]) {
-      input[key] = true;
+      if (!defaulted.has(key)) {
+        input[key] = true;
+      }
+    } else if (stored?.[key] === false || defaulted.has(key)) {
+      input[key] = false;
     }
   }
   if (form.form6111Obligation) {

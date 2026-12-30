@@ -36,6 +36,18 @@ export const adminBusinessUpdateSchema = z
     occupationDescription: z.string().trim().optional(),
     mailingAddress: z.string().trim().optional(),
     booksAddress: z.string().trim().optional(),
+    // 6111 header facts of the business; an empty string clears them
+    industryCode: z
+      .string()
+      .trim()
+      .regex(/^(\d{4})?$/, { message: 'Industry code must be 4 digits' })
+      .optional(),
+    businessType: z
+      .enum(['INDUSTRIAL', 'COMMERCIAL', 'SERVICE', 'MULTIPLE', 'COMBINATION', ''])
+      .optional(),
+    reportingMethod: z.enum(['CASH', 'ACCRUAL', 'DOLLAR_REGULATIONS', '']).optional(),
+    accountingMethod: z.enum(['SINGLE_ENTRY', 'DOUBLE_ENTRY', '']).optional(),
+    accountingSystem: z.enum(['MANUAL', 'COMPUTERIZED', '']).optional(),
   })
   .strict();
 

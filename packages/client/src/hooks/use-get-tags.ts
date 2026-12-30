@@ -1,13 +1,15 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllTagsDocument, type AllTagsQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { sortTags } from '../helpers/index.js';
-import { getUrqlClient } from '../providers/urql.js';
+import type {
+  UseGetTagsQuery,
+  UseGetTagsQuery$data,
+} from '../relay/__generated__/UseGetTagsQuery.graphql.js';
+import { prefetchLookup, useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllTags {
+const query = graphql`
+  query UseGetTagsQuery {
     allTags {
       id
       name
@@ -16,7 +18,7 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
   }
 `;
 
-type Tags = Array<NonNullable<AllTagsQuery['allTags']>[number]>;
+type Tags = ReadonlyArray<UseGetTagsQuery$data['allTags'][number]>;
 
 type UseGetTags = {
   fetching: boolean;
@@ -27,10 +29,11 @@ type UseGetTags = {
 
 /** `pause` skips the request until it is false, for a caller that needs the list only sometimes. */
 export const useGetTags = ({ pause = false }: { pause?: boolean } = {}): UseGetTags => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllTagsDocument,
-    pause,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetTagsQuery>(
+    query,
+    {},
+    { pause },
+  );
 
   useQueryErrorToast(error, 'tags');
 
@@ -48,17 +51,16 @@ export const useGetTags = ({ pause = false }: { pause?: boolean } = {}): UseGetT
 
   return {
     fetching,
-    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
-    refresh: () => fetch({ requestPolicy: 'network-only' }),
+    refresh,
     tags,
     selectableTags,
   };
 };
 
 /**
- * Reads the tags before a tab that shows them renders, for a route loader. The answer stays in
- * the lookup cache (`lookupCacheExchange`), where the hook above finds it without a request.
+ * Starts reading the tags before a tab that shows them renders, for a route loader. The
+ * hook above shares the answer.
  */
-export function prefetchTags(): Promise<unknown> {
-  return getUrqlClient().query(AllTagsDocument, {}).toPromise();
+export function prefetchTags(): Promise<void> {
+  return prefetchLookup<UseGetTagsQuery>(query, {});
 }

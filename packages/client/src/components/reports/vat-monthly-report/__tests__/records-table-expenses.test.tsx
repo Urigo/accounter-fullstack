@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordsTable } from '../records-section/records-table.js';
 
@@ -12,15 +12,19 @@ vi.mock('react-relay', async importOriginal => ({
 }));
 
 vi.mock('../../../../relay/all-charges/row-expansion.js', () => ({
-  RowExpansion: () => null,
+  RowExpansion: ({ chargeId }: { chargeId: string }) => <div data-testid="expansion">{chargeId}</div>,
 }));
 
 vi.mock('../../../../relay/all-charges/charges-list.js', () => ({
   useRefreshCharge: () => () => undefined,
 }));
 
-vi.mock('../cells/accountant-approval.js', () => ({
-  AccountantApproval: () => null,
+vi.mock('../../../common/inputs/update-accountant-status.js', () => ({
+  UpdateAccountantStatus: () => <button type="button">approve</button>,
+}));
+
+vi.mock('../../../charges/charge-actions-menu.js', () => ({
+  ChargeActionsMenu: () => null,
 }));
 
 const EXPENSE_COUNT = 25;
@@ -34,7 +38,7 @@ const expenses = Array.from({ length: EXPENSE_COUNT }, (_, index) => ({
     id: `business-${index}`,
     name: `Business ${index}`,
   },
-  charge: { id: `charge-${index}`, accountantApproval: 'UNAPPROVED', userDescription: null },
+  charge: { __typename: 'CommonCharge', id: `charge-${index}`, accountantApproval: 'UNAPPROVED', userDescription: null },
   vatNumber: `1234${index}`,
   image: null,
   allocationNumber: null,
@@ -63,12 +67,12 @@ beforeEach(() => {
     root.render(
       <MemoryRouter>
         <RecordsTable
-          // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
           side="expenses"
             records={expenses as any}
           toggleMergeCharge={() => {}}
           mergeSelectedCharges={new Set()}
           rowFilter={{ search: '', onlyNotApproved: false }}
+          onReportChanged={() => {}}
         />
       </MemoryRouter>,
     );
@@ -109,6 +113,41 @@ describe('VAT report expenses table', () => {
     );
   });
 
+  it('shows the converted VAT of a foreign-currency document, with the original under it', () => {
+    act(() => {
+      root.render(
+        <MemoryRouter>
+          <RecordsTable
+            side="expenses"
+            records={
+              [
+                {
+                  ...expenses[0],
+                  amount: { formatted: '$ 117', raw: 117 },
+                  localAmount: { formatted: '₪ 427.05', raw: 427.05 },
+                  localVat: null,
+                  foreignVat: { formatted: '$ 17', raw: 17 },
+                  foreignVatAfterDeduction: { formatted: '$ 17', raw: 17 },
+                  localVatAfterDeduction: { formatted: '₪ 62.05', raw: 62.05 },
+                  roundedLocalVatAfterDeduction: { formatted: '₪ 62', raw: 62 },
+                },
+                // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
+              ] as any
+            }
+            toggleMergeCharge={() => {}}
+            mergeSelectedCharges={new Set()}
+            rowFilter={{ search: '', onlyNotApproved: false }}
+            onReportChanged={() => {}}
+          />
+        </MemoryRouter>,
+      );
+    });
+
+    const headers = [...container.querySelectorAll('thead th')].map(th => th.textContent?.trim());
+    const cell = container.querySelectorAll('tbody tr td')[headers.indexOf('VAT ₪')];
+    expect(cell?.textContent).toBe('₪ 62.05$ 17');
+  });
+
   it('links a business to its business page', () => {
     const link = container.querySelector('tbody a[href="/businesses/business-0"]');
     expect(link?.textContent).toBe('Business 0');
@@ -119,7 +158,6 @@ describe('VAT report expenses table', () => {
       root.render(
         <MemoryRouter>
           <RecordsTable
-            // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
             side="expenses"
             records={[
                   {
@@ -130,6 +168,7 @@ describe('VAT report expenses table', () => {
             toggleMergeCharge={() => {}}
             mergeSelectedCharges={new Set()}
             rowFilter={{ search: '', onlyNotApproved: false }}
+          onReportChanged={() => {}}
           />
         </MemoryRouter>,
       );
@@ -137,5 +176,35 @@ describe('VAT report expenses table', () => {
     const link = container.querySelector('tbody a[href="/tax-categories/tc-1"]');
     expect(link?.textContent).toBe('VAT');
     expect(container.querySelector('tbody a[href="/businesses/tc-1"]')).toBeNull();
+  });
+
+  it('names the expenses as deductible', () => {
+    expect(container.querySelector('h2')?.textContent).toBe('Deductible expenses');
+  });
+
+  it('opens the charge under the row when the row is clicked, as on All Charges', () => {
+    const firstRow = container.querySelector<HTMLTableRowElement>('tbody tr')!;
+    const serialCell = [...firstRow.querySelectorAll('td')].find(td =>
+      td.textContent?.includes('INV-0'),
+    )!;
+    act(() => {
+      serialCell.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(firstRow.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('[data-testid="expansion"]')?.textContent).toBe('charge-0');
+
+    act(() => {
+      serialCell.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(container.querySelector('[data-testid="expansion"]')).toBeNull();
+  });
+
+  it('does not open the charge when a control on the row is clicked', () => {
+    const firstRow = container.querySelector<HTMLTableRowElement>('tbody tr')!;
+    const approve = [...firstRow.querySelectorAll('button')].find(b => b.textContent === 'approve')!;
+    act(() => {
+      approve.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(container.querySelector('[data-testid="expansion"]')).toBeNull();
   });
 });

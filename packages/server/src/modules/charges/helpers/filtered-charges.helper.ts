@@ -159,10 +159,30 @@ type ChargesWindow = {
   totalRecords: number;
 };
 
-/** `limit` matching charges starting at position `offset`, with the total. */
+/**
+ * Every charge the filters match, unpaged, in the filters' sort order: the same filter set as the
+ * charge lists, for a caller that works through the whole result (ledger validation).
+ */
+export async function fetchAllFilteredCharges(
+  injector: Injector,
+  params: ChargesListParams,
+): Promise<IGetChargesByFiltersResult[]> {
+  const { charges } = await fetchChargesWindow(injector, params);
+  return charges;
+}
+
+/**
+ * `limit` matching charges starting at position `offset`, with the total. Without a `limit`,
+ * every matching charge.
+ */
 async function fetchChargesWindow(
   injector: Injector,
-  { filters, restrictToIds, offset, limit }: ChargesListParams & { offset: number; limit: number },
+  {
+    filters,
+    restrictToIds,
+    offset = 0,
+    limit,
+  }: ChargesListParams & { offset?: number; limit?: number },
 ): Promise<ChargesWindow> {
   if (restrictToIds?.length === 0) {
     return { charges: [], totalRecords: 0 };
@@ -185,7 +205,7 @@ async function fetchChargesWindow(
   // The concrete-type filter is decided per charge in memory, after the query, so it needs every
   // matching charge and pages them here. Otherwise the database returns just the page.
   const isTypeFiltered = !!filters?.byChargeTypes?.length;
-  const paging = isTypeFiltered ? {} : { limit, offset };
+  const paging = isTypeFiltered || limit === undefined ? {} : { limit, offset };
 
   const fetchCharges = (window: { limit?: number; offset?: number }) =>
     injector
@@ -216,6 +236,7 @@ async function fetchChargesWindow(
         withIncompleteTransfers: filters?.withIncompleteTransfers,
         withoutInvoice: filters?.withoutInvoice,
         withoutReceipt: filters?.withoutReceipt,
+        withPaymentsAwaitingReceipt: filters?.withPaymentsAwaitingReceipt,
         withoutDocuments: filters?.withoutDocuments,
         withOpenDocuments: filters?.withOpenDocuments,
         withOpenIssues: filters?.withOpenIssues,
@@ -243,12 +264,12 @@ async function fetchChargesWindow(
   const charges = await fetchCharges(paging);
 
   if (!isTypeFiltered) {
-    let totalRecords = charges.length ? Number(charges[0].total_count) : 0;
+    let totalRecords = charges[0]?.total_count ?? 0;
     // The total rides on the window's rows, so a window past the end (a stale `?page=` in the
     // URL) has none. Look the total up, so the list still shows its pages to go back to.
     if (!charges.length && offset > 0) {
       const [first] = await fetchCharges({ limit: 1, offset: 0 });
-      totalRecords = first ? Number(first.total_count) : 0;
+      totalRecords = first?.total_count ?? 0;
     }
     return { charges, totalRecords };
   }
@@ -265,7 +286,7 @@ async function fetchChargesWindow(
   const filteredCharges = charges.filter((_, index) => wantedTypes.has(chargeTypes[index]));
 
   return {
-    charges: filteredCharges.slice(offset, offset + limit),
+    charges: limit === undefined ? filteredCharges : filteredCharges.slice(offset, offset + limit),
     totalRecords: filteredCharges.length,
   };
 }

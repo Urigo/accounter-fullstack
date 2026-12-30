@@ -1,13 +1,17 @@
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { format } from 'date-fns';
 import { graphql } from 'react-relay';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { RowSelectionState } from '@tanstack/react-table';
-import { ChargeFilterType, type VatReportFilter } from '../../../gql/graphql.js';
+import { ChargeFilterType } from '../../../gql/graphql.js';
+import { formatMonthYear } from '../../../helpers/dates.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
-import { UserContext } from '../../../providers/user-provider.js';
-import type { VatMonthlyReportQuery } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
-import { RelayChargeHooksProvider } from '../../../relay/mutations/relay-charge-hooks.js';
+import { UserContext } from '../../../providers/user-context.js';
+import type {
+  VatMonthlyReportQuery,
+  VatReportFilter,
+} from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import { rememberedUserContext } from '../../../router/loaders/root-loader.js';
 import { MergeChargesButton } from '../../common/index.js';
@@ -59,13 +63,12 @@ export const vatMonthlyReportQuery = graphql`
 
 /**
  * The VAT monthly report. It reads and saves through Relay alone: the report and its lists from the
- * store, and every edit its rows, its header and its batch actions make through the Relay charge
- * hooks (`RelayChargeHooksProvider`), whose payloads update the store.
+ * store, and every edit its rows, its header and its batch actions make updates the store.
  */
 export const VatMonthlyReport = (): ReactElement => (
-  <RelayChargeHooksProvider>
+  <RelayProvider>
     <VatMonthlyReportScreen />
-  </RelayChargeHooksProvider>
+  </RelayProvider>
 );
 
 const NO_ROW_FILTER: VatReportRowFilter = { search: '', onlyNotApproved: false };
@@ -131,25 +134,23 @@ const VatMonthlyReportScreen = (): ReactElement => {
 
   useEffect(() => {
     setFiltersContext(
-      <RelayChargeHooksProvider>
-        <div className="flex flex-row items-center gap-2">
-          <MonthSwitcher
-            filter={filter}
-            adminBusinessId={adminBusinessId}
-            prefetchReport={prefetchReport}
-          />
-          <VatMonthlyReportFilter filter={{ ...filter }} setFilter={setFilter} />
-          <MergeChargesButton
-            selected={selectedChargeIds.map(id => ({
-              id,
-              onChange: (): void => {
-                return;
-              },
-            }))}
-            resetMergeList={onResetMerge}
-          />
-        </div>
-      </RelayChargeHooksProvider>,
+      <div className="flex flex-row items-center gap-2">
+        <MonthSwitcher
+          filter={filter}
+          adminBusinessId={adminBusinessId}
+          prefetchReport={prefetchReport}
+        />
+        <VatMonthlyReportFilter filter={{ ...filter }} setFilter={setFilter} />
+        <MergeChargesButton
+          selected={selectedChargeIds.map(id => ({
+            id,
+            onChange: (): void => {
+              return;
+            },
+          }))}
+          resetMergeList={onResetMerge}
+        />
+      </div>,
     );
   }, [filter, adminBusinessId, setFiltersContext, setFilter, selectedChargeIds, onResetMerge]);
 
@@ -163,7 +164,13 @@ const VatMonthlyReportScreen = (): ReactElement => {
 
   return (
     <PageLayout
-      title={`VAT Monthly Report${filter.monthDate ? `, ${format(new Date(filter.monthDate), 'MMMM yyyy')}` : ''}`}
+      title={
+        filter.monthDate
+          ? t('VAT Monthly Report, {month}', {
+              month: formatMonthYear(new Date(filter.monthDate), 'long'),
+            })
+          : t('VAT Monthly Report')
+      }
     >
       {report ? (
         <ChargeSidePanel onReportChanged={refetchReport}>
@@ -191,6 +198,7 @@ const VatMonthlyReportScreen = (): ReactElement => {
                   toggleMergeCharge={toggleMergeCharge}
                   mergeSelectedCharges={mergeSelectedChargesSet}
                   rowFilter={rowFilter}
+                  onReportChanged={refetchReport}
                 />
               )}
 
@@ -201,6 +209,7 @@ const VatMonthlyReportScreen = (): ReactElement => {
                   toggleMergeCharge={toggleMergeCharge}
                   mergeSelectedCharges={mergeSelectedChargesSet}
                   rowFilter={rowFilter}
+                  onReportChanged={refetchReport}
                 />
               )}
 

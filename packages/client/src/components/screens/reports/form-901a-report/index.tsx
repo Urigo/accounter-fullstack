@@ -1,9 +1,11 @@
 import { useCallback, useEffect, type ReactElement } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
-import { Form901aReportScreenDocument } from '../../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import { t } from '../../../../i18n/index.js';
+import type { Form901aReportQuery } from '../../../../relay/__generated__/Form901aReportQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { ROUTES } from '../../../../router/routes.js';
 import {
   NotRequiredBanner,
@@ -21,9 +23,8 @@ import {
   selectableForm901aYears,
 } from './helpers.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Form901aReportScreen($year: Int!) {
+const form901aReportQuery = graphql`
+  query Form901aReportQuery($year: Int!) {
     report901a(year: $year) {
       id
       year
@@ -35,15 +36,12 @@ import {
         severity
         message
       }
-      ...Form901aSheet
-      ...Form901aIssues
-      ...Form901aCompetitiveness
+      ...FormSheet_report901a
+      ...FormIssues_report
+      ...CompetitivenessNote_report
     }
   }
 `;
-
-// The page shows its own errors inline: skip the client-wide error toast
-const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
 
 /**
  * Form 901א, the annual notice of an industrial preferred enterprise: the official one-page form
@@ -51,7 +49,13 @@ const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
  * year lives in the URL (`?year=`), so the annual audit can link to the year it closes. The report
  * omits `ownerId`: the server reports on the active business.
  */
-export function Form901aReport(): ReactElement {
+export const Form901aReport = (): ReactElement => (
+  <RelayProvider>
+    <Form901aReportScreen />
+  </RelayProvider>
+);
+
+function Form901aReportScreen(): ReactElement {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const yearParam = searchParams.get('year');
@@ -64,11 +68,11 @@ export function Form901aReport(): ReactElement {
     }
   }, [yearParam, year, navigate]);
 
-  const [{ data, fetching, error }] = useQuery({
-    query: Form901aReportScreenDocument,
-    variables: { year },
-    context: QUERY_CONTEXT,
-  });
+  const [{ data, fetching, error }] = useSectionQuery<Form901aReportQuery>(
+    form901aReportQuery,
+    { year },
+    { keepPreviousData: true, quiet: true },
+  );
   const { minYear: firstYear } = useBusinessYearRange();
   // urql keeps the previous result while another year loads: never show one year as another
   const report = data?.report901a.year === year ? data.report901a : undefined;
@@ -80,8 +84,10 @@ export function Form901aReport(): ReactElement {
 
   return (
     <PrintableReportPage
-      title="Form 901א"
-      description="Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)"
+      title={t('Form 901א')}
+      description={t(
+        'Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)',
+      )}
       printFileName={form901aFileName(year)}
       ready={report !== undefined}
       fetching={fetching}
@@ -98,15 +104,19 @@ export function Form901aReport(): ReactElement {
       {report && (
         <>
           {!report.required && (
-            <NotRequiredBanner title={`Form 901א is not required for ${report.year}`}>
-              Per the recorded tax-incentive regime, this company is not an industrial preferred
-              enterprise in {report.year}. The form is still shown below, filled in from the books.
+            <NotRequiredBanner
+              title={t('Form 901א is not required for {year}', { year: report.year })}
+            >
+              {t(
+                'Per the recorded tax-incentive regime, this company is not an industrial preferred enterprise in {year}. The form is still shown below, filled in from the books.',
+                { year: report.year },
+              )}
             </NotRequiredBanner>
           )}
           <Form901aIssues data={report} />
           <CompetitivenessNote data={report} />
           <p className="text-xs text-gray-500 print:hidden" data-testid="population-footnote">
-            Population figures: {report.populationSourceYear} estimates.
+            {t('Population figures: {year} estimates.', { year: report.populationSourceYear })}
           </p>
           <ReloadingFade fetching={fetching}>
             <Form901aSheet data={report} />

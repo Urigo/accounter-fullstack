@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { useQuery } from 'urql';
 import {
   BusinessLedgerRecordsSummeryDocument,
@@ -8,6 +8,7 @@ import {
   type BusinessTransactionsFilter,
 } from '../../gql/graphql.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { AccounterLoader, AccounterTable } from '../common/index.js';
 import { BusinessExtendedInfo } from './business-extended-info.js';
@@ -65,21 +66,21 @@ export const BusinessLedgerRecordsSingle = ({ businessId }: Props): ReactElement
       items={businessLedgerRecordsSum}
       columns={[
         {
-          title: 'Business Name',
+          title: t('Business Name'),
           value: data => data.business.name,
         },
         {
-          title: 'Debit',
+          title: t('Debit'),
           value: data => data.debit.formatted,
           style: { whiteSpace: 'nowrap' },
         },
         {
-          title: 'Credit',
+          title: t('Credit'),
           value: data => data.credit.formatted,
           style: { whiteSpace: 'nowrap' },
         },
         {
-          title: 'Total',
+          title: t('Total'),
           value: data =>
             data.total.raw && (data.total.raw < -0.0001 || data.total.raw > 0.0001) ? (
               <mark className={data.total.raw > 0 ? 'bg-green-200' : 'bg-red-200'}>
@@ -116,18 +117,18 @@ type CellInfo = {
 function getCurrencyCells(currency: Currency): CellInfo[] {
   return [
     {
-      title: `${currency} Debit`,
+      title: t('{currency} Debit', { currency }),
       value: data => data.foreignCurrenciesSum.find(c => c.currency === currency)?.debit?.formatted,
       style: { whiteSpace: 'nowrap' },
     },
     {
-      title: `${currency} Credit`,
+      title: t('{currency} Credit', { currency }),
       value: data =>
         data.foreignCurrenciesSum.find(c => c.currency === currency)?.credit?.formatted,
       style: { whiteSpace: 'nowrap' },
     },
     {
-      title: `${currency} Total`,
+      title: t('{currency} Total', { currency }),
       value: (data): ReactNode => {
         const currencyData = data.foreignCurrenciesSum.find(c => c.currency === currency);
         return currencyData?.total?.raw &&

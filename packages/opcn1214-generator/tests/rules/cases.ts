@@ -20,6 +20,7 @@ import {
   foreignAppendixWithBreakdown,
   improvements,
   minimalInput,
+  minimalInput2025,
   otherTransactionsAppendix,
   rdInvestments,
   rdInvestmentsTotal,
@@ -188,13 +189,7 @@ export const RULE_CASES: { [K in RuleId]: RuleCase } = {
   'struct.taxYear.unsupported': {
     kind: 'input',
     fail: () => ({ ...minimalInput(), taxYear: 2023 }),
-    pass: () => minimalInput({ taxYear: 2025 }),
-    path: 'taxYear',
-  },
-  'struct.taxYear.provisionalLayout': {
-    kind: 'input',
-    fail: () => minimalInput({ taxYear: 2025 }),
-    pass: () => minimalInput({ taxYear: 2024 }),
+    pass: () => minimalInput2025(),
     path: 'taxYear',
   },
   'input.shape': {

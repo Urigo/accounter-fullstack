@@ -1,5 +1,6 @@
 import { Currency, SecurityTradeType } from '../../../shared/enums.js';
 import { compareTimelessDates } from '../../../shared/helpers/timeless-date.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { SecurityExecutionRow } from '../types.js';
 import {
   currencyOfSecurityLabel,
@@ -10,6 +11,11 @@ import {
 
 /** Amounts closer than this are the same amount */
 const MIN_AMOUNT = 0.005;
+
+const INCOME_PAYMENT_TYPES = new Set<SecurityTradeType | null>([
+  SecurityTradeType.DividendPayment,
+  SecurityTradeType.InterestPayment,
+]);
 
 export type CancellableExecution = Pick<
   SecurityExecutionRow,
@@ -28,7 +34,23 @@ export type CancellableExecution = Pick<
   | 'bank_number'
   | 'branch_number'
   | 'account_number'
->;
+> &
+  // optional, so that callers and tests that do not read them need not carry them
+  Partial<Pick<SecurityExecutionRow, 'settlement_date' | 'value_date'>>;
+
+/**
+ * The day the bank posted an execution to the account: its settlement date, else its value date,
+ * else its trade date.
+ *
+ * A correction of a dividend's withholding keeps the original payment's trade and value dates, so
+ * the original, its cancellation and its re-payment share them; only the settlement date (the day
+ * the bank posted the correction) tells the original apart from the re-payment.
+ */
+export function postingDate(
+  execution: Pick<CancellableExecution, 'trade_date' | 'settlement_date' | 'value_date'>,
+): TimelessDateString {
+  return execution.settlement_date ?? execution.value_date ?? execution.trade_date;
+}
 
 export type CancellationPairing<T> = {
   /** The executions that stand: neither a cancellation nor an execution one cancels */
@@ -138,7 +160,8 @@ const sameAccount = (a: CancellableExecution, b: CancellableExecution) =>
  * The original is the latest live execution at or before the cancellation of the same security, in
  * the same account, of the trade type it cancels (`cancelledTradeType`), amount and number of
  * units (as the ledger pairs a cancelled payment, `findCancelledPayment`); of two on the same day,
- * the later id.
+ * the later id. A cancelled dividend or interest payment takes a payment posted before it
+ * (`postingDate`) over one posted with it, which is the payment made again (`isIncomeRepayment`).
  * Each original is cancelled once: cancellations are paired oldest first.
  */
 export function pairCancellations<T extends CancellableExecution>(
@@ -154,19 +177,26 @@ export function pairCancellations<T extends CancellableExecution>(
 
   for (const cancellation of cancellations) {
     const tradeType = cancelledTradeType(cancellation);
+    const matching = candidates.filter(
+      candidate =>
+        !cancelled.has(candidate.id) &&
+        candidate.trade_type === tradeType &&
+        candidate.security === cancellation.security &&
+        sameAccount(candidate, cancellation) &&
+        sameAmount(candidate, cancellation) &&
+        sameUnits(candidate, cancellation) &&
+        compareTimelessDates(candidate.trade_date, cancellation.trade_date) <= 0,
+    );
+    // A correction of a dividend's withholding cancels the payment and pays it again, both posted
+    // on one day and both under the original's trade date: the re-payment is what stands, so the
+    // original is the payment posted before the cancellation, when there is one
+    const postedBefore = INCOME_PAYMENT_TYPES.has(tryToSecurityTradeType(tradeType))
+      ? matching.filter(
+          candidate => compareTimelessDates(postingDate(candidate), postingDate(cancellation)) < 0,
+        )
+      : [];
     let original: T | null = null;
-    for (const candidate of candidates) {
-      if (
-        cancelled.has(candidate.id) ||
-        candidate.trade_type !== tradeType ||
-        candidate.security !== cancellation.security ||
-        !sameAccount(candidate, cancellation) ||
-        !sameAmount(candidate, cancellation) ||
-        !sameUnits(candidate, cancellation) ||
-        compareTimelessDates(candidate.trade_date, cancellation.trade_date) > 0
-      ) {
-        continue;
-      }
+    for (const candidate of postedBefore.length > 0 ? postedBefore : matching) {
       if (
         !original ||
         compareTimelessDates(candidate.trade_date, original.trade_date) > 0 ||
@@ -264,4 +294,74 @@ export function pairSameDayReversals<T extends CancellableExecution>(
   }
 
   return { live: executions.filter(execution => !paired.has(execution.id)), pairs };
+}
+
+/** A cancellation of a dividend or interest payment, and the same payment paid again */
+export type IncomeCorrectionPair<T> = { cancellation: T; repayment: T };
+
+/**
+ * Whether `candidate` pays again the dividend or interest payment that `cancellation` cancels: the
+ * bank's way of correcting the tax it withheld (to the treaty rate, say). It cancels the payment
+ * and pays it again on one posting date, often months after the original.
+ *
+ * "The same payment" is the same security and account, the same trade type and the same gross. The
+ * bank keeps the original's trade date on both, so the original payment shares it too; what sets
+ * the re-payment apart is that it is posted on the cancellation's day (`postingDate`). Only the
+ * gross is compared, as the net is what the correction changes, so both have to report one.
+ */
+export function isIncomeRepayment(
+  cancellation: CancellableExecution,
+  candidate: CancellableExecution,
+): boolean {
+  if (
+    candidate.id === cancellation.id ||
+    !isCancelledExecution(cancellation) ||
+    isCancelledExecution(candidate)
+  ) {
+    return false;
+  }
+  const tradeType = cancelledTradeType(cancellation);
+  const kind = tryToSecurityTradeType(tradeType);
+  if (!kind || !INCOME_PAYMENT_TYPES.has(kind) || candidate.trade_type !== tradeType) {
+    return false;
+  }
+  const cancelledGross = absAmount(cancellation.trade_gross_value_trade_currency);
+  const repaidGross = absAmount(candidate.trade_gross_value_trade_currency);
+  return (
+    candidate.security === cancellation.security &&
+    sameAccount(candidate, cancellation) &&
+    candidate.trade_date === cancellation.trade_date &&
+    postingDate(candidate) === postingDate(cancellation) &&
+    !!cancelledGross &&
+    !!repaidGross &&
+    Math.abs(cancelledGross - repaidGross) < MIN_AMOUNT
+  );
+}
+
+/**
+ * Pairs each cancelled dividend or interest payment with its re-payment on the same posting date
+ * (`isIncomeRepayment`), one to one. The original payment it corrects is never taken for the
+ * re-payment, as it was posted earlier. Cancellations and re-payments are taken in id order, so the
+ * pairing does not depend on row order; a cancellation with no re-payment beside it is left out.
+ */
+export function pairIncomeCorrections<T extends CancellableExecution>(
+  executions: readonly T[],
+): IncomeCorrectionPair<T>[] {
+  const byId = (a: T, b: T) => a.id.localeCompare(b.id);
+  const cancellations = executions.filter(isCancelledExecution).sort(byId);
+  const candidates = executions.filter(execution => !isCancelledExecution(execution)).sort(byId);
+  const taken = new Set<string>();
+  const pairs: IncomeCorrectionPair<T>[] = [];
+
+  for (const cancellation of cancellations) {
+    const repayment = candidates.find(
+      candidate => !taken.has(candidate.id) && isIncomeRepayment(cancellation, candidate),
+    );
+    if (repayment) {
+      taken.add(repayment.id);
+      pairs.push({ cancellation, repayment });
+    }
+  }
+
+  return pairs;
 }

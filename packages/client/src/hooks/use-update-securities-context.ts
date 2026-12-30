@@ -1,13 +1,11 @@
-import {
-  UpdateSecuritiesContextDocument,
-  type UpdateSecuritiesContextMutation,
-  type UpdateSecuritiesContextMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseUpdateSecuritiesContextMutation } from '../relay/__generated__/UseUpdateSecuritiesContextMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateSecuritiesContext($input: SecuritiesContextInput!) {
+const mutation: MutationNode<UseUpdateSecuritiesContextMutation> = graphql`
+  mutation UseUpdateSecuritiesContextMutation($input: SecuritiesContextInput!) {
     updateSecuritiesContext(input: $input) {
       id
       foreignSecuritiesBusiness {
@@ -31,12 +29,12 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type SecuritiesContext = UpdateSecuritiesContextMutation['updateSecuritiesContext'];
+type SecuritiesContext = UseUpdateSecuritiesContextMutation['response']['updateSecuritiesContext'];
 
 type UseUpdateSecuritiesContext = {
   fetching: boolean;
   updateSecuritiesContext: (
-    variables: UpdateSecuritiesContextMutationVariables,
+    variables: UseUpdateSecuritiesContextMutation['variables'],
   ) => Promise<SecuritiesContext | void>;
 };
 
@@ -44,12 +42,12 @@ const NOTIFICATION_ID = 'updateSecuritiesContext';
 
 export const useUpdateSecuritiesContext = (): UseUpdateSecuritiesContext => {
   const { fetching, execute } = useApiMutation({
-    document: UpdateSecuritiesContextDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Saving securities settings',
-    errorMessage: 'Error saving securities settings',
+    loadingMessage: t('Saving securities settings'),
+    errorMessage: t('Error saving securities settings'),
     select: data => data.updateSecuritiesContext,
-    successToast: { description: 'Securities settings saved' },
+    successToast: { description: t('Securities settings saved') },
   });
 
   return {

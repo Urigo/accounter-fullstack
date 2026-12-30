@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { t } from '../../../../i18n/index.js';
 import {
   Select,
   SelectContent,
@@ -59,14 +60,14 @@ export function TemplateSelect({
         )}
         {options.length === 0 ? (
           <SelectItem value="__none__" disabled>
-            No unlocked templates available
+            {t('No unlocked templates available')}
           </SelectItem>
         ) : (
           options.map(option => (
             <SelectItem key={option.name} value={option.name}>
               {option.name}
               {option.tag && (
-                <span className="ml-2 text-xs text-muted-foreground">({option.tag})</span>
+                <span className="ms-2 text-xs text-muted-foreground">({option.tag})</span>
               )}
             </SelectItem>
           ))

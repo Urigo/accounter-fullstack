@@ -1,4 +1,3 @@
-/* oxlint-disable no-console -- a command-line tool: it reports on stdout */
 /**
  * Load benchmark for the All Charges screen: compares builds of the client against one server.
  *
@@ -6,7 +5,9 @@
  * dev auth. The script loads the screen in a fresh browser context (cold cache) once per target per
  * round, alternating the order every round so drift on the machine hits every target alike, and
  * reports the median of each metric. With `--compare base,head` it exits non-zero when `head` is
- * slower than `base` on a gated metric by more than both thresholds.
+ * slower than `base` on a gated metric by more than both thresholds, in two passes running: what
+ * the first pass finds slower is measured again, and fails only if it is slower again (see
+ * `SIGNIFICANCE`).
  *
  * It reads the page only through what every version of the screen has (the table rows and the
  * "Showing N of M charges" line), so it can run an older build against a newer one.
@@ -25,7 +26,8 @@
  *   --business name      the business whose id `{business}` stands for, looked up in the e2e database
  *   --name text          what the summary calls the screen (default `All Charges`)
  *   --filter json        load `/charges` with this filter, encoded as the app encodes it in the URL
- *   --rounds n           measured rounds (default 7), after one warm-up round that is discarded
+ *   --rounds n           measured rounds per pass (default 7), after one warm-up round that is
+ *                        discarded
  *   --cpu-throttle n     Chromium CPU slowdown factor (default 1); 4 makes client work dominate
  *   --compare a,b        gate `b` against `a`
  *   --max-regression r   relative slowdown allowed on a gated metric (default 0.15)
@@ -384,8 +386,101 @@ function normalCdf(z: number): number {
   return z >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
 }
 
-/** A gated metric fails only on a difference this unlikely to be noise. */
+/**
+ * A gated metric is slower only on a difference this unlikely to be noise, and fails only when a
+ * second pass of fresh loads finds it slower again.
+ *
+ * Why one pass is not enough. Measured in December 2026 on the per-load results CI uploads: 760
+ * runs of a page in 518 jobs (10 rounds, CPU slowed 4×), without the five branches that moved all
+ * three pages at once. A job then ran the three pages one after the other; "job" below is that:
+ * one pull request's three pages.
+ *
+ * - Nothing favours a build. Within a run the loads of the two builds are interchangeable:
+ *   shuffling them between the builds predicts how far apart the medians land (the variance of
+ *   the standardised difference is 0.8 to 1.2 for every page and metric), `head` is the slower one
+ *   in 46 to 57% of runs, and which build was slower on one page of a job says nothing about the
+ *   next page (rank correlation -0.14 to 0.09). So p means what it says, and the ports, the folders
+ *   the builds are served from, the order of the rounds and the hashes in the file names do not
+ *   move it.
+ * - But a job compares nine timings, and the thresholds do not protect blocking time. It adds up
+ *   what each long task spends beyond 50 ms, so it moves much more from load to load: the medians
+ *   of one build measured twice differ by 6 to 8% (standard deviation), against 2 to 3% for first
+ *   rows. 15% is five to nine of those for first rows and about two for blocking time. With both
+ *   builds drawn from the same loads, one pass finds blocking time slower in 0.9% of All Charges
+ *   runs and 1.5% of runs of the business page's Charges tab, and some timing in 2.7% of jobs:
+ *   about one job a day. The history agrees: on blocking time the gate fired 8 times against
+ *   `head` and, turned round, would have fired 5 times against `base`, where 6 of each are
+ *   expected from noise.
+ * - Two passes that must agree fail 0.05% of jobs that have nothing to find, and the second runs
+ *   only when the first finds something. The price is paid near the threshold. Blocking time
+ *   slower by 30% fails 92% of All Charges runs (96% with one pass) and 79% on the Charges tab
+ *   (88%), and by 50% at least 99% on both. On the Transactions tab, where blocking time is about
+ *   200 ms and the 50 ms floor is the higher threshold, 30% slower fails 55% (64%). First rows
+ *   slower by 20% fails 93 to 98% (96 to 99%).
+ *
+ * Considered instead, by the share of jobs with nothing to find that still fail: 20 rounds in one
+ * pass (1.4%, on every job's time), p < 0.01 (0.7%), and a 25% threshold (0.5%, and blocking time
+ * slower by 30% then fails only 71 to 76%).
+ *
+ * An A/A run agrees: one build served from two folders on the two ports, 10 rounds, 47 times on a
+ * 4-core machine. One pass found blocking time slower once against each side and first rows twice
+ * against one (1.9 and 0.7 a side are expected from shuffling those runs' loads). None of the 40
+ * runs made with two passes failed.
+ */
 const SIGNIFICANCE = 0.05;
+
+/** `head` against `base` on one metric, over the loads of one pass. */
+type Comparison = {
+  base: number;
+  head: number;
+  delta: number;
+  relative: number;
+  /** One-sided Mann-Whitney p of `head` being this much slower by chance. */
+  p: number;
+  /** Slower by more than both thresholds, and significantly. */
+  slower: boolean;
+};
+
+function compareMetric(
+  runs: Record<string, Run[]>,
+  key: Metric,
+  [baseLabel, headLabel]: [string, string],
+  options: Pick<Options, 'maxRegression' | 'minDeltaMs'>,
+): Comparison | null {
+  const baseValues = valuesOf(runs[baseLabel], key);
+  const headValues = valuesOf(runs[headLabel], key);
+  if (baseValues.length === 0 || headValues.length === 0) {
+    return null;
+  }
+  const base = median(baseValues);
+  const head = median(headValues);
+  const delta = head - base;
+  const relative = base ? delta / base : 0;
+  const p = pHeadLarger(baseValues, headValues);
+  return {
+    base,
+    head,
+    delta,
+    relative,
+    p,
+    slower: relative > options.maxRegression && delta > options.minDeltaMs && p < SIGNIFICANCE,
+  };
+}
+
+/** The gated metrics a pass finds slower. */
+function slowerMetrics(runs: Record<string, Run[]>, options: Options): Metric[] {
+  const { compare } = options;
+  if (!compare) {
+    return [];
+  }
+  return METRICS.filter(
+    ({ key, gated }) => gated && compareMetric(runs, key, compare, options)?.slower,
+  ).map(({ key }) => key);
+}
+
+function formatChange({ delta, relative }: Comparison, unit: string): string {
+  return `${delta >= 0 ? '+' : ''}${format(delta, unit)} (${(relative * 100).toFixed(0)}%)`;
+}
 
 function format(value: number | null, unit: string): string {
   if (value === null) {
@@ -413,6 +508,35 @@ async function businessId(name: string): Promise<string> {
   }
 }
 
+/**
+ * One pass: every target loaded once per round, for `options.rounds` rounds, after a warm-up round
+ * that is discarded.
+ */
+async function measurePass(
+  browser: Browser,
+  options: Options,
+  { warmUp, name }: { warmUp: boolean; name: string },
+): Promise<Record<string, Run[]>> {
+  const runs: Record<string, Run[]> = Object.fromEntries(options.targets.map(t => [t.label, []]));
+  for (let round = warmUp ? 0 : 1; round <= options.rounds; round++) {
+    // Alternate the order, so neither target always runs first in a round.
+    const order = round % 2 ? [...options.targets].reverse() : options.targets;
+    for (const target of order) {
+      const run = await measure(browser, target.url + options.path, options.cpuThrottle);
+      if (round === 0) {
+        continue; // warm-up: the server's caches and the OS's file cache
+      }
+      runs[target.label].push(run);
+      console.log(
+        `${name} ${round} ${target.label}: first rows ${Math.round(run.firstRowMs)} ms, ` +
+          `settled ${Math.round(run.settledMs)} ms, blocking ${Math.round(run.blockingMs)} ms, ` +
+          `next window ${run.nextWindowMs ?? '–'} ms`,
+      );
+    }
+  }
+  return runs;
+}
+
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   if (options.path.includes('{business}')) {
@@ -422,23 +546,16 @@ async function main(): Promise<void> {
     options.path = options.path.replace('{business}', await businessId(options.business));
   }
   const browser = await chromium.launch();
-  const runs: Record<string, Run[]> = Object.fromEntries(options.targets.map(t => [t.label, []]));
+  let runs: Record<string, Run[]>;
+  // The second pass, when the first found a gated metric slower.
+  let confirmation: Record<string, Run[]> | undefined;
   try {
-    for (let round = 0; round <= options.rounds; round++) {
-      // Alternate the order, so neither target always runs first in a round.
-      const order = round % 2 ? [...options.targets].reverse() : options.targets;
-      for (const target of order) {
-        const run = await measure(browser, target.url + options.path, options.cpuThrottle);
-        if (round === 0) {
-          continue; // warm-up: the server's caches and the OS's file cache
-        }
-        runs[target.label].push(run);
-        console.log(
-          `round ${round} ${target.label}: first rows ${Math.round(run.firstRowMs)} ms, ` +
-            `settled ${Math.round(run.settledMs)} ms, blocking ${Math.round(run.blockingMs)} ms, ` +
-            `next window ${run.nextWindowMs ?? '–'} ms`,
-        );
-      }
+    runs = await measurePass(browser, options, { warmUp: true, name: 'round' });
+    const suspects = slowerMetrics(runs, options);
+    if (suspects.length) {
+      console.log(`\nSlower in the first pass: ${suspects.join(', ')}. Measuring again.`);
+      // No warm-up: the first pass left every cache warm.
+      confirmation = await measurePass(browser, options, { warmUp: false, name: 'second pass' });
     }
   } finally {
     await browser.close();
@@ -460,29 +577,39 @@ async function main(): Promise<void> {
     `| --- | ${labels.map(() => '---:').join(' | ')} |${options.compare ? ' ---: |' : ''}`,
   ];
   const regressions: string[] = [];
+  // What the first pass found slower and the second did not.
+  const unconfirmed: string[] = [];
+  const secondPass: string[] = [];
   for (const { key, label, unit, gated } of METRICS) {
     const cells = labels.map(name => format(results[name][key], unit));
     let change = '';
     if (options.compare) {
       const [baseLabel, headLabel] = options.compare;
-      const base = results[baseLabel][key];
-      const head = results[headLabel][key];
-      if (base !== null && head !== null) {
-        const delta = head - base;
-        const relative = base ? delta / base : 0;
-        const p = pHeadLarger(valuesOf(runs[baseLabel], key), valuesOf(runs[headLabel], key));
-        change = `${delta >= 0 ? '+' : ''}${format(delta, unit)} (${(relative * 100).toFixed(0)}%)`;
+      const first = compareMetric(runs, key, options.compare, options);
+      if (first) {
+        change = formatChange(first, unit);
         if (gated) {
-          change += `, p=${p.toFixed(2)}`;
+          change += `, p=${first.p.toFixed(2)}`;
         }
-        if (
-          gated &&
-          relative > options.maxRegression &&
-          delta > options.minDeltaMs &&
-          p < SIGNIFICANCE
-        ) {
-          change += ' ❌';
-          regressions.push(`${label}: ${format(base, unit)} → ${format(head, unit)}`);
+        if (gated && first.slower) {
+          const second = confirmation && compareMetric(confirmation, key, options.compare, options);
+          if (second) {
+            const again = `${format(second.base, unit)} → ${format(second.head, unit)}`;
+            secondPass.push(
+              `| ${label} | ${format(second.base, unit)} | ${format(second.head, unit)} | ` +
+                `${formatChange(second, unit)}, p=${second.p.toFixed(2)}${second.slower ? ' ❌' : ''} |`,
+            );
+            if (second.slower) {
+              change += ' ❌';
+              regressions.push(
+                `${label}: ${format(first.base, unit)} → ${format(first.head, unit)}, ` +
+                  `then ${again}`,
+              );
+            } else {
+              change += ' ⚠️';
+              unconfirmed.push(label);
+            }
+          }
         }
         if (key === 'graphqlRequests') {
           // Not a timing: the same build sends the same requests, give or take a lookup that
@@ -500,24 +627,49 @@ async function main(): Promise<void> {
     lines.push(`| ${label} | ${cells.join(' | ')} |${change}`);
   }
   if (options.compare) {
+    const [baseLabel, headLabel] = options.compare;
+    if (secondPass.length) {
+      lines.push(
+        '',
+        `Second pass, ${options.rounds} more loads per build, for what the first found slower:`,
+        '',
+        `| Metric | ${baseLabel} | ${headLabel} | Change |`,
+        '| --- | ---: | ---: | ---: |',
+        ...secondPass,
+      );
+    }
     lines.push(
       '',
       regressions.length
-        ? `**Slower** than \`${options.compare[0]}\`: ${regressions.join('; ')}.`
-        : `No gated metric is slower than \`${options.compare[0]}\`.`,
+        ? `**Slower** than \`${baseLabel}\`: ${regressions.join('; ')}.`
+        : `No gated metric is slower than \`${baseLabel}\`.`,
+    );
+    if (unconfirmed.length) {
+      lines.push(
+        '',
+        `⚠️ ${unconfirmed.join(', ')}: slower in the first pass and not in the second, so taken ` +
+          'as noise.',
+      );
+    }
+    lines.push(
       '',
-      `A gated metric fails when its median is slower by more than ${options.maxRegression * 100}% ` +
-        `and ${options.minDeltaMs} ms, and a one-sided Mann-Whitney test over every run puts ` +
-        `the chance of that being noise (p) under ${SIGNIFICANCE}. GraphQL requests fail when ` +
-        `every load of \`${options.compare[1]}\` sent more than every load of ` +
-        `\`${options.compare[0]}\`.`,
+      `A gated metric is slower when its median is slower by more than ` +
+        `${options.maxRegression * 100}% and ${options.minDeltaMs} ms, and a one-sided ` +
+        `Mann-Whitney test over every run puts the chance of that being noise (p) under ` +
+        `${SIGNIFICANCE}. What the first pass finds slower is measured again, and fails only if ` +
+        `it is slower again. GraphQL requests fail when every load of \`${headLabel}\` sent ` +
+        `more than every load of \`${baseLabel}\`.`,
     );
   }
   const summary = lines.join('\n') + '\n';
   console.log('\n' + summary);
 
   if (options.out) {
-    writeFileSync(options.out, JSON.stringify({ options, medians: results, runs }, null, 2));
+    // `runs` is the first pass; `confirmation` the second, when there was one.
+    writeFileSync(
+      options.out,
+      JSON.stringify({ options, medians: results, runs, confirmation }, null, 2),
+    );
   }
   if (options.summary) {
     appendFileSync(options.summary, summary);

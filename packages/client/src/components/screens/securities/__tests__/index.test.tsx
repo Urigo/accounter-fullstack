@@ -3,12 +3,10 @@
 import { useState, type ReactElement } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import {
-  SecurityAccountsDocument,
-  SecurityHoldingsScreenDocument,
-} from '../../../../gql/graphql.js';
+import { SecurityAccountsDocument, SecurityHoldingsScreenDocument } from '../../../../gql/graphql.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { Securities } from '../index.js';
 

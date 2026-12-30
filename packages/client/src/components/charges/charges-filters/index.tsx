@@ -9,6 +9,7 @@ import {
 import { Filter } from 'lucide-react';
 import { areFiltersEqual, normalizeFilter } from '@/router/routes.js';
 import type { ChargeFilter } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { Pagination } from '../../common/index.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
@@ -81,10 +82,14 @@ export function ChargesFilters({
             <Button
               variant={activeCount > 0 ? 'default' : 'outline'}
               size="sm"
-              aria-label={activeCount > 0 ? `Filters (${activeCount} active)` : 'Filters'}
+              aria-label={
+                activeCount > 0
+                  ? t('Filters ({count} active)', { count: activeCount })
+                  : t('Filters')
+              }
             >
               <Filter className="size-4" />
-              Filters
+              {t('Filters')}
               {activeCount > 0 && (
                 <Badge
                   variant="secondary"
@@ -103,7 +108,9 @@ export function ChargesFilters({
                 </Badge>
               )}
               <span className="sr-only">
-                {activeCount > 0 ? `Filters (${activeCount} active)` : 'Filters'}
+                {activeCount > 0
+                  ? t('Filters ({count} active)', { count: activeCount })
+                  : t('Filters')}
               </span>
             </Button>
           )}

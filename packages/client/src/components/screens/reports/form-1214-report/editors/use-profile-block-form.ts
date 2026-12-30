@@ -1,5 +1,11 @@
-import { useForm, type DefaultValues, type FieldValues, type Resolver } from 'react-hook-form';
-import type { Report1214ProfileInput } from '../../../../../gql/graphql.js';
+import {
+  useForm,
+  type DefaultValues,
+  type FieldValues,
+  type FormState,
+  type Resolver,
+} from 'react-hook-form';
+import type { Report1214ProfileInput } from '../../../../../gql/schema-types.js';
 import { useReportDirtyState, useResetAfterSave } from '../profile-editor-parts.js';
 import { useSaveProfileBlock } from './use-save-profile-block.js';
 
@@ -25,9 +31,10 @@ export function useProfileBlockForm<T extends FieldValues>({
   /**
    * The profile input to send; called with valid values only. `null` means the values could not
    * be turned into input after all: nothing is sent, since a block is replaced whole and a
-   * fallback would wipe what is stored.
+   * fallback would wipe what is stored. An editor of several blocks sends only those `dirtyFields`
+   * says were edited (`hasDirtyField`): the server keeps a block that is left out.
    */
-  toInput: (values: T) => Report1214ProfileInput | null;
+  toInput: (values: T, dirtyFields: FormState<T>['dirtyFields']) => Report1214ProfileInput | null;
 }) {
   const form = useForm<T>({
     mode: 'onTouched',
@@ -37,10 +44,12 @@ export function useProfileBlockForm<T extends FieldValues>({
   // A refreshed report resets the form only while it holds no unsaved edits
   const { markSaved, cancel } = useResetAfterSave(form, defaults);
   const { saving, save } = useSaveProfileBlock();
-  useReportDirtyState(section, form.formState.isDirty);
+  // Read while rendering, so the form state tracks them for the submit handler below
+  const { isDirty, dirtyFields } = form.formState;
+  useReportDirtyState(section, isDirty);
 
   const onSubmit = form.handleSubmit(async values => {
-    const input = toInput(values);
+    const input = toInput(values, dirtyFields);
     if (!input) {
       console.error(`Form 1214 ${blockName}: the validated values could not be saved`, values);
       return;

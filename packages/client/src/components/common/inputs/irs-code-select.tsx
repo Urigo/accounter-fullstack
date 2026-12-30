@@ -1,5 +1,6 @@
 import { useMemo, type ReactElement, type Ref } from 'react';
 import { formatIrsCode, getIrsCodeOptions, isIrsSummaryCode } from '../../../helpers/irs-codes.js';
+import { t } from '../../../i18n/index.js';
 import { ComboBox } from './combo-box.js';
 
 type IrsCodeSelectProps = {
@@ -33,7 +34,7 @@ export function IrsCodeSelect({
   value,
   onChange,
   disabled,
-  placeholder = 'Select IRS code',
+  placeholder = t('Select IRS code'),
   formPart,
   error,
   triggerClassName,
@@ -50,7 +51,7 @@ export function IrsCodeSelect({
       list.unshift({
         value: stringValue,
         label: formatIrsCode(stringValue),
-        description: isIrsSummaryCode(stringValue) ? 'Summary code: not assignable' : '',
+        description: isIrsSummaryCode(stringValue) ? t('Summary code: not assignable') : '',
       });
     }
     return list;
@@ -67,7 +68,7 @@ export function IrsCodeSelect({
       error={error}
       triggerProps={triggerClassName ? { className: triggerClassName } : undefined}
       clearable={clearable}
-      clearLabel="Clear IRS code"
+      clearLabel={t('Clear IRS code')}
       id={id}
       onBlur={onBlur}
       ref={ref}

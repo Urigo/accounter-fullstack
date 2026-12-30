@@ -4,13 +4,12 @@
  * The connector never derives business memberships from token claims (spec
  * §6.4, §7.1). Instead it forwards the caller's bearer token to the Accounter
  * GraphQL server and reads the memberships back from the dedicated
- * `myMemberships` query — the server maps the Auth0 `sub`/verified email to
- * `business_users` at request time. Because the connector holds a real
- * end-user token, "authenticating to the server" is plain token pass-through:
- * no Auth0 custom claim and no shared service secret.
+ * `myMemberships` query. The server decides at request time what the caller
+ * may reach, so this is also where a token that ended early is found out: one
+ * whose owner disconnected the assistant, or revoked it.
  *
- * This is a {@link MembershipSource} implementation wired into
- * {@link resolveAuthContext}, replacing the default claims source.
+ * This is the {@link MembershipSource} that `mcp/handler.ts` gives to
+ * `resolveAuthContext`.
  */
 
 import {
@@ -27,10 +26,11 @@ import {
 /**
  * Read-only query for the authenticated caller's own business memberships.
  *
- * `businessName` is selected so the `accounter_list_business_memberships`
- * discovery tool can present human-readable names without a second upstream round trip — this
+ * `businessName` is selected so the server's instructions and the tools can name the caller's
+ * businesses, and take a name in `business`, without a second upstream round trip — this
  * query already runs on every authenticated request, so the name rides along
- * for free. It is display-only and never used for authorization.
+ * for free. It is never used for authorization: a name only ever resolves to one of the ids
+ * this same answer carries.
  */
 export const MY_MEMBERSHIPS_QUERY = /* GraphQL */ `
   query McpMyMemberships {
@@ -83,6 +83,12 @@ const runMyMemberships = createReadOperation<
   return memberships;
 });
 
+/**
+ * How the server says that the caller has no business whose books they may read: they belong to
+ * none yet, or have no role that reads books. An answer, not a failure.
+ */
+const NO_BUSINESS_CODES: readonly (string | undefined)[] = ['ONBOARDING_REQUIRED', 'FORBIDDEN'];
+
 export interface UpstreamMembershipSourceOptions {
   /** The shared upstream GraphQL client. */
   client: UpstreamGraphQLClient;
@@ -102,7 +108,9 @@ export interface UpstreamMembershipSourceOptions {
  *
  * Error semantics: any upstream/auth/infra failure throws (the caller lets it
  * surface as 401/5xx) so a failed lookup never degrades into a silent empty
- * scope. Only a genuinely empty server result resolves to `[]`.
+ * scope. It resolves to `[]` only when the server said so: with an empty list,
+ * or with one of {@link NO_BUSINESS_CODES}. Someone like that can still connect,
+ * and the instructions tell the model why there is nothing to read.
  *
  * The identity is carried entirely by the forwarded token, so the resolved
  * principal is not consulted here.
@@ -119,5 +127,14 @@ export function createUpstreamMembershipSource(
   options: UpstreamMembershipSourceOptions,
 ): MembershipSource {
   const { client, authorization, correlationId } = options;
-  return () => runMyMemberships(client, {}, { correlationId, authorization });
+  return async () => {
+    try {
+      return await runMyMemberships(client, {}, { correlationId, authorization });
+    } catch (error) {
+      if (error instanceof UpstreamError && NO_BUSINESS_CODES.includes(error.answer.graphqlCode)) {
+        return [];
+      }
+      throw error;
+    }
+  };
 }

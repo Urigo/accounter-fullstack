@@ -1,14 +1,15 @@
 import type { ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
-import { useQuery } from 'urql';
-import { ChargeBankValueDateRestatementsDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { useDismissBankValueDateRestatement } from '../../../hooks/use-dismiss-bank-value-date-restatement.js';
+import { t, tc } from '../../../i18n/index.js';
+import type { BankValueDateRestatementsQuery } from '../../../relay/__generated__/BankValueDateRestatementsQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ChargeBankValueDateRestatements($chargeId: UUID!) {
+const query = graphql`
+  query BankValueDateRestatementsQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       metadata {
@@ -34,11 +35,22 @@ type Restatement = {
 
 /** What a restatement means, in a sentence. */
 export function describeRestatement(r: Restatement): string {
-  const moved = `The bank moved a value date from ${r.oldValueDate ?? 'none'} to ${r.newValueDate ?? 'none'}`;
+  const from = r.oldValueDate ?? t('none');
+  const to = r.newValueDate ?? t('none');
   if (r.ledgerBuilt && r.inLockedPeriod)
-    return `${moved}. The ledger was built with the old date, and the period is locked.`;
-  if (r.ledgerBuilt) return `${moved}. The ledger was built with the old date: regenerate it.`;
-  return `${moved}, in the locked period. The ledger was not changed.`;
+    return t(
+      'The bank moved a value date from {from} to {to}. The ledger was built with the old date, and the period is locked.',
+      { from, to },
+    );
+  if (r.ledgerBuilt)
+    return t(
+      'The bank moved a value date from {from} to {to}. The ledger was built with the old date: regenerate it.',
+      { from, to },
+    );
+  return t(
+    'The bank moved a value date from {from} to {to}, in the locked period. The ledger was not changed.',
+    { from, to },
+  );
 }
 
 /**
@@ -50,10 +62,7 @@ export function BankValueDateRestatementsNotice({
 }: {
   chargeId: string;
 }): ReactElement | null {
-  const [{ data }, refetch] = useQuery({
-    query: ChargeBankValueDateRestatementsDocument,
-    variables: { chargeId },
-  });
+  const [{ data }, refetch] = useSectionQuery<BankValueDateRestatementsQuery>(query, { chargeId });
   const { dismiss, fetching } = useDismissBankValueDateRestatement();
   const restatements = data?.charge?.metadata?.bankValueDateRestatements ?? [];
   if (restatements.length === 0) return null;
@@ -61,7 +70,7 @@ export function BankValueDateRestatementsNotice({
   return (
     <Alert className="border-amber-300 bg-amber-50 text-amber-900">
       <CalendarClock className="size-4" />
-      <AlertTitle>Bank restated a value date</AlertTitle>
+      <AlertTitle>{t('Bank restated a value date')}</AlertTitle>
       <AlertDescription>
         <ul className="flex flex-col gap-1">
           {restatements.map(r => (
@@ -72,10 +81,10 @@ export function BankValueDateRestatementsNotice({
                 size="sm"
                 disabled={fetching}
                 onClick={async () => {
-                  if (await dismiss({ id: r.id })) refetch({ requestPolicy: 'network-only' });
+                  if (await dismiss({ id: r.id })) void refetch();
                 }}
               >
-                Dismiss
+                {tc('close', 'Dismiss')}
               </Button>
             </li>
           ))}

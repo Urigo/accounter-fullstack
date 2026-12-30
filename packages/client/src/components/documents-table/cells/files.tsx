@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { File, Image } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { DocumentImageDrawer, SimpleGrid, Tooltip } from '../../common/index.js';
 import { Button } from '../../ui/button.js';
 import { Indicator } from '../../ui/indicator.js';
@@ -17,7 +18,7 @@ export const Files = ({ document: { image, file } }: Props): ReactElement => {
       <div className="flex flex-wrap">
         <div className="flex flex-col justify-center">
           <SimpleGrid cols={1}>
-            <Tooltip disabled={!image} content="Open Image">
+            <Tooltip disabled={!image} content={t('Open Image')}>
               <Indicator inline size={12} disabled={!!image} color="red">
                 <Button
                   variant="ghost"
@@ -30,7 +31,7 @@ export const Files = ({ document: { image, file } }: Props): ReactElement => {
                 </Button>
               </Indicator>
             </Tooltip>
-            <Tooltip disabled={!file} content="Open File">
+            <Tooltip disabled={!file} content={t('Open File')}>
               <Indicator inline size={12} disabled={!!file} color="red">
                 {file ? (
                   <a

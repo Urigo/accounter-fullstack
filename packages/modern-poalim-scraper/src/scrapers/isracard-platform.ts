@@ -59,7 +59,14 @@ async function login(
     countryCode: '212',
     idType: '1',
   };
-  const loginResult = await fetchPostWithinPage<LoginResponse>(page, validateUrl, validateRequest);
+  // A refused login says why in its body, whatever the status it comes with
+  const loginResult = await fetchPostWithinPage<LoginResponse>(
+    page,
+    validateUrl,
+    validateRequest,
+    {},
+    body => 'returnCode' in body || 'message' in body,
+  );
 
   if (loginResult?.status !== '1' || loginResult?.returnCode !== '1') {
     const message =

@@ -191,11 +191,10 @@ const page = {
   evaluate: async (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg),
 } as unknown as Page;
 
-function stubFetch(response: { status?: number; json?: unknown } = {}) {
+function stubFetch(response: { status?: number; json?: unknown; text?: string } = {}) {
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
     status: response.status ?? 200,
-    ok: (response.status ?? 200) < 400,
-    json: async () => response.json,
+    text: async () => response.text ?? JSON.stringify(response.json ?? null),
   }));
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
@@ -271,7 +270,7 @@ describe('fetchPostWithinPage', () => {
 
 describe('in-page fetch helpers call evaluate with one argument', () => {
   it('passes the POST inputs as a single object, as Playwright requires', async () => {
-    const evaluate = vi.fn(async () => null);
+    const evaluate = vi.fn(async () => ({ status: 204, text: '' }));
 
     await fetchPostWithinPage({ evaluate } as unknown as Page, 'u', { a: 1 }, { h: 'v' });
 
@@ -422,14 +421,91 @@ describe('fetchPoalimXSRFGetWithinPage', () => {
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({ status: 204, ok: true })),
+      vi.fn(async () => ({ status: 204, text: async () => '' })),
     );
     await expect(fetchPoalimXSRFGetWithinPage(page, url, 'p')).resolves.toBeNull();
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({ status: 500, ok: false })),
+      vi.fn(async () => ({ status: 500, text: async () => '' })),
     );
     await expect(fetchPoalimXSRFGetWithinPage(page, url, 'p')).rejects.toThrow(/status 500/);
+  });
+});
+
+describe('a failed response', () => {
+  const LOGIN_PAGE = '\n<!DOCTYPE html><html><body>Sign in</body></html>';
+  const url = 'https://biz2.bankhapoalim.co.il/api/data?accountId=12-345-678901';
+  const helpers = {
+    fetchGetWithinPage: () => fetchGetWithinPage(poalimPage().page, url),
+    fetchPostWithinPage: () => fetchPostWithinPage(poalimPage().page, url, {}),
+    fetchPoalimXSRFWithinPage: () => fetchPoalimXSRFWithinPage(poalimPage().page, url, 'uuid'),
+    fetchPoalimXSRFGetWithinPage: () =>
+      fetchPoalimXSRFGetWithinPage(poalimPage().page, url, 'uuid'),
+    fetchPoalimMytradeWithinPage: () =>
+      fetchPoalimMytradeWithinPage(poalimPage().page, url, { session: 'k' }),
+  };
+  const all = Object.entries(helpers);
+  // mytrade reports its failures in the body, whatever the status
+  const checkingStatus = all.filter(([name]) => name !== 'fetchPoalimMytradeWithinPage');
+
+  it.each(checkingStatus)('%s rejects a JSON body with a failed status', async (_name, call) => {
+    stubFetch({ status: 429, json: { message: 'Too many requests' } });
+
+    await expect(call()).rejects.toThrow(/^(GET|POST) \/api\/data failed with status 429$/);
+  });
+
+  it.each(all)('%s rejects a web page, whatever its status', async (_name, call) => {
+    stubFetch({ text: LOGIN_PAGE });
+    await expect(call()).rejects.toThrow(
+      /^(GET|POST) \/api\/data answered with a web page instead of data; the session may have expired \(status 200\)$/,
+    );
+
+    stubFetch({ status: 503, text: LOGIN_PAGE });
+    await expect(call()).rejects.toThrow(/\/api\/data failed with status 503$/);
+  });
+
+  it.each([401, 403])('says the session may have expired on a %i', async status => {
+    stubFetch({ status, json: {} });
+
+    await expect(fetchGetWithinPage(page, url)).rejects.toThrow(
+      `GET /api/data failed with status ${status}; the session may have expired`,
+    );
+  });
+
+  it('rejects an empty or cut body that is not a 204', async () => {
+    for (const text of ['', '{"transactions":[']) {
+      stubFetch({ text });
+      await expect(fetchGetWithinPage(page, url)).rejects.toThrow(
+        'GET /api/data answered with something that is not JSON (status 200)',
+      );
+    }
+  });
+
+  it('gives the caller the error body it recognises, and only that one', async () => {
+    const known = (body: object) => 'known' in body;
+
+    stubFetch({ status: 500, json: { known: true } });
+    await expect(fetchGetWithinPage(page, url, known)).resolves.toEqual({ known: true });
+    await expect(fetchPostWithinPage(page, url, {}, {}, known)).resolves.toEqual({ known: true });
+
+    stubFetch({ status: 500, json: { other: true } });
+    await expect(fetchGetWithinPage(page, url, known)).rejects.toThrow('failed with status 500');
+  });
+
+  it('never takes a failed status without a JSON object for a response with no data', async () => {
+    for (const text of ['null', '', '"error"']) {
+      stubFetch({ status: 500, text });
+      await expect(helpers.fetchPoalimMytradeWithinPage()).rejects.toThrow(
+        'failed with status 500',
+      );
+    }
+  });
+
+  it('gives a mytrade error body to the caller, whatever the status', async () => {
+    const json = { Exception: { '-ExceptionType': 'InvalidSessionException' } };
+    stubFetch({ status: 401, json });
+
+    await expect(helpers.fetchPoalimMytradeWithinPage()).resolves.toEqual(json);
   });
 });

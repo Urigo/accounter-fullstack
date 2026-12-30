@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
+import { t } from '../../../../i18n/index.js';
 import { Label } from '../../../ui/label.js';
 import {
   Select,
@@ -28,7 +29,7 @@ export function ReportControls({ year, onYearChange, years, children }: Props): 
       className="flex flex-wrap items-end gap-6 rounded-xl border bg-white p-4 shadow-sm print:hidden"
     >
       <div className="space-y-1.5">
-        <Label>Tax year</Label>
+        <Label>{t('Tax year')}</Label>
         <Select value={String(year)} onValueChange={value => onYearChange(Number(value))}>
           <SelectTrigger className="w-28">
             <SelectValue />

@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import type { YearMonth } from '../month.helper.js';
+import { calculateWorkerMonth, type PayslipResult } from '../payroll-engine.js';
 import {
   classifyAuditedMonths,
   copiedSalaryMonthFindings,
+  incompleteYtdFindings,
   salaryRowAsWorkerMonth,
   type ComparedSalaryRow,
 } from '../salary-history-audit.helper.js';
+import { buildYtdState } from '../ytd-state.helper.js';
+import { workerMonth } from './payroll-fixtures.js';
 
 describe('classifyAuditedMonths', () => {
   const months = ['2026-01', '2026-02', '2026-03'];
@@ -141,6 +146,101 @@ describe('copiedSalaryMonthFindings', () => {
         ]),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('incompleteYtdFindings', () => {
+  const ALL_YEAR = Array.from(
+    { length: 12 },
+    (_, index) => `2026-${String(index + 1).padStart(2, '0')}`,
+  );
+
+  /** Finalizes months of a worker in the order given, each from the payslips stored by then. */
+  function worker(months: readonly YearMonth[], { startDate = '2020-01-01', endDate = null as string | null } = {}) {
+    const payslips: PayslipResult[] = [];
+    for (const month of months) {
+      const state = buildYtdState({ month, payslips, salaryRows: [], context: { startDate } });
+      payslips.push(calculateWorkerMonth(workerMonth({ month, startDate, endDate }), state));
+    }
+    return { workerId: 'worker-a', startDate, endDate, payslips };
+  }
+  const found = (...args: Parameters<typeof incompleteYtdFindings>) =>
+    incompleteYtdFindings(...args).map(({ workerId, month, code, severity, message }) => {
+      expect([workerId, code]).toEqual(['worker-a', 'YTD_MONTH_MISSING']);
+      return [month, severity, message];
+    });
+
+  const withoutRecordOf = (month: string, missing: string) =>
+    `The finalized payslip of ${month} was calculated without any record of ${missing}, so its year-to-date amounts are incomplete.`;
+  const startedInJune = { startDate: '2026-06-15' };
+
+  it('names the payslip that makes up for a month stored late', () => {
+    const june = worker(['2026-07', '2026-06', '2026-08', '2026-09'], startedInJune);
+    const july = [
+      '2026-07',
+      'INFO',
+      `${withoutRecordOf('2026-07', '2026-06')} The payslip of 2026-08 makes up for it.`,
+    ];
+    expect(found(june, ALL_YEAR)).toEqual([july]);
+    // also when that payslip is not in the months that are audited
+    expect(found(june, ['2026-06', '2026-07'])).toEqual([july]);
+    expect(found(june, ['2026-08', '2026-09'])).toEqual([]);
+  });
+
+  it('warns about every payslip until one makes up for them', () => {
+    const next =
+      'The next payslip of the tax year makes up for it once the missing payroll is stored.';
+    expect(found(worker(['2026-07', '2026-08'], startedInJune), ALL_YEAR)).toEqual([
+      ['2026-07', 'WARNING', `${withoutRecordOf('2026-07', '2026-06')} ${next}`],
+      ['2026-08', 'WARNING', `${withoutRecordOf('2026-08', '2026-06')} ${next}`],
+    ]);
+    // stored since, June still waits for a payslip
+    expect(found(worker(['2026-07', '2026-06'], startedInJune), ALL_YEAR)).toEqual([
+      ['2026-07', 'WARNING', `${withoutRecordOf('2026-07', '2026-06')} ${next}`],
+    ]);
+  });
+
+  it('names the first payslip that counts all of the months left out', () => {
+    // May is stored after June was, and only after August is finalized
+    const months = ['2026-07', '2026-06', '2026-08', '2026-05', '2026-09'] as const;
+    expect(found(worker(months, { startDate: '2026-05-01' }), ALL_YEAR)).toEqual([
+      [
+        '2026-06',
+        'INFO',
+        `${withoutRecordOf('2026-06', '2026-05')} The payslip of 2026-09 makes up for it.`,
+      ],
+      [
+        '2026-07',
+        'INFO',
+        `${withoutRecordOf('2026-07', '2026-05, 2026-06')} The payslip of 2026-09 makes up for it.`,
+      ],
+      [
+        '2026-08',
+        'INFO',
+        `${withoutRecordOf('2026-08', '2026-05')} The payslip of 2026-09 makes up for it.`,
+      ],
+    ]);
+  });
+
+  it('says when no payslip of the tax year is left to make up for it', () => {
+    const none = 'No payslip of the tax year comes after it to make up for that.';
+    // December, and a worker who left; January starts another tax year
+    expect(
+      found(worker(['2026-12', '2026-11', '2027-01'], { startDate: '2026-11-01' }), [
+        ...ALL_YEAR,
+        '2027-01',
+      ]),
+    ).toEqual([['2026-12', 'WARNING', `${withoutRecordOf('2026-12', '2026-11')} ${none}`]]);
+    expect(
+      found(worker(['2026-07'], { ...startedInJune, endDate: '2026-07-20' }), ALL_YEAR),
+    ).toEqual([['2026-07', 'WARNING', `${withoutRecordOf('2026-07', '2026-06')} ${none}`]]);
+  });
+
+  it('counts from the month the worker started in, and anew in January', () => {
+    expect(found(worker(['2026-06', '2026-07'], startedInJune), ALL_YEAR)).toEqual([]);
+    expect(found(worker(['2026-12', '2027-01'], { startDate: '2026-12-01' }), ['2027-01'])).toEqual(
+      [],
+    );
   });
 });
 

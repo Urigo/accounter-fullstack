@@ -9,10 +9,11 @@ import {
   ChargeSortByField,
 } from '../../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
+import { t } from '../../../../../i18n/index.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { CardContent } from '../../../../ui/card.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import {
   BaseStepCard,
@@ -20,6 +21,7 @@ import {
   type StepAction,
   type StepStatus,
 } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -58,7 +60,7 @@ export function Step01ValidateCharges(props: Step01Props) {
   const [hasReportedCompletion, setHasReportedCompletion] = useState(false);
   const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
 
-  const { adminBusinessId, id, onStatusChange, year } = props;
+  const { adminBusinessId, id, onStatusChange, year, refetchManualData } = props;
 
   const [{ data, fetching, error }, fetchStatus] = useQuery({
     query: AccountantApprovalStatusDocument,
@@ -173,15 +175,24 @@ export function Step01ValidateCharges(props: Step01Props) {
   const actions = useMemo((): StepAction[] => {
     if (persistedManualStatus) {
       return [
-        { label: 'Review Charges', href, openInNewTab: true },
-        { label: 'Revalidate', onClick: refreshData, disabled: fetching },
+        { label: t('Review Charges'), href, openInNewTab: true },
+        { label: t('Revalidate'), onClick: refreshData, disabled: fetching },
       ];
     }
-    return [{ label: 'Review Charges', href, openInNewTab: true }];
+    return [{ label: t('Review Charges'), href, openInNewTab: true }];
   }, [persistedManualStatus, href, refreshData, fetching]);
 
   const finalStatus = overriddenStatus ?? status;
   const statusMismatch = overriddenStatus && overriddenStatus !== status;
+
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setOverriddenStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
 
   return (
     <BaseStepCard
@@ -192,7 +203,7 @@ export function Step01ValidateCharges(props: Step01Props) {
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : statusMismatch ? (
           <Badge variant="outline" className="text-xs border-blue-200 text-blue-700">
-            Manual override
+            {t('Manual override')}
           </Badge>
         ) : undefined
       }
@@ -201,14 +212,16 @@ export function Step01ValidateCharges(props: Step01Props) {
       isExpanded={isDetailsExpanded}
       footer={
         <div className="w-full flex items-center gap-2 pt-2 border-t">
-          <span className="text-sm font-medium">Charge Validation Details</span>
+          <span className="text-sm font-medium">{t('Charge Validation Details')}</span>
           {chargeData ? (
             <Badge variant="outline" className="text-xs">
-              {chargeData.pendingCount + chargeData.unapprovedCount} need attention
+              {t('{count} need attention', {
+                count: chargeData.pendingCount + chargeData.unapprovedCount,
+              })}
             </Badge>
           ) : fetching ? null : (
             <Badge variant="outline" className="text-xs text-muted-foreground">
-              Not checked
+              {t('Not checked')}
             </Badge>
           )}
         </div>
@@ -216,20 +229,22 @@ export function Step01ValidateCharges(props: Step01Props) {
       onToggleExpanded={() => setIsDetailsExpanded(prev => !prev)}
     >
       <Collapsible open={isDetailsExpanded}>
-        <CollapsibleContent>
+        <StepDetails open={isDetailsExpanded}>
           <CardContent className="pt-0">
             <div className="space-y-4">
               <div className="space-y-3">
                 <div className="flex justify-between items-center text-sm">
-                  <span className="font-medium">Charge Review Progress</span>
+                  <span className="font-medium">{t('Charge Review Progress')}</span>
                   <div className="flex items-center gap-2">
                     {chargeData && (
                       <span className="text-muted-foreground">
-                        {chargeData.totalCharges.toLocaleString()} total charges
+                        {t('{count} total charges', {
+                          count: chargeData.totalCharges.toLocaleString(),
+                        })}
                       </span>
                     )}
                     <Button variant="ghost" size="sm" onClick={refreshData} disabled={fetching}>
-                      Refresh
+                      {t('Refresh')}
                     </Button>
                   </div>
                 </div>
@@ -239,20 +254,20 @@ export function Step01ValidateCharges(props: Step01Props) {
                     {/* Combined Progress Bar */}
                     <div className="relative h-6 bg-gray-200 rounded-full overflow-hidden">
                       <div
-                        className="absolute left-0 top-0 h-full bg-green-500 transition-all duration-300"
+                        className="absolute start-0 top-0 h-full bg-green-500 transition-all duration-300"
                         style={{ width: `${chargeData.approvedPercentage}%` }}
                       />
                       <div
                         className="absolute top-0 h-full bg-orange-500 transition-all duration-300"
                         style={{
-                          left: `${chargeData.approvedPercentage}%`,
+                          insetInlineStart: `${chargeData.approvedPercentage}%`,
                           width: `${chargeData.pendingPercentage}%`,
                         }}
                       />
                       <div
                         className="absolute top-0 h-full bg-red-500 transition-all duration-300"
                         style={{
-                          left: `${chargeData.approvedPercentage + chargeData.pendingPercentage}%`,
+                          insetInlineStart: `${chargeData.approvedPercentage + chargeData.pendingPercentage}%`,
                           width: `${chargeData.unapprovedPercentage}%`,
                         }}
                       />
@@ -264,10 +279,14 @@ export function Step01ValidateCharges(props: Step01Props) {
                         <div className="w-3 h-3 bg-green-500 rounded-full" />
                         <div>
                           <div className="font-medium text-green-700">
-                            Approved ({chargeData.approvedPercentage.toFixed(2)}%)
+                            {t('Approved ({percent}%)', {
+                              percent: chargeData.approvedPercentage.toFixed(2),
+                            })}
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            {chargeData.approvedCount.toLocaleString()} charges
+                            {t('{count} charges', {
+                              count: chargeData.approvedCount.toLocaleString(),
+                            })}
                           </div>
                         </div>
                       </div>
@@ -276,10 +295,14 @@ export function Step01ValidateCharges(props: Step01Props) {
                         <div className="w-3 h-3 bg-orange-500 rounded-full" />
                         <div>
                           <div className="font-medium text-orange-700">
-                            Pending ({chargeData.pendingPercentage.toFixed(2)}%)
+                            {t('Pending ({percent}%)', {
+                              percent: chargeData.pendingPercentage.toFixed(2),
+                            })}
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            {chargeData.pendingCount.toLocaleString()} charges
+                            {t('{count} charges', {
+                              count: chargeData.pendingCount.toLocaleString(),
+                            })}
                           </div>
                         </div>
                       </div>
@@ -288,10 +311,14 @@ export function Step01ValidateCharges(props: Step01Props) {
                         <div className="w-3 h-3 bg-red-500 rounded-full" />
                         <div>
                           <div className="font-medium text-red-700">
-                            Unapproved ({chargeData.unapprovedPercentage.toFixed(2)}%)
+                            {t('Unapproved ({percent}%)', {
+                              percent: chargeData.unapprovedPercentage.toFixed(2),
+                            })}
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            {chargeData.unapprovedCount.toLocaleString()} charges
+                            {t('{count} charges', {
+                              count: chargeData.unapprovedCount.toLocaleString(),
+                            })}
                           </div>
                         </div>
                       </div>
@@ -299,7 +326,7 @@ export function Step01ValidateCharges(props: Step01Props) {
                   </>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    Counts not loaded. Click Refresh to check.
+                    {t('Counts not loaded. Click Refresh to check.')}
                   </p>
                 )}
               </div>
@@ -309,8 +336,9 @@ export function Step01ValidateCharges(props: Step01Props) {
                   <div className="flex items-center gap-2 p-3 bg-orange-50 rounded-lg border border-orange-200">
                     <AlertCircle className="h-4 w-4 text-orange-600" />
                     <span className="text-sm text-orange-800">
-                      {chargeData.pendingCount + chargeData.unapprovedCount} charges need review
-                      before proceeding
+                      {t('{count} charges need review before proceeding', {
+                        count: chargeData.pendingCount + chargeData.unapprovedCount,
+                      })}
                     </span>
                   </div>
                 )}
@@ -326,11 +354,11 @@ export function Step01ValidateCharges(props: Step01Props) {
                   (persistedStep01Record?.status as AnnualAuditStepStatus | undefined) ?? undefined
                 }
                 initialNotes={persistedManualNotes}
-                onSaved={status => setOverriddenStatus(status)}
+                onSaved={onApprovalSaved}
               />
             </div>
           )}
-        </CollapsibleContent>
+        </StepDetails>
       </Collapsible>
     </BaseStepCard>
   );

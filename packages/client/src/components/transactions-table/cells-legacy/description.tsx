@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 import { TransactionsTableDescriptionFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { TableCell } from '../../ui/table.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -17,7 +18,8 @@ type Props = {
 
 export const Description = ({ data }: Props): ReactElement => {
   const transaction = getFragmentData(TransactionsTableDescriptionFieldsFragmentDoc, data);
-  const cellText = 'sourceDescription' in transaction ? transaction.sourceDescription : 'Missing';
+  const cellText =
+    'sourceDescription' in transaction ? transaction.sourceDescription : t('Missing');
 
   return (
     <TableCell>

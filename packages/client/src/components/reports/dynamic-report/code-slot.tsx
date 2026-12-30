@@ -6,6 +6,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 
 export type CodeOption = { value: string; label: string; description?: string };
@@ -66,7 +67,7 @@ export function RowCodeSlot({ code: rowCode }: { code: RowCode }): ReactElement 
 
   if (code === undefined) return null;
 
-  const label = code === null ? `No ${display.noun}` : display.format(code);
+  const label = code === null ? t('No {noun}', { noun: display.noun }) : display.format(code);
   return (
     <span
       className={cn(
@@ -118,7 +119,7 @@ function CodePicker({
         if (selected !== null && selected !== value) onChange(Number(selected));
       }}
       disabled={disabled}
-      placeholder={`Set ${display.noun}`}
+      placeholder={t('Set {noun}', { noun: display.noun })}
       triggerProps={{
         className: cn(
           'h-7 min-w-0 px-2 text-xs font-normal border-transparent bg-transparent shadow-none hover:border-input',
@@ -145,10 +146,13 @@ function BranchCodes({
   if (isUniform) {
     text = display.format(codes[0]);
   } else if (codes.length === 0) {
-    text = `No ${display.noun}`;
+    text = t('No {noun}', { noun: display.noun });
   } else {
-    const count = `${codes.length} ${codes.length === 1 ? display.noun : display.plural}`;
-    text = missing > 0 ? `${count} · ${missing} missing` : count;
+    const count = t('{count} {noun}', {
+      count: codes.length,
+      noun: codes.length === 1 ? display.noun : display.plural,
+    });
+    text = missing > 0 ? t('{count} · {missing} missing', { count, missing }) : count;
   }
 
   return (
@@ -170,7 +174,9 @@ function BranchCodes({
           ))}
           {missing > 0 && (
             <div>
-              {missing} {missing === 1 ? 'entity has' : 'entities have'} no {display.noun}
+              {missing === 1
+                ? t('1 entity has no {noun}', { noun: display.noun })
+                : t('{count} entities have no {noun}', { count: missing, noun: display.noun })}
             </div>
           )}
         </TooltipContent>

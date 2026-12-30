@@ -1,7 +1,10 @@
 import type { ReactElement } from 'react';
-import { PensionDepositSource, type PayrollPensionOverviewQuery } from '../../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import { PensionDepositSource } from '../../../gql/schema-types.js';
 import { formatIls, formatMonth, monthsOfYear } from '../../../helpers/payroll.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
+import type { DepositsTable_worker$key } from '../../../relay/__generated__/DepositsTable_worker.graphql.js';
 import { Badge } from '../../ui/badge.js';
 import {
   Table,
@@ -13,25 +16,47 @@ import {
   TableRow,
 } from '../../ui/table.js';
 
-export type PensionOverviewWorker =
-  PayrollPensionOverviewQuery['pensionOverview']['workers'][number];
+const workerFragment = graphql`
+  fragment DepositsTable_worker on PensionOverviewWorker {
+    months {
+      month
+      source
+      pensionEmployee
+      pensionEmployer
+      severance
+      trainingFundEmployee
+      trainingFundEmployer
+      total
+    }
+    totals {
+      pensionEmployee
+      pensionEmployer
+      severance
+      trainingFundEmployee
+      trainingFundEmployer
+      total
+    }
+    missingMonths
+  }
+`;
 
 type Props = {
   year: number;
-  worker: PensionOverviewWorker;
+  worker: DepositsTable_worker$key;
 };
 
 const AMOUNT_COLUMNS = [
-  ['pensionEmployee', 'Pension (employee)'],
-  ['pensionEmployer', 'Pension (employer)'],
-  ['severance', 'Severance'],
-  ['trainingFundEmployee', 'Training fund (employee)'],
-  ['trainingFundEmployer', 'Training fund (employer)'],
-  ['total', 'Total'],
+  ['pensionEmployee', t('Pension (employee)')],
+  ['pensionEmployer', t('Pension (employer)')],
+  ['severance', t('Severance')],
+  ['trainingFundEmployee', t('Training fund (employee)')],
+  ['trainingFundEmployer', t('Training fund (employer)')],
+  ['total', t('Total')],
 ] as const;
 
 /** One worker's deposits month by month; a month with no deposit is highlighted. */
-export function DepositsTable({ year, worker }: Props): ReactElement {
+export function DepositsTable({ year, worker: workerKey }: Props): ReactElement {
+  const worker = useFragment(workerFragment, workerKey);
   const byMonth = new Map(worker.months.map(month => [month.month, month]));
   const missing = new Set(worker.missingMonths);
   // Every month of the year that has a deposit or should have one.
@@ -42,20 +67,20 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Month</TableHead>
+            <TableHead>{t('Month')}</TableHead>
             {AMOUNT_COLUMNS.map(([key, label]) => (
-              <TableHead key={key} className="text-right">
+              <TableHead key={key} className="text-end">
                 {label}
               </TableHead>
             ))}
-            <TableHead>Source</TableHead>
+            <TableHead>{t('Source')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {months.length === 0 ? (
             <TableRow>
               <TableCell colSpan={AMOUNT_COLUMNS.length + 2} className="text-center text-gray-500">
-                No deposits in {year}
+                {t('No deposits in {year}', { year })}
               </TableCell>
             </TableRow>
           ) : (
@@ -71,15 +96,15 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
                   <TableCell>
                     {formatMonth(month, true)}
                     {isMissing && (
-                      <Badge variant="outline" className="ml-2 border-red-300 text-red-800">
-                        Missing
+                      <Badge variant="outline" className="ms-2 border-red-300 text-red-800">
+                        {t('Missing')}
                       </Badge>
                     )}
                   </TableCell>
                   {AMOUNT_COLUMNS.map(([key]) => (
                     <TableCell
                       key={key}
-                      className={cn('text-right tabular-nums', key === 'total' && 'font-medium')}
+                      className={cn('text-end tabular-nums', key === 'total' && 'font-medium')}
                     >
                       {deposit ? formatIls(deposit[key]) : '—'}
                     </TableCell>
@@ -87,8 +112,8 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
                   <TableCell className="text-xs text-gray-500">
                     {deposit
                       ? deposit.source === PensionDepositSource.PayrollRun
-                        ? 'Payroll run'
-                        : 'Salary record'
+                        ? t('Payroll run')
+                        : t('Salary record')
                       : ''}
                   </TableCell>
                 </TableRow>
@@ -98,9 +123,9 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell>Total</TableCell>
+            <TableCell>{t('Total')}</TableCell>
             {AMOUNT_COLUMNS.map(([key]) => (
-              <TableCell key={key} className="text-right tabular-nums">
+              <TableCell key={key} className="text-end tabular-nums">
                 {formatIls(worker.totals[key])}
               </TableCell>
             ))}

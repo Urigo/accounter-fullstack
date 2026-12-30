@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -6,6 +5,7 @@ import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { copyAdminContext } from '../../../__tests__/helpers/admin-context-builder.js';
 import { TestDatabase } from '../../../__tests__/helpers/db-setup.js';
+import { ensureUserAccount } from '../../../__tests__/helpers/seed-helpers.js';
 import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../../../environment.js';
@@ -26,9 +26,6 @@ import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
  * fixed time, so the order is known: writing them through the API is covered by
  * `discussions.integration.test.ts`. The last test writes through the API, and runs last.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -377,6 +374,9 @@ beforeAll(async () => {
         [id],
       );
       await copyAdminContext(client, SEEDED_ADMIN_ID, id);
+    }
+    for (const userId of [MEMBER, OTHER_MEMBER, MEMBER_OF_C]) {
+      await ensureUserAccount(client, userId);
     }
     // The most recently updated membership is the primary one: A for the member.
     await client.query(

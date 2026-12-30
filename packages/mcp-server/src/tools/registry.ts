@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AuthorizedReadScope, McpAuthContext } from '../auth/identity.js';
 import type { NativeUpstream } from '../native/upstream.js';
-import type { UpstreamGraphQLClient, UpstreamRequestContext } from '../upstream/graphql-client.js';
+import type { UpstreamRequestContext } from '../upstream/graphql-client.js';
 
 /**
  * Curated tool registry abstraction.
@@ -47,21 +47,19 @@ export interface ToolExecutionContext {
   readScope: AuthorizedReadScope;
   /** Correlation id for tracing/log/upstream propagation. */
   correlationId: string;
-  /** Shared upstream GraphQL client for read-only operations. */
-  client: UpstreamGraphQLClient;
   /** Caller's Authorization header, forwarded upstream (never logged). */
   authorization?: string;
   /**
    * Prebuilt upstream context — correlation id, authorization, and the resolved
-   * `businessScope`. Handlers must pass this to `client.query` rather than
+   * `businessScope`. Handlers must pass this with each request rather than
    * hand-building `{ correlationId, authorization }`, which silently drops the
    * business scope and leaves the query unnarrowed upstream.
    */
   upstream: UpstreamRequestContext;
   /**
-   * The GraphQL server as the schema-native tools use it: responses handed back whole, schema
-   * search and the operations catalog. The executor sets it when one was passed in; the
-   * schema-native tools fall back to the process-wide one (see `native/upstream.ts`).
+   * The GraphQL server as the tools use it: responses handed back whole, schema search and the
+   * operations catalog. The executor sets it when one was passed in; the tools fall back to the
+   * process-wide one (see `native/upstream.ts`).
    */
   graphql?: NativeUpstream;
 }
@@ -71,9 +69,16 @@ export interface ToolTextContent {
   text: string;
 }
 
+/** A picture the assistant sees, as base64. */
+export interface ToolImageContent {
+  type: 'image';
+  data: string;
+  mimeType: string;
+}
+
 /** MCP `tools/call` result. */
 export interface ToolResult {
-  content: ToolTextContent[];
+  content: Array<ToolTextContent | ToolImageContent>;
   isError?: boolean;
   /** Optional machine-readable payload mirrored alongside the text content. */
   structuredContent?: unknown;
@@ -116,7 +121,7 @@ export interface ToolAnnotations {
   openWorldHint?: boolean;
 }
 
-/** A registered, curated tool. Handlers must be pure and testable. */
+/** A registered tool. Handlers must be pure and testable. */
 export interface ToolDefinition<Schema extends ToolInputSchema = ToolInputSchema> {
   name: string;
   /** Display name for people (MCP `title`). */
@@ -127,9 +132,10 @@ export interface ToolDefinition<Schema extends ToolInputSchema = ToolInputSchema
   /** When absent, `readOnlyHint` is derived from `policy.mutating`. */
   annotations?: ToolAnnotations;
   /**
-   * The businesses a call asks for, when the tool does not take them as `memberBusinessId(s)`.
-   * Runs after input validation and before the policy, which still checks the answer against
-   * the caller's memberships. Throw `ToolInputError` to refuse the call with a message.
+   * The businesses a call asks for, read off its input. Absent, or `undefined` as the answer:
+   * every business the caller acts for. Runs after input validation and before the policy,
+   * which still checks the answer against the caller's memberships. Throw `ToolInputError` to
+   * refuse the call with a message.
    */
   scopeOf?: (input: z.infer<Schema>, auth: McpAuthContext) => readonly string[] | undefined;
   /**
@@ -235,7 +241,7 @@ export class DuplicateToolError extends Error {
 }
 
 /**
- * In-memory registry of curated tools. Registration order is preserved so
+ * In-memory registry of tools. Registration order is preserved so
  * `list()`/`describe()` output is stable.
  */
 export class ToolRegistry {

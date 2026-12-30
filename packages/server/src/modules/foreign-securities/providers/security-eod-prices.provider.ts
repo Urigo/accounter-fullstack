@@ -9,6 +9,8 @@ import {
 import { ENVIRONMENT } from '../../../shared/tokens.js';
 import type { Environment, TimelessDateString } from '../../../shared/types/index.js';
 import { EodhdAuthError } from '../../app-providers/eodhd-client.js';
+import { isReadOnlyAccess } from '../../auth/helpers/read-only-access.helper.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { heldPeriods, type DateRange } from '../helpers/security-eod-prices.helper.js';
 import { ForeignSecuritiesProvider } from './foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from './security-businesses.provider.js';
@@ -55,6 +57,16 @@ export function resetEodOnDemandSpending(): void {
 
 export type SecurityEodPriceKey = { securityBusinessId: string; date: TimelessDateString };
 
+/** A stored close, as the answer to "the last close on or before a date" */
+export type LoadedEodPrice = StoredEodPrice & {
+  /**
+   * Whether the provider was asked for the listing's closes up to the asked date. When not (the
+   * date was not held, or the fetch is still to come), this is only the last close stored, and a
+   * later one on or before the date may exist.
+   */
+  fetchedThroughDate: boolean;
+};
+
 /**
  * A security's day-end price on a date from EODHD, for the request's tenant: read from the stored
  * prices first, and on a miss fetched from EODHD and stored, like the crypto exchange rates.
@@ -72,17 +84,18 @@ export class SecurityEodPricesProvider {
     private securityBusinesses: SecurityBusinessesProvider,
     private foreignSecurities: ForeignSecuritiesProvider,
     private sync: SecurityEodPricesSyncProvider,
+    private authContextProvider: AuthContextProvider,
     @Inject(ENVIRONMENT) private env: Pick<Environment, 'eodhd'>,
   ) {}
 
-  public eodPriceLoader = new DataLoader<SecurityEodPriceKey, StoredEodPrice | null, string>(
+  public eodPriceLoader = new DataLoader<SecurityEodPriceKey, LoadedEodPrice | null, string>(
     keys => this.batchEodPrices(keys),
     { cacheKeyFn: key => `${key.securityBusinessId}|${key.date}` },
   );
 
   private async batchEodPrices(
     keys: readonly SecurityEodPriceKey[],
-  ): Promise<Array<StoredEodPrice | null>> {
+  ): Promise<Array<LoadedEodPrice | null>> {
     const businessIds = [...new Set(keys.map(key => key.securityBusinessId))];
     const [businesses, executions] = await Promise.all([
       this.securityBusinesses.getSecurityBusinessByIdLoader.loadMany(businessIds),
@@ -149,8 +162,24 @@ export class SecurityEodPricesProvider {
     const prices = await this.sync.getLatestPrices(
       priced.map(({ key, symbol }) => ({ symbol, date: key.date })),
     );
+    const fetchedRanges = await this.sync.getFetchedRanges([
+      ...new Set(priced.map(({ symbol }) => symbol)),
+    ]);
     const byKey = new Map(
-      priced.map(({ key }, index) => [`${key.securityBusinessId}|${key.date}`, prices[index]]),
+      priced.map(({ key, symbol }, index) => {
+        const price = prices[index];
+        return [
+          `${key.securityBusinessId}|${key.date}`,
+          price
+            ? {
+                ...price,
+                fetchedThroughDate: (fetchedRanges.get(symbol) ?? []).some(range =>
+                  isWithin(key.date, range),
+                ),
+              }
+            : null,
+        ];
+      }),
     );
     return keys.map(key => byKey.get(`${key.securityBusinessId}|${key.date}`) ?? null);
   }
@@ -158,10 +187,11 @@ export class SecurityEodPricesProvider {
   /**
    * Asks the provider for the missing held dates, within this operation's share of the day's
    * request-time budget and its deadline. Never throws: a provider failure leaves the stored
-   * prices to be served, and is logged.
+   * prices to be served, and is logged. For a caller who may only read it asks for nothing, since
+   * what it gets is stored.
    */
   private async fetchMissing(targets: EodTarget[], today: TimelessDateString): Promise<void> {
-    if (!this.sync.isConfigured) {
+    if (!this.sync.isConfigured || (await isReadOnlyAccess(this.authContextProvider))) {
       return;
     }
     const maxRequests = Math.min(

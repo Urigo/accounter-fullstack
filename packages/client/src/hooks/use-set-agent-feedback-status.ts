@@ -1,15 +1,13 @@
-import {
-  AgentFeedbackStatus,
-  SetAgentFeedbackStatusDocument,
-  type SetAgentFeedbackStatusMutation,
-} from '../gql/graphql.js';
-import { operationContextForBusiness } from '../providers/urql.js';
+import { graphql } from 'react-relay';
+import { AgentFeedbackStatus } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
+import type { UseSetAgentFeedbackStatusMutation } from '../relay/__generated__/UseSetAgentFeedbackStatusMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { notifyAgentFeedbackChanged } from './use-agent-feedback.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetAgentFeedbackStatus($id: UUID!, $status: AgentFeedbackStatus!) {
+const mutation: MutationNode<UseSetAgentFeedbackStatusMutation> = graphql`
+  mutation UseSetAgentFeedbackStatusMutation($id: UUID!, $status: AgentFeedbackStatus!) {
     setAgentFeedbackStatus(id: $id, status: $status) {
       id
       status
@@ -17,7 +15,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type UpdatedFeedback = SetAgentFeedbackStatusMutation['setAgentFeedbackStatus'];
+type UpdatedFeedback = UseSetAgentFeedbackStatusMutation['response']['setAgentFeedbackStatus'];
 
 type UseSetAgentFeedbackStatus = {
   fetching: boolean;
@@ -29,10 +27,10 @@ type UseSetAgentFeedbackStatus = {
 };
 
 const STATUS_LABELS: Record<AgentFeedbackStatus, string> = {
-  [AgentFeedbackStatus.New]: 'new',
-  [AgentFeedbackStatus.Acknowledged]: 'acknowledged',
-  [AgentFeedbackStatus.Done]: 'done',
-  [AgentFeedbackStatus.Dismissed]: 'dismissed',
+  [AgentFeedbackStatus.New]: t('new'),
+  [AgentFeedbackStatus.Acknowledged]: t('acknowledged'),
+  [AgentFeedbackStatus.Done]: t('done'),
+  [AgentFeedbackStatus.Dismissed]: t('dismissed'),
 };
 
 /**
@@ -43,19 +41,20 @@ const STATUS_LABELS: Record<AgentFeedbackStatus, string> = {
  */
 export const useSetAgentFeedbackStatus = (): UseSetAgentFeedbackStatus => {
   const { fetching, execute } = useApiMutation({
-    document: SetAgentFeedbackStatusDocument,
+    mutation,
     notificationId: variables => `setAgentFeedbackStatus-${variables.id}`,
-    loadingMessage: 'Updating feedback',
-    errorMessage: 'Could not update the feedback status',
+    loadingMessage: t('Updating feedback'),
+    errorMessage: t('Could not update the feedback status'),
     errorDescription: error => (error instanceof Error ? error.message : String(error)),
     select: data => data.setAgentFeedbackStatus,
-    successToast: result => ({ description: `Marked as ${STATUS_LABELS[result.status]}` }),
+    successToast: result => ({
+      description: t('Marked as {status}', { status: STATUS_LABELS[result.status] }),
+    }),
     onSuccess: () => notifyAgentFeedbackChanged(),
   });
 
   return {
     fetching,
-    setAgentFeedbackStatus: ({ id, businessId, status }) =>
-      execute({ id, status }, operationContextForBusiness(businessId)),
+    setAgentFeedbackStatus: ({ id, businessId, status }) => execute({ id, status }, { businessId }),
   };
 };

@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dropdown-menu.js';
 import type { AnyColumn } from '@/lib/table-features.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 
 interface DataTableColumnHeaderProps<
@@ -36,7 +37,7 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
     <div className={cn('flex items-center gap-2', className)}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="data-[state=open]:bg-accent -ml-3 h-8">
+          <Button variant="ghost" size="sm" className="data-[state=open]:bg-accent -ms-3 h-8">
             <span>{title}</span>
             {column.getIsSorted() === 'desc' ? (
               <ArrowDown />
@@ -50,16 +51,16 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
         <DropdownMenuContent align="start">
           <DropdownMenuItem onClick={() => column.toggleSorting(false)}>
             <ArrowUp />
-            Asc
+            {t('Asc')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => column.toggleSorting(true)}>
             <ArrowDown />
-            Desc
+            {t('Desc')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => column.toggleVisibility(false)}>
             <EyeOff />
-            Hide
+            {t('Hide')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

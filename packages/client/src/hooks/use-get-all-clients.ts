@@ -1,11 +1,14 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllClientsDocument, type AllClientsQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type {
+  UseGetAllClientsQuery,
+  UseGetAllClientsQuery$data,
+} from '../relay/__generated__/UseGetAllClientsQuery.graphql.js';
+import { useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllClients {
+const query = graphql`
+  query UseGetAllClientsQuery {
     allClients {
       id
       originalBusiness {
@@ -16,7 +19,7 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
   }
 `;
 
-export type AllClients = Array<NonNullable<AllClientsQuery['allClients']>[number]>;
+export type AllClients = Array<NonNullable<UseGetAllClientsQuery$data['allClients']>[number]>;
 
 type UseGetAllClients = {
   fetching: boolean;
@@ -26,9 +29,7 @@ type UseGetAllClients = {
 };
 
 export const useGetAllClients = (): UseGetAllClients => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllClientsDocument,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetAllClientsQuery>(query, {});
 
   useQueryErrorToast(error, 'clients');
 
@@ -49,8 +50,7 @@ export const useGetAllClients = (): UseGetAllClients => {
 
   return {
     fetching,
-    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
-    refresh: () => fetch({ requestPolicy: 'network-only' }),
+    refresh,
     clients,
     selectableClients,
   };

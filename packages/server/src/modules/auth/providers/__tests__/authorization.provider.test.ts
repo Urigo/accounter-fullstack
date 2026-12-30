@@ -14,7 +14,6 @@ describe('AuthorizationProvider', () => {
     permissions: [],
     emailVerified: true,
     permissionsVersion: 1,
-    auth0UserId: 'auth0|owner',
   };
 
   const accountantUser: AuthUser = {
@@ -22,7 +21,6 @@ describe('AuthorizationProvider', () => {
     userId: 'user-2',
     email: 'accountant@example.com',
     roleId: 'accountant',
-    auth0UserId: 'auth0|accountant',
   };
 
   const employeeUser: AuthUser = {
@@ -30,7 +28,6 @@ describe('AuthorizationProvider', () => {
     userId: 'user-3',
     email: 'employee@example.com',
     roleId: 'employee',
-    auth0UserId: 'auth0|employee',
   };
 
   const scraperUser: AuthUser = {
@@ -38,7 +35,6 @@ describe('AuthorizationProvider', () => {
     userId: 'user-4',
     email: 'scraper@example.com',
     roleId: 'scraper',
-    auth0UserId: 'auth0|scraper',
   };
 
   beforeEach(() => {
@@ -50,7 +46,7 @@ describe('AuthorizationProvider', () => {
 
   it('requireAuth returns user when authenticated', async () => {
     vi.mocked(mockAuthProvider.getAuthContext).mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: businessOwnerUser,
       tenant: { businessId: 'biz-1', roleId: 'business_owner' },
     });
@@ -71,7 +67,7 @@ describe('AuthorizationProvider', () => {
 
   it('requireRole returns user when role matches', async () => {
     vi.mocked(mockAuthProvider.getAuthContext).mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: accountantUser,
       tenant: { businessId: 'biz-1', roleId: 'accountant' },
     });
@@ -83,7 +79,7 @@ describe('AuthorizationProvider', () => {
 
   it("requireRole throws FORBIDDEN when role doesn't match", async () => {
     vi.mocked(mockAuthProvider.getAuthContext).mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: employeeUser,
       tenant: { businessId: 'biz-1', roleId: 'employee' },
     });
@@ -96,7 +92,7 @@ describe('AuthorizationProvider', () => {
 
   it('requireBusinessOwner restricts to business_owner', async () => {
     vi.mocked(mockAuthProvider.getAuthContext).mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: accountantUser,
       tenant: { businessId: 'biz-1', roleId: 'accountant' },
     });
@@ -106,7 +102,7 @@ describe('AuthorizationProvider', () => {
     });
 
     vi.mocked(mockAuthProvider.getAuthContext).mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: businessOwnerUser,
       tenant: { businessId: 'biz-1', roleId: 'business_owner' },
     });
@@ -118,21 +114,21 @@ describe('AuthorizationProvider', () => {
 
   it('canWrite allows business_owner and accountant; blocks employee and scraper', async () => {
     vi.mocked(mockAuthProvider.getAuthContext).mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: businessOwnerUser,
       tenant: { businessId: 'biz-1', roleId: 'business_owner' },
     });
     await expect(service.canWrite()).resolves.toEqual(businessOwnerUser);
 
     vi.mocked(mockAuthProvider.getAuthContext).mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: accountantUser,
       tenant: { businessId: 'biz-1', roleId: 'accountant' },
     });
     await expect(service.canWrite()).resolves.toEqual(accountantUser);
 
     vi.mocked(mockAuthProvider.getAuthContext).mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: employeeUser,
       tenant: { businessId: 'biz-1', roleId: 'employee' },
     });
@@ -141,7 +137,7 @@ describe('AuthorizationProvider', () => {
     });
 
     vi.mocked(mockAuthProvider.getAuthContext).mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: scraperUser,
       tenant: { businessId: 'biz-1', roleId: 'scraper' },
     });

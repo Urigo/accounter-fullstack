@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { createTriggerlessPool } from '../../../../__tests__/helpers/triggerless-pool.js';
 import type { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
@@ -14,20 +15,25 @@ const CARD_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba1c';
 const DISCOUNT_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba1d';
 const OTSAR_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba1e';
 const NO_BALANCE_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba1f';
+const PAYONEER_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba20';
 const OTHER_OWNER_ID = '00000000-0000-0000-0000-00000000ba2a';
 const OTHER_OWNER_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba2b';
-// The raw tables this test writes to directly. Their insert triggers derive
-// `transactions` rows themselves; the test builds those by hand instead, so it
-// can also build the rows no trigger would give a balance (see NO_BALANCE).
+// The raw tables this test writes to directly, through `triggerlessPool`. Their
+// insert triggers derive `transactions` rows themselves; the test builds those by
+// hand instead, so it can also build the rows no trigger would give a balance (see
+// NO_BALANCE).
 const RAW_TABLES = [
   'poalim_ils_account_transactions',
   'poalim_foreign_account_transactions',
   'bank_discount_transactions',
   'otsar_hahayal_ils_account_transactions',
   'otsar_hahayal_foreign_account_transactions',
+  'payoneer_transactions',
 ];
 
 let pool: Pool;
+/** Stores the raw rows without what their insert triggers make of them. */
+let triggerlessPool: Pool;
 let provider: FinancialAccountsProvider;
 /** `transactions_raw_list` rows created here; nothing cascades to them, so they are deleted explicitly. */
 const rawListIds: string[] = [];
@@ -43,7 +49,6 @@ function authContextProvider(): AuthContextProvider {
         tenant: { businessId: OWNER_ID },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -56,7 +61,7 @@ function authContextProvider(): AuthContextProvider {
 
 /** A Poalim ILS raw row: every row carries the running balance; `serial_number` orders the day. */
 async function insertRawIls(eventDate: string, serialNumber: number, balance: number) {
-  const { rows } = await pool.query<{ id: string }>(
+  const { rows } = await triggerlessPool.query<{ id: string }>(
     `INSERT INTO accounter_schema.poalim_ils_account_transactions (
        event_date, formatted_event_date, serial_number, activity_type_code, activity_description,
        text_code, reference_number, reference_catenated_number, value_date, formatted_value_date,
@@ -118,7 +123,7 @@ async function insertRawForeign(eventNumber: number, balance: number) {
     names.push(`"${column.column_name}"`);
     values.push(value);
   }
-  const { rows } = await pool.query<{ id: string }>(
+  const { rows } = await triggerlessPool.query<{ id: string }>(
     `INSERT INTO accounter_schema.poalim_foreign_account_transactions
        (${[...names, 'current_balance', 'event_number'].join(', ')})
      VALUES (${[...values, '$1', '$2'].join(', ')})
@@ -140,7 +145,7 @@ async function insertRawDiscount(
   operationNumber: number,
   balance: number | null,
 ) {
-  const { rows } = await pool.query<{ id: string }>(
+  const { rows } = await triggerlessPool.query<{ id: string }>(
     `INSERT INTO accounter_schema.bank_discount_transactions
        (operation_date, operation_order, operation_number, balance_after_operation, account_number, urn)
      VALUES ('2026-10-21', $1, $2, $3, '990002', $4)
@@ -153,7 +158,7 @@ async function insertRawDiscount(
 
 /** An Otsar Hahayal ILS raw row; only the bank's end-of-day row carries the day's closing balance. */
 async function insertRawOtsar(day: string, reference: number, lastOfDay: boolean, balance: number) {
-  const { rows } = await pool.query<{ id: string }>(
+  const { rows } = await triggerlessPool.query<{ id: string }>(
     `INSERT INTO accounter_schema.otsar_hahayal_ils_account_transactions (
        account_number, account_type, branch_number, action_code, bfb_source, closing_balance,
        correspondent_account, correspondent_account_type, correspondent_bank, correspondent_branch,
@@ -172,7 +177,7 @@ async function insertRawOtsar(day: string, reference: number, lastOfDay: boolean
 
 /** An Otsar Hahayal foreign-currency raw row; the bank leaves `balance` blank on most of them. */
 async function insertRawOtsarForeign(day: string, reference: string, balance: number | null) {
-  const { rows } = await pool.query<{ id: string }>(
+  const { rows } = await triggerlessPool.query<{ id: string }>(
     `INSERT INTO accounter_schema.otsar_hahayal_foreign_account_transactions
        (owner_id, account, branch, account_type, currency, opening_balance, balance, value_date,
         credit, debit, description, reference, date)
@@ -184,12 +189,27 @@ async function insertRawOtsarForeign(day: string, reference: string, balance: nu
   return rows[0].id;
 }
 
+/** A Payoneer raw row; `balance` is what was left after the activity and its fee. */
+async function insertRawPayoneer(activityDate: string, balance: number | null) {
+  const { rows } = await triggerlessPool.query<{ id: string }>(
+    `INSERT INTO accounter_schema.payoneer_transactions
+       (owner_id, account_id, transaction_id, activity_type, activity_date, currency, amount, fee,
+        balance, description)
+     VALUES ($1, '990006', $2, 1, $3::timestamptz, 'USD', 1, 0, $4, 'balances-test')
+     RETURNING id`,
+    [OWNER_ID, `balances-test-${activityDate}`, activityDate, balance],
+  );
+  rawIds.payoneer_transactions.push(rows[0].id);
+  return rows[0].id;
+}
+
 type RawSource =
   | { poalim_ils_id: string }
   | { poalim_foreign_id: string }
   | { bank_discount_id: string }
   | { otsar_hahayal_ils_id: string }
   | { otsar_hahayal_foreign_id: string }
+  | { payoneer_id: string }
   /** A source with no balance of its own (SWIFT fee, deposit, card): the id is free text, no FK. */
   | { kraken_id: string };
 
@@ -241,12 +261,10 @@ const noBalanceSource = (): RawSource => ({ kraken_id: `balances-test-${Math.ran
 beforeAll(async () => {
   pool = await connectTestDb();
   await runMigrationsIfNeeded(pool);
+  triggerlessPool = createTriggerlessPool();
   const dbClient = new TenantAwareDBClient(new DBProvider(pool), authContextProvider());
   provider = new FinancialAccountsProvider(dbClient, {} as unknown as AdminContextProvider);
 
-  for (const table of RAW_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} DISABLE TRIGGER ALL`);
-  }
   for (const owner of [OWNER_ID, OTHER_OWNER_ID]) {
     await pool.query(
       `INSERT INTO accounter_schema.financial_entities (id, name) VALUES ($1, 'balances-test-owner')
@@ -262,7 +280,8 @@ beforeAll(async () => {
     `INSERT INTO accounter_schema.financial_accounts (id, account_number, type, owner, owner_id)
      VALUES ($1, '990001', 'BANK_ACCOUNT', $5, $5), ($2, '9901', 'CREDIT_CARD', $5, $5),
             ($3, '990002', 'BANK_ACCOUNT', $5, $5), ($4, '990003', 'BANK_ACCOUNT', $5, $5),
-            ($6, '990004', 'BANK_ACCOUNT', $7, $7), ($8, '990005', 'BANK_ACCOUNT', $5, $5)`,
+            ($6, '990004', 'BANK_ACCOUNT', $7, $7), ($8, '990005', 'BANK_ACCOUNT', $5, $5),
+            ($9, '990006', 'BANK_ACCOUNT', $5, $5)`,
     [
       BANK_ACCOUNT_ID,
       CARD_ACCOUNT_ID,
@@ -272,8 +291,24 @@ beforeAll(async () => {
       OTHER_OWNER_ACCOUNT_ID,
       OTHER_OWNER_ID,
       NO_BALANCE_ACCOUNT_ID,
+      PAYONEER_ACCOUNT_ID,
     ],
   );
+
+  // Payoneer: the time of the activity orders the day, not the order the rows were inserted in.
+  for (const [activityDate, balance] of [
+    ['2026-10-21T15:00:00Z', 1980],
+    ['2026-10-21T09:00:00Z', 990],
+    ['2026-10-22T09:00:00Z', null],
+  ] as const) {
+    await insertTransaction({
+      accountId: PAYONEER_ACCOUNT_ID,
+      currency: 'USD',
+      eventDate: activityDate.slice(0, 10),
+      storedBalance: balance ?? 0,
+      source: { payoneer_id: await insertRawPayoneer(activityDate, balance) },
+    });
+  }
 
   // Poalim ILS: two days; on the last one the bank's serial order (2 after 1) must win over
   // insert order.
@@ -411,6 +446,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await triggerlessPool.end();
   const owners = [OWNER_ID, OTHER_OWNER_ID];
   await pool.query('DELETE FROM accounter_schema.transactions WHERE owner_id = ANY($1::uuid[])', [
     owners,
@@ -432,9 +468,6 @@ afterAll(async () => {
     'DELETE FROM accounter_schema.financial_accounts WHERE owner_id = ANY($1::uuid[])',
     [owners],
   );
-  for (const table of RAW_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} ENABLE TRIGGER ALL`);
-  }
   await pool.query('DELETE FROM accounter_schema.businesses WHERE id = ANY($1::uuid[])', [owners]);
   await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = ANY($1::uuid[])', [
     owners,
@@ -493,6 +526,13 @@ describe('FinancialAccountsProvider.getLatestAccountBalances', () => {
     expect(USD.source).toBe('OTSAR_HAHAYAL_FOREIGN');
   });
 
+  it('reads Payoneer by the time of the activity, where it states a balance', async () => {
+    const { USD } = await balancesOf(PAYONEER_ACCOUNT_ID);
+    expect(Number(USD.balance)).toBe(1980);
+    expect(USD.event_date).toBe('2026-10-21');
+    expect(USD.source).toBe('PAYONEER');
+  });
+
   it('restricts to the given owners', async () => {
     const all = await provider.getLatestAccountBalances({});
     expect(all.map(r => r.owner_id)).toContain(OTHER_OWNER_ID);
@@ -507,6 +547,30 @@ describe('FinancialAccountsProvider.getLatestAccountBalances', () => {
     // USD has no balance on or before the 20th.
     expect(Object.keys(balances)).toEqual(['ILS']);
     expect(Number(balances.ILS.balance)).toBe(100);
+  });
+});
+
+describe('FinancialAccountsProvider.getAccountBalancesAtDates', () => {
+  it('answers each day with the balance that stood at its end', async () => {
+    const rows = await provider.getAccountBalancesAtDates({
+      accountIds: [BANK_ACCOUNT_ID],
+      asOfDates: ['2026-10-18', '2026-10-19', '2026-10-20', '2026-10-21', '2026-10-31'],
+    });
+    expect(
+      rows.map(({ as_of, currency, balance, event_date }) => [
+        as_of,
+        currency,
+        Number(balance),
+        event_date,
+      ]),
+    ).toEqual([
+      // Nothing on the 18th: the bank had not reported yet.
+      ['2026-10-19', 'ILS', 100, '2026-10-19'],
+      ['2026-10-20', 'ILS', 100, '2026-10-19'],
+      ['2026-10-21', 'ILS', 300, '2026-10-21'],
+      ['2026-10-31', 'ILS', 300, '2026-10-21'],
+      ['2026-10-31', 'USD', 7500.5, '2026-10-23'],
+    ]);
   });
 });
 

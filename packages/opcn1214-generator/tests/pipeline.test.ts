@@ -1,5 +1,5 @@
 import { runPipeline } from '../src/pipeline.js';
-import { minimalInput, section6Appendices } from './fixtures/builders.js';
+import { minimalInput, minimalInput2025, section6Appendices } from './fixtures/builders.js';
 
 const OPTIONS = { today: () => '2024-06-30' };
 
@@ -12,7 +12,7 @@ describe('runPipeline', () => {
   });
 
   it('uses the layout of the tax year', () => {
-    expect(runPipeline(minimalInput({ taxYear: 2025 }), OPTIONS).report?.layout.taxYear).toBe(2025);
+    expect(runPipeline(minimalInput2025(), OPTIONS).report?.layout.taxYear).toBe(2025);
   });
 
   describe('year stage (struct.taxYear.unsupported)', () => {
@@ -51,43 +51,43 @@ describe('runPipeline', () => {
     });
   });
 
-  describe('year stage (struct.taxYear.provisionalLayout)', () => {
-    it('warns once that a 2025 report uses the provisional 2024 layout', () => {
-      const { report, issues } = runPipeline(minimalInput({ taxYear: 2025 }), OPTIONS);
+  describe('year-specific layout (SPEC §14)', () => {
+    it('validates a 2025 report on the 2025 layout, without issues', () => {
+      const { report, issues } = runPipeline(minimalInput2025(), OPTIONS);
       expect(report).toBeDefined();
-      expect(issues).toEqual([
-        {
-          ruleId: 'struct.taxYear.provisionalLayout',
-          severity: 'warning',
-          message:
-            'Tax year 2025 has no SHAAM layout of its own yet: the report uses the 2024 layout and is provisional (SPEC §14).',
-          path: 'taxYear',
-          value: 2025,
-          expected: 'a tax year with its own layout',
-        },
+      expect(issues).toEqual([]);
+    });
+
+    it('requires 1000@1032 as a yes/no from 2025, and not in 2024', () => {
+      const declarations = { fewMembersCompany62A: undefined };
+      expect(
+        runPipeline(minimalInput2025({ declarations }), OPTIONS).issues.map(issue => [
+          issue.ruleId,
+          issue.path,
+        ]),
+      ).toEqual([['field.required', 'declarations.fewMembersCompany62A']]);
+      expect(runPipeline(minimalInput({ declarations }), OPTIONS).issues).toEqual([]);
+    });
+
+    it('accepts 1000@1103 and the new codes in 2025 and rejects them in 2024', () => {
+      const overrides = {
+        declarations: { undistributedProfitsSection6Applies: false },
+        amounts: { '073': 0, '175': 12 },
+      } as const;
+      const { report, issues } = runPipeline(minimalInput2025(overrides), OPTIONS);
+      expect(issues).toEqual([]);
+      const main = report?.records[0];
+      expect(main?.values['declarations.undistributedProfitsSection6Applies']).toBe(false);
+      expect(main?.codes.get('073')).toBe(0);
+      expect(main?.codes.get('175')).toBe(12);
+
+      const in2024 = runPipeline(minimalInput(overrides), OPTIONS);
+      expect(in2024.report).toBeUndefined();
+      expect(in2024.issues.map(issue => [issue.ruleId, issue.path])).toEqual([
+        ['input.shape', 'declarations.undistributedProfitsSection6Applies'],
+        ['input.unknownCode', 'amounts["073"]'],
+        ['input.unknownCode', 'amounts["175"]'],
       ]);
-    });
-
-    it('does not stop the other stages', () => {
-      const input = minimalInput({ taxYear: 2025, company: { registeredName: '' } });
-      expect(runPipeline(input, OPTIONS).issues.map(issue => issue.ruleId)).toEqual([
-        'struct.taxYear.provisionalLayout',
-        'field.required',
-      ]);
-    });
-
-    it('does not warn for a year with its own layout', () => {
-      expect(runPipeline(minimalInput({ taxYear: 2024 }), OPTIONS).issues).toEqual([]);
-    });
-
-    it('is reported even when the shape stage stops the pipeline', () => {
-      const input = { ...minimalInput({ taxYear: 2025 }), meta: null };
-      expect(runPipeline(input, OPTIONS)).toEqual({
-        issues: [
-          expect.objectContaining({ ruleId: 'input.shape', path: 'meta' }),
-          expect.objectContaining({ ruleId: 'struct.taxYear.provisionalLayout', path: 'taxYear' }),
-        ],
-      });
     });
   });
 

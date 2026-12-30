@@ -25,10 +25,12 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import type { AdminContext } from '../../../admin-context/types.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
 import { ledgerGenerationByCharge } from '../../../ledger/helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
+import { isRevenueSortCode } from '../../helpers/profit-and-loss.helper.js';
 import { RndExpenseType, rndTaxCategoryType } from '../../helpers/rnd-classification.helper.js';
 
 type ReportYearlyInfo = {
@@ -59,7 +61,8 @@ function handleLedgerSingleSide(
 
   const sortCode = financialEntity.sort_code;
 
-  if (sortCode && Math.floor(sortCode / 100) === 8) {
+  // total income is the Revenue line of the P&L
+  if (isRevenueSortCode(sortCode)) {
     reportAmounts.totalIncome += amount;
   }
 
@@ -82,13 +85,15 @@ function handleLedgerSingleSide(
   }
 }
 
+/** A rule's result for one year. The year is in the id: the same rule has another result each year. */
 function validateCorporateTaxRule(
+  year: number,
   ruleDescription: string,
   percentage: number,
   validationFunc: (input: number) => boolean,
 ): CorporateTaxRule {
   return {
-    id: `corporate-tax-rule-${hashStringToInt(ruleDescription)}`,
+    id: `corporate-tax-rule-${year}-${hashStringToInt(ruleDescription)}`,
     rule: ruleDescription,
     isCompliant: validationFunc(percentage),
     percentage: {
@@ -99,10 +104,12 @@ function validateCorporateTaxRule(
 }
 
 function validateForeignDevelopmentOfRnd(
+  year: number,
   percentage: number,
   isSuggestion = false,
 ): CorporateTaxRule {
   return validateCorporateTaxRule(
+    year,
     'Foreign development expenses should be less than 10% of R&D expenses' +
       (isSuggestion ? ' (suggestion)' : ''),
     percentage,
@@ -110,8 +117,13 @@ function validateForeignDevelopmentOfRnd(
   );
 }
 
-function validateLocalDevelopmentOfRnd(percentage: number, isSuggestion = false): CorporateTaxRule {
+function validateLocalDevelopmentOfRnd(
+  year: number,
+  percentage: number,
+  isSuggestion = false,
+): CorporateTaxRule {
   return validateCorporateTaxRule(
+    year,
     'Local development expenses should be less than 10% of R&D expenses' +
       (isSuggestion ? ' (suggestion)' : ''),
     percentage,
@@ -119,8 +131,13 @@ function validateLocalDevelopmentOfRnd(percentage: number, isSuggestion = false)
   );
 }
 
-function validateRndOfIncome(percentage: number, isSuggestion = false): CorporateTaxRule {
+function validateRndOfIncome(
+  year: number,
+  percentage: number,
+  isSuggestion = false,
+): CorporateTaxRule {
   return validateCorporateTaxRule(
+    year,
     'R&D expenses should be at least 7% of total incomes' + (isSuggestion ? ' (suggestion)' : ''),
     percentage,
     value => value * 100 >= 7,
@@ -151,6 +168,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
   const financialEntitiesDict = new Map<string, IGetAllFinancialEntitiesResult>(
     financialEntities.map(entity => [entity.id, entity]),
   );
+  const classificationTimeline = await injector.get(ClassificationHistoryProvider).getTimeline();
 
   const reportAmountsByYear = new Map<number, ReportYearlyInfo>(
     years.map(year => [
@@ -169,6 +187,8 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
   ledgerRecords.map(record => {
     const year = getTimelessDateYear(record.invoice_date);
     const reportAmounts = reportAmountsByYear.get(year);
+    // the sort codes the entities had in the record's tax year
+    const entitiesOfYear = classificationTimeline.entitiesByIdAt(financialEntitiesDict, year);
 
     if (!reportAmounts) {
       return;
@@ -180,7 +200,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
       const amount = Number(record.credit_local_amount1);
       handleLedgerSingleSide(
         reportAmounts,
-        financialEntitiesDict,
+        entitiesOfYear,
         record.credit_entity1,
         amount,
         adminContext,
@@ -191,7 +211,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
       const amount = Number(record.credit_local_amount2);
       handleLedgerSingleSide(
         reportAmounts,
-        financialEntitiesDict,
+        entitiesOfYear,
         record.credit_entity2,
         amount,
         adminContext,
@@ -202,7 +222,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
       const amount = Number(record.debit_local_amount1) * -1;
       handleLedgerSingleSide(
         reportAmounts,
-        financialEntitiesDict,
+        entitiesOfYear,
         record.debit_entity1,
         amount,
         adminContext,
@@ -213,7 +233,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
       const amount = Number(record.debit_local_amount2) * -1;
       handleLedgerSingleSide(
         reportAmounts,
-        financialEntitiesDict,
+        entitiesOfYear,
         record.debit_entity2,
         amount,
         adminContext,
@@ -238,6 +258,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
         defaultLocalCurrency,
       ),
       foreignDevelopmentRelativeToRnd: validateForeignDevelopmentOfRnd(
+        year,
         reportAmounts.foreignDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
       ),
       localDevelopmentExpenses: formatFinancialAmount(
@@ -245,6 +266,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
         defaultLocalCurrency,
       ),
       localDevelopmentRelativeToRnd: validateLocalDevelopmentOfRnd(
+        year,
         reportAmounts.localDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
       ),
       researchAndDevelopmentExpenses: formatFinancialAmount(
@@ -252,6 +274,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
         defaultLocalCurrency,
       ),
       rndRelativeToIncome: validateRndOfIncome(
+        year,
         reportAmounts.researchAndDevelopmentExpenses / reportAmounts.totalIncome,
       ),
       chargeIds: reportAmounts.chargeIds,
@@ -327,8 +350,13 @@ export const corporateTaxRulingComplianceReportDifferences: ResolverFn<
     return ledgerRecords;
   });
 
-  const financialEntitiesDict = new Map<string, IGetAllFinancialEntitiesResult>(
-    financialEntities.map(entity => [entity.id, entity]),
+  const financialEntitiesDict = (
+    await injector.get(ClassificationHistoryProvider).getTimeline()
+  ).entitiesByIdAt(
+    new Map<string, IGetAllFinancialEntitiesResult>(
+      financialEntities.map(entity => [entity.id, entity]),
+    ),
+    year,
   );
 
   const reportAmounts: ReportYearlyInfo = {
@@ -420,18 +448,23 @@ export const corporateTaxRulingComplianceReportDifferences: ResolverFn<
     foreignDevelopmentRelativeToRnd: ruleDifferences(
       foreignDevelopmentRelativeToRnd,
       validateForeignDevelopmentOfRnd(
+        year,
         reportAmounts.foreignDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
       ),
     ),
     localDevelopmentRelativeToRnd: ruleDifferences(
       localDevelopmentRelativeToRnd,
       validateLocalDevelopmentOfRnd(
+        year,
         reportAmounts.localDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
       ),
     ),
     rndRelativeToIncome: ruleDifferences(
       rndRelativeToIncome,
-      validateRndOfIncome(reportAmounts.researchAndDevelopmentExpenses / reportAmounts.totalIncome),
+      validateRndOfIncome(
+        year,
+        reportAmounts.researchAndDevelopmentExpenses / reportAmounts.totalIncome,
+      ),
     ),
   };
 
@@ -446,7 +479,8 @@ function ruleDifferences(
     originalRule.isCompliant !== diffRule.isCompliant ||
     originalRule.percentage.value !== diffRule.percentage.value
   ) {
-    return diffRule;
+    // An id of its own: it is shown beside the rule it differs from.
+    return { ...diffRule, id: `${diffRule.id}-suggestion` };
   }
 
   return null;

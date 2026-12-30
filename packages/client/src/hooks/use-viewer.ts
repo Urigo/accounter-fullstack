@@ -1,7 +1,7 @@
 import { useContext } from 'react';
 import { useQuery, type CombinedError } from 'urql';
-import { ViewerDocument, type UserContextQuery, type ViewerQuery } from '../gql/graphql.js';
-import { UserContext } from '../providers/user-provider.js';
+import { ViewerDocument, type ViewerQuery } from '../gql/graphql.js';
+import { UserContext, type SessionState } from '../providers/user-context.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -19,6 +19,19 @@ import { UserContext } from '../providers/user-provider.js';
         roleId
         expiresAt
       }
+      workspaceRequest {
+        id
+        email
+        companyName
+        companyNumber
+        banks
+        accountant
+        note
+        status
+        declineReason
+        createdAt
+        businessId
+      }
     }
   }
 `;
@@ -34,7 +47,7 @@ type UseViewer = {
  * The caller's identity and provisioning state.
  *
  * `viewer` is unauthenticated-safe on the server, so this is the one query that
- * still answers for a user who is logged in to Auth0 but linked to no business.
+ * still answers for somebody who is signed in but linked to no business.
  */
 export const useViewer = (options?: { pause?: boolean }): UseViewer => {
   const [{ data, fetching, error }, reexecuteQuery] = useQuery({
@@ -51,10 +64,10 @@ export const useViewer = (options?: { pause?: boolean }): UseViewer => {
 
 type UseSessionViewer = {
   fetching: boolean;
-  error: CombinedError | undefined;
+  error: SessionState['error'];
   // The boot request reads no `pendingInvitations`: only `/welcome` lists them, through
   // `useViewer`.
-  viewer: UserContextQuery['viewer'];
+  viewer: SessionState['viewer'];
 };
 
 /**

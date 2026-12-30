@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AccountantStatus } from '../../../gql/graphql.js';
-import { useChargeHooks } from '../../charges/charge-hooks.js';
+import { useUpdateBusinessTripAccountantApproval } from '../../../hooks/use-update-business-trip-accountant-approval.js';
+import { useUpdateChargeAccountantApproval } from '../../../hooks/use-update-charge-accountant-approval.js';
 import { AccountantStatusMenu } from './accountant-status-menu.js';
 import { AccountantStatusToggle } from './accountant-status-toggle.js';
 
@@ -21,8 +22,6 @@ export function UpdateAccountantStatus(props: {
 }): ReactNode {
   const { onChange, onStatusChange: onStatusChangeProp, value } = props;
   const [status, setStatus] = useState(value ?? AccountantStatus.Unapproved);
-  const { useUpdateChargeAccountantApproval, useUpdateBusinessTripAccountantApproval } =
-    useChargeHooks();
   const { updateChargeAccountantApproval } = useUpdateChargeAccountantApproval();
   const { updateBusinessTripAccountantApproval } = useUpdateBusinessTripAccountantApproval();
 

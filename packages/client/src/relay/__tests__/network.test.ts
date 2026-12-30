@@ -1,19 +1,20 @@
-import type { GraphQLResponse, RequestParameters } from 'relay-runtime';
+import type { GraphQLResponse, RequestParameters, UploadableMap } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import filteredChargesQuery from '../__generated__/FilteredChargesQuery.graphql.js';
 import taxCategoryQuery from '../__generated__/TaxCategoryQuery.graphql.js';
+import { noteMutationAnswered } from '../../helpers/mutation-generation.js';
 import { INCREMENTAL_ACCEPT, type ResponsePart } from '../incremental-delivery.js';
 import {
   FAILURE_REPORTED_BY_CALLER,
   fetchGraphQL,
   forgetSent,
-  lastSentAt,
   noteFetched,
   wasSentRecently,
 } from '../network.js';
 
 const { getAuthHeaders, refreshAuth, toastError } = vi.hoisted(() => ({
-  getAuthHeaders: vi.fn<() => Promise<Record<string, string>>>(),
+  getAuthHeaders:
+    vi.fn<(options?: { unscoped?: boolean; businessId?: string }) => Record<string, string>>(),
   refreshAuth: vi.fn<() => Promise<void>>(),
   toastError: vi.fn<(title: string, options?: unknown) => void>(),
 }));
@@ -53,10 +54,14 @@ function multipart(parts: ResponsePart[]): Response {
 type Outcome = { responses: GraphQLResponse[]; error?: Error; completed: boolean };
 
 /** Runs an operation to its end and collects what Relay would receive. */
-function run(request: RequestParameters = QUERY, cacheConfig: object = {}): Promise<Outcome> {
+function run(
+  request: RequestParameters = QUERY,
+  cacheConfig: object = {},
+  uploadables?: UploadableMap,
+): Promise<Outcome> {
   return new Promise(resolve => {
     const outcome: Outcome = { responses: [], completed: false };
-    const observable = fetchGraphQL(request, { first: 30 }, cacheConfig) as unknown as {
+    const observable = fetchGraphQL(request, { first: 30 }, cacheConfig, uploadables) as unknown as {
       subscribe(observer: {
         next: (response: GraphQLResponse) => void;
         error: (error: Error) => void;
@@ -73,7 +78,7 @@ function run(request: RequestParameters = QUERY, cacheConfig: object = {}): Prom
 
 beforeEach(() => {
   fetchMock.mockReset();
-  getAuthHeaders.mockReset().mockResolvedValue({ Authorization: 'Bearer token-1' });
+  getAuthHeaders.mockReset().mockReturnValue({ 'x-business-scope': 'business-1' });
   refreshAuth.mockReset().mockResolvedValue(undefined);
   toastError.mockReset();
   vi.stubGlobal('fetch', fetchMock);
@@ -85,7 +90,7 @@ afterEach(() => {
 });
 
 describe('fetchGraphQL', () => {
-  it('posts the operation with the session headers', async () => {
+  it('posts the operation with the session cookie and the business scope', async () => {
     fetchMock.mockResolvedValue(json({ data: { charges: { totalCount: 3 } } }));
 
     const outcome = await run();
@@ -95,8 +100,9 @@ describe('fetchGraphQL', () => {
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe('http://api.test/graphql');
     expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('include');
     expect(init.headers).toMatchObject({
-      Authorization: 'Bearer token-1',
+      'x-business-scope': 'business-1',
       'content-type': 'application/json',
       accept: INCREMENTAL_ACCEPT,
     });
@@ -105,6 +111,55 @@ describe('fetchGraphQL', () => {
       query: QUERY.text,
       variables: { first: 30 },
     });
+  });
+
+  it('leaves the business scope out of a request marked unscoped, and of no other', async () => {
+    fetchMock.mockImplementation(async () => json({ data: { charges: { totalCount: 3 } } }));
+
+    await run();
+    await run(QUERY, { metadata: { unscoped: true } });
+
+    expect(getAuthHeaders.mock.calls).toEqual([[{ unscoped: false }], [{ unscoped: true }]]);
+  });
+
+  it('sends a request marked for one business to that business', async () => {
+    fetchMock.mockImplementation(async () => json({ data: { save: true } }));
+
+    await run(MUTATION, { metadata: { businessId: 'business-9' } });
+
+    expect(getAuthHeaders).toHaveBeenLastCalledWith({ unscoped: false, businessId: 'business-9' });
+  });
+
+  it('sends files beside the operation, with a map to the variables they fill', async () => {
+    fetchMock.mockResolvedValue(json({ data: { save: true } }));
+    const file = new File(['%PDF'], 'invoice.pdf', { type: 'application/pdf' });
+
+    await run(MUTATION, {}, { 'variables.documents.0': file });
+
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(init.credentials).toBe('include');
+    // The browser adds the form's own type, with its boundary.
+    expect(init.headers).not.toHaveProperty('content-type');
+    const form = init.body as FormData;
+    expect(JSON.parse(form.get('operations') as string)).toMatchObject({
+      operationName: 'SaveMutation',
+      query: MUTATION.text,
+    });
+    expect(JSON.parse(form.get('map') as string)).toEqual({ 0: ['variables.documents.0'] });
+    expect((form.get('0') as File).name).toBe('invoice.pdf');
+  });
+
+  it('tells the caller of the errors that came beside data', async () => {
+    const error = { message: 'Onboarding required', path: ['userContext'] };
+    fetchMock.mockResolvedValue(json({ data: { charges: null }, errors: [error] }));
+    const onErrors = vi.fn();
+
+    const outcome = await run(QUERY, { metadata: { quiet: true, onErrors } });
+
+    expect(outcome.responses).toHaveLength(1);
+    expect(onErrors).toHaveBeenCalledTimes(1);
+    expect(onErrors.mock.calls[0]![0]).toMatchObject([error]);
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it('hands a deferred response over part by part, in order', async () => {
@@ -150,7 +205,11 @@ describe('fetchGraphQL', () => {
 
     expect(outcome.completed).toBe(true);
     expect(outcome.responses).toEqual([
-      { data: { charge: { id: '1', metadata: { a: 1 } } }, errors: undefined, extensions: undefined },
+      {
+        data: { charge: { id: '1', metadata: { a: 1 } } },
+        errors: undefined,
+        extensions: undefined,
+      },
       {
         data: { id: '1', metadata: { a: 1, b: 2 }, c: 3 },
         path: ['charge'],
@@ -178,26 +237,23 @@ describe('fetchGraphQL', () => {
     );
   });
 
-  it('refreshes the session and sends the operation again when the token was refused', async () => {
+  it('has the person sign in and sends the operation again when the session was refused', async () => {
     fetchMock
       .mockResolvedValueOnce(
         json({ errors: [{ message: 'expired', extensions: { code: 'UNAUTHENTICATED' } }] }),
       )
       .mockResolvedValueOnce(json({ data: { charges: { totalCount: 3 } } }));
-    getAuthHeaders
-      .mockResolvedValueOnce({ Authorization: 'Bearer token-1' })
-      .mockResolvedValueOnce({ Authorization: 'Bearer token-2' });
 
     const outcome = await run();
 
     expect(refreshAuth).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1]![1].headers).toMatchObject({ Authorization: 'Bearer token-2' });
+    expect(fetchMock.mock.calls[1]).toEqual(fetchMock.mock.calls[0]);
     expect(outcome.responses).toHaveLength(1);
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  it('gives up after one refresh when the token is refused again', async () => {
+  it('gives up after one sign-in when the session is refused again', async () => {
     fetchMock.mockImplementation(async () =>
       json({ errors: [{ message: 'expired', extensions: { code: 'UNAUTHENTICATED' } }] }),
     );
@@ -314,7 +370,7 @@ describe('fetchGraphQL', () => {
   });
 });
 
-describe('lastSentAt', () => {
+describe('wasSentRecently', () => {
   const listParams = filteredChargesQuery.params as RequestParameters;
 
   function send(params: RequestParameters, variables: Record<string, unknown>): Promise<void> {
@@ -329,15 +385,17 @@ describe('lastSentAt', () => {
 
   it('remembers when a query was sent, whatever the order of its variables', async () => {
     const variables = { filters: { fromDate: '2025-01-01', toDate: '2025-12-31' }, first: 30 };
-    expect(lastSentAt(filteredChargesQuery, variables)).toBeUndefined();
-    const before = Date.now();
+    expect(wasSentRecently(filteredChargesQuery, variables)).toBe(false);
 
-    await send(listParams, { filters: { toDate: '2025-12-31', fromDate: '2025-01-01' }, first: 30 });
+    await send(listParams, {
+      filters: { toDate: '2025-12-31', fromDate: '2025-01-01' },
+      first: 30,
+    });
 
-    expect(lastSentAt(filteredChargesQuery, variables)).toBeGreaterThanOrEqual(before);
+    expect(wasSentRecently(filteredChargesQuery, variables)).toBe(true);
     expect(
-      lastSentAt(filteredChargesQuery, { filters: { fromDate: '2025-01-01' }, first: 30 }),
-    ).toBeUndefined();
+      wasSentRecently(filteredChargesQuery, { filters: { fromDate: '2025-01-01' }, first: 30 }),
+    ).toBe(false);
   });
 
   // Relay sends a variable left out, or undefined, as null. A caller holding the variables it built
@@ -354,7 +412,15 @@ describe('lastSentAt', () => {
 
   it('takes a note that the data was fetched another way', () => {
     noteFetched(taxCategoryQuery, { taxCategoryId: 'noted' });
-    expect(lastSentAt(taxCategoryQuery, { taxCategoryId: 'noted' })).toBeTypeOf('number');
+    expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'noted' })).toBe(true);
+  });
+
+  it('does not count a send as recent once something was saved after it', () => {
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'saved' });
+    noteMutationAnswered();
+    expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'saved' })).toBe(false);
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'saved' });
+    expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'saved' })).toBe(true);
   });
 
   it('forgets a send, so the data no longer counts as recent', () => {
@@ -365,4 +431,3 @@ describe('lastSentAt', () => {
     expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'edited-2' })).toBe(true);
   });
 });
-

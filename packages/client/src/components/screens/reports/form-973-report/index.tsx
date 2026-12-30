@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
-import {
-  Form973ProfileDocument,
-  Form973ReportScreenDocument,
-  type Report973ProfileInput,
-} from '../../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { useNavigate, useSearchParams } from 'react-router';
+import type { Report973ProfileInput } from '../../../../gql/schema-types.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { useUpdateReport973Profile } from '../../../../hooks/use-update-report-973-profile.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import { t } from '../../../../i18n/index.js';
+import type { Form973ReportProfileQuery } from '../../../../relay/__generated__/Form973ReportProfileQuery.graphql.js';
+import type { Form973ReportQuery } from '../../../../relay/__generated__/Form973ReportQuery.graphql.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import {
   countErrors,
@@ -33,11 +33,11 @@ import {
   withoutOverride,
   type CellOverrideValue,
 } from './helpers.js';
+import { rndToolsTaxCategoryOptions } from './parts-bcd.js';
 import { ProfileEditorDialog } from './profile-editor.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Form973ReportScreen($year: Int!) {
+const form973ReportQuery = graphql`
+  query Form973ReportQuery($year: Int!) {
     report973(year: $year) {
       id
       year
@@ -50,14 +50,13 @@ import { ProfileEditorDialog } from './profile-editor.js';
         path
         part
       }
-      ...Form973Sheet
+      ...Report973_report
     }
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Form973Profile($year: Int!) {
+const form973ReportProfileQuery = graphql`
+  query Form973ReportProfileQuery($year: Int!) {
     report973Profile(year: $year) {
       id
       year
@@ -99,6 +98,7 @@ import { ProfileEditorDialog } from './profile-editor.js';
       }
       partDInputs {
         unrelatedAbroadQualifying
+        toolsInIsraelTaxCategoryIds
         knowledgeAcquisitions {
           description
           year
@@ -118,6 +118,8 @@ import { ProfileEditorDialog } from './profile-editor.js';
           qualifying
         }
         knowledgeAcquisitionsYear
+        toolsInIsraelTaxCategoryIds
+        toolsInIsraelTaxCategoryIdsYear
       }
       rndClassificationOverrides {
         chargeId
@@ -143,9 +145,6 @@ import { ProfileEditorDialog } from './profile-editor.js';
   }
 `;
 
-// The page shows its own errors inline: skip the client-wide error toast
-const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
-
 /**
  * Form 973, the annual notice of a technological / preferred enterprise: the official form filled
  * in from the books and the year's profile, printable as two A4 pages, with what to check before it
@@ -168,20 +167,20 @@ export function Form973Report(): ReactElement {
     }
   }, [yearParam, year, navigate]);
 
-  const [{ data, fetching, error }, reloadReport] = useQuery({
-    query: Form973ReportScreenDocument,
-    variables: { year },
-    context: QUERY_CONTEXT,
-  });
-  // urql keeps the previous result while another year loads: never show one year as another
+  const [{ data, fetching, error }, reloadReport] = useSectionQuery<Form973ReportQuery>(
+    form973ReportQuery,
+    { year },
+    { keepPreviousData: true, quiet: true },
+  );
+  // The previous result stays while another year loads: never show one year as another
   const report = data?.report973.year === year ? data.report973 : undefined;
 
   const [{ data: profileData, fetching: profileFetching, error: profileError }, reloadProfile] =
-    useQuery({
-      query: Form973ProfileDocument,
-      variables: { year },
-      context: QUERY_CONTEXT,
-    });
+    useSectionQuery<Form973ReportProfileQuery>(
+      form973ReportProfileQuery,
+      { year },
+      { keepPreviousData: true, quiet: true },
+    );
   const profile = profileData?.report973Profile.year === year ? profileData.report973Profile : null;
 
   // What the last save stored, until the profile is read again. Two saves in a row must not build
@@ -218,8 +217,8 @@ export function Form973Report(): ReactElement {
   );
 
   const refresh = useCallback(() => {
-    reloadReport({ requestPolicy: 'network-only' });
-    reloadProfile({ requestPolicy: 'network-only' });
+    reloadReport();
+    reloadProfile();
   }, [reloadReport, reloadProfile]);
 
   const { fetching: mutating, updateReport973Profile } = useUpdateReport973Profile();
@@ -282,6 +281,10 @@ export function Form973Report(): ReactElement {
     () => (view ? overrides.filter(override => !view.cellIds.has(override.cellId)) : []),
     [view, overrides],
   );
+  const rndTaxCategories = useMemo(
+    () => rndToolsTaxCategoryOptions(view?.partD?.classification ?? []),
+    [view],
+  );
   const manualParts = view ? manualPartsOf(view) : [];
   // a year without a layout has no form to show or print
   const noLayout = view !== null && view.version === null;
@@ -293,8 +296,10 @@ export function Form973Report(): ReactElement {
 
   return (
     <PrintableReportPage
-      title="Form 973"
-      description="Annual notice of a technological / preferred enterprise (Law for the Encouragement of Capital Investments)"
+      title={t('Form 973')}
+      description={t(
+        'Annual notice of a technological / preferred enterprise (Law for the Encouragement of Capital Investments)',
+      )}
       printFileName={form973FileName(year)}
       ready={report !== undefined}
       fetching={fetching}
@@ -311,11 +316,15 @@ export function Form973Report(): ReactElement {
           <ProfileEditorDialog
             year={year}
             profile={profile}
+            rndTaxCategories={rndTaxCategories}
             saving={saving}
-            onSave={input => saveProfile(input, 'profile')}
+            onSave={input => saveProfile(input, t('profile'))}
             staleOverrides={staleOverrides}
             onRemoveOverride={cellId =>
-              saveOverrides(withoutOverride(overrides, cellId), `removed override of ${cellId}`)
+              saveOverrides(
+                withoutOverride(overrides, cellId),
+                t('removed override of {cell}', { cell: cellId }),
+              )
             }
           />
         </ReportControls>
@@ -323,29 +332,31 @@ export function Form973Report(): ReactElement {
     >
       {profileError && (
         <Alert variant="destructive" className="print:hidden" data-testid="profile-error">
-          <AlertTitle>Could not load the form 973 profile</AlertTitle>
-          <AlertDescription>
-            {profileError.graphQLErrors[0]?.message ??
-              profileError.networkError?.message ??
-              profileError.message}
-          </AlertDescription>
+          <AlertTitle>{t('Could not load the form 973 profile')}</AlertTitle>
+          <AlertDescription>{requestErrorMessage(profileError)}</AlertDescription>
         </Alert>
       )}
       {report && (
         <>
           {!report.required && (
-            <NotRequiredBanner title={`Form 973 is not required for ${report.year}`}>
-              Per the recorded tax-incentive regimes, this company is not a preferred or
-              technological enterprise in {report.year}.
-              {noLayout ? '' : ' The form is still shown below, filled in from the books.'}
+            <NotRequiredBanner
+              title={t('Form 973 is not required for {year}', { year: report.year })}
+            >
+              {t(
+                'Per the recorded tax-incentive regimes, this company is not a preferred or technological enterprise in {year}.',
+                { year: report.year },
+              )}
+              {noLayout ? '' : ` ${t('The form is still shown below, filled in from the books.')}`}
             </NotRequiredBanner>
           )}
           <FormIssues issues={report.issues} testId="form-973-issues" />
           {noLayout ? (
             <Alert className="print:hidden" data-testid="no-layout-notice">
-              <AlertTitle>No form 973 layout for this tax year yet</AlertTitle>
+              <AlertTitle>{t('No form 973 layout for this tax year yet')}</AlertTitle>
               <AlertDescription>
-                The form for {report.year} is not supported, so there is nothing to show or print.
+                {t('The form for {year} is not supported, so there is nothing to show or print.', {
+                  year: report.year,
+                })}
               </AlertDescription>
             </Alert>
           ) : (

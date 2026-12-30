@@ -1,13 +1,14 @@
 import { useCallback } from 'react';
+import { language } from '../../../../i18n/index.js';
 
 /** UI language of the on-screen depreciation report */
 export type ReportLang = 'en' | 'he';
 
 export const REPORT_LANG_QUERY_PARAM = 'lang';
 
-/** Reads a `lang` query param value; anything but `he` falls back to English */
+/** Reads a `lang` query param value; without one, the report is in the interface's language */
 export function parseReportLang(value: string | null | undefined): ReportLang {
-  return value === 'he' ? 'he' : 'en';
+  return value === 'he' || value === 'en' ? value : language;
 }
 
 /**

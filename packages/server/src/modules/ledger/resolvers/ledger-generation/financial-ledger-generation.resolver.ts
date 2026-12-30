@@ -1,6 +1,5 @@
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { getChargeTaxCategoryId } from '../../../charges/helpers/common.helper.js';
-import { isChargeLocked } from '../../helpers/ledger-lock.js';
 import type { LedgerGenerator } from '../../types.js';
 import { generateLedgerRecordsForBalance } from './financial-ledger-generation/balance-ledger-generation.resolver.js';
 import { generateLedgerRecordsForBankDepositsRevaluation } from './financial-ledger-generation/bank-deposits-revaluation-ledger-generation.resolver.js';
@@ -23,7 +22,6 @@ export const generateLedgerRecordsForFinancialCharge: LedgerGenerator = async (
 
   const {
     defaultTaxCategoryId,
-    ledgerLock,
     authorities: { taxExpensesTaxCategoryId },
     bankDeposits: { bankDepositInterestIncomeTaxCategoryId },
     depreciation: { accumulatedDepreciationTaxCategoryId },
@@ -33,13 +31,6 @@ export const generateLedgerRecordsForFinancialCharge: LedgerGenerator = async (
     },
     salaries: { recoveryReserveTaxCategoryId, vacationReserveTaxCategoryId },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-
-  if (await isChargeLocked(charge, injector, ledgerLock)) {
-    return {
-      __typename: 'CommonError',
-      message: `Charge ID="${charge.id}" is locked for ledger generation`,
-    };
-  }
 
   try {
     const taxCategoryId = await getChargeTaxCategoryId(charge.id, injector);

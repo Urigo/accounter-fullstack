@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import type { AdminContext } from '../../../admin-context/types.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
@@ -12,6 +13,8 @@ import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.prov
 import type { IGetAllSortCodesResult } from '../../../sort-codes/types.js';
 import { loadAnnualTaxData } from '../annual-tax-data.helper.js';
 import { calculateYearTax } from '../tax.helper.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 vi.mock('../tax.helper.js', async importOriginal => {
   const original = await importOriginal<typeof import('../tax.helper.js')>();
@@ -60,28 +63,50 @@ const LEDGER = [
 function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
   const getLedgerRecordsByDates = vi.fn(async () => ledger);
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [LedgerProvider, { getLedgerRecordsByDates }],
     [FinancialEntitiesProvider, { getAllFinancialEntities: async () => FINANCIAL_ENTITIES }],
-    [SortCodesProvider, { getAllSortCodes: async () => SORT_CODES }],
+    [
+      SortCodesProvider,
+      {
+        getAllSortCodes: async () => SORT_CODES,
+        // the tax treatments of the owner's sort codes, read by the tax computation
+        getSortCodesByOwnerIdLoader: { load: async () => SORT_CODES },
+      },
+    ],
     // read by the tax computation (`calculateTaxAmounts`)
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
+        // the session's active business is another one: its settings must never be read
+        getVerifiedAdminContext: vi.fn(async () => ({
+          ownerId: 'active-business',
           general: { taxCategories: {} },
           foreignSecurities: { taxCategories: {} },
-        }),
+        })),
+        adminContextByOwnerIdLoader: {
+          load: vi.fn(async (ownerId: string) => ({
+            ownerId,
+            general: { taxCategories: {} },
+            foreignSecurities: { taxCategories: {} },
+          })),
+        },
       },
     ],
     [
       CorporateTaxesProvider,
       {
-        getCorporateTaxesByDateLoader: {
-          load: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
-        },
+        getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [
+      BusinessTripsProvider,
+      {
+        getBusinessTripsByDates: async () => [],
+        getUndatedBusinessTripsWithLedgerByDates: async () => [], getBusinessTripsCrossingDates: async () => [],
+      },
+    ],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
@@ -168,8 +193,47 @@ describe('loadAnnualTaxData', () => {
       2025,
       data.decoratedLedgerByYear,
       data.profitLossByYear,
+      undefined,
+      OWNER_ID,
     );
     // 4100 profit + 900 R&D add-back − 600 (a third of the three years' R&D)
     expect(data.taxAmounts.taxableIncomeAmount).toBe(4400);
+  });
+
+  it("uses the given admin context instead of the session's", async () => {
+    const { injector } = fakeInjector();
+    const getVerifiedAdminContext = vi.spyOn(
+      injector.get(AdminContextProvider),
+      'getVerifiedAdminContext',
+    );
+    const adminContext = {
+      ownerId: OWNER_ID,
+      general: { taxCategories: {} },
+      foreignSecurities: { taxCategories: {} },
+    } as unknown as AdminContext;
+    await loadAnnualTaxData(injector, OWNER_ID, 2025, undefined, adminContext);
+
+    expect(vi.mocked(calculateYearTax).mock.calls[0]?.[4]).toBe(adminContext);
+    expect(getVerifiedAdminContext).not.toHaveBeenCalled();
+  });
+
+  it("reads the owner's own admin context when none is given, never the session's", async () => {
+    const { injector } = fakeInjector();
+    const provider = injector.get(AdminContextProvider);
+    await loadAnnualTaxData(injector, OWNER_ID, 2025);
+
+    expect(provider.adminContextByOwnerIdLoader.load).toHaveBeenCalledWith(OWNER_ID);
+    expect(provider.getVerifiedAdminContext).not.toHaveBeenCalled();
+  });
+
+  it('refuses an owner without an admin context instead of using the session settings', async () => {
+    const { injector } = fakeInjector();
+    vi.mocked(injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load).mockResolvedValue(
+      null,
+    );
+
+    await expect(loadAnnualTaxData(injector, OWNER_ID, 2025)).rejects.toThrow(
+      /has no admin context/,
+    );
   });
 });

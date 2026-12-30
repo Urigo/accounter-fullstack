@@ -26,7 +26,20 @@ import {
   FormMessage,
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
-import type { UpdateAdminBusinessInput } from '@/gql/graphql.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
+import {
+  AccountingMethod,
+  AccountingSystem,
+  BusinessType,
+  ReportingMethod,
+} from '@/gql/schema-types.js';
+import type { UpdateAdminBusinessInput } from '@/gql/schema-types.js';
 import {
   dirtyFieldMarker,
   formatTimelessDateString,
@@ -36,10 +49,18 @@ import {
 } from '@/helpers/index.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
+import { t } from '../../../i18n/index.js';
 import type {
   AdminBusinessSection_business$data,
   AdminBusinessSection_business$key,
 } from '../../../relay/__generated__/AdminBusinessSection_business.graphql.js';
+import {
+  ACCOUNTING_METHOD_OPTIONS,
+  ACCOUNTING_SYSTEM_OPTIONS,
+  BUSINESS_TYPE_OPTIONS,
+  choiceOptionLabel,
+  REPORTING_METHOD_OPTIONS,
+} from '../../screens/reports/shaam-6111-report/header-labels.js';
 import { Label } from '../../ui/label';
 import { Separator } from '../../ui/separator';
 
@@ -72,6 +93,11 @@ const businessFragment = graphql`
         taxAssessingOffice
         taxRepresentativeName
         taxRepresentativeLicense
+        industryCode
+        businessType
+        reportingMethod
+        accountingMethod
+        accountingSystem
       }
     }
   }
@@ -79,33 +105,78 @@ const businessFragment = graphql`
 
 const annualIdSchema = z.object({
   year: z.number().min(2000).max(2100),
-  id: z.string().min(1, { message: 'ID is required' }),
+  id: z.string().min(1, { message: t('ID is required') }),
 });
 
 const adminBusinessFormSchema = z.object({
   registrationDate: z.string().min(1, {
-    message: 'Business Registration Start Date is required',
+    message: t('Business Registration Start Date is required'),
   }),
   withholdingTaxAnnualIds: z.array(annualIdSchema),
-  withholdingTaxCompanyId: z.string().min(1, { message: 'Withholding Tax Company ID is required' }),
+  withholdingTaxCompanyId: z
+    .string()
+    .min(1, { message: t('Withholding Tax Company ID is required') }),
   socialSecurityEmployerIds: z.array(annualIdSchema),
   socialSecurityDeductionsId: z
     .string()
-    .min(1, { message: 'Social Security Deductions ID is required' }),
+    .min(1, { message: t('Social Security Deductions ID is required') }),
   taxAdvancesAnnualIds: z.array(annualIdSchema),
   taxAdvancesRates: z.array(
     z.object({
       date: z.iso.date(),
       rate: z
         .number()
-        .min(0, { message: 'Rate must be at least 0' })
-        .max(100, { message: 'Rate must be at most 100' }),
+        .min(0, { message: t('Rate must be at least 0') })
+        .max(100, { message: t('Rate must be at most 100') }),
     }),
   ),
   taxAssessingOffice: z.string().trim().optional(),
   taxRepresentativeName: z.string().trim().optional(),
   taxRepresentativeLicense: z.string().trim().optional(),
+  // SHAAM 6111 header facts of the business; '' is not set
+  industryCode: z
+    .string()
+    .trim()
+    .regex(/^(\d{4})?$/, { message: t('Industry code must be 4 digits') })
+    .optional(),
+  businessType: z.union([z.enum(BusinessType), z.literal('')]).optional(),
+  reportingMethod: z.union([z.enum(ReportingMethod), z.literal('')]).optional(),
+  accountingMethod: z.union([z.enum(AccountingMethod), z.literal('')]).optional(),
+  accountingSystem: z.union([z.enum(AccountingSystem), z.literal('')]).optional(),
 });
+
+/**
+ * Values the selects do not offer: the SHAAM file specification accepts business types 1 to 4
+ * only, so "שילוב" (99) is listed only for a business that already has it.
+ */
+const SHAAM6111_UNOFFERED_VALUES: ReadonlySet<string> = new Set([BusinessType.Combination]);
+
+/**
+ * The SHAAM 6111 header facts set on the business, each with the answers form 6111 offers: their
+ * number in the file and the form's Hebrew text
+ */
+const SHAAM6111_ENUM_FIELDS = [
+  {
+    name: 'businessType',
+    label: 'סוג העסק המדווח / Business type',
+    options: BUSINESS_TYPE_OPTIONS,
+  },
+  {
+    name: 'reportingMethod',
+    label: 'שיטת דיווח / Reporting method (accrual if not set)',
+    options: REPORTING_METHOD_OPTIONS,
+  },
+  {
+    name: 'accountingMethod',
+    label: 'שיטת חשבונאות / Accounting method (double-entry if not set)',
+    options: ACCOUNTING_METHOD_OPTIONS,
+  },
+  {
+    name: 'accountingSystem',
+    label: 'הנהלת חשבונות של העסק המדווח / Accounting system (computerized if not set)',
+    options: ACCOUNTING_SYSTEM_OPTIONS,
+  },
+] as const;
 
 const INTEGRATION_LINKS = {
   WITHHOLDING_TAX: 'https://secapp.taxes.gov.il/NikPay/StartPage.aspx#/Home',
@@ -174,6 +245,11 @@ function BusinessAdminSectionFragmentToFormValues(
     taxAssessingOffice: admin.adminInfo.taxAssessingOffice ?? '',
     taxRepresentativeName: admin.adminInfo.taxRepresentativeName ?? '',
     taxRepresentativeLicense: admin.adminInfo.taxRepresentativeLicense ?? '',
+    industryCode: admin.adminInfo.industryCode ?? '',
+    businessType: admin.adminInfo.businessType ?? '',
+    reportingMethod: admin.adminInfo.reportingMethod ?? '',
+    accountingMethod: admin.adminInfo.accountingMethod ?? '',
+    accountingSystem: admin.adminInfo.accountingSystem ?? '',
   };
 }
 
@@ -196,6 +272,12 @@ function convertFormDataToUpdateAdminBusinessInput(
     taxAssessingOffice: formData.taxAssessingOffice,
     taxRepresentativeName: formData.taxRepresentativeName,
     taxRepresentativeLicense: formData.taxRepresentativeLicense,
+    industryCode: formData.industryCode,
+    // an enum can't be '': null clears it
+    businessType: formData.businessType === '' ? null : formData.businessType,
+    reportingMethod: formData.reportingMethod === '' ? null : formData.reportingMethod,
+    accountingMethod: formData.accountingMethod === '' ? null : formData.accountingMethod,
+    accountingSystem: formData.accountingSystem === '' ? null : formData.accountingSystem,
   };
 }
 
@@ -221,7 +303,7 @@ export function AdminBusinessSection({
   });
   useUnsavedChangesGuard(
     Object.keys(form.formState.dirtyFields).length > 0,
-    'You have unsaved changes in the admin settings. Discard them and leave?',
+    t('You have unsaved changes in the admin settings. Discard them and leave?'),
   );
 
   const onSubmit = async (data: AdminBusinessFormValues) => {
@@ -310,29 +392,29 @@ export function AdminBusinessSection({
     <Card>
       <CardHeader>
         <div className="flex items-center gap-2">
-          <Shield className="h-5 w-5 text-primary" />
-          <CardTitle>Admin Business Configuration</CardTitle>
+          <Shield className="h-5 w-5 text-hc-accent-fg" />
+          <CardTitle>{t('Admin Business Configuration')}</CardTitle>
         </div>
         <CardDescription>
-          Tax and registration information for the business operating this application
+          {t('Tax and registration information for the business operating this application')}
         </CardDescription>
       </CardHeader>
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
           <CardContent>
             <div className="grid gap-6 md:grid-cols-2">
-              <LinkedSectionHeader href={INTEGRATION_LINKS.VAT}>VAT</LinkedSectionHeader>
+              <LinkedSectionHeader href={INTEGRATION_LINKS.VAT}>{t('VAT')}</LinkedSectionHeader>
 
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.TAX_ADVANCES}>
-                Tax Advances
+                {t('Tax Advances')}
               </LinkedSectionHeader>
 
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.WITHHOLDING_TAX}>
-                Withholding Tax
+                {t('Withholding Tax')}
               </LinkedSectionHeader>
 
               <FormField
@@ -340,10 +422,10 @@ export function AdminBusinessSection({
                 name="withholdingTaxCompanyId"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Company Tax ID</FormLabel>
+                    <FormLabel>{t('Company Tax ID')}</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Enter company ID"
+                        placeholder={t('Enter company ID')}
                         {...field}
                         className={dirtyFieldMarker(fieldState)}
                       />
@@ -355,7 +437,7 @@ export function AdminBusinessSection({
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Annual IDs</Label>
+                  <Label>{t('Annual IDs')}</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -370,14 +452,14 @@ export function AdminBusinessSection({
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Year"
+                          placeholder={t('Year')}
                           type="number"
                           {...form.register(`withholdingTaxAnnualIds.${index}.year`, {
                             valueAsNumber: true,
                           })}
                         />
                         <Input
-                          placeholder="ID"
+                          placeholder={t('ID')}
                           {...form.register(`withholdingTaxAnnualIds.${index}.id`)}
                         />
                       </div>
@@ -397,12 +479,12 @@ export function AdminBusinessSection({
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.TAX_ADVANCES}>
-                Tax Advances
+                {t('Tax Advances')}
               </LinkedSectionHeader>
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Annual IDs</Label>
+                  <Label>{t('Annual IDs')}</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -417,14 +499,14 @@ export function AdminBusinessSection({
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Year"
+                          placeholder={t('Year')}
                           type="number"
                           {...form.register(`taxAdvancesAnnualIds.${index}.year`, {
                             valueAsNumber: true,
                           })}
                         />
                         <Input
-                          placeholder="ID"
+                          placeholder={t('ID')}
                           {...form.register(`taxAdvancesAnnualIds.${index}.id`)}
                         />
                       </div>
@@ -443,7 +525,7 @@ export function AdminBusinessSection({
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Rates (%)</Label>
+                  <Label>{t('Rates (%)')}</Label>
                   <Button type="button" variant="outline" size="sm" onClick={addRate}>
                     <Plus className="size-4" />
                   </Button>
@@ -453,12 +535,12 @@ export function AdminBusinessSection({
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Date"
+                          placeholder={t('Date')}
                           type="date"
                           {...form.register(`taxAdvancesRates.${index}.date`)}
                         />
                         <Input
-                          placeholder="Rate"
+                          placeholder={t('Rate')}
                           {...form.register(`taxAdvancesRates.${index}.rate`, {
                             valueAsNumber: true,
                           })}
@@ -480,7 +562,7 @@ export function AdminBusinessSection({
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.SOCIAL_SECURITY}>
-                Social Security
+                {t('Social Security')}
               </LinkedSectionHeader>
 
               <FormField
@@ -488,10 +570,10 @@ export function AdminBusinessSection({
                 name="socialSecurityDeductionsId"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Deductions ID</FormLabel>
+                    <FormLabel>{t('Deductions ID')}</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Enter deductions ID"
+                        placeholder={t('Enter deductions ID')}
                         {...field}
                         className={dirtyFieldMarker(fieldState)}
                       />
@@ -503,7 +585,7 @@ export function AdminBusinessSection({
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Annual Employer IDs</Label>
+                  <Label>{t('Annual Employer IDs')}</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -518,14 +600,14 @@ export function AdminBusinessSection({
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Year"
+                          placeholder={t('Year')}
                           type="number"
                           {...form.register(`socialSecurityEmployerIds.${index}.year`, {
                             valueAsNumber: true,
                           })}
                         />
                         <Input
-                          placeholder="ID"
+                          placeholder={t('ID')}
                           {...form.register(`socialSecurityEmployerIds.${index}.id`)}
                         />
                       </div>
@@ -573,13 +655,77 @@ export function AdminBusinessSection({
 
               <Separator className="md:col-span-2" />
 
+              <h3
+                id="shaam-6111-header"
+                className="text-sm font-semibold text-foreground md:col-span-2"
+              >
+                SHAAM 6111 header / כותרת טופס 6111
+              </h3>
+
+              <FormField
+                control={form.control}
+                name="industryCode"
+                render={({ field, fieldState }) => (
+                  <FormItem>
+                    <FormLabel>מספר ענף / Industry code (4 digits)</FormLabel>
+                    <FormControl>
+                      <Input
+                        dir="ltr"
+                        inputMode="numeric"
+                        placeholder="6201"
+                        {...field}
+                        value={field.value ?? ''}
+                        className={dirtyFieldMarker(fieldState)}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              {SHAAM6111_ENUM_FIELDS.map(({ name, label, options }) => (
+                <FormField
+                  key={name}
+                  control={form.control}
+                  name={name}
+                  render={({ field, fieldState }) => (
+                    <FormItem>
+                      <FormLabel>{label}</FormLabel>
+                      <Select value={field.value ?? ''} onValueChange={field.onChange}>
+                        <FormControl>
+                          <SelectTrigger className={dirtyFieldMarker(fieldState)} dir="rtl">
+                            <SelectValue placeholder="לא הוגדר" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent dir="rtl">
+                          {options
+                            .filter(
+                              option =>
+                                !SHAAM6111_UNOFFERED_VALUES.has(option.value) ||
+                                option.value === field.value,
+                            )
+                            .map(option => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {choiceOptionLabel(option)}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ))}
+
+              <Separator className="md:col-span-2" />
+
               {/* Business Registration Start Date */}
               <FormField
                 control={form.control}
                 name="registrationDate"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Business Registration Start Date</FormLabel>
+                    <FormLabel>{t('Business Registration Start Date')}</FormLabel>
                     <FormControl>
                       <Input type="date" {...field} className={dirtyFieldMarker(fieldState)} />
                     </FormControl>
@@ -599,7 +745,7 @@ export function AdminBusinessSection({
               }
             >
               <Save className="h-4 w-4" />
-              Save Changes
+              {t('Save Changes')}
             </Button>
           </CardFooter>
         </form>

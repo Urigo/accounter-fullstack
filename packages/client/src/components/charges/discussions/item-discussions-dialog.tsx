@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import {
   Dialog,
@@ -8,22 +8,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.js';
-import {
-  DocumentDiscussionsDocument,
-  TransactionDiscussionsDocument,
-  type DiscussionItemInput,
-  type StartDiscussionInput,
-} from '../../../gql/graphql.js';
+import type { DiscussionItemInput, StartDiscussionInput } from '../../../gql/schema-types.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
+import { t } from '../../../i18n/index.js';
+import type { ItemDiscussionsDialogDocumentQuery } from '../../../relay/__generated__/ItemDiscussionsDialogDocumentQuery.graphql.js';
+import type { ItemDiscussionsDialogTransactionQuery } from '../../../relay/__generated__/ItemDiscussionsDialogTransactionQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import { DiscussionTabs, type DiscussionsTab, type TabbedDiscussion } from './discussion-tabs.js';
 import { documentItemLabel, transactionItemLabel } from './discussion-view.js';
 import { useDiscussionActions } from './use-discussion-actions.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DocumentDiscussions($documentId: UUID!) {
+const itemDiscussionsDialogDocumentQuery = graphql`
+  query ItemDiscussionsDialogDocumentQuery($documentId: UUID!) {
     documentById(documentId: $documentId) {
       id
       ownerId
@@ -39,15 +37,14 @@ import { useDiscussionActions } from './use-discussion-actions.js';
       discussions {
         id
         isOpen
-        ...DiscussionViewFields
+        ...sharedFragments_DiscussionViewFields @relay(mask: false)
       }
     }
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query TransactionDiscussions($transactionIds: [UUID!]!) {
+const itemDiscussionsDialogTransactionQuery = graphql`
+  query ItemDiscussionsDialogTransactionQuery($transactionIds: [UUID!]!) {
     transactionsByIDs(transactionIDs: $transactionIds) {
       id
       ownerId
@@ -59,7 +56,7 @@ import { useDiscussionActions } from './use-discussion-actions.js';
       discussions {
         id
         isOpen
-        ...DiscussionViewFields
+        ...sharedFragments_DiscussionViewFields @relay(mask: false)
       }
     }
   }
@@ -122,7 +119,7 @@ function ItemDiscussionsPanel({
   return (
     <div className="flex flex-col gap-4" data-item-discussions>
       <p className="text-sm text-muted-foreground">
-        On <strong>{label}</strong>
+        {t('On')} <strong>{label}</strong>
       </p>
       <DiscussionComposer
         businessId={businessId}
@@ -134,7 +131,7 @@ function ItemDiscussionsPanel({
         <DiscussionTabs
           businessId={businessId}
           discussions={discussions}
-          scope="this item"
+          scope={t('this item')}
           tab={tab}
           onTabChange={setTab}
           onReply={reply}
@@ -160,24 +157,23 @@ function useTargetDiscussions(target: DiscussionTarget): {
   refetch: () => void;
 } {
   const isDocument = target.kind === 'document';
-  const [documentResult, refetchDocument] = useQuery({
-    query: DocumentDiscussionsDocument,
-    variables: { documentId: target.id },
-    pause: !isDocument,
-    requestPolicy: 'network-only',
-  });
-  const [transactionResult, refetchTransaction] = useQuery({
-    query: TransactionDiscussionsDocument,
-    variables: { transactionIds: [target.id] },
-    pause: isDocument,
-    requestPolicy: 'network-only',
-  });
+  const [documentResult, refetchDocument] = useSectionQuery<ItemDiscussionsDialogDocumentQuery>(
+    itemDiscussionsDialogDocumentQuery,
+    { documentId: target.id },
+    { pause: !isDocument },
+  );
+  const [transactionResult, refetchTransaction] =
+    useSectionQuery<ItemDiscussionsDialogTransactionQuery>(
+      itemDiscussionsDialogTransactionQuery,
+      { transactionIds: [target.id] },
+      { pause: isDocument },
+    );
 
   const refetch = useCallback(() => {
     if (isDocument) {
-      refetchDocument({ requestPolicy: 'network-only' });
+      void refetchDocument();
     } else {
-      refetchTransaction({ requestPolicy: 'network-only' });
+      void refetchTransaction();
     }
   }, [isDocument, refetchDocument, refetchTransaction]);
 
@@ -192,7 +188,7 @@ function useTargetDiscussions(target: DiscussionTarget): {
           documentType: document.documentType,
           serialNumber: 'serialNumber' in document ? document.serialNumber : null,
           date: 'date' in document ? document.date : null,
-        }) || 'Document',
+        }) || t('Document'),
       item: { documentId: document.id },
       businessId: document.ownerId,
       discussions: document.discussions,
@@ -228,7 +224,9 @@ function ItemDiscussionsBody({
   }
   return (
     <p className="py-2 text-sm text-destructive" role="alert">
-      Could not load the discussions of this {target.kind}.
+      {target.kind === 'transaction'
+        ? t('Could not load the discussions of this transaction.')
+        : t('Could not load the discussions of this document.')}
     </p>
   );
 }
@@ -255,9 +253,11 @@ export function ItemDiscussionsDialog({ target, onClose, onChange }: Props): Rea
     <Dialog open={!!target} onOpenChange={open => !open && onClose()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Discussions</DialogTitle>
+          <DialogTitle>{t('Discussions')}</DialogTitle>
           <DialogDescription>
-            Notes and issues on this {target?.kind === 'transaction' ? 'transaction' : 'document'}.
+            {target?.kind === 'transaction'
+              ? t('Notes and issues on this transaction.')
+              : t('Notes and issues on this document.')}
           </DialogDescription>
         </DialogHeader>
         {target && (

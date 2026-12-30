@@ -92,6 +92,18 @@ describe('toChargeRow', () => {
     expect(row.onDelete).toBe(handlers.onDelete);
   });
 
+  it('passes the general fees tax category of a charge of fees alone to the counterparty cell', () => {
+    expect(toChargeRow(charge(), deferred, handlers).counterparty?.generalFees).toBeUndefined();
+    const feesOnly = {
+      ...deferred,
+      generalFeesSuggestion: { taxCategory: { id: 'tc-fees', name: 'General Fee' } },
+    } as unknown as ChargeRowsDeferred_charge$data;
+    expect(toChargeRow(charge(), feesOnly, handlers).counterparty?.generalFees).toEqual({
+      id: 'tc-fees',
+      name: 'General Fee',
+    });
+  });
+
   it('shows no suggestion and no ledger verdict until the deferred part arrives', () => {
     const before = toChargeRow(charge(), undefined, handlers);
     expect(before.description.suggestedDescription).toBeUndefined();

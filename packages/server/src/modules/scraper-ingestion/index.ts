@@ -9,6 +9,7 @@ import { PoalimScraperIngestionProvider } from './providers/poalim-scraper-inges
 import { PoalimSecurityBalancesProvider } from './providers/poalim-security-balances.provider.js';
 import { PoalimSecurityPricesProvider } from './providers/poalim-security-prices.provider.js';
 import { PoalimSwiftStatusProvider } from './providers/poalim-swift-status.provider.js';
+import { PoalimSwiftTransferProvider } from './providers/poalim-swift-transfer.provider.js';
 import { ScrapedRowChargesProvider } from './providers/scraped-row-charges.provider.js';
 import { ScraperIngestionProvider } from './providers/scraper-ingestion.provider.js';
 import { poalimSecurityBalancesResolvers } from './resolvers/poalim-security-balances.resolver.js';
@@ -36,5 +37,6 @@ export const scraperIngestionModule = createModule({
     ScrapedRowChargesProvider,
     BankValueDateRestatementsProvider,
     PoalimSwiftStatusProvider,
+    PoalimSwiftTransferProvider,
   ],
 });

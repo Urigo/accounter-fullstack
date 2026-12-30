@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { Report1214ProfileInput } from '../../../../../gql/graphql.js';
+import type { Report1214ProfileInput } from '../../../../../gql/schema-types.js';
 import { useUpdateReport1214Profile } from '../../../../../hooks/use-update-report-1214-profile.js';
 import { useForm1214Report } from '../report-context.js';
 

@@ -1,11 +1,15 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllAdminBusinessesDocument, type AllAdminBusinessesQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type {
+  UseGetAdminBusinessesQuery,
+  UseGetAdminBusinessesQuery$data,
+} from '../relay/__generated__/UseGetAdminBusinessesQuery.graphql.js';
+import { useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllAdminBusinesses {
+const query = graphql`
+  query UseGetAdminBusinessesQuery {
     allAdminBusinesses {
       id
       name
@@ -14,7 +18,7 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
   }
 `;
 
-export type AdminBusinesses = NonNullable<AllAdminBusinessesQuery['allAdminBusinesses']>;
+export type AdminBusinesses = NonNullable<UseGetAdminBusinessesQuery$data['allAdminBusinesses']>;
 
 type UseGetAdminBusinesses = {
   fetching: boolean;
@@ -33,12 +37,13 @@ type UseGetAdminBusinesses = {
 export const useGetAdminBusinesses = ({
   pause = false,
 }: { pause?: boolean } = {}): UseGetAdminBusinesses => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllAdminBusinessesDocument,
-    pause,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetAdminBusinessesQuery>(
+    query,
+    {},
+    { pause },
+  );
 
-  useQueryErrorToast(error, 'admin businesses');
+  useQueryErrorToast(error, t('admin businesses'));
 
   const adminBusinesses = useMemo(() => {
     return data?.allAdminBusinesses?.slice().sort((a, b) => a.name.localeCompare(b.name)) ?? [];
@@ -56,8 +61,7 @@ export const useGetAdminBusinesses = ({
 
   return {
     fetching,
-    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
-    refresh: () => fetch({ requestPolicy: 'network-only' }),
+    refresh,
     adminBusinesses,
     selectableAdminBusinesses,
     soleAdminBusinessId,

@@ -9,6 +9,7 @@ import {
   timelessDateToTenantInstant,
   timelessDateToUtcDate,
   utcDateToTimelessDate,
+  type OptionalOwnerId,
 } from '../../../shared/helpers/index.js';
 import type {
   LedgerProto,
@@ -488,7 +489,7 @@ function nullifyFeeInvoices(contractType: string, contractId: string | null): st
 export function convertMatchToDeelInvoiceRecord(
   match: DeelInvoiceMatch,
   documentId: string,
-): IInsertDeelInvoiceRecordsParams {
+): OptionalOwnerId<IInsertDeelInvoiceRecordsParams> {
   return {
     adjustment: match.breakdown_adjustment,
     amount: match.amount,
@@ -863,8 +864,6 @@ export async function fetchAndFilterInvoices(injector: Injector) {
         const deelContract = await injector
           .get(DeelClientProvider)
           .getContractDetails(invoice.contract_id);
-        console.debug(`New contract found: ${invoice.contract_id}
-          ${JSON.stringify(deelContract, null, 2)}`);
         throw new Error(`Deel contract ID [${invoice.contract_id}] not found in DB. Match business to the following contract details:
           id: ${deelContract.data.id}
           contractor_id: ${deelContract.data.worker?.id}
@@ -1248,6 +1247,9 @@ async function resolveDeelChargeTarget(
 ): Promise<string> {
   if ('chargeId' in target) {
     return target.chargeId;
+  }
+  if (!ownerId) {
+    throw new Error(`Deel invoice ${invoiceId} has no owner to create its charge for`);
   }
   const charge = await injector
     .get(ChargesProvider)

@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Clock, Loader2 } from 'lucide-react';
 import type { AnnualAuditStepsStatusQuery } from '@/gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
 import {
@@ -40,7 +41,7 @@ export interface StepAction {
   unavailable?: boolean;
 }
 
-export const UNAVAILABLE_ACTION_HINT = 'Not available yet';
+export const UNAVAILABLE_ACTION_HINT = t('Not available yet');
 
 export const getStatusIcon = (status: StepStatus) => {
   switch (status) {
@@ -67,11 +68,11 @@ export const getStatusBadge = (status: StepStatus) => {
   } as const;
 
   const labels = {
-    completed: 'Completed',
-    'in-progress': 'In Progress',
-    pending: 'Pending',
-    blocked: 'Blocked',
-    loading: 'Loading...',
+    completed: t('Completed'),
+    'in-progress': t('In Progress'),
+    pending: t('Pending'),
+    blocked: t('Blocked'),
+    loading: t('Loading…'),
   };
 
   return <Badge variant={variants[status]}>{labels[status]}</Badge>;
@@ -89,7 +90,7 @@ export const SubstepWrapper = ({
   return (
     <div
       ref={ref}
-      className={`${level > 0 ? 'ml-6 border-l-2 border-gray-200 pl-4' : ''} relative`}
+      className={`${level > 0 ? 'ms-6 border-s-2 border-gray-200 ps-4' : ''} relative`}
     >
       {children}
     </div>
@@ -149,7 +150,7 @@ export function BaseStepCard({
                   {isExpanded ? (
                     <ChevronDown className="h-4 w-4" />
                   ) : (
-                    <ChevronRight className="h-4 w-4" />
+                    <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                   )}
                 </Button>
               )}
@@ -195,7 +196,7 @@ export function BaseStepCard({
                       <>
                         {action.label}
                         {action.unavailable && (
-                          <span className="ml-1.5 text-xs text-muted-foreground">
+                          <span className="ms-1.5 text-xs text-muted-foreground">
                             ({UNAVAILABLE_ACTION_HINT})
                           </span>
                         )}
@@ -212,7 +213,7 @@ export function BaseStepCard({
             {footer}
             {persistedManualNotes && (
               <div className="mt-2 text-sm text-muted-foreground">
-                Notes: {persistedManualNotes}
+                {t('Notes: {notes}', { notes: persistedManualNotes })}
               </div>
             )}
           </CardFooter>
@@ -223,7 +224,7 @@ export function BaseStepCard({
       {/* disabled overlay */}
       {disabled && (
         <Card
-          className={`absolute inset-0 bg-gray-500 opacity-50 pointer-events-auto z-10 ${level > 0 ? 'ml-4' : ''}`}
+          className={`absolute inset-0 bg-gray-500 opacity-50 pointer-events-auto z-10 ${level > 0 ? 'ms-4' : ''}`}
         />
       )}
     </SubstepWrapper>

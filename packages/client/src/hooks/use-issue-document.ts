@@ -1,16 +1,14 @@
 import { useCallback } from 'react';
-import {
-  IssueGreenInvoiceDocumentDocument,
-  type IssueGreenInvoiceDocumentMutation,
-  type IssueGreenInvoiceDocumentMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
+import type { UseIssueDocumentMutation } from '../relay/__generated__/UseIssueDocumentMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 import { notifyDocumentIssued } from './use-on-document-issued.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation IssueGreenInvoiceDocument(
+const mutation: MutationNode<UseIssueDocumentMutation> = graphql`
+  mutation UseIssueDocumentMutation(
     $input: DocumentIssueInput!
     $emailContent: String
     $attachment: Boolean
@@ -27,12 +25,12 @@ import { notifyDocumentIssued } from './use-on-document-issued.js';
   }
 `;
 
-type IssueGreenInvoiceDocument = IssueGreenInvoiceDocumentMutation['issueGreenInvoiceDocument'];
+type IssueGreenInvoiceDocument = UseIssueDocumentMutation['response']['issueGreenInvoiceDocument'];
 
 type UseIssueDocument = {
   fetching: boolean;
   issueDocument: (
-    variables: IssueGreenInvoiceDocumentMutationVariables,
+    variables: UseIssueDocumentMutation['variables'],
   ) => Promise<IssueGreenInvoiceDocument | void>;
 };
 
@@ -43,18 +41,18 @@ export const useIssueDocument = (): UseIssueDocument => {
   // TODO: add local caching/optimization if needed
 
   const { fetching, execute } = useApiMutation({
-    document: IssueGreenInvoiceDocumentDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Issuing document...',
-    errorMessage: 'Error issuing document',
+    loadingMessage: t('Issuing document...'),
+    errorMessage: t('Error issuing document'),
     commonErrorPath: 'issueGreenInvoiceDocument',
     select: data => data.issueGreenInvoiceDocument,
-    successToast: { description: 'Document issued successfully', duration: 3000 },
+    successToast: { description: t('Document issued successfully'), duration: 3000 },
   });
 
   const issueDocument = useCallback(
-    async (variables: IssueGreenInvoiceDocumentMutationVariables) => {
+    async (variables: UseIssueDocumentMutation['variables']) => {
       const issued = await execute(variables);
       if (issued) {
         notifyDocumentIssued();

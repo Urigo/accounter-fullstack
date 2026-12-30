@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -9,6 +8,8 @@ import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { withReadOnlyAccess } from './helpers/read-only-access.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -19,9 +20,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * sees and changes only their own worker record, cannot reach the owner's payroll queries, and
  * cannot change a month whose payroll is finalized. All names and ids are synthetic.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -70,6 +68,22 @@ const ALL_BUSINESSES = [OWNER_ID, OTHER_OWNER_ID];
 const ALL_WORKERS = [WORKER_A, WORKER_B, WORKER_C, OTHER_WORKER];
 
 const OPEN_MONTH = '2026-02';
+
+/** Logging days goes by the real calendar: this month and last month, as YYYY-MM. */
+function monthOf(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+const NOW = new Date();
+const THIS_MONTH = monthOf(NOW);
+const LAST_MONTH = monthOf(new Date(NOW.getFullYear(), NOW.getMonth() - 1, 1));
+/** the first Sunday (a working day in Israel) of a month, YYYY-MM-DD */
+function firstSundayOf(month: string, plusDays = 0) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const day = new Date(Date.UTC(year, monthNumber - 1, 1));
+  while (day.getUTCDay() !== 0) day.setUTCDate(day.getUTCDate() + 1);
+  day.setUTCDate(day.getUTCDate() + plusDays);
+  return day.toISOString().slice(0, 10);
+}
 const FINALIZED_MONTH = '2026-01';
 
 const MY_PAYROLL = /* GraphQL */ `
@@ -104,6 +118,46 @@ const SUBMIT = /* GraphQL */ `
       vacationDays
       sickDays
       employeeNote
+    }
+  }
+`;
+const LOG_DAYS = /* GraphQL */ `
+  mutation LogMyLeaveDays(
+    $from: TimelessDate!
+    $to: TimelessDate
+    $kind: PayrollLeaveKind!
+    $portion: Float
+  ) {
+    logMyLeaveDays(from: $from, to: $to, kind: $kind, portion: $portion) {
+      id
+      date
+      kind
+      portion
+    }
+  }
+`;
+const REMOVE_DAY = /* GraphQL */ `
+  mutation RemoveMyLeaveDay($id: UUID!) {
+    removeMyLeaveDay(id: $id)
+  }
+`;
+const MY_LEAVE = /* GraphQL */ `
+  query MyLeave {
+    myPayroll {
+      openMonth
+      leaveDays {
+        id
+        date
+        kind
+        portion
+      }
+      monthInputs {
+        month
+        status
+        vacationDays
+        sickDays
+        reserveDays
+      }
     }
   }
 `;
@@ -145,6 +199,15 @@ const PAYROLL_FORM = /* GraphQL */ `
   query PayrollForm($workerId: UUID, $year: Int!, $month: Int) {
     payrollForm(workerId: $workerId, form: PAYSLIP, year: $year, month: $month) {
       fileName
+    }
+  }
+`;
+const YEAR_FORM = /* GraphQL */ `
+  query YearForm($workerId: UUID, $form: PayrollFormKind!, $year: Int!) {
+    payrollForm(workerId: $workerId, form: $form, year: $year) {
+      fileName
+      encodedContent
+      warnings
     }
   }
 `;
@@ -255,6 +318,17 @@ async function resetPayrollState() {
       [ALL_BUSINESSES],
     );
     await client.query(
+      `DELETE FROM ${qualifyTable('payroll_leave_days')} WHERE owner_id = ANY($1)`,
+      [ALL_BUSINESSES],
+    );
+    await client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE owner_id = ANY($1)`, [
+      ALL_BUSINESSES,
+    ]);
+    await client.query(
+      `DELETE FROM ${qualifyTable('payroll_employer_settings')} WHERE owner_id = ANY($1)`,
+      [ALL_BUSINESSES],
+    );
+    await client.query(
       `UPDATE ${qualifyTable('employees')}
        SET payslip_consent_at = NULL, payslip_consent_method = NULL
        WHERE business_id = ANY($1)`,
@@ -283,6 +357,13 @@ async function removeEverything() {
       `DELETE FROM ${qualifyTable('payroll_month_inputs')} WHERE owner_id = ANY($1)`,
       [ALL_BUSINESSES],
     );
+    await client.query(
+      `DELETE FROM ${qualifyTable('payroll_leave_days')} WHERE owner_id = ANY($1)`,
+      [ALL_BUSINESSES],
+    );
+    await client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE owner_id = ANY($1)`, [
+      ALL_BUSINESSES,
+    ]);
     await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [CHARGE_ID]);
     await client.query(`DELETE FROM ${qualifyTable('employees')} WHERE business_id = ANY($1)`, [
       ALL_WORKERS,
@@ -330,6 +411,7 @@ beforeAll(async () => {
       [EMPLOYEE_C_USER, OWNER_ID, 'employee'],
       [OTHER_OWNER_USER, OTHER_OWNER_ID, 'business_owner'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
@@ -429,8 +511,24 @@ describe('payroll self-service', () => {
   });
 
   it('links an invited employee to their worker record on first use', async () => {
-    const data = await execute<MyPayrollData>(EMPLOYEE_C_USER, MY_PAYROLL);
+    const linkedUser = () =>
+      withSuperuserClient(async client => {
+        const { rows } = await client.query<{ user_id: string | null }>(
+          `SELECT user_id FROM ${qualifyTable('employees')} WHERE business_id = $1`,
+          [WORKER_C],
+        );
+        return rows[0].user_id;
+      });
+    const readMyPayroll = () => execute<MyPayrollData>(EMPLOYEE_C_USER, MY_PAYROLL);
+
+    // Access that only reads finds the record as well, and leaves the link for later.
+    const read = await withReadOnlyAccess(readMyPayroll);
+    expect(read.myPayroll?.worker).toMatchObject({ id: WORKER_C, hasLogin: true });
+    expect(await linkedUser()).toBeNull();
+
+    const data = await readMyPayroll();
     expect(data.myPayroll?.worker).toMatchObject({ id: WORKER_C, hasLogin: true });
+    expect(await linkedUser()).toBe(EMPLOYEE_C_USER);
   });
 
   it("stores submitted days on the caller's own record, awaiting approval", async () => {
@@ -471,6 +569,83 @@ describe('payroll self-service', () => {
     ).toBe('FORBIDDEN');
   });
 
+  it('adds up logged days into the month, for the owner to approve', async () => {
+    const sunday = firstSundayOf(THIS_MONTH);
+    // Sunday to the next Sunday: Friday and Saturday are skipped
+    const logged = await execute<{ logMyLeaveDays: Array<{ date: string }> }>(
+      EMPLOYEE_A_USER,
+      LOG_DAYS,
+      { from: sunday, to: firstSundayOf(THIS_MONTH, 7), kind: 'VACATION' },
+    );
+    expect(logged.logMyLeaveDays).toHaveLength(6);
+    await execute(EMPLOYEE_A_USER, LOG_DAYS, {
+      from: firstSundayOf(THIS_MONTH, 8),
+      kind: 'SICK',
+      portion: 0.5,
+    });
+
+    type Leave = {
+      myPayroll: {
+        leaveDays: Array<{ id: string; date: string; kind: string }>;
+        monthInputs: Array<{ month: string; status: string; vacationDays: number; sickDays: number }>;
+      };
+    };
+    const after = await execute<Leave>(EMPLOYEE_A_USER, MY_LEAVE);
+    expect(after.myPayroll.monthInputs.find(row => row.month === THIS_MONTH)).toMatchObject({
+      status: 'SUBMITTED',
+      vacationDays: 6,
+      sickDays: 0.5,
+    });
+
+    // logging a date again replaces it; removing a day adds the month up again
+    await execute(EMPLOYEE_A_USER, LOG_DAYS, { from: sunday, kind: 'SICK' });
+    const sick = after.myPayroll.leaveDays.find(day => day.date === firstSundayOf(THIS_MONTH, 8))!;
+    expect(await execute(EMPLOYEE_A_USER, REMOVE_DAY, { id: sick.id })).toEqual({
+      removeMyLeaveDay: true,
+    });
+    const final = await execute<Leave>(EMPLOYEE_A_USER, MY_LEAVE);
+    expect(final.myPayroll.monthInputs.find(row => row.month === THIS_MONTH)).toMatchObject({
+      vacationDays: 5,
+      sickDays: 1,
+    });
+
+    // a colleague neither sees nor removes them
+    const b = await execute<Leave>(EMPLOYEE_B_USER, MY_LEAVE);
+    expect(b.myPayroll.leaveDays).toEqual([]);
+    expect(
+      await errorCode(EMPLOYEE_B_USER, REMOVE_DAY, { id: final.myPayroll.leaveDays[0].id }),
+    ).toBe('NOT_FOUND');
+  });
+
+  it('moves on from last month once it is paid through salary records', async () => {
+    const before = await execute<{ myPayroll: { openMonth: string } }>(EMPLOYEE_A_USER, MY_LEAVE);
+    expect(before.myPayroll.openMonth).toBe(LAST_MONTH);
+    await execute(EMPLOYEE_A_USER, LOG_DAYS, { from: firstSundayOf(LAST_MONTH), kind: 'SICK' });
+
+    await withSuperuserClient(client =>
+      client.query(
+        `INSERT INTO ${qualifyTable('salaries')}
+           (owner_id, employer, employee_id, month, direct_payment_amount)
+         VALUES ($1, $1, $2, $3, 1000)`,
+        [OWNER_ID, WORKER_A, LAST_MONTH],
+      ),
+    );
+    const after = await execute<{
+      myPayroll: { openMonth: string; leaveDays: Array<{ date: string }> };
+    }>(EMPLOYEE_A_USER, MY_LEAVE);
+    expect(after.myPayroll.openMonth).toBe(THIS_MONTH);
+    expect(after.myPayroll.leaveDays).toEqual([]);
+    expect(
+      await errorCode(EMPLOYEE_A_USER, LOG_DAYS, { from: firstSundayOf(LAST_MONTH, 1), kind: 'SICK' }),
+    ).toBe('PAYROLL_MONTH_FINALIZED');
+    expect(
+      await errorCode(EMPLOYEE_A_USER, SUBMIT, { month: LAST_MONTH, vacationDays: 1, sickDays: 0 }),
+    ).toBe('PAYROLL_MONTH_FINALIZED');
+    // a colleague without salary records for last month can still log it
+    const b = await execute<{ myPayroll: { openMonth: string } }>(EMPLOYEE_B_USER, MY_LEAVE);
+    expect(b.myPayroll.openMonth).toBe(LAST_MONTH);
+  });
+
   it("records the employee's own digital payslip consent", async () => {
     const data = await execute<{
       giveMyPayslipConsent: { id: string; payslipConsent: { method: string } };
@@ -496,6 +671,59 @@ describe('payroll self-service', () => {
     expect(
       await errorCode(EMPLOYEE_A_USER, PAYROLL_FORM, { workerId: WORKER_B, year: 2026, month: 1 }),
     ).toBe('FORBIDDEN');
+  });
+
+  it('gives an employee their yearly forms once the deduction file number is set', async () => {
+    // the year was paid outside payroll runs: Form 106 has only salary records to go by
+    await withSuperuserClient(async client => {
+      await client.query(
+        `UPDATE ${qualifyTable('employees')}
+         SET national_id = '000000018', birth_date = '1990-05-10', gender = 'female'
+         WHERE business_id = $1`,
+        [WORKER_A],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('employee_tax_profiles')}
+           (owner_id, employee_id, tax_year, effective_from, marital_status)
+         VALUES ($1, $2, 2025, '2025-01', 'SINGLE')`,
+        [OWNER_ID, WORKER_A],
+      );
+      for (const month of ['2025-01', '2025-02']) {
+        await client.query(
+          `INSERT INTO ${qualifyTable('salaries')}
+             (owner_id, employer, employee_id, month, direct_payment_amount, base_salary, tax_amount,
+              pension_employee_amount, pension_employee_percentage)
+           VALUES ($1, $1, $2, $3, 8000, 10000, 500, 600, 6)`,
+          [OWNER_ID, WORKER_A, month],
+        );
+      }
+    });
+    const forms = ['FORM_101', 'FORM_106'].map(form => ({ workerId: WORKER_A, form, year: 2025 }));
+    for (const variables of forms) {
+      expect(await errorCode(EMPLOYEE_A_USER, YEAR_FORM, variables)).toBe(
+        'PAYROLL_EMPLOYER_SETTINGS_MISSING',
+      );
+    }
+
+    await withSuperuserClient(client =>
+      client.query(
+        `INSERT INTO ${qualifyTable('payroll_employer_settings')} (owner_id, deduction_file_number)
+         VALUES ($1, '912345678')`,
+        [OWNER_ID],
+      ),
+    );
+    for (const variables of forms) {
+      const { payrollForm } = await execute<{
+        payrollForm: { encodedContent: string; warnings: string[] };
+      }>(EMPLOYEE_A_USER, YEAR_FORM, variables);
+      expect(Buffer.from(payrollForm.encodedContent, 'base64').subarray(0, 5).toString()).toBe(
+        '%PDF-',
+      );
+      expect(payrollForm.warnings).toEqual([]);
+    }
+    expect(await errorCode(EMPLOYEE_A_USER, YEAR_FORM, { ...forms[1], workerId: WORKER_B })).toBe(
+      'FORBIDDEN',
+    );
   });
 
   it('lets the accountant read workers but not change them', async () => {

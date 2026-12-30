@@ -10,8 +10,9 @@ import {
   type OperationDescriptor,
   type OperationType,
 } from 'relay-runtime';
+import { answerError } from '../helpers/response-error.js';
 import { getRelayEnvironment, useCurrentRelayEnvironment } from './environment.js';
-import { wasSentRecently } from './network.js';
+import { errorsInAnswer, wasSentBeforeSave, wasSentRecently } from './network.js';
 
 /** How long a result fetched for a screen that has not mounted yet is kept in the store. */
 const PRELOAD_HOLD_MS = 30_000;
@@ -76,8 +77,13 @@ export type SectionQueryResult<Data> = {
   data: Data | undefined;
   /** Whether a request for it is under way. */
   fetching: boolean;
-  /** The failure of the last request, when it left nothing to show. */
+  /**
+   * The failure of the last request, when it left nothing to show; with `quiet`, always, errors
+   * beside data included.
+   */
   error: Error | undefined;
+  /** Whether parts of its answer (`@defer`, `@stream`) are still to come. */
+  hasNext: boolean;
 };
 
 type Plan = {
@@ -87,6 +93,12 @@ type Plan = {
   /** Whether the stored data was fetched recently enough to show without asking again. */
   fresh: boolean;
 };
+
+/** What went wrong with a part of the query's answer, if anything. */
+function partialFailure(query: GraphQLTaggedNode, variables: object): Error | undefined {
+  const errors = errorsInAnswer(query, variables);
+  return errors.length > 0 ? answerError(errors) : undefined;
+}
 
 type OwnResult = {
   operation: OperationDescriptor;
@@ -105,12 +117,31 @@ function resultOf(previous: OwnResult | null, operation: OperationDescriptor): O
   };
 }
 
-function plan(environment: Environment, query: GraphQLTaggedNode, variables: object): Plan {
-  const operation = createOperationDescriptor(getRequest(query), variables);
+/** What the store has for the operation now, and whether that can be shown without asking again. */
+function inStore(
+  environment: Environment,
+  query: GraphQLTaggedNode,
+  operation: OperationDescriptor,
+): Pick<Plan, 'stored' | 'fresh'> {
+  const { variables } = operation.request;
   const available = environment.check(operation).status === 'available';
   const stored = available ? environment.lookup(operation.fragment).data : undefined;
-  const fresh = available && wasSentRecently(query, variables);
-  return { operation, stored, fresh };
+  // An answer that brought errors is asked for again, so the section can report them, or recover.
+  const fresh =
+    available && wasSentRecently(query, variables) && errorsInAnswer(query, variables).length === 0;
+  return { stored, fresh };
+}
+
+function plan(
+  environment: Environment,
+  query: GraphQLTaggedNode,
+  variables: object,
+  asAnswered: boolean,
+): Plan {
+  const operation = createOperationDescriptor(getRequest(query), variables);
+  return asAnswered
+    ? { operation, stored: undefined, fresh: false }
+    : { operation, ...inStore(environment, query, operation) };
 }
 
 /**
@@ -126,7 +157,13 @@ function plan(environment: Environment, query: GraphQLTaggedNode, variables: obj
  * memoized; a change in their value is a new read, which shows nothing of the last one, unless
  * `keepPreviousData` is set (as urql does): then the last read's data stays until the new one is in,
  * for a section whose own controls change the variables (a year, an account). `quiet` leaves
- * failures to the caller: they show in `error`, with no toast.
+ * failures to the caller: they show in `error`, with no toast, also when only a part of the answer
+ * failed (a field that is null for its error). `unscoped` sends the request
+ * without the business scope, for what is about the user rather than one business's books.
+ *
+ * `asAnswered` returns each answer as the server gave it and does not follow the store, neither for
+ * what it had before nor for later changes: for a screen that copies the data into a draft the user
+ * edits, where a change to an object it shows (a renamed business) must not start the draft over.
  */
 export function useSectionQuery<TQuery extends OperationType>(
   query: GraphQLTaggedNode,
@@ -135,14 +172,26 @@ export function useSectionQuery<TQuery extends OperationType>(
     pause = false,
     keepPreviousData = false,
     quiet = false,
-  }: { pause?: boolean; keepPreviousData?: boolean; quiet?: boolean } = {},
+    unscoped = false,
+    asAnswered = false,
+  }: {
+    pause?: boolean;
+    keepPreviousData?: boolean;
+    quiet?: boolean;
+    unscoped?: boolean;
+    asAnswered?: boolean;
+  } = {},
 ): [SectionQueryResult<TQuery['response']>, () => Promise<void>] {
   const environment = useCurrentRelayEnvironment();
+  const networkCacheConfig = useMemo(
+    () => (quiet || unscoped ? { metadata: { quiet, unscoped } } : undefined),
+    [quiet, unscoped],
+  );
   const variablesKey = JSON.stringify(stableCopy(variables));
   // The value, not the object, decides when this is a new read.
   const current = useMemo(
-    () => plan(environment, query, JSON.parse(variablesKey) as object),
-    [environment, query, variablesKey],
+    () => plan(environment, query, JSON.parse(variablesKey) as object, asAnswered),
+    [environment, query, variablesKey, asAnswered],
   );
   const [own, setOwn] = useState<OwnResult | null>(null);
 
@@ -150,53 +199,108 @@ export function useSectionQuery<TQuery extends OperationType>(
     if (pause) {
       return;
     }
-    const { operation, fresh } = current;
+    const { operation } = current;
     const hold = environment.retain(operation);
-    const updates = environment.subscribe(environment.lookup(operation.fragment), snapshot => {
-      if (!snapshot.isMissingData) {
-        setOwn(previous => ({ ...resultOf(previous, operation), data: snapshot.data }));
-      }
-    });
+    const updates = asAnswered
+      ? null
+      : environment.subscribe(environment.lookup(operation.fragment), snapshot => {
+          if (!snapshot.isMissingData) {
+            setOwn(previous => ({ ...resultOf(previous, operation), data: snapshot.data }));
+          }
+        });
+    // The answer to a request sent elsewhere (a route loader's) can arrive after this was rendered
+    // and before it gets here. There is no request left to join then, and asking would send it twice.
+    const arrived =
+      current.fresh || asAnswered || environment.isRequestActive(operation.request.identifier)
+        ? null
+        : inStore(environment, query, operation);
+    if (arrived?.fresh) {
+      setOwn(previous => ({
+        ...resultOf(previous, operation),
+        data: arrived.stored,
+        fetching: false,
+        error: undefined,
+        hasNext: false,
+      }));
+    }
+    const fresh = current.fresh || arrived?.fresh;
     const request = fresh
       ? null
       : fetchQuery(environment, query, operation.request.variables, {
           fetchPolicy: 'network-only',
-          networkCacheConfig: quiet ? QUIET : undefined,
+          networkCacheConfig,
         }).subscribe({
-          start: () => setOwn(previous => ({ ...resultOf(previous, operation), fetching: true })),
+          start: () =>
+            setOwn(previous => ({
+              ...resultOf(previous, operation),
+              fetching: true,
+              hasNext: true,
+            })),
           next: () => {
             const { data } = environment.lookup(operation.fragment);
             setOwn(previous => ({
               ...resultOf(previous, operation),
               data,
               fetching: false,
-              error: undefined,
+              error: partialFailure(query, operation.request.variables),
             }));
           },
+          complete: () =>
+            setOwn(previous => ({ ...resultOf(previous, operation), hasNext: false })),
           error: (error: Error) =>
-            setOwn(previous => ({ ...resultOf(previous, operation), error, fetching: false })),
+            setOwn(previous => ({
+              ...resultOf(previous, operation),
+              error,
+              fetching: false,
+              hasNext: false,
+            })),
         });
     return () => {
       request?.unsubscribe();
-      updates.dispose();
+      updates?.dispose();
       hold.dispose();
     };
-  }, [environment, query, current, pause, quiet]);
+  }, [environment, query, current, pause, networkCacheConfig, asAnswered]);
 
   const refetch = useCallback(async (): Promise<void> => {
     const { operation } = current;
+    /** `answered` at the first part of the answer, `ended` once no part is still to come. */
+    const ask = () => {
+      const answered = Promise.withResolvers<void>();
+      const ended = Promise.withResolvers<void>();
+      fetchQuery(environment, query, operation.request.variables, {
+        fetchPolicy: 'network-only',
+        networkCacheConfig,
+      }).subscribe({
+        next: () => answered.resolve(),
+        error: (error: Error) => {
+          answered.reject(error);
+          ended.resolve();
+        },
+        complete: () => {
+          answered.resolve();
+          ended.resolve();
+        },
+      });
+      return { answered: answered.promise, ended: ended.promise };
+    };
     setOwn(previous => ({ ...resultOf(previous, operation), fetching: true }));
     try {
-      await fetchQuery(environment, query, operation.request.variables, {
-        fetchPolicy: 'network-only',
-        networkCacheConfig: quiet ? QUIET : undefined,
-      }).toPromise();
+      // Relay joins a request to the same one already under way. When that was sent before the
+      // save this refetch is to show, its answer is from before the save too: ask again, once its
+      // deferred parts are in, or the second request would join it as well.
+      const first = ask();
+      await first.answered;
+      if (wasSentBeforeSave(query, operation.request.variables)) {
+        await first.ended;
+        await ask().answered;
+      }
       const { data } = environment.lookup(operation.fragment);
       setOwn(previous => ({
         ...resultOf(previous, operation),
         data,
         fetching: false,
-        error: undefined,
+        error: partialFailure(query, operation.request.variables),
       }));
     } catch (error) {
       setOwn(previous => ({
@@ -205,17 +309,20 @@ export function useSectionQuery<TQuery extends OperationType>(
         fetching: false,
       }));
     }
-  }, [environment, query, current, quiet]);
+  }, [environment, query, current, networkCacheConfig]);
 
   // A result of an earlier read (other variables, another environment) is not this one's.
   const mine = own?.operation === current.operation ? own : null;
-  const earlier = keepPreviousData ? resultOf(own, current.operation).previousData : undefined;
+  // Once this read has failed, the last one's data would pass for its answer.
+  const earlier =
+    keepPreviousData && !mine?.error ? resultOf(own, current.operation).previousData : undefined;
   const data = (mine && 'data' in mine ? mine.data : (current.stored ?? earlier)) as
     TQuery['response'] | undefined;
   const result: SectionQueryResult<TQuery['response']> = {
     data,
     fetching: pause ? false : (mine?.fetching ?? !current.fresh),
-    error: data === undefined ? mine?.error : undefined,
+    error: data === undefined || quiet ? mine?.error : undefined,
+    hasNext: !pause && (mine?.hasNext ?? !current.fresh),
   };
   return [result, refetch];
 }

@@ -15,6 +15,7 @@ import { collectReport1214Issues } from '../../report-1214/helpers/report-1214-i
 import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
 import { mapShareholderRow } from '../../report-1214/helpers/shareholders.helper.js';
 import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
+import { ShareholderPayrollProvider } from '../../report-1214/providers/shareholder-payroll.provider.js';
 import { ShareholdersProvider } from '../../report-1214/providers/shareholders.provider.js';
 import type { Report1214IssueProto } from '../../report-1214/types.js';
 import { resolveCompanyIdentity } from '../../reports/helpers/company-identity.helper.js';
@@ -143,19 +144,24 @@ export async function loadAnnualAuditSetupFacts(
   ownerId: string,
   year: number,
 ): Promise<AnnualAuditSetupFacts> {
-  const [business, adminBusiness, profileRow, shareholderRows, regimeRows, corporateTaxRows] =
-    await Promise.all([
-      injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
-      injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
-      injector
-        .get(Report1214ProfileProvider)
-        .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
-      injector
-        .get(ShareholdersProvider)
-        .getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
-      injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
-      injector.get(CorporateTaxesProvider).getCorporateTaxesByCorporateIdLoader.load(ownerId),
-    ]);
+  const [
+    business,
+    adminBusiness,
+    profileRow,
+    shareholderRows,
+    payroll,
+    regimeRows,
+    corporateTaxRows,
+  ] = await Promise.all([
+    injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
+    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
+    injector.get(Report1214ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
+    injector.get(ShareholdersProvider).getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
+    // the shareholders' blank salaries come from payroll, and payroll can block the file
+    injector.get(ShareholderPayrollProvider).getPayrollData(ownerId, year),
+    injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
+    injector.get(CorporateTaxesProvider).getCorporateTaxesByCorporateIdLoader.load(ownerId),
+  ]);
 
   const profile1214 = mapReport1214ProfileRow(profileRow, ownerId, year);
   const shareholders = shareholderRows.map(mapShareholderRow);
@@ -167,6 +173,7 @@ export async function loadAnnualAuditSetupFacts(
     adminBusiness: adminBusiness ?? null,
     profile: profile1214,
     shareholders,
+    payroll,
     taxIncentives: incentives,
   });
 

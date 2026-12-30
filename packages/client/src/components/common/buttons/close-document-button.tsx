@@ -10,6 +10,7 @@ import { CircleX } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.js';
 import { DocumentType } from '../../../gql/graphql.js';
 import { useCloseDocument } from '../../../hooks/use-close-document.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog.js';
 import { ConfirmationModal, PreviewDocumentModal } from '../index.js';
@@ -59,7 +60,7 @@ export function CloseDocumentButton({
     const confirmationModal = (
       <ConfirmationModal
         onConfirm={onFinallyClose}
-        title="Are you sure you want to close this document?"
+        title={t('Are you sure you want to close this document?')}
         open={isControlled ? open : undefined}
         setOpen={isControlled ? setOpen : undefined}
       >
@@ -82,7 +83,7 @@ export function CloseDocumentButton({
       <Tooltip>
         {confirmationModal}
         <TooltipContent>
-          <p>Close Document</p>
+          <p>{t('Close Document')}</p>
         </TooltipContent>
       </Tooltip>
     );
@@ -103,14 +104,14 @@ export function CloseDocumentButton({
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            <p>Close Document</p>
+            <p>{t('Close Document')}</p>
           </TooltipContent>
         </Tooltip>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle>Should Issue Credit Invoice?</DialogTitle>
+            <DialogTitle>{t('Should Issue Credit Invoice?')}</DialogTitle>
           </DialogHeader>
 
           <DialogFooter>
@@ -121,7 +122,7 @@ export function CloseDocumentButton({
               }}
               variant="secondary"
             >
-              Just Close
+              {t('Just Close')}
             </Button>
             <Button
               onClick={() => {
@@ -130,7 +131,7 @@ export function CloseDocumentButton({
               }}
               variant="default"
             >
-              Issue Credit Invoice
+              {t('Issue Credit Invoice')}
             </Button>
           </DialogFooter>
         </DialogContent>

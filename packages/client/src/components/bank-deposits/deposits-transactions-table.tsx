@@ -1,18 +1,17 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
+import { Link } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
-import { getFragmentData } from '@/gql/fragment-masking.js';
 import { useStableValue } from '@/hooks/use-stable-value.js';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import { UserContext } from '@/providers/user-provider.js';
+import { UserContext } from '@/providers/user-context.js';
 import { ROUTES } from '@/router/routes.js';
-import {
-  Currency,
-  DepositTransactionFieldsFragmentDoc,
-  SharedDepositTransactionsDocument,
-} from '../../gql/graphql.js';
+import { Currency } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
+import { serverText } from '../../i18n/server-text.js';
+import type { DepositsTransactionsTableQuery } from '../../relay/__generated__/DepositsTransactionsTableQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import {
   DiscussionCounter,
   itemDiscussionsOf,
@@ -25,9 +24,8 @@ import { columns, type DepositTransactionRowType } from './columns.js';
 import { DepositReassignDialog } from './deposit-reassign-dialog.js';
 import { buildDepositTableRows } from './utils.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SharedDepositTransactions($depositId: UUID!) {
+const depositsTransactionsTableQuery = graphql`
+  query DepositsTransactionsTableQuery($depositId: UUID!) {
     deposit(id: $depositId) {
       id
       currency
@@ -39,7 +37,33 @@ import { buildDepositTableRows } from './utils.js';
             total
             open
           }
-          ...DepositTransactionFields
+          eventDate
+          chargeId
+          amount {
+            raw
+            formatted
+            currency
+          }
+          debitExchangeRates {
+            aud
+            cad
+            eur
+            gbp
+            jpy
+            sek
+            usd
+            date
+          }
+          eventExchangeRates {
+            aud
+            cad
+            eur
+            gbp
+            jpy
+            sek
+            usd
+            date
+          }
         }
       }
       timeline {
@@ -95,9 +119,8 @@ type Props = {
   enableChargeLink?: boolean;
   refetch?: () => void;
   /**
-   * Bumped by the parent whenever any transaction is reassigned. Because the
-   * urql client has no cache exchange, mutations don't invalidate queries on
-   * their own; each mounted table re-executes its own transactions query when
+   * Bumped by the parent whenever any transaction is reassigned. A
+   * mutation does not read this list again on its own; each mounted table re-executes its own transactions query when
    * this token changes so both the source and the target deposit refresh.
    */
   reassignToken?: number;
@@ -119,10 +142,10 @@ export function DepositsTransactionsTable({
   const { userContext } = useContext(UserContext);
   const [sorting, setSorting] = useState<SortingState>([{ id: 'date', desc: false }]);
 
-  const [{ data, fetching }, reexecuteQuery] = useQuery({
-    query: SharedDepositTransactionsDocument,
-    variables: { depositId },
-  });
+  const [{ data, fetching }, reexecuteQuery] = useSectionQuery<DepositsTransactionsTableQuery>(
+    depositsTransactionsTableQuery,
+    { depositId },
+  );
 
   // Re-execute this deposit's transactions query when a reassign happens
   // elsewhere. Skip the initial render — the query already fetches on mount.
@@ -132,22 +155,23 @@ export function DepositsTransactionsTable({
       return;
     }
     previousReassignToken.current = reassignToken;
-    reexecuteQuery({ requestPolicy: 'network-only' });
+    void reexecuteQuery();
   }, [reassignToken, reexecuteQuery]);
+
+  // Empty while the user works in several businesses at once: there is no one local currency then.
+  const localCurrency = (userContext?.context.defaultLocalCurrency || Currency.Ils) as Currency;
 
   const computedTableData: DepositTransactionRowType[] = useMemo(() => {
     if (!data?.deposit?.metadata.transactions) {
       return [];
     }
     return buildDepositTableRows({
-      transactions: data.deposit.metadata.transactions.map(rawTx =>
-        getFragmentData(DepositTransactionFieldsFragmentDoc, rawTx),
-      ),
-      timeline: data.deposit.timeline,
-      depositCurrency: data.deposit.currency,
-      localCurrency: (userContext?.context.defaultLocalCurrency as Currency) ?? Currency.Ils,
+      transactions: data.deposit.metadata.transactions,
+      timeline: data.deposit.timeline ?? null,
+      depositCurrency: data.deposit.currency ?? null,
+      localCurrency,
     });
-  }, [data, userContext?.context.defaultLocalCurrency]);
+  }, [data, localCurrency]);
 
   // Keep a stable reference across refetches so the table only re-renders when
   // the transactions actually changed, avoiding a "blink" on background refetch.
@@ -165,11 +189,8 @@ export function DepositsTransactionsTable({
 
   const columnsWithActions: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[] =
     useMemo(() => {
-      const defaultLocalCurrency =
-        (userContext?.context.defaultLocalCurrency as Currency) ?? Currency.Ils;
-
       const originEqualsLocal =
-        !!data?.deposit?.currency && data.deposit.currency === defaultLocalCurrency;
+        !!data?.deposit?.currency && data.deposit.currency === localCurrency;
 
       const baseColumns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[] =
         originEqualsLocal
@@ -181,7 +202,7 @@ export function DepositsTransactionsTable({
           ? [
               {
                 id: 'actions',
-                header: 'Actions',
+                header: t('Actions'),
                 cell: ({ row }) => (
                   <div className="flex items-center gap-1">
                     {enableChargeLink && row.original.chargeId ? (
@@ -191,8 +212,8 @@ export function DepositsTransactionsTable({
                           target="_blank"
                           rel="noreferrer"
                         >
-                          Charge
-                          <ExternalLink className="ml-1 size-3" />
+                          {t('Charge')}
+                          <ExternalLink className="ms-1 size-3" />
                         </Link>
                       </Button>
                     ) : null}
@@ -214,7 +235,7 @@ export function DepositsTransactionsTable({
           ? [
               {
                 id: 'discussions',
-                header: () => <span className="sr-only">Discussions</span>,
+                header: () => <span className="sr-only">{t('Discussions')}</span>,
                 enableSorting: false,
                 cell: ({ row }) =>
                   row.original.kind === 'transaction' ? (
@@ -228,15 +249,7 @@ export function DepositsTransactionsTable({
           : [];
 
       return [...baseColumns, ...discussionColumns, ...actionColumns];
-    }, [
-      discussions,
-      enableReassign,
-      enableChargeLink,
-      depositId,
-      refetch,
-      data,
-      userContext?.context.defaultLocalCurrency,
-    ]);
+    }, [discussions, enableReassign, enableChargeLink, depositId, refetch, data, localCurrency]);
 
   const table = useTable({
     features: tableFeaturesConfig,
@@ -272,17 +285,20 @@ export function DepositsTransactionsTable({
         <div className="mb-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-800">
           {timelineMissing && (
             <div>
-              The deposit timeline couldn&apos;t be built, so capitalized interest, tax and
-              revaluations are not shown and the balances cover the transactions only.
+              {t(
+                "The deposit timeline couldn't be built, so capitalized interest, tax and revaluations are not shown and the balances cover the transactions only.",
+              )}
             </div>
           )}
           {timelineWarnings.map(warning => (
-            <div key={warning}>{warning}</div>
+            <div key={warning}>{serverText(warning)}</div>
           ))}
           {unmatchedTaxEvents.length > 0 && (
             <div>
-              {unmatchedTaxEvents.length} bank tax event(s) of this account match no deposit event
-              (is a deposit charge unassigned?):{' '}
+              {t(
+                '{count} bank tax event(s) of this account match no deposit event (is a deposit charge unassigned?):',
+                { count: unmatchedTaxEvents.length },
+              )}{' '}
               {unmatchedTaxEvents
                 .map(e => `${e.date} ${e.actionTypeDescription} ${e.taxableAmount.formatted}`)
                 .join(', ')}
@@ -318,7 +334,7 @@ export function DepositsTransactionsTable({
           ) : (
             <TableRow>
               <TableCell colSpan={columnsWithActions.length} className="h-24 text-center">
-                No transactions in this deposit.
+                {t('No transactions in this deposit.')}
               </TableCell>
             </TableRow>
           )}

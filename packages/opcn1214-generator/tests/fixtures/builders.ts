@@ -61,6 +61,19 @@ export function withCheckDigit(prefix: number): string {
   throw new Error(`no check digit for ${digits}`);
 }
 
+/**
+ * minimalInput() for tax year 2025, whose layout requires 1000@1032 (`fewMembersCompany62A`) as a
+ * yes/no. Valid against every rule, like minimalInput().
+ */
+export function minimalInput2025(overrides: DeepPartial<Report1214Input> = {}): Report1214Input {
+  return minimalInput(
+    deepMerge(
+      { taxYear: 2025, declarations: { fewMembersCompany62A: false } },
+      overrides,
+    ) as DeepPartial<Report1214Input>,
+  );
+}
+
 /** A valid skeleton report (SPEC §7.2) with `overrides` deep-merged into it. */
 export function minimalInput(overrides: DeepPartial<Report1214Input> = {}): Report1214Input {
   const base: Report1214Input = {

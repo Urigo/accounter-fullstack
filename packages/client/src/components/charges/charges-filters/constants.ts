@@ -7,51 +7,52 @@ import {
   MissingChargeInfo,
 } from '../../../gql/graphql.js';
 import { formatTimelessDateString, type TimelessDateString } from '../../../helpers/dates.js';
+import { t } from '../../../i18n/index.js';
 import type { ChargeFilterFormValues } from './schema.js';
 
 export const chargesTypeFilterOptions: Array<{ label: string; value: ChargeFilterType }> = [
-  { label: 'All', value: ChargeFilterType.All },
-  { label: 'Income', value: ChargeFilterType.Income },
-  { label: 'Expense', value: ChargeFilterType.Expense },
+  { label: t('All'), value: ChargeFilterType.All },
+  { label: t('Income'), value: ChargeFilterType.Income },
+  { label: t('Expense'), value: ChargeFilterType.Expense },
 ];
 
 export const chargeTypeNameOptions: Array<{ label: string; value: ChargeType }> = [
-  { label: 'Bank Deposit', value: ChargeType.BankDeposit },
-  { label: 'Business Trip', value: ChargeType.BusinessTrip },
-  { label: 'Common', value: ChargeType.Common },
-  { label: 'Conversion', value: ChargeType.Conversion },
-  { label: 'Credit Card Bank', value: ChargeType.CreditcardBank },
-  { label: 'Dividend', value: ChargeType.Dividend },
-  { label: 'Financial', value: ChargeType.Financial },
-  { label: 'Foreign Securities', value: ChargeType.ForeignSecurities },
-  { label: 'Internal Transfer', value: ChargeType.Internal },
-  { label: 'Monthly VAT', value: ChargeType.Vat },
-  { label: 'Salary', value: ChargeType.Payroll },
+  { label: t('Bank Deposit'), value: ChargeType.BankDeposit },
+  { label: t('Business Trip'), value: ChargeType.BusinessTrip },
+  { label: t('Common'), value: ChargeType.Common },
+  { label: t('Conversion'), value: ChargeType.Conversion },
+  { label: t('Credit Card Bank'), value: ChargeType.CreditcardBank },
+  { label: t('Dividend'), value: ChargeType.Dividend },
+  { label: t('Financial'), value: ChargeType.Financial },
+  { label: t('Foreign Securities'), value: ChargeType.ForeignSecurities },
+  { label: t('Internal Transfer'), value: ChargeType.Internal },
+  { label: t('Monthly VAT'), value: ChargeType.Vat },
+  { label: t('Salary'), value: ChargeType.Payroll },
 ];
 
 /** What a charge can be missing, as its validation reports it; in the order the badges show it. */
 export const missingInfoOptions: Array<{ label: string; value: MissingChargeInfo }> = [
-  { label: 'Counterparty', value: MissingChargeInfo.Counterparty },
-  { label: 'Documents', value: MissingChargeInfo.Documents },
-  { label: 'Transactions', value: MissingChargeInfo.Transactions },
-  { label: 'Description', value: MissingChargeInfo.Description },
-  { label: 'Tags', value: MissingChargeInfo.Tags },
-  { label: 'VAT', value: MissingChargeInfo.Vat },
-  { label: 'Tax Category', value: MissingChargeInfo.TaxCategory },
+  { label: t('Counterparty'), value: MissingChargeInfo.Counterparty },
+  { label: t('Documents'), value: MissingChargeInfo.Documents },
+  { label: t('Transactions'), value: MissingChargeInfo.Transactions },
+  { label: t('Description'), value: MissingChargeInfo.Description },
+  { label: t('Tags'), value: MissingChargeInfo.Tags },
+  { label: t('VAT'), value: MissingChargeInfo.Vat },
+  { label: t('Tax Category'), value: MissingChargeInfo.TaxCategory },
 ];
 
 export const sortFieldOptions: Array<{ label: string; value: ChargeSortByField }> = [
-  { label: 'Date', value: ChargeSortByField.Date },
-  { label: 'Amount', value: ChargeSortByField.Amount },
-  { label: 'Abs Amount', value: ChargeSortByField.AbsAmount },
+  { label: t('Date'), value: ChargeSortByField.Date },
+  { label: t('Amount'), value: ChargeSortByField.Amount },
+  { label: t('Abs Amount'), value: ChargeSortByField.AbsAmount },
 ];
 
 export const ACCOUNT_TYPE_LABELS: Record<FinancialAccountType, string> = {
-  [FinancialAccountType.BankAccount]: 'Bank Accounts',
-  [FinancialAccountType.CreditCard]: 'Credit Cards',
-  [FinancialAccountType.CryptoWallet]: 'Crypto Wallets',
-  [FinancialAccountType.BankDepositAccount]: 'Bank Deposits',
-  [FinancialAccountType.ForeignSecurities]: 'Foreign Securities',
+  [FinancialAccountType.BankAccount]: t('Bank Accounts'),
+  [FinancialAccountType.CreditCard]: t('Credit Cards'),
+  [FinancialAccountType.CryptoWallet]: t('Crypto Wallets'),
+  [FinancialAccountType.BankDepositAccount]: t('Bank Deposits'),
+  [FinancialAccountType.ForeignSecurities]: t('Foreign Securities'),
 };
 
 export const ACCOUNT_TYPE_ORDER: readonly string[] = [
@@ -68,28 +69,28 @@ export type DatePreset = { label: string; range: () => DateRange };
 
 export const DATE_PRESETS: DatePreset[] = [
   {
-    label: 'Last 30 days',
+    label: t('Last 30 days'),
     range: (): DateRange => ({
       fromAnyDate: formatTimelessDateString(subDays(new Date(), 30)),
       toAnyDate: formatTimelessDateString(new Date()),
     }),
   },
   {
-    label: 'This quarter',
+    label: t('This quarter'),
     range: (): DateRange => ({
       fromAnyDate: formatTimelessDateString(startOfQuarter(new Date())),
       toAnyDate: formatTimelessDateString(new Date()),
     }),
   },
   {
-    label: 'This year',
+    label: t('This year'),
     range: (): DateRange => ({
       fromAnyDate: formatTimelessDateString(startOfYear(new Date())),
       toAnyDate: formatTimelessDateString(new Date()),
     }),
   },
   {
-    label: 'Last year',
+    label: t('Last year'),
     range: (): DateRange => {
       const lastYear = subYears(new Date(), 1);
       return {
@@ -99,7 +100,7 @@ export const DATE_PRESETS: DatePreset[] = [
     },
   },
   {
-    label: 'No range',
+    label: t('No range'),
     range: (): DateRange => ({ fromAnyDate: undefined, toAnyDate: undefined }),
   },
 ];

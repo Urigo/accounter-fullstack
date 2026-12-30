@@ -49,6 +49,18 @@ describe('CommentIndicator', () => {
     expect(button?.getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('marks a row with a comment that was not sent, or with one below it', () => {
+    const mark = () => container.querySelector('[data-comment-unsent]');
+    renderIndicator(comments());
+    expect(mark()).toBeNull();
+    const button = renderIndicator(comments({ unsent: 'here' }));
+    expect(mark()?.getAttribute('aria-label')).toBe('A comment not sent yet');
+    // Visible without hovering the row
+    expect(button?.className).not.toContain('opacity-0');
+    renderIndicator(comments({ own: OPEN, unsent: 'below' }));
+    expect(mark()?.getAttribute('aria-label')).toBe('A comment not sent yet below');
+  });
+
   it('mutes a resolved thread', () => {
     const button = renderIndicator(comments({ own: RESOLVED }));
     expect(button?.dataset['commentIndicator']).toBe('resolved');
@@ -187,7 +199,7 @@ describe('comments slot', () => {
   it('comes just before the approval slot on report leaves and branches', () => {
     renderRow(leafNode, 'report', withComments);
     expect(slots()).toEqual(['comments', 'approval']);
-    const end = container.querySelector('.ml-auto');
+    const end = container.querySelector('.ms-auto');
     expect(end?.lastElementChild?.getAttribute('data-row-slot')).toBe('approval');
     expect(
       container.querySelector('[data-row-slot="comments"] [data-comment-indicator="open"]'),

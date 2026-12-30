@@ -10,8 +10,10 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
-import type { DynamicReportSnapshotInput } from '../../../../gql/graphql.js';
+import type { DynamicReportSnapshotInput } from '../../../../gql/schema-types.js';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { useInsertDynamicReportTemplate } from '../../../../hooks/use-insert-dynamic-report-template.js';
+import { t } from '../../../../i18n/index.js';
 import { serializeReportTree } from '../utils/template-serialization.js';
 import { type CustomData, type FlatNode, type Template } from '../utils/types.js';
 
@@ -22,7 +24,7 @@ export interface SaveAsNewTemplateDialogRef {
 
 type Props = {
   setSelectedTemplateName: (name: string | null) => void;
-  refetchAllTemplates: (opts?: { requestPolicy: 'network-only' }) => void;
+  refetchAllTemplates: () => void;
   setIsDirty: (dirty: boolean) => void;
   setCurrentTemplate: (template: Template | null) => void;
   reportTree: FlatNode<CustomData>[];
@@ -48,7 +50,7 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
     const { insertDynamicReportTemplate } = useInsertDynamicReportTemplate();
 
     const handleDuplicateTemplate = useCallback((template: Template) => {
-      setSaveAsName(`Copy of ${template.name}`);
+      setSaveAsName(t('Copy of {name}', { name: template.name }));
       setSaveAsDialogOpen(true);
     }, []);
 
@@ -79,7 +81,7 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
         });
         setSelectedTemplateName(result.name);
         setIsDirty(false);
-        refetchAllTemplates({ requestPolicy: 'network-only' });
+        refetchAllTemplates();
       }
       setSaveAsDialogOpen(false);
       setSaveAsName('');
@@ -89,8 +91,8 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
       <Dialog open={saveAsDialogOpen} onOpenChange={setSaveAsDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Save as New Template</DialogTitle>
-            <DialogDescription>Enter a name for the new template.</DialogDescription>
+            <DialogTitle>{t('Save as New Template')}</DialogTitle>
+            <DialogDescription>{t('Enter a name for the new template.')}</DialogDescription>
           </DialogHeader>
           <form
             className="grid gap-4"
@@ -100,21 +102,22 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
             }}
           >
             <div className="py-4">
-              <Label htmlFor="save-as-name">Template Name</Label>
+              <Label htmlFor="save-as-name">{t('Template Name')}</Label>
               <Input
                 id="save-as-name"
+                dir={textDirection(saveAsName, undefined)}
                 value={saveAsName}
                 onChange={e => setSaveAsName(e.target.value)}
                 className="mt-2"
-                placeholder="Enter template name..."
+                placeholder={t('Enter template name...')}
               />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setSaveAsDialogOpen(false)}>
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={!saveAsName.trim()}>
-                Save
+                {t('Save')}
               </Button>
             </DialogFooter>
           </form>

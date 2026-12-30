@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { getLogger } from '../../../observability/log.js';
 import { Currency } from '../../../shared/enums.js';
 import { formatCurrency } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
@@ -11,11 +12,17 @@ import {
   getChargeTransactionsMeta,
 } from '../../charges/helpers/common.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
-import { defineConversionBaseAndQuote, getFiatExchangeRate } from '../helpers/exchange.helper.js';
+import {
+  defineConversionBaseAndQuote,
+  getFiatExchangeRate,
+  orientReportedRate,
+} from '../helpers/exchange.helper.js';
 import { ExchangeRatesSyncProvider } from '../providers/exchange-rates-sync.provider.js';
 import { ExchangeProvider } from '../providers/exchange.provider.js';
 import type { ExchangeRatesModule } from '../types.js';
 import { commonTransactionFields } from './common.js';
+
+const { log } = getLogger(import.meta.url);
 
 /**
  * The base and quote transactions of a conversion charge, or null when its transactions don't
@@ -185,14 +192,20 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
       }
 
       if (!rate) {
-        console.log(`Couldn't find any source conversion rate for charge ID="${dbCharge.id}"`);
+        log('info', 'conversion-rate-missing', { chargeId: dbCharge.id });
         return null;
       }
 
       return {
         from: baseCurrency,
         to: quoteCurrency,
-        rate,
+        // the bank reports the pair's rate the same way for both directions; officialRate is
+        // from the currency sold to the currency bought, and this has to compare with it
+        rate: orientReportedRate(
+          rate,
+          Number(baseTransaction.amount),
+          Number(quoteTransaction.amount),
+        ),
       };
     },
   },

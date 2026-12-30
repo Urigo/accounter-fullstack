@@ -263,13 +263,13 @@ describe('combineEach', () => {
       {
         alias: 'e1_updateCharge',
         name: 'updateCharge',
-        arguments: ['chargeId: $id_1', 'fields: {tags: [$tag]}', 'ownerId: $owner'],
+        arguments: ['chargeId: $id_1', 'fields: { tags: [$tag] }', 'ownerId: $owner'],
       },
       { alias: 'e1_touched', name: 'touchCharge', arguments: ['id: $id_1'] },
       {
         alias: 'e2_updateCharge',
         name: 'updateCharge',
-        arguments: ['chargeId: $id_2', 'fields: {tags: [$tag]}', 'ownerId: $owner'],
+        arguments: ['chargeId: $id_2', 'fields: { tags: [$tag] }', 'ownerId: $owner'],
       },
       { alias: 'e2_touched', name: 'touchCharge', arguments: ['id: $id_2'] },
     ]);

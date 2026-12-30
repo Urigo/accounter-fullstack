@@ -7,8 +7,11 @@ import type { AdminContextProvider } from '../../../admin-context/providers/admi
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { Currency } from '../../../../shared/enums.js';
+import { LockedPeriodUseProvider } from '../locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../tax-categories.provider.js';
+import { ClassificationHistoryProvider } from '../classification-history.provider.js';
 
 /**
  * A securities account's tax categories against a real database: next to its usual (tradable) tax
@@ -34,7 +37,6 @@ function createProvider(): TaxCategoriesProvider {
         tenant: { businessId: OWNER },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -47,7 +49,13 @@ function createProvider(): TaxCategoriesProvider {
     getVerifiedAdminContext: () => Promise.resolve({ ownerId: OWNER }),
   } as unknown as AdminContextProvider;
   const db = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
-  return new TaxCategoriesProvider(db, adminContextProvider);
+  return new TaxCategoriesProvider(
+db,
+adminContextProvider,
+new AuditLogsProvider(db),
+new LockedPeriodUseProvider(adminContextProvider),
+new ClassificationHistoryProvider(db),
+);
 }
 
 async function seedTaxCategory(id: string, name: string) {

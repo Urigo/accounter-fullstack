@@ -1,6 +1,13 @@
 import { format, subMonths } from 'date-fns';
-import type { Pcn874RecordType, VatReportFilter } from '../../../gql/graphql.js';
+import type { Pcn874RecordType } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
+import {
+  readLegacyReportFilter,
+  REPORT_BUSINESS_PARAM,
+  reportHref,
+} from '../../../helpers/report-address.js';
+import { t } from '../../../i18n/index.js';
+import type { VatReportFilter } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 
 /**
  * The month the VAT report opens on by default: the previous month. The current month is still
@@ -11,12 +18,9 @@ export function getDefaultVatReportMonth(): TimelessDateString {
   return format(subMonths(new Date(), 1), 'yyyy-MM-15') as TimelessDateString;
 }
 
-/** The URL parameter that holds the report's filter. */
 /** The old URL form: the whole filter as JSON in one parameter. Still read, then replaced. */
 export const VAT_REPORT_FILTER_PARAM = 'vatMonthlyReportFilters';
 
-/** `?business=`: a business of the user other than the admin business. */
-export const VAT_REPORT_BUSINESS_PARAM = 'business';
 /** `?type=income` / `?type=expense`: one side of the report only. */
 export const VAT_REPORT_TYPE_PARAM = 'type';
 
@@ -42,15 +46,12 @@ export function vatReportHref(
   filter: Pick<VatReportFilter, 'monthDate' | 'financialEntityId' | 'chargesType'>,
   adminBusinessId: string | undefined,
 ): string {
-  const params = new URLSearchParams();
-  if (filter.financialEntityId && filter.financialEntityId !== adminBusinessId) {
-    params.set(VAT_REPORT_BUSINESS_PARAM, filter.financialEntityId);
-  }
-  if (filter.chargesType && filter.chargesType !== 'ALL') {
-    params.set(VAT_REPORT_TYPE_PARAM, filter.chargesType.toLowerCase());
-  }
-  const query = params.toString();
-  return `/reports/vat-monthly/${vatReportMonth(filter.monthDate)}${query ? `?${query}` : ''}`;
+  return reportHref(`/reports/vat-monthly/${vatReportMonth(filter.monthDate)}`, {
+    [REPORT_BUSINESS_PARAM]:
+      filter.financialEntityId !== adminBusinessId && (filter.financialEntityId || null),
+    [VAT_REPORT_TYPE_PARAM]:
+      filter.chargesType && filter.chargesType !== 'ALL' && filter.chargesType.toLowerCase(),
+  });
 }
 
 /**
@@ -67,7 +68,7 @@ export function readVatReportFilterFromUrl(
     monthDate: (month && MONTH_PATTERN.test(month)
       ? `${month}-01`
       : getDefaultVatReportMonth()) as TimelessDateString,
-    financialEntityId: searchParams.get(VAT_REPORT_BUSINESS_PARAM) ?? adminBusinessId ?? '',
+    financialEntityId: searchParams.get(REPORT_BUSINESS_PARAM) ?? adminBusinessId ?? '',
     ...(type === 'INCOME' || type === 'EXPENSE' ? { chargesType: type } : {}),
   };
 }
@@ -83,9 +84,14 @@ export function legacyVatReportHref(
   if (!param) {
     return null;
   }
-  const filter = readVatReportFilter(param, adminBusinessId);
+  // A broken link opens the default report.
+  const old = readLegacyReportFilter(param) as Partial<VatReportFilter> | null;
   return vatReportHref(
-    { ...filter, financialEntityId: filter.financialEntityId || adminBusinessId || '' },
+    {
+      monthDate: old?.monthDate ?? getDefaultVatReportMonth(),
+      financialEntityId: old?.financialEntityId || adminBusinessId || '',
+      chargesType: old?.chargesType,
+    },
     adminBusinessId,
   );
 }
@@ -107,25 +113,6 @@ export function matchesVatReportRowFilter(
   }
   const search = filter.search.trim().toLowerCase();
   return !search || texts.some(text => text?.toLowerCase().includes(search));
-}
-
-/**
- * The filter the report opens on: the one in the URL (`VAT_REPORT_FILTER_PARAM`, as
- * `URLSearchParams.get` returns it), else the user's admin business and the previous month. The
- * route loader and the screen both read it here, so they ask for the same report.
- */
-export function readVatReportFilter(
-  param: string | null,
-  adminBusinessId: string | undefined,
-): VatReportFilter {
-  if (param) {
-    try {
-      return JSON.parse(decodeURIComponent(param)) as VatReportFilter;
-    } catch {
-      // A broken parameter opens the default report.
-    }
-  }
-  return { financialEntityId: adminBusinessId ?? '', monthDate: getDefaultVatReportMonth() };
 }
 
 /**
@@ -152,29 +139,29 @@ export function getRecordTypeName(recordType: Pcn874RecordType): string {
   switch (recordType) {
     case 'C':
     case 'M':
-      return 'Self Invoice';
+      return t('Self Invoice');
     case 'H':
-      return 'Single Doc By Law';
+      return t('Single Doc By Law');
     case 'I':
-      return 'Palestinian Customer';
+      return t('Palestinian Customer');
     case 'K':
-      return 'Petty Cash';
+      return t('Petty Cash');
     case 'L1':
-      return 'Unidentified Customer';
+      return t('Unidentified Customer');
     case 'L2':
-      return 'Unidentified Zero or Exempt';
+      return t('Unidentified Zero or Exempt');
     case 'P':
-      return 'Palestinian Supplier';
+      return t('Palestinian Supplier');
     case 'R':
-      return 'Import';
+      return t('Import');
     case 'S1':
     case 'T':
-      return 'Regular';
+      return t('Regular');
     case 'S2':
-      return 'Zero or Exempt';
+      return t('Zero or Exempt');
     case 'Y':
-      return 'Export';
+      return t('Export');
     default:
-      return 'Unknown';
+      return t('Unknown');
   }
 }

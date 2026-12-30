@@ -1,18 +1,19 @@
 import { useCallback, type ReactElement } from 'react';
-import { useQuery } from 'urql';
-import { ChargeDepreciationDisposalsDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { ChargeDepreciationDisposalsQuery } from '../../../relay/__generated__/ChargeDepreciationDisposalsQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { DepreciationDisposalsList } from './depreciation-disposals-list.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ChargeDepreciationDisposals($chargeId: UUID!) {
+const chargeDepreciationDisposalsQuery = graphql`
+  query ChargeDepreciationDisposalsQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       ... on CommonCharge {
         depreciationDisposals {
           id
-          ...DepreciationDisposalFields
+          ...DepreciationDisposalsList_disposals
         }
       }
     }
@@ -26,20 +27,23 @@ type Props = {
 
 /** The asset disposals and cost refunds a sale / refund charge carries the money for */
 export function ChargeDepreciationDisposals({ chargeId, onChange }: Props): ReactElement {
-  const [{ data, fetching }, refetch] = useQuery({
-    query: ChargeDepreciationDisposalsDocument,
-    variables: { chargeId },
-  });
+  const [{ data, fetching }, refetch] = useSectionQuery<ChargeDepreciationDisposalsQuery>(
+    chargeDepreciationDisposalsQuery,
+    { chargeId },
+  );
 
   const onDisposalsChange = useCallback(() => {
-    refetch({ requestPolicy: 'network-only' });
+    void refetch();
     onChange?.();
   }, [refetch, onChange]);
 
   if (fetching) {
     return <AccounterBarSpinner className="self-center" />;
   }
-  const disposals =
-    data?.charge && 'depreciationDisposals' in data.charge ? data.charge.depreciationDisposals : [];
-  return <DepreciationDisposalsList disposals={disposals} showAsset onChange={onDisposalsChange} />;
+  const disposals = data?.charge.depreciationDisposals ?? [];
+  return (
+    <RelayProvider>
+      <DepreciationDisposalsList disposals={disposals} showAsset onChange={onDisposalsChange} />
+    </RelayProvider>
+  );
 }

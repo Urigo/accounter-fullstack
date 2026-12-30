@@ -5,6 +5,7 @@ import {
   useControlledFieldArray,
   type FieldArrayItem,
 } from '../../../../hooks/use-controlled-field-array.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { FormControl, FormField, FormItem, FormMessage } from '../../../ui/form';
 import { Input } from '../../../ui/input';
@@ -29,7 +30,7 @@ export function FlightPathInput<T extends FieldValues>({
   );
 
   if (!flightPathData) {
-    return <div>Cannot edit flight path stay, lacking some mandatory information!</div>;
+    return <div>{t('Cannot edit flight path stay, lacking some mandatory information!')}</div>;
   }
 
   return (
@@ -37,7 +38,7 @@ export function FlightPathInput<T extends FieldValues>({
       {/* Was styled by Mantine's own `mantine-InputWrapper-label` class, which stops
           existing once Mantine goes; this is the same look from `ui/label`. */}
       <Label asChild>
-        <span>Flight Path</span>
+        <span>{t('Flight Path')}</span>
       </Label>
       <div className="h-full flex flex-col overflow-hidden">
         {controlledFields?.map((record, index) => (
@@ -47,7 +48,7 @@ export function FlightPathInput<T extends FieldValues>({
                 name={`${flightPathPath}.${index}` as Path<T>}
                 control={control}
                 rules={{
-                  required: 'Required',
+                  required: t('Required'),
                 }}
                 render={({ field }) => (
                   <FormItem>
@@ -55,7 +56,7 @@ export function FlightPathInput<T extends FieldValues>({
                       <Input
                         {...field}
                         value={field.value ?? undefined}
-                        placeholder="Destination"
+                        placeholder={t('Destination')}
                       />
                     </FormControl>
                     <FormMessage />

@@ -1,18 +1,19 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
-import { useQuery } from 'urql';
-import {
-  AdminContextTaxCategoryDialogDocument,
-  type AdminContextInput,
-  type AdminContextTaxCategoryRole,
-  type InsertTaxCategoryInput,
-  type UpdateTaxCategoryInput,
-} from '../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { type AdminContextTaxCategoryRole } from '../../gql/graphql.js';
+import type {
+  AdminContextInput,
+  InsertTaxCategoryInput,
+  UpdateTaxCategoryInput,
+} from '../../gql/schema-types.js';
 import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { useInsertTaxCategory } from '../../hooks/use-insert-tax-category.js';
-import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { useUpdateAdminContextTaxCategory } from '../../hooks/use-update-admin-context-tax-category.js';
+import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
+import type { AdminContextTaxCategoryDialogQuery } from '../../relay/__generated__/AdminContextTaxCategoryDialogQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { ModifyTaxCategoryFields } from '../common/forms/modify-tax-category-fields.js';
 import { ComboBox } from '../common/index.js';
 import { Button } from '../ui/button.js';
@@ -28,9 +29,8 @@ import {
 import { Form } from '../ui/form.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AdminContextTaxCategoryDialog {
+const adminContextTaxCategoryDialogQuery = graphql`
+  query AdminContextTaxCategoryDialogQuery {
     adminContext {
       id
       taxExpensesTaxCategory {
@@ -60,16 +60,18 @@ type RoleConfig = {
 
 export const ADMIN_CONTEXT_TAX_CATEGORY_ROLES: Record<AdminContextTaxCategoryRole, RoleConfig> = {
   DEFERRED_TAX_ASSET: {
-    label: 'Deferred taxes receivable',
-    description:
+    label: t('Deferred taxes receivable'),
+    description: t(
       'The balance sheet tax category a tax-loss year debits with its deferred tax asset, and a later profitable year credits as the loss is used. It belongs under the debtors sort code.',
+    ),
     field: 'deferredTaxAssetTaxCategoryId',
     sortCodeOfTaxExpenses: false,
   },
   DEFERRED_TAX_EXPENSES: {
-    label: 'Deferred tax expenses',
-    description:
+    label: t('Deferred tax expenses'),
+    description: t(
       'The tax category the deferred tax asset is credited against in a tax-loss year, and debited against as the loss is used. It must be on the same sort code as the tax expenses.',
+    ),
     field: 'deferredTaxExpensesTaxCategoryId',
     sortCodeOfTaxExpenses: true,
   },
@@ -79,15 +81,19 @@ type Mode = 'existing' | 'new';
 
 type Props = {
   role: AdminContextTaxCategoryRole;
-  /** The charge whose ledger asked for the tax category; its ledger is regenerated once it is set. */
+  /**
+   * The charge whose ledger asked for the tax category. Its ledger is not regenerated here: the
+   * ledger section shows what the new setting changes, and the user regenerates it from there.
+   */
   chargeId?: string;
   onDone?: () => void;
 };
 
 /**
  * Sets one of the admin context's tax category roles from a ledger error: pick an existing tax
- * category, or create one. The choice is saved to the admin context, and the asking charge's
- * ledger, if any, is regenerated with it.
+ * category, or create one. The choice is saved to the admin context. No ledger is regenerated: the
+ * asking charge's ledger section, refetched by `onDone`, shows the change, and the user regenerates
+ * it.
  */
 export function AdminContextTaxCategoryDialog({ role, chargeId, onDone }: Props): ReactElement {
   const { label, description } = ADMIN_CONTEXT_TAX_CATEGORY_ROLES[role];
@@ -97,21 +103,24 @@ export function AdminContextTaxCategoryDialog({ role, chargeId, onDone }: Props)
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
-          Set {label}
+          {t('Set {label}', { label })}
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg" onClick={event => event.stopPropagation()}>
         <DialogHeader>
           <DialogTitle>{label}</DialogTitle>
           <DialogDescription>
-            {description} It is saved in the business settings
-            {chargeId ? ", and this charge's ledger is regenerated with it" : ''}.
+            {description}{' '}
+            {chargeId
+              ? t(
+                  "It is saved in the business settings; regenerate this charge's ledger to apply it.",
+                )
+              : t('It is saved in the business settings.')}
           </DialogDescription>
         </DialogHeader>
         {/* mounted only while open, so a closed button queries nothing and reopening starts fresh */}
         <AdminContextTaxCategoryForm
           role={role}
-          chargeId={chargeId}
           onSaved={() => {
             setOpen(false);
             onDone?.();
@@ -124,9 +133,8 @@ export function AdminContextTaxCategoryDialog({ role, chargeId, onDone }: Props)
 
 function AdminContextTaxCategoryForm({
   role,
-  chargeId,
   onSaved,
-}: Omit<Props, 'onDone'> & { onSaved: () => void }): ReactElement {
+}: Omit<Props, 'onDone' | 'chargeId'> & { onSaved: () => void }): ReactElement {
   const { label, field, sortCodeOfTaxExpenses } = ADMIN_CONTEXT_TAX_CATEGORY_ROLES[role];
   const [mode, setMode] = useState<Mode>('existing');
   const [selectedTaxCategoryId, setSelectedTaxCategoryId] = useState<string | null>(null);
@@ -137,16 +145,16 @@ function AdminContextTaxCategoryForm({
   const { userContext } = useContext(UserContext);
   const adminBusinessId = userContext?.context.adminBusinessId;
   const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
-  const [{ data }] = useQuery({
-    query: AdminContextTaxCategoryDialogDocument,
-    pause: !sortCodeOfTaxExpenses,
-  });
+  const [{ data }] = useSectionQuery<AdminContextTaxCategoryDialogQuery>(
+    adminContextTaxCategoryDialogQuery,
+    {},
+    { pause: !sortCodeOfTaxExpenses },
+  );
   const taxExpensesSortCode = data?.adminContext.taxExpensesTaxCategory.sortCode?.key ?? null;
 
   const { insertTaxCategory, fetching: inserting } = useInsertTaxCategory();
   const { updateAdminContextTaxCategory, fetching: saving } = useUpdateAdminContextTaxCategory();
-  const { regenerateLedgerRecords, fetching: regenerating } = useRegenerateLedgerRecords();
-  const busy = inserting || saving || regenerating;
+  const busy = inserting || saving;
 
   const formManager = useForm<InsertTaxCategoryInput>({ defaultValues: { name: label } });
   const { handleSubmit, setValue, getFieldState } = formManager;
@@ -169,11 +177,8 @@ function AdminContextTaxCategoryForm({
     const saved = await updateAdminContextTaxCategory({
       context: { ownerId: adminBusinessId, [field]: taxCategoryId },
     });
-    if (!saved) {
-      return;
-    }
     // stay open on failure, so the user can retry; the hook already reported the error
-    if (chargeId && !(await regenerateLedgerRecords([chargeId]))) {
+    if (!saved) {
       return;
     }
     onSaved();
@@ -200,8 +205,8 @@ function AdminContextTaxCategoryForm({
   return (
     <Tabs value={mode} onValueChange={value => setMode(value as Mode)}>
       <TabsList className="w-full">
-        <TabsTrigger value="existing">Choose existing</TabsTrigger>
-        <TabsTrigger value="new">Create new</TabsTrigger>
+        <TabsTrigger value="existing">{t('Choose existing')}</TabsTrigger>
+        <TabsTrigger value="new">{t('Create new')}</TabsTrigger>
       </TabsList>
 
       <TabsContent value="existing" className="flex flex-col gap-4 pt-4">
@@ -209,7 +214,7 @@ function AdminContextTaxCategoryForm({
           data={selectableTaxCategories}
           value={selectedTaxCategoryId}
           onChange={setSelectedTaxCategoryId}
-          placeholder="Choose a tax category"
+          placeholder={t('Choose a tax category')}
           disabled={fetchingTaxCategories}
         />
         <DialogFooter>
@@ -217,7 +222,7 @@ function AdminContextTaxCategoryForm({
             disabled={!selectedTaxCategoryId || !adminBusinessId || busy}
             onClick={() => selectedTaxCategoryId && assign(selectedTaxCategoryId)}
           >
-            Save
+            {t('Save')}
           </Button>
         </DialogFooter>
       </TabsContent>
@@ -239,7 +244,7 @@ function AdminContextTaxCategoryForm({
             />
             <DialogFooter>
               <Button type="submit" disabled={busy || fetchingSortCodes || !adminBusinessId}>
-                {createdTaxCategoryId ? 'Retry saving' : 'Create and save'}
+                {createdTaxCategoryId ? t('Retry saving') : t('Create and save')}
               </Button>
             </DialogFooter>
           </form>

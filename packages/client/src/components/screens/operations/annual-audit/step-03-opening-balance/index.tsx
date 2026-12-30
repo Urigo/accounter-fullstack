@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Calculator, Info } from 'lucide-react';
 import { useQuery } from 'urql';
-import { ROUTES } from '@/router/routes.js';
 import {
   AnnualAuditOpeningBalanceStatusDocument,
   AnnualAuditOpeningBalanceUserType,
   AnnualAuditStepStatus,
 } from '../../../../../gql/graphql.js';
-import type { TimelessDateString } from '../../../../../helpers/dates.js';
+import { t } from '../../../../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
+import { ContinuingOpeningBalanceCheck } from './continuing-check.js';
 import { MigratingSubsteps } from './migrating-substep.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -36,7 +37,7 @@ export function Step03OpeningBalance(props: Step03Props) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState<StepStatus | null>(null);
 
-  const { adminBusinessId, id, onStatusChange, year } = props;
+  const { adminBusinessId, id, onStatusChange, year, refetchManualData } = props;
 
   const [{ data, fetching, error }] = useQuery({
     query: AnnualAuditOpeningBalanceStatusDocument,
@@ -77,6 +78,15 @@ export function Step03OpeningBalance(props: Step03Props) {
 
   const statusInfo = data?.annualAuditOpeningBalanceStatus;
 
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setApprovalStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
+
   return (
     <>
       <BaseStepCard
@@ -89,37 +99,38 @@ export function Step03OpeningBalance(props: Step03Props) {
 
       {adminBusinessId && (
         <Collapsible open={isExpanded}>
-          <CollapsibleContent className="space-y-2 pt-2">
+          <StepDetails open={isExpanded} className="space-y-2 pt-2">
             {/* ── ERROR ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.Error && (
-              <Alert variant="destructive" className="ml-8">
+              <Alert variant="destructive" className="ms-8">
                 <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Configuration Error</AlertTitle>
+                <AlertTitle>{t('Configuration Error')}</AlertTitle>
                 <AlertDescription>{statusInfo.errorMessage}</AlertDescription>
               </Alert>
             )}
 
             {/* ── NEW ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.New && (
-              <Alert className="ml-8">
+              <Alert className="ms-8">
                 <Info className="h-4 w-4" />
-                <AlertTitle>No Opening Balance Required</AlertTitle>
+                <AlertTitle>{t('No Opening Balance Required')}</AlertTitle>
                 <AlertDescription>
-                  First year of both business establishment and Accounter usage — opening balance is
-                  not required.
+                  {t(
+                    'First year of both business establishment and Accounter usage — opening balance is not required.',
+                  )}
                 </AlertDescription>
               </Alert>
             )}
 
             {/* ── Missing config ── */}
             {!statusInfo && !fetching && (
-              <Alert className="ml-8">
+              <Alert className="ms-8">
                 <Info className="h-4 w-4" />
-                <AlertTitle>Configuration Incomplete</AlertTitle>
+                <AlertTitle>{t('Configuration Incomplete')}</AlertTitle>
                 <AlertDescription>
-                  Could not determine user type. Please verify the admin context&apos;s{' '}
-                  <strong>initialAccounterYear</strong> is set, and the business&apos;s{' '}
-                  <strong>registration date</strong> on its Admin tab.
+                  {t("Could not determine user type. Please verify the admin context's")}{' '}
+                  <strong>initialAccounterYear</strong> {t("is set, and the business's")}{' '}
+                  <strong>{t('registration date')}</strong> {t('on its Admin tab.')}
                 </AlertDescription>
               </Alert>
             )}
@@ -133,55 +144,32 @@ export function Step03OpeningBalance(props: Step03Props) {
                   balanceChargeId={statusInfo.balanceChargeId ?? null}
                 />
 
-                <div className="pl-8">
+                <div className="ps-8">
                   <ApprovalControl
                     ownerId={adminBusinessId}
                     year={year}
                     stepId={props.id}
                     initialStatus={persistedStep03Record?.status as AnnualAuditStepStatus}
                     initialNotes={persistedManualNotes}
-                    onSaved={setApprovalStatus}
+                    onSaved={onApprovalSaved}
                   />
                 </div>
               </>
             )}
 
-            {/* ── CONTINUING: review link + approval ── */}
+            {/* ── CONTINUING: the check against the signed-off balances + approval ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.Continuing && (
-              <>
-                <Alert className="ml-8">
-                  <Info className="h-4 w-4" />
-                  <AlertTitle>Verify Prior-Year Closing Balance</AlertTitle>
-                  <AlertDescription className="pb-4">
-                    Prior-year closing balances are already in the system. Review the prior-year
-                    data and approve once confirmed.
-                  </AlertDescription>
-                  <a
-                    href={ROUTES.REPORTS.TRIAL_BALANCE({
-                      toDate: `${year - 1}-12-31` as TimelessDateString,
-                      ownerIds: [adminBusinessId],
-                    })}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={event => event.stopPropagation()}
-                    className="text-sm text-primary underline-offset-4 hover:underline"
-                  >
-                    View prior-year ({year - 1}) trial balance →
-                  </a>
-                </Alert>
-                <div className="pl-8">
-                  <ApprovalControl
-                    ownerId={adminBusinessId}
-                    year={year}
-                    stepId={props.id}
-                    initialStatus={persistedStep03Record?.status as AnnualAuditStepStatus}
-                    initialNotes={persistedManualNotes}
-                    onSaved={setApprovalStatus}
-                  />
-                </div>
-              </>
+              <ContinuingOpeningBalanceCheck
+                ownerId={adminBusinessId}
+                year={year}
+                stepId={props.id}
+                initialStatus={persistedStep03Record?.status as AnnualAuditStepStatus}
+                initialNotes={persistedManualNotes}
+                onSaved={onApprovalSaved}
+                isOpen={isExpanded}
+              />
             )}
-          </CollapsibleContent>
+          </StepDetails>
         </Collapsible>
       )}
     </>

@@ -7,6 +7,9 @@ import type { Plugin } from 'vite';
  */
 export type PreloadedRoute = { path: string; module: string };
 
+/** A module the app loads from a chunk of its own on every page but those at the `except` paths. */
+export type PreloadedEverywhere = { except: readonly string[]; module: string };
+
 type BundleChunk = {
   type: 'chunk';
   fileName: string;
@@ -24,11 +27,15 @@ type Bundle = Record<string, BundleChunk | { type: 'asset' }>;
  * the app on (All Charges), that wait comes before its query can be sent. The plugin adds a small
  * script to the page that, at one of the given paths, adds a `modulepreload` link for each chunk
  * the screen needs and the entry does not already load, so they download alongside the entry. A
- * page opened at any other path loads nothing more.
+ * page opened at any other path loads only what `everywhere` names: a chunk nearly every page needs,
+ * kept out of the entry for the few that do not (the landing page, sign-in).
  *
  * Only the build is changed: the dev server serves modules one by one.
  */
-export function preloadRouteChunks(routes: readonly PreloadedRoute[]): Plugin {
+export function preloadRouteChunks(
+  routes: readonly PreloadedRoute[],
+  everywhere?: PreloadedEverywhere,
+): Plugin {
   let root = '';
   let base = '/';
   return {
@@ -45,15 +52,24 @@ export function preloadRouteChunks(routes: readonly PreloadedRoute[]): Plugin {
           return;
         }
         const bundle = context.bundle as unknown as Bundle;
+        const filesOf = (module: string, wantedBy: string): string[] => {
+          const chunks = screenChunks(bundle, path.resolve(root, module));
+          if (chunks.length === 0) {
+            throw new Error(`No chunk starts from ${module}, to preload for ${wantedBy}`);
+          }
+          return chunks.map(file => base + file);
+        };
         const files: Record<string, string[]> = {};
         for (const route of routes) {
-          const chunks = screenChunks(bundle, path.resolve(root, route.module));
-          if (chunks.length === 0) {
-            throw new Error(`No chunk starts from ${route.module}, to preload for ${route.path}`);
-          }
-          files[route.path] = chunks.map(file => base + file);
+          files[route.path] = filesOf(route.module, route.path);
         }
-        return [{ tag: 'script', children: preloadScript(files), injectTo: 'head-prepend' }];
+        const shared = everywhere && {
+          except: everywhere.except,
+          files: filesOf(everywhere.module, 'every page'),
+        };
+        return [
+          { tag: 'script', children: preloadScript(files, shared), injectTo: 'head-prepend' },
+        ];
       },
     },
   };
@@ -113,9 +129,13 @@ function pathPattern(routePath: string): string {
 
 /**
  * The page's script: at one of the paths (a trailing slash ignored), a `modulepreload` link for
- * each of its files.
+ * each of its files, and at every path but the `except` ones for each of the shared files.
  */
-export function preloadScript(files: Record<string, string[]>): string {
+export function preloadScript(
+  files: Record<string, string[]>,
+  everywhere: { except: readonly string[]; files: string[] } = { except: [], files: [] },
+): string {
+  const except = everywhere.except.map(route => route.replace(/\/+$/, ''));
   const exact: Record<string, string[]> = {};
   const patterns: [string, string[]][] = [];
   for (const [routePath, routeFiles] of Object.entries(files)) {
@@ -125,5 +145,5 @@ export function preloadScript(files: Record<string, string[]>): string {
       exact[routePath] = routeFiles;
     }
   }
-  return `(function(){var p=location.pathname.replace(/\\/+$/,''),f=${JSON.stringify(exact)}[p],r=${JSON.stringify(patterns)};for(var i=0;!f&&i<r.length;i++)if(new RegExp(r[i][0]).test(p))f=r[i][1];if(f)for(var j=0;j<f.length;j++){var l=document.createElement('link');l.rel='modulepreload';l.href=f[j];document.head.appendChild(l)}})()`;
+  return `(function(){var p=location.pathname.replace(/\\/+$/,''),f=${JSON.stringify(exact)}[p],r=${JSON.stringify(patterns)},n={};for(var i=0;!f&&i<r.length;i++)if(new RegExp(r[i][0]).test(p))f=r[i][1];f=(${JSON.stringify(except)}.indexOf(p)<0?${JSON.stringify(everywhere.files)}:[]).concat(f||[]);for(var j=0;j<f.length;j++){if(n[f[j]])continue;n[f[j]]=1;var l=document.createElement('link');l.rel='modulepreload';l.href=f[j];document.head.appendChild(l)}})()`;
 }

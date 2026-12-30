@@ -1,4 +1,4 @@
-import { normalizeSalaryMonth } from '../helpers/salary-month.helper.js';
+import { manualSalaryRecordEdit } from '../helpers/salary-record-input.helper.js';
 import { SalariesProvider } from '../providers/salaries.provider.js';
 import type { SalariesModule } from '../types.js';
 
@@ -8,14 +8,9 @@ export const updateSalaryRecord: SalariesModule.MutationResolvers['updateSalaryR
   { injector },
 ) => {
   try {
-    const formattedMonth = salaryRecord.month
-      ? normalizeSalaryMonth(salaryRecord.month)
-      : salaryRecord.month;
-
-    const res = await injector.get(SalariesProvider).updateSalaryRecord({
-      ...salaryRecord,
-      month: formattedMonth,
-    });
+    const res = await injector
+      .get(SalariesProvider)
+      .updateSalaryRecord(manualSalaryRecordEdit(salaryRecord, { normalizeMonth: true }));
     if (res.length !== 1) {
       throw new Error(
         `Failed to update salary record of employee ID=${salaryRecord.employeeId} on month ${salaryRecord.month}`,

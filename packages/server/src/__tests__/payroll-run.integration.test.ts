@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -11,6 +10,8 @@ import { createGraphQLApp } from '../modules-app.js';
 import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { withReadOnlyAccess } from './helpers/read-only-access.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -19,9 +20,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * it writes, and the salary charge ledger built from them; the run files; the next month
  * continuing from the stored year-to-date state. All names, ids and numbers are synthetic.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -115,6 +113,23 @@ async function withSuperuserClient<T>(fn: (client: PoolClient) => Promise<T>): P
   }
 }
 
+/** Imports a month's salary records, with no payroll run: those of an earlier month again. */
+async function importMonthLike(
+  from: { chargeId: string; month: string },
+  to: { chargeId: string; month: string },
+) {
+  await withSuperuserClient(client =>
+    client.query(
+      `INSERT INTO ${qualifyTable('salaries')}
+       SELECT (jsonb_populate_record(NULL::${qualifyTable('salaries')},
+                 to_jsonb(s) || jsonb_build_object('charge_id', $3::text, 'month', $4::text))).*
+       FROM ${qualifyTable('salaries')} s
+       WHERE s.charge_id = $1 AND s.month = $2`,
+      [from.chargeId, from.month, to.chargeId, to.month],
+    ),
+  );
+}
+
 async function ensureEntity(client: PoolClient, id: string, name: string, ownerId: string) {
   await client.query(
     `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
@@ -153,6 +168,7 @@ async function removeEverything() {
       'employee_fund_accounts',
       'employee_tax_profiles',
       'payroll_employer_settings',
+      'employee_leave_balances',
     ]) {
       await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
     }
@@ -184,6 +200,7 @@ beforeAll(async () => {
       [OWNER_USER, 'business_owner'],
       [ACCOUNTANT_USER, 'accountant'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
@@ -591,17 +608,10 @@ describe('a payroll month end to end', () => {
   });
 
   it('audits a month paid outside Accounter from its salary records', async () => {
-    // February as another payroll system would have paid it: January's figures again, imported
-    // as salary records, with no payroll run
-    await withSuperuserClient(client =>
-      client.query(
-        `INSERT INTO ${qualifyTable('salaries')}
-         SELECT (jsonb_populate_record(NULL::${qualifyTable('salaries')},
-                   to_jsonb(s) || '{"month": "2026-02"}'::jsonb)).*
-         FROM ${qualifyTable('salaries')} s
-         WHERE s.charge_id = $1 AND s.month = $2`,
-        [CHARGE_ID, MONTH],
-      ),
+    // February as another payroll system would have paid it: January's figures again
+    await importMonthLike(
+      { chargeId: CHARGE_ID, month: MONTH },
+      { chargeId: CHARGE_ID, month: '2026-02' },
     );
     const audit = () =>
       execute<{
@@ -809,6 +819,15 @@ describe('a salary charge paid outside Accounter', () => {
     });
     expect(await salaryRowsOf(MARCH_CHARGE)).toEqual([]);
 
+    // Validating the ledger generates it, and stores nothing: not for access that only reads either.
+    await withReadOnlyAccess(() =>
+      execute(
+        OWNER_USER,
+        `query { charge(chargeId: "${MARCH_CHARGE}") { ledger { validate { errors } } } }`,
+      ),
+    );
+    expect(await salaryRowsOf(MARCH_CHARGE)).toEqual([]);
+
     await regenerate(MARCH_CHARGE);
 
     const rows = await salaryRowsOf(MARCH_CHARGE);
@@ -858,6 +877,11 @@ describe('a salary charge paid outside Accounter', () => {
   });
 
   it('counts an expense refunded with the salary as paid to the employee', async () => {
+    // April's records are entered from its payslips: May is attached only after it
+    await importMonthLike(
+      { chargeId: MARCH_CHARGE, month: '2026-03' },
+      { chargeId: APRIL_CHARGE, month: '2026-04' },
+    );
     const may = await preview('2026-05');
     // worker A is transferred 300 more than the net salary: a refund of an expense they paid
     await paidCharge(MAY_CHARGE, '2026-06-08', may, -300);
@@ -1039,6 +1063,175 @@ describe('the salary records of a finalized month', () => {
   });
 });
 
+describe('salary records typed by hand', () => {
+  type SalaryRecord = {
+    month: string;
+    directAmount: { raw: number };
+    jobPercentage: number;
+    hours: number | null;
+    hourlyRate: { raw: number } | null;
+  };
+  type Outcome = {
+    __typename: string;
+    message?: string;
+    salaryRecords?: SalaryRecord[];
+    salaryRecord?: SalaryRecord;
+  };
+
+  const FULL_TIME_MONTH = '2024-05';
+  const HOURLY_MONTH = '2024-06';
+  const FIELDS = `
+    __typename
+    ... on CommonError { message }
+    ... on InsertSalaryRecordsSuccessfulResult { salaryRecords { ...Typed } }
+    ... on UpdateSalaryRecordSuccessfulResult { salaryRecord { ...Typed } }
+  `;
+
+  async function salaryMutation(field: string, argument: string): Promise<Outcome> {
+    const onOutcome =
+      field === 'updateSalaryRecord'
+        ? FIELDS.replace(/.*InsertSalaryRecordsSuccessfulResult.*\n/, '')
+        : FIELDS.replace(/.*UpdateSalaryRecordSuccessfulResult.*\n/, '');
+    const data = await execute<Record<string, Outcome>>(
+      OWNER_USER,
+      `mutation { ${field}(${argument}) { ${onOutcome} } }
+       fragment Typed on Salary { month directAmount { raw } jobPercentage hours hourlyRate { raw } }`,
+    );
+    return data[field];
+  }
+
+  afterAll(async () => {
+    await withSuperuserClient(client =>
+      client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE month = ANY($1) AND employee_id = $2`, [
+        [FULL_TIME_MONTH, HOURLY_MONTH],
+        WORKER_B,
+      ]),
+    );
+  });
+
+  it('adds a month with no pay from the required fields alone, as a full-time job', async () => {
+    expect(
+      await salaryMutation(
+        'insertSalaryRecords',
+        `salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${FULL_TIME_MONTH}-01", directPaymentAmount: 0 }]`,
+      ),
+    ).toEqual({
+      __typename: 'InsertSalaryRecordsSuccessfulResult',
+      salaryRecords: [
+        {
+          month: FULL_TIME_MONTH,
+          directAmount: { raw: 0 },
+          jobPercentage: 100,
+          hours: null,
+          hourlyRate: null,
+        },
+      ],
+    });
+  });
+
+  it('adds the month of a worker paid by the hour, and corrects its job percentage', async () => {
+    const hourly = {
+      month: HOURLY_MONTH,
+      directAmount: { raw: 4000 },
+      jobPercentage: 0,
+      hours: 80,
+      hourlyRate: { raw: 55.5 },
+    };
+    expect(
+      await salaryMutation(
+        'insertOrUpdateSalaryRecords',
+        `salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${HOURLY_MONTH}", directPaymentAmount: 4000, jobPercentage: 0, hours: 80, hourlyRate: 55.5 }]`,
+      ),
+    ).toEqual({ __typename: 'InsertSalaryRecordsSuccessfulResult', salaryRecords: [hourly] });
+
+    expect(
+      await salaryMutation(
+        'updateSalaryRecord',
+        `salaryRecord: { employeeId: "${WORKER_B}", month: "${HOURLY_MONTH}", jobPercentage: 45 }`,
+      ),
+    ).toEqual({
+      __typename: 'UpdateSalaryRecordSuccessfulResult',
+      salaryRecord: { ...hourly, jobPercentage: 45 },
+    });
+
+    // left out of an update it keeps its value, the default is for a new record
+    expect(
+      await salaryMutation(
+        'insertOrUpdateSalaryRecords',
+        `salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${HOURLY_MONTH}", directPaymentAmount: 4100 }]`,
+      ),
+    ).toEqual({
+      __typename: 'InsertSalaryRecordsSuccessfulResult',
+      salaryRecords: [{ ...hourly, directAmount: { raw: 4100 }, jobPercentage: 45 }],
+    });
+  });
+});
+
+describe('leave fields and opening balances', () => {
+  type Outcome = { __typename: string; message?: string };
+
+  it('shows insertOrUpdateSalaryRecords the hint for a negative balance, not a generic failure', async () => {
+    const data = await execute<{ insertOrUpdateSalaryRecords: Outcome }>(
+      OWNER_USER,
+      `mutation {
+        insertOrUpdateSalaryRecords(salaryRecords: [{ employeeId: "${WORKER_A}", employer: "${OWNER_ID}", month: "2026-03", directPaymentAmount: 1, vacationDaysBalance: -2 }]) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(data.insertOrUpdateSalaryRecords.__typename).toBe('CommonError');
+    expect(data.insertOrUpdateSalaryRecords.message).toContain('vacationDaysTaken');
+  });
+
+  async function setBalance(fields: string) {
+    const data = await execute<{
+      setEmployeeLeaveBalance: {
+        vacationDays: number | null;
+        sicknessDays: number | null;
+        note: string | null;
+      };
+    }>(
+      OWNER_USER,
+      `mutation {
+        setEmployeeLeaveBalance(input: { employeeId: "${WORKER_A}", asOfMonth: "2025-12", ${fields} }) {
+          vacationDays
+          sicknessDays
+          note
+        }
+      }`,
+    );
+    return data.setEmployeeLeaveBalance;
+  }
+
+  it('keeps a field left out of setEmployeeLeaveBalance, clears one sent as null, and records who set it', async () => {
+    expect(await setBalance('vacationDays: 10, sicknessDays: 20, note: "payslip"')).toEqual({
+      vacationDays: 10,
+      sicknessDays: 20,
+      note: 'payslip',
+    });
+    expect(await setBalance('vacationDays: 11')).toEqual({
+      vacationDays: 11,
+      sicknessDays: 20,
+      note: 'payslip',
+    });
+    expect(await setBalance('vacationDays: 12, sicknessDays: null, note: null')).toEqual({
+      vacationDays: 12,
+      sicknessDays: null,
+      note: null,
+    });
+    const createdBy = await withSuperuserClient(async client => {
+      const { rows } = await client.query(
+        `SELECT created_by FROM ${qualifyTable('employee_leave_balances')}
+         WHERE employee_id = $1 AND as_of_month = '2025-12'`,
+        [WORKER_A],
+      );
+      return rows[0].created_by;
+    });
+    expect(createdBy).toBe(OWNER_USER);
+  });
+});
+
 describe('requests that declare an agent client', () => {
   async function asAgent(query: string, variables = {}) {
     const response = await apps.get(OWNER_USER)!.fetch('http://localhost/graphql', {
@@ -1128,5 +1321,88 @@ describe('requests that declare an agent client', () => {
 
     expect(result.errors?.[0]?.extensions?.code).toBe('AGENT_FORBIDDEN');
     expect(result.errors?.[0]?.message).toContain(`Mutation.${field}`);
+  });
+});
+
+describe('the facts of an employee', () => {
+  async function asOwner(query: string, variables = {}) {
+    const response = await apps.get(OWNER_USER)!.fetch('http://localhost/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query, variables }),
+    });
+    return (await response.json()) as GraphQLResponse<Record<string, unknown>>;
+  }
+
+  it('keep the parent, child cost and combat reserve facts of a tax profile', async () => {
+    const add = (input: string) =>
+      asOwner(`mutation {
+        addEmployeeTaxProfile(
+          workerId: "${WORKER_A}"
+          input: { taxYear: 2027, effectiveFrom: "2027-01", ${input} }
+        ) { soleParent childMaintenancePercent combatReserveDaysPreviousYear }
+      }`);
+
+    const facts = { soleParent: true, childMaintenancePercent: 37.5, combatReserveDaysPreviousYear: 62 };
+    const added = await add(
+      'soleParent: true, childMaintenancePercent: 37.5, combatReserveDaysPreviousYear: 62',
+    );
+    expect(added.errors).toBeUndefined();
+    expect(added.data).toEqual({ addEmployeeTaxProfile: facts });
+
+    // the same month again replaces it, and a fact left out is not stated
+    const replaced = await add('maritalStatus: SINGLE');
+    expect(replaced.data).toEqual({
+      addEmployeeTaxProfile: {
+        soleParent: false,
+        childMaintenancePercent: null,
+        combatReserveDaysPreviousYear: null,
+      },
+    });
+
+    for (const input of ['childMaintenancePercent: 101', 'combatReserveDaysPreviousYear: 367']) {
+      expect((await add(input)).errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    }
+  });
+
+  it('need an Israeli ID number with a valid check digit', async () => {
+    const update = (id: string, nationalId: string, more = '') =>
+      asOwner(
+        `mutation { updateWorker(id: "${id}", input: { nationalId: "${nationalId}" ${more} }) { nationalId } }`,
+      );
+    const valid = validIsraeliId('12345678');
+    const mistyped = `${valid.slice(0, 8)}${(Number(valid[8]) + 1) % 10}`;
+
+    const refused = await update(WORKER_A, mistyped);
+    expect(refused.errors?.[0]).toMatchObject({
+      message: expect.stringContaining('not a valid Israeli ID number'),
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+    const spaced = await update(WORKER_A, `${valid.slice(0, 3)} ${valid.slice(3, 8)}-${valid[8]}`);
+    expect(spaced.data).toEqual({ updateWorker: { nationalId: valid } });
+
+    // a new employee is checked too, before anything is stored
+    const created = await asOwner(`mutation {
+      createWorker(input: {
+        name: "Mistyped Example", employmentType: ISRAELI_EMPLOYEE, startDate: "2026-01-01",
+        nationalId: "${mistyped}"
+      }) { id }
+    }`);
+    expect(created.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+
+    // an ID stored before the check stays, so that another detail can still be changed
+    await withSuperuserClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('employees')} SET national_id = $2 WHERE business_id = $1`,
+        [WORKER_A, mistyped],
+      ),
+    );
+    const kept = await update(WORKER_A, mistyped, 'phone: "0522222222"');
+    expect(kept.errors).toBeUndefined();
+    expect(kept.data).toEqual({ updateWorker: { nationalId: mistyped } });
+
+    // a worker who is not an Israeli employee may have a foreign ID
+    const foreign = await update(WORKER_A, 'AB-1234 X', 'employmentType: FOREIGN_CONTRACTOR');
+    expect(foreign.data).toEqual({ updateWorker: { nationalId: 'AB-1234 X' } });
   });
 });

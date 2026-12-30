@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelessDateString } from '@/helpers/dates.js';
-import { Currency, type DepositTransactionFieldsFragment } from '../../../gql/graphql.js';
+import { Currency } from '../../../gql/graphql.js';
 import {
   buildDepositTableRows,
   type DepositTableTimelineStep,
-  type DepositTableYearEnd,
-} from '../utils.js';
+  type DepositTableYearEnd, type DepositTransaction } from '../utils.js';
 
 function tx(
   id: string,
@@ -14,7 +13,7 @@ function tx(
   amount: number,
   currency: Currency,
   usdRate?: number,
-): DepositTransactionFieldsFragment {
+): DepositTransaction {
   const rates =
     usdRate === undefined
       ? null

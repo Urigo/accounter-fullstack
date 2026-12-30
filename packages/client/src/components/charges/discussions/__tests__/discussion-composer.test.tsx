@@ -1,7 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DiscussionKind, type StartDiscussionInput } from '../../../../gql/graphql.js';
+import { DiscussionKind } from '../../../../gql/graphql.js';
+import type { StartDiscussionInput } from '../../../../gql/schema-types.js';
 import { DiscussionComposer } from '../discussion-composer.js';
 import type { DiscussionItemOption } from '../discussion-items.js';
 import { BUSINESS_ID, CHARGE_ID } from './discussion-fixtures.js';

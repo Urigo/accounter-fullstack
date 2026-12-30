@@ -1,4 +1,4 @@
-import { matchRoutes } from 'react-router-dom';
+import { matchRoutes } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { routes } from '@/router/config.js';
 import { ROUTES } from '@/router/routes.js';
@@ -47,6 +47,15 @@ describe('annual-audit links', () => {
     expect(ROUTES.REPORTS.FORM_973()).toBe('/reports/973');
     expect(auditLinkAction('FORM_973', 'Generate 973', YEAR)).toMatchObject({
       href: '/reports/973?year=2025',
+      unavailable: false,
+    });
+  });
+
+  it('builds the financial statements from ROUTES and links step 12 to their screen', () => {
+    expect(ROUTES.REPORTS.FINANCIAL_STATEMENTS(YEAR)).toBe('/reports/financial-statements?year=2025');
+    expect(ROUTES.REPORTS.FINANCIAL_STATEMENTS()).toBe('/reports/financial-statements');
+    expect(auditLinkAction('FINANCIAL_REPORTS', 'Generate Reports', YEAR)).toMatchObject({
+      href: '/reports/financial-statements?year=2025',
       unavailable: false,
     });
   });

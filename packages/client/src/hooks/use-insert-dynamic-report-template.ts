@@ -1,13 +1,11 @@
-import {
-  InsertDynamicReportTemplateDocument,
-  type InsertDynamicReportTemplateMutation,
-  type InsertDynamicReportTemplateMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseInsertDynamicReportTemplateMutation } from '../relay/__generated__/UseInsertDynamicReportTemplateMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation InsertDynamicReportTemplate(
+const mutation: MutationNode<UseInsertDynamicReportTemplateMutation> = graphql`
+  mutation UseInsertDynamicReportTemplateMutation(
     $name: String!
     $template: String!
     $snapshot: DynamicReportSnapshotInput
@@ -20,12 +18,12 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type InsertDynamicReportTemplate =
-  InsertDynamicReportTemplateMutation['insertDynamicReportTemplate'];
+  UseInsertDynamicReportTemplateMutation['response']['insertDynamicReportTemplate'];
 
 type UseInsertDynamicReportTemplate = {
   fetching: boolean;
   insertDynamicReportTemplate: (
-    variables: InsertDynamicReportTemplateMutationVariables,
+    variables: UseInsertDynamicReportTemplateMutation['variables'],
   ) => Promise<InsertDynamicReportTemplate | void>;
 };
 
@@ -36,12 +34,15 @@ export const useInsertDynamicReportTemplate = (): UseInsertDynamicReportTemplate
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: InsertDynamicReportTemplateDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Saving report template',
-    errorMessage: variables => `Error inserting report template "${variables.name}"`,
+    loadingMessage: t('Saving report template'),
+    errorMessage: variables =>
+      t('Error inserting report template "{name}"', { name: variables.name }),
     select: data => data.insertDynamicReportTemplate,
-    successToast: template => ({ description: `Report template "${template.name}" saved` }),
+    successToast: template => ({
+      description: t('Report template "{name}" saved', { name: template.name }),
+    }),
   });
 
   return {

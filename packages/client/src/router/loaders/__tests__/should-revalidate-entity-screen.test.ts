@@ -1,4 +1,4 @@
-import type { ShouldRevalidateFunctionArgs } from 'react-router-dom';
+import type { ShouldRevalidateFunctionArgs } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { shouldRevalidateEntityScreen } from '../should-revalidate-entity-screen.js';
 

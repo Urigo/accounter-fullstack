@@ -1,8 +1,9 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import type { FinancialEntityRef } from '../routes.js';
 import { validateBusinessParams } from '../types.js';
-import { loadFinancialEntity, prefetchLandingTab } from './load-financial-entity.js';
+import { loadFinancialEntity } from './load-financial-entity.js';
 import { redirectToEntityType } from './redirect-to-entity-type.js';
+import { startQueryForUser } from './start-query.js';
 
 /**
  * Starts the business page's query as the route is entered, so the page and its data load side by
@@ -21,7 +22,7 @@ export async function businessLoader({ params, request }: LoaderFunctionArgs) {
   const screen = loadBusinessScreen();
   // The tab named in the URL fetches its data now too, instead of after the page has rendered.
   const { searchParams } = new URL(request.url);
-  prefetchLandingTab(screen, (module, context) =>
+  startQueryForUser(screen, (module, context) =>
     module.prefetchBusinessLandingTab(businessId, searchParams, context),
   );
   const { default: businessQuery } =

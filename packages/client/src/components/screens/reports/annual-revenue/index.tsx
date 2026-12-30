@@ -1,13 +1,15 @@
-'use client';
-
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Download } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { Button } from '@/components/ui/button.js';
 import { Card } from '@/components/ui/card.js';
-import { AnnualRevenueReportScreenDocument, Currency } from '../../../../gql/graphql.js';
+import { Currency } from '../../../../gql/graphql.js';
 import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
+import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
+import type { AnnualRevenueQuery } from '../../../../relay/__generated__/AnnualRevenueQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { YearPickerInput } from '../../../common/inputs/year-picker-input.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -15,9 +17,8 @@ import { AnnualRevenueCountry } from './country.js';
 import { AnnualRevenueUnattributed } from './unattributed.js';
 import { formatCurrency } from './utils.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualRevenueReportScreen($filters: AnnualRevenueReportFilter!) {
+const annualRevenueQuery = graphql`
+  query AnnualRevenueQuery($filters: AnnualRevenueReportFilter!) {
     annualRevenueReport(filters: $filters) {
       id
       year
@@ -55,7 +56,7 @@ import { formatCurrency } from './utils.js';
             }
           }
         }
-        ...AnnualRevenueReportCountry
+        ...Country_annualRevenueCountry
       }
       unattributedRevenueLocal {
         raw
@@ -75,7 +76,7 @@ import { formatCurrency } from './utils.js';
         revenueDefaultForeign {
           raw
         }
-        ...AnnualRevenueReportRecord
+        ...Record_annualRevenueRecord
       }
     }
   }
@@ -85,23 +86,30 @@ import { formatCurrency } from './utils.js';
 const csvField = (value: string | null | undefined): string =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
-export const AnnualRevenueReport = (): ReactElement => {
+export const AnnualRevenueReport = (): ReactElement => (
+  <RelayProvider>
+    <AnnualRevenueReportScreen />
+  </RelayProvider>
+);
+
+const AnnualRevenueReportScreen = (): ReactElement => {
   const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
   const { minDate, maxDate } = useReportYearBounds({ keepYears: [year] });
 
-  const [{ data, fetching }] = useQuery({
-    query: AnnualRevenueReportScreenDocument,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<AnnualRevenueQuery>(
+    annualRevenueQuery,
+    {
       filters: {
         year,
       },
     },
-  });
+    { keepPreviousData: true },
+  );
 
   const { setFiltersContext } = useContext(FiltersContext);
 
   const description = useMemo(() => {
-    return `Annual Revenue Report for ${year}`;
+    return t('Annual Revenue Report for {year}', { year });
   }, [year]);
 
   const { totalClients, totalRevenueIls, totalRevenueUsd } = useMemo(() => {
@@ -138,14 +146,14 @@ export const AnnualRevenueReport = (): ReactElement => {
           `${csvField(country.name)},,,,TOTAL,${country.revenueLocal.raw.toFixed(2)},${country.revenueDefaultForeign.raw.toFixed(2)}`,
         );
         country.clients
-          .sort((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
+          .toSorted((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
           .map(client => {
             if (client.records && client.records.length > 0) {
               rows.push(
                 `${csvField(country.name)},${csvField(client.name)},,,TOTAL,${client.revenueLocal.raw.toFixed(2)},${client.revenueDefaultForeign.raw.toFixed(2)}`,
               );
               client.records
-                .sort((a, b) => a.date.localeCompare(b.date))
+                .toSorted((a, b) => a.date.localeCompare(b.date))
                 .map(record => {
                   rows.push(
                     `${csvField(country.name)},${csvField(client.name)},${record.chargeId},${record.date},${csvField(record.description)},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
@@ -200,7 +208,7 @@ export const AnnualRevenueReport = (): ReactElement => {
           className="flex items-center gap-2 bg-transparent"
         >
           <Download className="h-4 w-4" />
-          <span className="hidden sm:inline">Export CSV</span>
+          <span className="hidden sm:inline">{t('Export CSV')}</span>
         </Button>
       </div>,
     );
@@ -213,7 +221,7 @@ export const AnnualRevenueReport = (): ReactElement => {
   }, [data]);
 
   return (
-    <PageLayout title="Annual Revenue Report" description={description}>
+    <PageLayout title={t('Annual Revenue Report')} description={description}>
       {fetching ? (
         <AccounterLoader />
       ) : (
@@ -224,15 +232,19 @@ export const AnnualRevenueReport = (): ReactElement => {
               <Card className="border border-border bg-accent/10">
                 {/* Country Header */}
 
-                <div className="w-full px-4 py-2 pl-12 transition-colors flex items-center justify-between">
+                <div className="w-full px-4 py-2 ps-12 transition-colors flex items-center justify-between">
                   <div className="flex items-center gap-2 flex-1">
-                    <div className="text-left">
-                      <p className="font-semibold text-foreground text-lg">Total Revenue</p>
-                      <p className="text-sm text-muted-foreground">{totalClients} clients</p>
+                    <div className="text-start">
+                      <p className="font-semibold text-foreground text-lg">{t('Total Revenue')}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {totalClients === 1
+                          ? t('1 client')
+                          : t('{count} clients', { count: totalClients })}
+                      </p>
                     </div>
                   </div>
 
-                  <div className="hidden md:grid grid-cols-2 gap-4 text-right flex-shrink-0">
+                  <div className="hidden md:grid grid-cols-2 gap-4 text-end flex-shrink-0">
                     <div>
                       <p className="text-sm text-muted-foreground mb-1">ILS</p>
                       <p className="font-semibold text-foreground">

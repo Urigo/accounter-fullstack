@@ -1,9 +1,13 @@
 import { useMemo, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { z } from 'zod';
-import { IrsCodesReportScreenDocument } from '../../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX, type TimelessDateString } from '../../../../helpers/index.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { useUrlFilterState } from '../../../../hooks/use-url-filter-state.js';
+import { t } from '../../../../i18n/index.js';
+import type { IrsCodesReportQuery } from '../../../../relay/__generated__/IrsCodesReportQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { normalizeFilter } from '../../../../router/routes.js';
 import { DatePickerInput } from '../../../common/inputs/date-picker-input.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -20,9 +24,8 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query IrsCodesReportScreen($fromDate: TimelessDate!, $toDate: TimelessDate!) {
+const irsCodesReportQuery = graphql`
+  query IrsCodesReportQuery($fromDate: TimelessDate!, $toDate: TimelessDate!) {
     irsCodesReport(fromDate: $fromDate, toDate: $toDate) {
       id
       irsCode
@@ -31,7 +34,7 @@ import {
         formatted
       }
       entities {
-        ...ReportSubCommentaryTableFields
+        ...ReportSubCommentaryRow_records
       }
     }
   }
@@ -67,7 +70,13 @@ function defaultFilter(): IrsCodesReportFilter {
  * Ledger sums for a period, grouped by IRS code, then by the financial entities assigned to the
  * code (entities without one are grouped under Misc), with each entity's ledger records.
  */
-export function IrsCodesReport(): ReactElement {
+export const IrsCodesReport = (): ReactElement => (
+  <RelayProvider>
+    <IrsCodesReportScreen />
+  </RelayProvider>
+);
+
+function IrsCodesReportScreen(): ReactElement {
   const [storedFilter, setFilter] = useUrlFilterState<IrsCodesReportFilter>(
     IRS_CODES_REPORT_PARAM,
     filterSchema,
@@ -77,11 +86,11 @@ export function IrsCodesReport(): ReactElement {
     [storedFilter],
   );
 
-  const [{ data, fetching, error }] = useQuery({
-    query: IrsCodesReportScreenDocument,
-    variables: { fromDate: filter.fromDate, toDate: filter.toDate },
-    pause: filter.fromDate > filter.toDate,
-  });
+  const [{ data, fetching, error }] = useSectionQuery<IrsCodesReportQuery>(
+    irsCodesReportQuery,
+    { fromDate: filter.fromDate, toDate: filter.toDate },
+    { pause: filter.fromDate > filter.toDate, keepPreviousData: true },
+  );
   const records = data?.irsCodesReport;
 
   const onDateChange = (key: keyof IrsCodesReportFilter, date?: TimelessDateString | null) => {
@@ -92,13 +101,15 @@ export function IrsCodesReport(): ReactElement {
 
   return (
     <PageLayout
-      title="IRS Codes Report"
-      description="Ledger sums by IRS code for a period, with the financial entities assigned to each code"
+      title={t('IRS Codes Report')}
+      description={t(
+        'Ledger sums by IRS code for a period, with the financial entities assigned to each code',
+      )}
     >
       <div className="flex flex-col gap-6 pb-10">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="irs-codes-from-date">From Date</Label>
+            <Label htmlFor="irs-codes-from-date">{t('From Date')}</Label>
             <DatePickerInput
               id="irs-codes-from-date"
               value={filter.fromDate}
@@ -106,7 +117,7 @@ export function IrsCodesReport(): ReactElement {
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="irs-codes-to-date">To Date</Label>
+            <Label htmlFor="irs-codes-to-date">{t('To Date')}</Label>
             <DatePickerInput
               id="irs-codes-to-date"
               value={filter.toDate}
@@ -117,8 +128,10 @@ export function IrsCodesReport(): ReactElement {
 
         {filter.fromDate > filter.toDate && (
           <Alert variant="destructive">
-            <AlertTitle>Invalid period</AlertTitle>
-            <AlertDescription>From date must be before or equal to to date.</AlertDescription>
+            <AlertTitle>{t('Invalid period')}</AlertTitle>
+            <AlertDescription>
+              {t('From date must be before or equal to to date.')}
+            </AlertDescription>
           </Alert>
         )}
 
@@ -126,8 +139,8 @@ export function IrsCodesReport(): ReactElement {
 
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Could not load the report</AlertTitle>
-            <AlertDescription>{error.graphQLErrors[0]?.message ?? error.message}</AlertDescription>
+            <AlertTitle>{t('Could not load the report')}</AlertTitle>
+            <AlertDescription>{requestErrorMessage(error)}</AlertDescription>
           </Alert>
         )}
 
@@ -136,9 +149,9 @@ export function IrsCodesReport(): ReactElement {
             <Table className="[&>tbody>tr:nth-child(odd)]:bg-gray-50">
               <TableHeader>
                 <TableRow>
-                  <TableHead>IRS Code</TableHead>
-                  <TableHead>Label</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead>{t('IRS Code')}</TableHead>
+                  <TableHead>{t('Label')}</TableHead>
+                  <TableHead>{t('Amount')}</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>
@@ -146,7 +159,7 @@ export function IrsCodesReport(): ReactElement {
                 {records.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={4} className="text-center text-muted-foreground">
-                      No ledger records in this period
+                      {t('No ledger records in this period')}
                     </TableCell>
                   </TableRow>
                 )}
@@ -156,9 +169,9 @@ export function IrsCodesReport(): ReactElement {
                     subCommentaryData={record.entities}
                     dataRow={button => (
                       <TableRow>
-                        <TableCell className="font-medium">{record.irsCode ?? 'Misc'}</TableCell>
+                        <TableCell className="font-medium">{record.irsCode ?? t('Misc')}</TableCell>
                         <TableCell>
-                          {record.irsCode === null ? 'No IRS code' : record.label}
+                          {record.irsCode === null ? t('No IRS code') : record.label}
                         </TableCell>
                         <TableCell>{record.amount.formatted}</TableCell>
                         <TableCell>{button}</TableCell>

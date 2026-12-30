@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { failedAnswer, inPageResponse, webPageAnswer } from '../../__tests__/helpers/in-page-response.js';
 
 import { amex } from '../amex.js';
 import { isracard } from '../isracard.js';
@@ -35,7 +36,7 @@ function fakePage({
       const url = typeof arg === 'string' ? arg : arg.url;
       const request = url.match(/reqName=(\w+)/)?.[1];
       calls.push(`fetch ${request}`);
-      return request === 'performLogonI' ? loginResponse : dataResponse;
+      return inPageResponse(request === 'performLogonI' ? loginResponse : dataResponse);
     }),
   };
   return { page: page as unknown as Page, mock: page, calls };
@@ -145,6 +146,21 @@ describe.each(issuers)('$name platform flow', ({ name, scrape, baseUrl }) => {
       );
     });
 
+    it('gives the bank message of a refusal sent with a failed status too', async () => {
+      const { page } = fakePage({
+        loginResponse: failedAnswer(401, {
+          status: '3',
+          returnCode: '5',
+          message: 'Wrong password',
+          clbMessage: null,
+        }),
+      });
+
+      await expect(scrape(page, credentials)).rejects.toThrow(
+        `${name} login failed: Wrong password`,
+      );
+    });
+
     it('treats a no-content login response as a failure', async () => {
       const { page } = fakePage({ loginResponse: null });
 
@@ -204,6 +220,22 @@ describe.each(issuers)('$name platform flow', ({ name, scrape, baseUrl }) => {
       expect(transactions.data).toBeNull();
       expect(transactions.errors?.length).toBeGreaterThan(0);
       expect(dashboard.isValid).toBe(false);
+    });
+
+    it('rejects a month the bank answers with a failed status or a web page', async () => {
+      const month = new Date(2024, 2, 1);
+
+      const failed = fakePage({ dataResponse: failedAnswer(500, { Header: { Status: '1' } }) });
+      const failedScraper = await scrape(failed.page, credentials);
+      await expect(failedScraper.getMonthTransactions(month)).rejects.toThrow(
+        'GET /services/ProxyRequestHandler.ashx failed with status 500',
+      );
+
+      const expired = fakePage({ dataResponse: webPageAnswer() });
+      const expiredScraper = await scrape(expired.page, credentials);
+      await expect(expiredScraper.getMonthTransactions(month)).rejects.toThrow(
+        'the session may have expired',
+      );
     });
 
     it('lets a failing in-page fetch reject the data call', async () => {

@@ -255,7 +255,6 @@ describe('coordinateIn', () => {
     ['a wrong built-in scalar value', '{ allCharges(limit: "ten") { nodes { id } } }'],
     ['an undefined variable', '{ charge(chargeId: $id) { id } }'],
     ['an unknown fragment', '{ charge(chargeId: "1") { ...Nope } }'],
-    ['a missing required argument of a built-in type', '{ search { __typename } }'],
   ])('finds none in the message for %s', (_label, document) => {
     const message = messageFor(document);
     expect(coordinateIn(message), message).toBeNull();
@@ -282,6 +281,34 @@ describe('coordinateIn', () => {
     ],
     ['Enum "ChargeStatus" cannot represent non-string value: 3.', 'ChargeStatus'],
     ['Argument "chargeId" of required type "UUID!" was not provided.', 'UUID'],
+    // The wording of graphql 17, where it differs from 16's.
+    [
+      'Argument "Query.charge(chargeId:)" of type "UUID!" is required, but it was not provided.',
+      'UUID',
+    ],
+    [
+      'Argument "Query.search(text:)" of type "String!" is required, but it was not provided.',
+      'Query.search',
+    ],
+    [
+      'Expected value of type "MoneyInput" to include required field "raw", found: { currency: ILS }.',
+      'MoneyInput.raw',
+    ],
+    [
+      'Expected value of type "ChargeFilter" not to include unknown field "nope", found: { nope: 1 }.',
+      'ChargeFilter',
+    ],
+    [
+      'Variable "$ref" has invalid value: Within OneOf Input Object type "ChargeRef", exactly one field must be specified, and the value for that field must be non-null.',
+      'ChargeRef',
+    ],
+    ['Expected value of non-null type "[UUID!]!" not to be null.', 'UUID'],
+    // The wording of graphql 16.
+    ['Field "MoneyInput.raw" of required type "Float!" was not provided.', 'MoneyInput.raw'],
+    [
+      'Field "charge" argument "chargeId" of type "UUID!" is required, but it was not provided.',
+      'UUID',
+    ],
   ])('finds the coordinate of the execution error %j', (message, expected) => {
     expect(coordinateIn(message)).toBe(expected);
   });
@@ -294,6 +321,7 @@ describe('coordinateIn', () => {
     'Variable "$limit" got invalid value "ten"; Int cannot represent non-integer value: "ten"',
     'Field "limit" of type "Int" must not have a selection since type "Int" has no subfields.',
     'Charge c1 is locked',
+    'Argument "@limit(to:)" of type "Int!" is required, but it was not provided.',
   ])('finds none in %j', message => {
     expect(coordinateIn(message)).toBeNull();
   });

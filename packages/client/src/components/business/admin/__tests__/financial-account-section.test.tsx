@@ -1,6 +1,6 @@
 import { act, forwardRef, useImperativeHandle } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Currency, FinancialAccountType } from '@/gql/graphql.js';
 import type { AccountPrefill } from '../../../financial-accounts/account-prefill-params.js';
@@ -145,6 +145,20 @@ describe('FinancialAccountsSection', () => {
 
     expect(openMock).toHaveBeenCalledTimes(1);
     expect(currentSearch).toBe('?tab=accounts');
+  });
+
+  it('says that there are no accounts only when the server said so', (): void => {
+    render('?tab=accounts');
+    expect(container.textContent).toContain('No financial accounts added yet.');
+
+    useQueryMock.mockReturnValue([
+      { data: undefined, fetching: false, error: new Error('The server is down') },
+      vi.fn(),
+    ]);
+    render('?tab=accounts');
+    expect(container.textContent).toContain('Failed to load the financial accounts');
+    expect(container.textContent).toContain('The server is down');
+    expect(container.textContent).not.toContain('No financial accounts added yet.');
   });
 
   it('opens nothing for an account it does not list, and drops the link params', (): void => {

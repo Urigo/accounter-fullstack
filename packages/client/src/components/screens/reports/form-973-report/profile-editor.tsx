@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
-import type { Report973ProfileInput } from '../../../../gql/graphql.js';
+import type { Report973ProfileInput } from '../../../../gql/schema-types.js';
+import { language } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import {
   Dialog,
@@ -27,6 +28,7 @@ import {
   partDInputsToDraft,
   partDInputsToInput,
   type EffectivePartDInputs,
+  type RndTaxCategoryOption,
   type StoredPartDInputs,
 } from './part-d-inputs.js';
 import {
@@ -95,6 +97,8 @@ type FormProps = {
   profile: ProfileData & { partDInputs?: StoredPartDInputs };
   /** The Part D inputs in force for the year, each with the year it comes from */
   effectivePartDInputs?: EffectivePartDInputs | null;
+  /** The R&D tax categories of the books, for the list of R&D tools used in Israel */
+  rndTaxCategories?: readonly RndTaxCategoryOption[];
   /**
    * The Part E baseline in force, when it comes from an earlier year's profile (this year has none
    * of its own). Its figures fill the baseline section, so that editing one of them and saving
@@ -168,16 +172,17 @@ function StaleOverrides({
  * baseline shows the inherited figures in that block: leaving them alone sends nothing (the year
  * keeps following the source year), and editing any one of them sends all four for this year.
  * Emptying all four there is no change either: there is no own baseline to clear.
- * The Part D inputs (whether R&D by an unrelated party abroad is qualifying, and the knowledge
- * acquisitions of row 21) are one block too, but each member inherits on its own: "Inherit" leaves
- * the member out, an empty acquisitions list means none from this year on, and a block with both
- * members inheriting is sent as `null` (the year stores nothing). The classification overrides are
+ * The Part D inputs (whether R&D by an unrelated party abroad is qualifying, the tax categories of
+ * R&D tools used in Israel, and the knowledge acquisitions of row 21) are one block too, but each
+ * member inherits on its own: "Inherit" leaves the member out, an empty list means none from this
+ * year on, and a block with every member inheriting is sent as `null` (the year stores nothing). The classification overrides are
  * edited in the table under the sheet, not here.
  * The per-cell overrides are edited on the sheet itself and are not touched here.
  */
 export function ProfileEditorForm({
   profile,
   effectivePartDInputs,
+  rndTaxCategories,
   effectiveBaseline,
   year,
   saving,
@@ -301,6 +306,8 @@ export function ProfileEditorForm({
           effective={effectivePartDInputs}
           storesOwnUnrelated={profile.partDInputs?.unrelatedAbroadQualifying != null}
           storesOwnAcquisitions={profile.partDInputs?.knowledgeAcquisitions != null}
+          storesOwnTools={profile.partDInputs?.toolsInIsraelTaxCategoryIds != null}
+          rndTaxCategories={rndTaxCategories}
           lang={lang}
         />
       </fieldset>
@@ -334,6 +341,8 @@ type DialogProps = {
         effectivePartDInputs?: EffectivePartDInputs | null;
       })
     | null;
+  /** The R&D tax categories of the books, for the list of R&D tools used in Israel */
+  rndTaxCategories?: readonly RndTaxCategoryOption[];
   saving: boolean;
   /** Saves the blocks, resolving to whether it saved (the dialog closes then) */
   onSave: (input: Report973ProfileInput) => Promise<boolean>;
@@ -349,13 +358,14 @@ type DialogProps = {
 export function ProfileEditorDialog({
   year,
   profile,
+  rndTaxCategories,
   saving,
   onSave,
   staleOverrides,
   onRemoveOverride,
 }: DialogProps): ReactElement {
   const [open, setOpen] = useState(false);
-  const [lang, setLang] = useState<ReportLang>('en');
+  const [lang, setLang] = useState<ReportLang>(language);
   const t = useProfileLabels(lang);
   const effective = profile?.effectivePartEBaseline;
   // only worth a note when this year inherits the baseline of an earlier one
@@ -387,6 +397,7 @@ export function ProfileEditorDialog({
           <ProfileEditorForm
             profile={profile}
             effectivePartDInputs={profile.effectivePartDInputs}
+            rndTaxCategories={rndTaxCategories}
             effectiveBaseline={inherited}
             year={year}
             saving={saving}

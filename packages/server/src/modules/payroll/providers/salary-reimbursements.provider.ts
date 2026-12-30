@@ -1,6 +1,9 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IDeleteSalaryReimbursementQuery,
@@ -98,7 +101,7 @@ export class SalaryReimbursementsProvider {
 
   private bySalaryCharge = new DataLoader(async (salaryChargeIds: readonly string[]) => {
     const rows = await getSalaryReimbursementsBySalaryChargeIds.run({ salaryChargeIds }, this.db);
-    return salaryChargeIds.map(id => rows.filter(row => row.salary_charge_id === id));
+    return filterByKeys(salaryChargeIds, rows, row => row.salary_charge_id);
   });
 
   private byReimbursedCharge = new DataLoader(async (reimbursedChargeIds: readonly string[]) => {
@@ -106,7 +109,7 @@ export class SalaryReimbursementsProvider {
       { reimbursedChargeIds },
       this.db,
     );
-    return reimbursedChargeIds.map(id => rows.filter(row => row.reimbursed_charge_id === id));
+    return filterByKeys(reimbursedChargeIds, rows, row => row.reimbursed_charge_id);
   });
 
   /** the refunds a salary charge carried */
@@ -119,14 +122,17 @@ export class SalaryReimbursementsProvider {
     return this.byReimbursedCharge.load(reimbursedChargeId);
   }
 
-  public async upsert(params: {
-    ownerId: string;
-    salaryChargeId: string;
-    employeeId: string;
-    reimbursedChargeId: string;
-    amount: number;
-  }): Promise<SalaryReimbursementRow> {
-    const [row] = await upsertSalaryReimbursement.run(params, this.db);
+  public async upsert(
+    params: {
+      ownerId: string;
+      salaryChargeId: string;
+      employeeId: string;
+      reimbursedChargeId: string;
+      amount: number;
+    },
+    client?: PoolClient,
+  ): Promise<SalaryReimbursementRow> {
+    const [row] = await upsertSalaryReimbursement.run(params, client ?? this.db);
     this.clearCache();
     return row;
   }

@@ -1,18 +1,16 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  YearEndChargeInfoDocument,
-  YearEndChargesContextDocument,
-  YearEndRevaluedTaxCategoriesDocument,
-} from '../../../../gql/graphql.js';
 import { Accordion } from '../../../ui/accordion.js';
 import { identifyYearEndCharge } from '../../year-end-charge-explanations.js';
 import { YearEndChargeInfo, yearOfYearEndCharge } from '../year-end-charge-info.js';
 
 const { useQueryMock } = vi.hoisted(() => ({ useQueryMock: vi.fn() }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -60,7 +58,7 @@ function render(charge: {
   minEventDate?: string | null;
 }) {
   useQueryMock.mockImplementation(({ query }: { query: unknown }) => {
-    if (query === YearEndChargeInfoDocument) {
+    if (query === 'YearEndChargeInfoQuery') {
       return result({
         charge: {
           id: 'charge-1',
@@ -71,10 +69,10 @@ function render(charge: {
         },
       });
     }
-    if (query === YearEndChargesContextDocument) {
+    if (query === 'YearEndChargeExplanationsContextQuery') {
       return result({ adminContext: ADMIN_CONTEXT });
     }
-    if (query === YearEndRevaluedTaxCategoriesDocument) {
+    if (query === 'YearEndChargeExplanationsRevaluedQuery') {
       return result({
         taxCategories: [
           { id: 'tc-1', ownerId: 'owner', name: 'Supplier credits', revalueAtYearEnd: true },
@@ -150,7 +148,7 @@ describe('YearEndChargeInfo', () => {
     render({ taxCategoryId: 'tc-reval', userDescription: 'Revaluation of accounts 2024-12-31' });
 
     expect(useQueryMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ query: YearEndRevaluedTaxCategoriesDocument }),
+      expect.objectContaining({ query: 'YearEndChargeExplanationsRevaluedQuery' }),
     );
     openSection();
     expect(container!.textContent).toContain('Supplier credits');

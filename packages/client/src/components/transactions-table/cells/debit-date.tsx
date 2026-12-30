@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { formatTimelessDate } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import type { TransactionsTableRowType } from '../columns.js';
 
 type Props = {
@@ -14,7 +15,7 @@ export const DebitDate = ({ transaction }: Props): ReactElement => {
       <div>{effectiveDate && formatTimelessDate(effectiveDate)}</div>
       {transaction.sourceEffectiveDate && (
         <div className="text-xs text-gray-500">
-          (Originally {formatTimelessDate(transaction.sourceEffectiveDate)})
+          {t('(Originally {date})', { date: formatTimelessDate(transaction.sourceEffectiveDate) })}
         </div>
       )}
     </div>

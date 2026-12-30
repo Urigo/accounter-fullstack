@@ -51,6 +51,34 @@ export function defineConversionBaseAndQuote(transactions: Array<IGetTransaction
   return { baseTransaction, quoteTransaction, miscTransactions };
 }
 
+/**
+ * The rate a bank reported on a conversion, expressed from the currency sold to the currency
+ * bought: how many units of the bought currency one unit of the sold currency gave.
+ *
+ * A bank quotes a currency pair one way whichever way the money went (local currency per unit of
+ * foreign currency, for both buying and selling the foreign one), so the reported number is either
+ * that rate or its inverse. The amounts that actually moved tell which: the one closer to
+ * `boughtAmount / soldAmount` is kept. Fees and rounding move that ratio by a few percent at most,
+ * far less than the distance between a rate and its inverse. Without usable amounts the reported
+ * rate is returned as it is.
+ */
+export function orientReportedRate(
+  reportedRate: number,
+  soldAmount: number,
+  boughtAmount: number,
+): number {
+  const actual = Math.abs(boughtAmount) / Math.abs(soldAmount);
+  if (!Number.isFinite(actual) || actual === 0 || !Number.isFinite(reportedRate)) {
+    return reportedRate;
+  }
+  if (reportedRate <= 0) {
+    return reportedRate;
+  }
+  const inverse = 1 / reportedRate;
+  const distance = (rate: number) => Math.abs(Math.log(rate / actual));
+  return distance(inverse) < distance(reportedRate) ? inverse : reportedRate;
+}
+
 /** No exchange rate of a currency is known for a date */
 export class ExchangeRateNotAvailableError extends Error {
   constructor(message: string) {

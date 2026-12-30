@@ -1,16 +1,28 @@
-import { AddSortCodeDocument, type AddSortCodeMutationVariables } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseAddSortCodeMutation } from '../relay/__generated__/UseAddSortCodeMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AddSortCode($key: Int!, $name: String!, $defaultIrsCode: Int) {
-    addSortCode(key: $key, name: $name, defaultIrsCode: $defaultIrsCode)
+const mutation: MutationNode<UseAddSortCodeMutation> = graphql`
+  mutation UseAddSortCodeMutation(
+    $key: Int!
+    $name: String!
+    $defaultIrsCode: Int
+    $taxTreatment: SortCodeTaxTreatment
+  ) {
+    addSortCode(
+      key: $key
+      name: $name
+      defaultIrsCode: $defaultIrsCode
+      taxTreatment: $taxTreatment
+    )
   }
 `;
 
 type UseAddSortCode = {
   fetching: boolean;
-  addSortCode: (variables: AddSortCodeMutationVariables) => Promise<void>;
+  addSortCode: (variables: UseAddSortCodeMutation['variables']) => Promise<void>;
 };
 
 const NOTIFICATION_ID = 'addSortCode';
@@ -20,13 +32,13 @@ export const useAddSortCode = (): UseAddSortCode => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: AddSortCodeDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Adding sort code',
-    errorMessage: variables => `Error adding new sort code [${variables.name}]`,
+    loadingMessage: t('Adding sort code'),
+    errorMessage: variables => t('Error adding new sort code [{name}]', { name: variables.name }),
     select: () => void 0,
     successToast: (_result, variables) => ({
-      description: `"${variables.name}" sort code was successfully added`,
+      description: t('"{name}" sort code was successfully added', { name: variables.name }),
     }),
   });
 

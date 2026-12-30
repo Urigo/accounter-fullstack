@@ -28,7 +28,7 @@ export const ScreenFallbackContext = createContext<ReactNode>(null);
 // oxlint-disable-next-line @typescript-eslint/no-explicit-any
 export function lazyScreen<T extends ComponentType<any>>(
   load: () => Promise<{ default: T }>,
-): ComponentType<ComponentProps<T>> {
+): ComponentType<ComponentProps<T>> & { preload: () => Promise<unknown> } {
   type P = ComponentProps<T>;
   let loaded: ComponentType<P> | undefined;
   let pending: Promise<ComponentType<P>> | undefined;
@@ -82,5 +82,6 @@ export function lazyScreen<T extends ComponentType<any>>(
     const Screen = screen;
     return Screen ? <Screen {...props} /> : fallback;
   }
-  return LazyScreen;
+  // Once this settles, the screen's first render is the screen itself, with no fallback before it.
+  return Object.assign(LazyScreen, { preload: start });
 }

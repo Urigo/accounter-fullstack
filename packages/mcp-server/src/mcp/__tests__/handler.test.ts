@@ -5,6 +5,7 @@ import { buildAuthContext } from '../../auth/identity.js';
 import { TokenVerificationError } from '../../auth/token.js';
 import { verifyAccessToken } from '../../auth/verifier.js';
 import { getMetrics, resetMetrics } from '../../observability/metrics.js';
+import { UpstreamError } from '../../upstream/graphql-client.js';
 import {
   describeInitializeParams,
   dispatchMcpRequest,
@@ -29,8 +30,9 @@ const mockVerify = vi.mocked(verifyAccessToken);
 // Authentication now resolves memberships from the upstream server. Stub the
 // source so the authenticated path resolves to an empty scope without touching
 // the network (the source itself is covered in upstream/__tests__/memberships).
+const lookUpMemberships = vi.hoisted(() => vi.fn(async () => []));
 vi.mock('../../upstream/memberships.js', () => ({
-  createUpstreamMembershipSource: () => () => Promise.resolve([]),
+  createUpstreamMembershipSource: () => lookUpMemberships,
 }));
 // The upstream client is built from env; stub its accessor so the authenticated
 // path doesn't force upstream env to be configured for these transport tests.
@@ -38,7 +40,7 @@ vi.mock('../../upstream/default-client.js', () => ({ getUpstreamClient: () => ({
 
 const PRINCIPAL = {
   subject: 'user-1',
-  issuer: 'https://tenant.auth0.com/',
+  issuer: 'https://api.example.com',
   audience: 'aud',
   scopes: [],
   email: null,
@@ -155,8 +157,8 @@ describe('mcpHttpHandler', () => {
     // The handler reads env at the HTTP boundary (public base URL for 401
     // challenges, tool allowlist for dispatch), so provide a valid config.
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../../config/env.js');
     resetEnvCache();
@@ -199,8 +201,8 @@ describe('mcpHttpHandler', () => {
 
   it('challenges with 401 + WWW-Authenticate when no bearer token is present', async () => {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../../config/env.js');
     resetEnvCache();
@@ -211,7 +213,7 @@ describe('mcpHttpHandler', () => {
     expect(res.writeHead).toHaveBeenCalledWith(401, { 'Content-Type': 'application/json' });
     const wwwAuth = res.setHeader.mock.calls.find(([name]) => name === 'WWW-Authenticate');
     expect(wwwAuth?.[1]).toContain(
-      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"',
+      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"',
     );
     expect(mockVerify).not.toHaveBeenCalled();
     vi.unstubAllEnvs();
@@ -220,8 +222,8 @@ describe('mcpHttpHandler', () => {
 
   it('challenges with 401 + error="invalid_token" when the token fails verification', async () => {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../../config/env.js');
     resetEnvCache();
@@ -277,8 +279,8 @@ describe('mcpHttpHandler', () => {
 
   it('challenges with 401 + error="invalid_token" when identity mapping fails', async () => {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../../config/env.js');
     resetEnvCache();
@@ -294,6 +296,36 @@ describe('mcpHttpHandler', () => {
     expect(wwwAuth?.[1]).toContain('error="invalid_token"');
     vi.unstubAllEnvs();
     resetEnvCache();
+  });
+
+  it('challenges with 401 when Accounter no longer takes the token', async () => {
+    // The token verifies, but its owner disconnected the assistant: only the server knows that.
+    // The challenge makes the client sign in again.
+    lookUpMemberships.mockRejectedValueOnce(
+      new UpstreamError('UPSTREAM_ERROR', 'Upstream responded with status 401', false, {
+        status: 401,
+      }),
+    );
+    resetMetrics();
+
+    const res = mockRes();
+    await mcpHttpHandler(mockReq(rpc('tools/list')), res);
+
+    expect(res.writeHead).toHaveBeenCalledWith(401, { 'Content-Type': 'application/json' });
+    const wwwAuth = res.setHeader.mock.calls.find(([name]) => name === 'WWW-Authenticate');
+    expect(wwwAuth?.[1]).toContain('error="invalid_token"');
+    expect(getMetrics().snapshot().authFailuresTotal).toMatchObject({ invalid_token: 1 });
+  });
+
+  it('does not ask for a new sign-in when Accounter itself fails', async () => {
+    const failure = new UpstreamError('UPSTREAM_ERROR', 'Upstream responded with status 503', true, {
+      status: 503,
+    });
+    lookUpMemberships.mockRejectedValueOnce(failure);
+
+    const res = mockRes();
+    await expect(mcpHttpHandler(mockReq(rpc('tools/list')), res)).rejects.toBe(failure);
+    expect(res.writeHead).not.toHaveBeenCalledWith(401, expect.anything());
   });
 
   it('propagates infrastructure errors instead of returning a misleading 401', async () => {
@@ -313,7 +345,7 @@ describe('dispatchMcpRequest — registry integration', () => {
   const auth = buildAuthContext(
     {
       subject: 'user-1',
-      issuer: 'https://tenant.auth0.com/',
+      issuer: 'https://api.example.com',
       audience: 'aud',
       scopes: [],
       email: null,
@@ -323,17 +355,14 @@ describe('dispatchMcpRequest — registry integration', () => {
     [],
   );
 
-  it('lists the curated tools with discovery first, and hides the smoke tool', async () => {
+  it('lists the tools in the order a model should read them, and hides the smoke tool', async () => {
     const response = (await dispatchMcpRequest(
       { jsonrpc: '2.0', id: 1, method: 'tools/list' },
       { auth, correlationId: 'c', allowlist: [] },
     )) as JsonRpcSuccess;
     const names = (response.result as { tools: Array<{ name: string }> }).tools.map(t => t.name);
-    // The schema-native tools lead: tools/list ordering is the order a model reads. The
-    // per-capability tools follow, still with their own discovery tool first.
-    expect(names.slice(0, 3)).toEqual(['accounter_search', 'accounter_query', 'accounter_feedback']);
-    expect(names[3]).toBe('accounter_list_business_memberships');
-    expect(names).toContain('accounter_search_charges');
+    // No write switch in this context, so the tool that changes data is not offered.
+    expect(names).toEqual(['accounter_search', 'accounter_query', 'accounter_feedback']);
     expect(names).not.toContain(SMOKE_TOOL_NAME);
   });
 
@@ -354,25 +383,13 @@ describe('dispatchMcpRequest — registry integration', () => {
     expect(response.error.code).toBe(JsonRpcErrorCode.InvalidParams);
   });
 
-  it('lists every registered tool when the allowlist is empty', async () => {
-    const response = (await dispatchMcpRequest(
-      { jsonrpc: '2.0', id: 1, method: 'tools/list' },
-      { auth, correlationId: 'c', allowlist: [] },
-    )) as JsonRpcSuccess;
-    const names = (response.result as { tools: Array<{ name: string }> }).tools.map(t => t.name);
-    expect(names).toContain('accounter_list_businesses');
-    expect(names).toContain('accounter_search_charges');
-    expect(names).toContain('accounter_balance_report');
-    expect(names).toContain('accounter_vat_report');
-  });
-
   it('lists only allowlisted tools when the allowlist is non-empty', async () => {
     const response = (await dispatchMcpRequest(
       { jsonrpc: '2.0', id: 1, method: 'tools/list' },
-      { auth, correlationId: 'c', allowlist: ['accounter_list_businesses'] },
+      { auth, correlationId: 'c', allowlist: ['accounter_query'] },
     )) as JsonRpcSuccess;
     const names = (response.result as { tools: Array<{ name: string }> }).tools.map(t => t.name);
-    expect(names).toEqual(['accounter_list_businesses']);
+    expect(names).toEqual(['accounter_query']);
   });
 
   it('reports an allowlisted-out tool as unknown on tools/call (no capability leak)', async () => {
@@ -381,9 +398,9 @@ describe('dispatchMcpRequest — registry integration', () => {
         jsonrpc: '2.0',
         id: 2,
         method: 'tools/call',
-        params: { name: 'accounter_search_charges', arguments: {} },
+        params: { name: 'accounter_search', arguments: {} },
       },
-      { auth, correlationId: 'c', allowlist: ['accounter_list_businesses'] },
+      { auth, correlationId: 'c', allowlist: ['accounter_query'] },
     )) as JsonRpcErrorResponse;
     // Excluded tool is indistinguishable from a nonexistent one.
     expect(response.error.code).toBe(JsonRpcErrorCode.InvalidParams);
@@ -398,7 +415,7 @@ describe('dispatchMcpRequest — registry integration', () => {
         method: 'tools/call',
         params: { name: SMOKE_TOOL_NAME, arguments: { message: 'hi' } },
       },
-      { auth, correlationId: 'c', allowlist: ['accounter_list_businesses'] },
+      { auth, correlationId: 'c', allowlist: ['accounter_query'] },
     )) as JsonRpcSuccess;
     expect(response.result).toEqual({ content: [{ type: 'text', text: 'pong: hi' }], isError: false });
   });

@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports -- type-only, for the transaction client
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IGetWorkerByAcceptedInvitationQuery,
@@ -143,7 +144,7 @@ export class PayrollWorkersProvider {
     if (!loader) {
       loader = new DataLoader(async (workerIds: readonly string[]) => {
         const rows = await getWorkersByIds.run({ workerIds, ownerId }, this.db);
-        return workerIds.map(id => rows.find(row => row.business_id === id));
+        return findByKeys(workerIds, rows, row => row.business_id);
       });
       this.ownerScopedLoaders.set(ownerId, loader);
     }
@@ -156,21 +157,17 @@ export class PayrollWorkersProvider {
   }
 
   /**
-   * The worker whose invitation `userId` accepted, when the worker is not linked to a login yet.
-   * Accepting an invitation runs outside any tenant, so the link is completed here, the first
-   * time the new login uses payroll.
+   * The worker whose invitation `userId` accepted, when the worker is not linked to a login yet, as
+   * it is once it is linked. Accepting an invitation runs outside any tenant, so the link itself
+   * (`linkWorkerToUser`) is left to the first time the new login uses payroll.
    */
-  public async linkWorkerFromAcceptedInvitation(
+  public async getWorkerByAcceptedInvitation(
     ownerId: string,
     userId: string,
   ): Promise<WorkerRow | null> {
     const [match] = await getWorkerByAcceptedInvitation.run({ ownerId, userId }, this.db);
-    if (!match) {
-      return null;
-    }
-    await linkWorkerUser.run({ ownerId, userId, workerId: match.business_id }, this.db);
-    this.clearCache();
-    return this.getWorkerByUserId(ownerId, userId);
+    const worker = match && (await this.workerByIdLoader(ownerId).load(match.business_id));
+    return worker ? { ...worker, user_id: userId } : null;
   }
 
   /** Links a worker to the login of an existing member of the business. */

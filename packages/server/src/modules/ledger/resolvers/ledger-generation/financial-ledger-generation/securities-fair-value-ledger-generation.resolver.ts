@@ -3,25 +3,16 @@ import { securitiesTaxCategoryLabel } from '../../../../admin-context/helpers/se
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
-import {
-  loadFairValueRates,
-  loadSecuritiesFairValueInputs,
-} from '../../../helpers/securities-fair-value-inputs.helper.js';
-import {
-  buildFairValueLedgerEntries,
-  fairValueDates,
-  fairValueYearOfDescription,
-  measureSecuritiesFairValue,
-  missingFairValueTaxCategories,
-} from '../../../helpers/securities-fair-value-ledger.helper.js';
+import { buildSecuritiesFairValueLedger } from '../../../helpers/securities-fair-value-inputs.helper.js';
+import { fairValueYearOfDescription } from '../../../helpers/securities-fair-value-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
 import type { LedgerGenerator } from '../../../types.js';
 
 /**
  * The year-end fair value charge of Marketable securities (שערוך שווי הוגן): each Marketable
  * security held on 31/12 is measured at its 31/12 price, entered on the year-end prices screen or
- * else the bank's market price on or before 31/12, against
- * the FIFO cost of the units held, and the difference is booked to the fair value adjustment and an
+ * else the bank's market price on or before 31/12, else the market-data provider's (EODHD's)
+ * close of the last trading day on or before 31/12, against the FIFO cost of the units held, and the difference is booked to the fair value adjustment and an
  * unrealized gain or loss. Every entry is reversed on 1/1 of the next year, so the annual reports
  * of the year show the holdings at fair value while every later computation (sales, exchange
  * revaluation, next year's measurement) keeps working from cost.
@@ -42,69 +33,37 @@ export const generateLedgerRecordsForSecuritiesFairValue: LedgerGenerator = asyn
         message: `Securities fair value charge description must include the year it measures`,
       };
     }
-    const { measurementDate, reversalDate } = fairValueDates(year);
-
     const {
       defaultLocalCurrency,
       foreignSecurities: { taxCategories },
     } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
+    const {
+      ledgerEntries: fairValueEntries,
+      errors: measurementErrors,
+      missingTaxCategories: missingSecuritiesTaxCategories,
+      missingPrices,
+    } = await buildSecuritiesFairValueLedger(injector, {
+      ownerId: charge.owner_id,
+      chargeId: charge.id,
+      year,
+      defaultLocalCurrency,
+      taxCategories,
+    });
+
     const errors = new Set<string>();
-    const missingSecuritiesTaxCategories = missingFairValueTaxCategories(taxCategories);
     for (const key of missingSecuritiesTaxCategories) {
       errors.add(
         `Missing securities tax category "${securitiesTaxCategoryLabel(key)}" — set it from the charge's ledger errors to book the securities fair value`,
       );
     }
-
-    const ledgerEntries: LedgerProto[] = [];
-    let missingSecurityPrices: LedgerRecordsProto['missingSecurityPrices'];
-
-    if (missingSecuritiesTaxCategories.length === 0) {
-      const inputs = await loadSecuritiesFairValueInputs(
-        injector,
-        charge.owner_id,
-        measurementDate,
-      );
-      const rates = await loadFairValueRates(
-        injector,
-        inputs,
-        measurementDate,
-        defaultLocalCurrency,
-      );
-
-      const {
-        measurements,
-        errors: measurementErrors,
-        missingPriceCount,
-      } = measureSecuritiesFairValue({
-        inputs,
-        measurementDate,
-        rates,
-      });
-      if (missingPriceCount > 0) {
-        missingSecurityPrices = { year, count: missingPriceCount };
-      }
-      for (const error of measurementErrors) {
-        errors.add(error);
-      }
-
-      ledgerEntries.push(
-        ...buildFairValueLedgerEntries({
-          measurements,
-          measurementDate,
-          reversalDate,
-          taxCategories: {
-            adjustment: taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT!,
-            gain: taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_GAIN!,
-            loss: taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_LOSS!,
-          },
-          defaultLocalCurrency,
-          ownerId: charge.owner_id,
-          chargeId: charge.id,
-        }),
-      );
+    for (const error of measurementErrors) {
+      errors.add(error);
     }
+    const missingSecurityPrices: LedgerRecordsProto['missingSecurityPrices'] =
+      missingPrices.length > 0 ? { year, count: missingPrices.length } : undefined;
+
+    const ledgerEntries: LedgerProto[] = [...fairValueEntries];
 
     // generate ledger from misc expenses
     const miscExpensesEntries = await generateMiscExpensesLedger(charge, injector);

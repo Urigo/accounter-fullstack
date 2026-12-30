@@ -1,13 +1,11 @@
-import {
-  UpdateFinancialAccountDocument,
-  type UpdateFinancialAccountMutation,
-  type UpdateFinancialAccountMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseUpdateFinancialAccountMutation } from '../relay/__generated__/UseUpdateFinancialAccountMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateFinancialAccount(
+const mutation: MutationNode<UseUpdateFinancialAccountMutation> = graphql`
+  mutation UseUpdateFinancialAccountMutation(
     $financialAccountId: UUID!
     $fields: UpdateFinancialAccountInput!
   ) {
@@ -17,12 +15,12 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type FinancialAccount = UpdateFinancialAccountMutation['updateFinancialAccount'];
+type FinancialAccount = UseUpdateFinancialAccountMutation['response']['updateFinancialAccount'];
 
 type UseUpdateFinancialAccount = {
   updating: boolean;
   updateFinancialAccount: (
-    variables: UpdateFinancialAccountMutationVariables,
+    variables: UseUpdateFinancialAccountMutation['variables'],
   ) => Promise<FinancialAccount | void>;
 };
 
@@ -33,14 +31,16 @@ export const useUpdateFinancialAccount = (): UseUpdateFinancialAccount => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateFinancialAccountDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.financialAccountId}`,
-    loadingMessage: 'Updating financial account',
+    loadingMessage: t('Updating financial account'),
     errorMessage: variables =>
-      `Error updating financial account ID [${variables.financialAccountId}]`,
+      t('Error updating financial account ID [{financialAccountId}]', {
+        financialAccountId: variables.financialAccountId,
+      }),
     commonErrorPath: 'updateFinancialAccount',
     select: data => data.updateFinancialAccount,
-    successToast: { description: 'Financial account updated' },
+    successToast: { description: t('Financial account updated') },
   });
 
   return {

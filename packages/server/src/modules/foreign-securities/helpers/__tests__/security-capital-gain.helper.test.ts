@@ -13,6 +13,11 @@ import {
 } from '../../../price-indexes/helpers/price-index.helper.js';
 import { PriceIndexesProvider } from '../../../price-indexes/providers/price-indexes.provider.js';
 import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
+import {
+  securityExecutionEventDate,
+  type SecurityEventDateOverride,
+} from '../../helpers/security-event-date.helper.js';
+import { SecurityEventDatesProvider } from '../../providers/security-event-dates.provider.js';
 import { foreignSecuritiesResolvers } from '../../resolvers/foreign-securities.resolver.js';
 import type { SecurityExecutionRow } from '../../types.js';
 import {
@@ -108,10 +113,21 @@ function makeInjector(params: {
   series?: PriceIndexSeries;
   /** Every execution of the owner, when the history spans more than one security */
   portfolio?: SecurityExecutionRow[];
+  /** Rates of other days than the lot's and the sale's */
+  rates?: Record<string, number>;
+  /** Corrected event dates entered by hand, by execution id */
+  overrides?: Record<string, SecurityEventDateOverride>;
 }) {
-  const rates: Record<string, number> = { [LOT_DAY]: 3.5, [SALE_DAY]: 3.6 };
+  const rates: Record<string, number> = { [LOT_DAY]: 3.5, [SALE_DAY]: 3.6, ...params.rates };
   const series = params.series ?? cpiSeries();
   const providers = new Map<unknown, unknown>([
+    [
+      SecurityEventDatesProvider,
+      {
+        getEventDate: async (row: SecurityExecutionRow) =>
+          securityExecutionEventDate(row, params.overrides?.[row.id]),
+      },
+    ],
     [
       AdminContextProvider,
       { getVerifiedAdminContext: async () => ({ defaultLocalCurrency: Currency.Ils }) },
@@ -231,6 +247,57 @@ describe('getSecurityCapitalGain', () => {
         purchaseRate: 3.5,
       }),
     ]);
+  });
+
+  it("prices a sale at its trade date, not the day its cash settled", async () => {
+    const settledLater: SecurityExecutionRow = {
+      ...sale,
+      value_date: '2025-03-13',
+      settlement_date: '2025-03-13',
+    };
+
+    const gain = await getSecurityCapitalGain(
+      makeInjector({ history: [buy, settledLater], rates: { '2025-03-13': 3.7 } }),
+      settledLater,
+    );
+
+    expect(gain!.saleRate).toBe(3.6);
+  });
+
+  it('prices a redemption at its redemption date', async () => {
+    const redemption = execution({
+      ...sale,
+      id: 'execution-redemption',
+      trade_type: 'פדיון',
+      payment_type: 'פידיון',
+      trade_date: '2025-03-10',
+      payment_date: SALE_DAY,
+    });
+
+    const gain = await getSecurityCapitalGain(
+      makeInjector({ history: [buy, redemption], rates: { '2025-03-10': 3.4 } }),
+      redemption,
+    );
+
+    expect(gain!.saleRate).toBe(3.6);
+    expect(gain!.exchangeRateGain).toBeCloseTo(100, 6);
+  });
+
+  it('prices a lot at a corrected event date entered by hand', async () => {
+    const gain = await getSecurityCapitalGain(
+      makeInjector({
+        history: [buy, sale],
+        rates: { '2025-01-17': 3.4 },
+        overrides: { [buy.id]: { eventDate: '2025-01-17', note: 'dated late by the bank' } },
+      }),
+      sale,
+    );
+
+    // 1,000 × (3.60 − 3.40)
+    expect(gain!.lots[0]!.purchaseRate).toBe(3.4);
+    expect(gain!.exchangeRateGain).toBeCloseTo(200, 6);
+    // the lot's dates for the CPI stay its trade date
+    expect(gain!.lots[0]!.purchaseDate).toBe(LOT_DAY);
   });
 
   it('is null for an execution that is not a disposal', async () => {

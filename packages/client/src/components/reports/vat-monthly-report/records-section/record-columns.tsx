@@ -1,21 +1,21 @@
 import type { ReactElement, ReactNode } from 'react';
-import { PanelRightOpen } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
 import { cn } from '@/lib/utils.js';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
+import type { AccountantStatus } from '../../../../gql/graphql.js';
 import { formatStringifyAmount, formatTimelessDate } from '../../../../helpers/index.js';
+import type { ChargeType } from '../../../../helpers/index.js';
+import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import type { RecordsTable_records$data } from '../../../../relay/__generated__/RecordsTable_records.graphql.js';
 import { DateCell } from '../../../charges/cells/date.js';
-import {
-  ChargeNavigateButton,
-  FinancialEntityLink,
-  ToggleMergeSelected,
-  Tooltip,
-} from '../../../common/index.js';
+import { ChargeActionsMenu } from '../../../charges/charge-actions-menu.js';
+import { FinancialEntityLink, Tooltip, UpdateAccountantStatus } from '../../../common/index.js';
 import { Preview } from '../../../documents-table/cells/preview.js';
 import { Button } from '../../../ui/button.js';
-import { AccountantApproval } from '../cells/accountant-approval.js';
+import { Checkbox } from '../../../ui/checkbox.js';
 import { getRecordTypeName } from '../utils.js';
 
 /** One record of the table, as `RecordsTable_records` reads it. */
@@ -31,9 +31,11 @@ export type RecordsTableRowType = {
   mergeSelectedCharges: Set<string>;
   /** Expenses only: the rounded VAT of this row and the rows above it. */
   cumulativeVat: number;
-  /** Opens the row's charge in the side panel. */
-  openCharge: (chargeId: string) => void;
   cumulativeAmount: number;
+  /** After an action from the row's menu changed the charge. */
+  onChargeChanged: (chargeId: string, detailsOpen: boolean) => void;
+  /** After the charge was deleted: the report reads its lists again. */
+  onChargeDeleted: () => void;
 };
 
 /**
@@ -48,7 +50,34 @@ export function needsVatNumber(record: Pick<VatReportRecordRow, 'recordType' | '
 /** The server's verdict on the document's allocation number, when it failed. */
 export function allocationProblem(record: Pick<VatReportRecordRow, 'document'>): string | null {
   const check = record.document?.validation?.allocationValidation;
-  return check && !check.isValid ? (check.message ?? 'Allocation number missing') : null;
+  return check && !check.isValid
+    ? check.message
+      ? serverText(check.message)
+      : t('Allocation number missing')
+    : null;
+}
+
+/**
+ * The document's whole VAT in shekels, before any deduction. The server sends it as `localVat` for
+ * a shekel document only; for a document in another currency it sends the VAT in that currency
+ * (`foreignVat`), so this converts it at the rate the server used for the deductible VAT of the
+ * same record. `foreign` is the VAT as written on the document, to show under the shekel amount.
+ */
+export function documentVatInShekels(
+  record: Pick<
+    VatReportRecordRow,
+    'localVat' | 'foreignVat' | 'foreignVatAfterDeduction' | 'localVatAfterDeduction'
+  >,
+): { raw: number; formatted: string; foreign: string | null } | null {
+  if (record.localVat) {
+    return { raw: record.localVat.raw, formatted: record.localVat.formatted, foreign: null };
+  }
+  const { foreignVat, foreignVatAfterDeduction, localVatAfterDeduction } = record;
+  if (!foreignVat || !foreignVatAfterDeduction?.raw || !localVatAfterDeduction) {
+    return null;
+  }
+  const raw = foreignVat.raw * (localVatAfterDeduction.raw / foreignVatAfterDeduction.raw);
+  return { raw, formatted: `₪ ${formatStringifyAmount(raw)}`, foreign: foreignVat.formatted };
 }
 
 const columnHelper = createColumnHelper<TableFeaturesConfig, RecordsTableRowType>();
@@ -70,7 +99,7 @@ function Hint({ children, error }: { children: ReactNode; error?: boolean }): Re
 /** A shekel amount, right-aligned; `hint` is a line under it. */
 function Shekels({ value, hint }: { value?: string | null; hint?: ReactNode }): ReactElement {
   return (
-    <div className="text-right tabular-nums">
+    <div className="text-end tabular-nums">
       <span className="whitespace-nowrap">{value}</span>
       {hint}
     </div>
@@ -80,7 +109,7 @@ function Shekels({ value, hint }: { value?: string | null; hint?: ReactNode }): 
 function shekelsHeader(title: string, description?: string): () => ReactElement {
   return function ShekelsHeader() {
     return (
-      <span className="block text-right" title={description}>
+      <span className="block text-end" title={description}>
         {title}
       </span>
     );
@@ -93,9 +122,65 @@ function foreignHint(record: VatReportRecordRow): ReactNode {
 }
 
 const allColumns = columnHelper.columns([
+  // The row's controls, in one cluster at its leading edge as on All Charges: select for merging,
+  // open, approve, act. The rest of the row is data; clicking it also opens or closes the charge.
+  columnHelper.display({
+    id: 'controls',
+    header: '',
+    cell: info => {
+      const { row } = info;
+      const { data: record, side, mergeSelectedCharges, toggleMergeCharge } = row.original;
+      const chargeId = record.charge.id;
+      const isExpanded = row.getIsExpanded();
+      return (
+        <div className="flex items-center gap-1.5 border-e pe-2">
+          <Checkbox
+            className="border-gray-400"
+            checked={mergeSelectedCharges.has(chargeId)}
+            onCheckedChange={(): void => toggleMergeCharge(chargeId)}
+            aria-label={t('Select the charge for merging')}
+          />
+          <Tooltip asChild content={isExpanded ? t('Collapse info') : t('Expand info')}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={isExpanded ? t('Collapse info') : t('Expand info')}
+              aria-expanded={isExpanded}
+              onClick={(event): void => {
+                event.stopPropagation();
+                row.toggleExpanded();
+              }}
+              className="size-7"
+            >
+              <ChevronRight
+                className={cn(
+                  'size-4 transition-transform',
+                  isExpanded ? 'rotate-90' : 'rtl:rotate-180',
+                )}
+              />
+            </Button>
+          </Tooltip>
+          <UpdateAccountantStatus
+            chargeId={chargeId}
+            value={record.charge.accountantApproval as AccountantStatus}
+            variant="segmented"
+            // Once the status is set the charge is handled: close its details, as All Charges does.
+            onStatusChange={(): void => row.toggleExpanded(false)}
+          />
+          <ChargeActionsMenu
+            chargeId={chargeId}
+            chargeType={record.charge.__typename as ChargeType}
+            onChange={(): void => row.original.onChargeChanged(chargeId, row.getIsExpanded())}
+            onDelete={row.original.onChargeDeleted}
+            isIncome={side === 'income'}
+          />
+        </div>
+      );
+    },
+  }),
   columnHelper.display({
     id: 'document',
-    header: 'Doc',
+    header: t('Doc'),
     cell: info => {
       const record = info.row.original.data;
       return (
@@ -115,7 +200,7 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.data.business?.name ?? '', {
     id: 'business',
-    header: 'Business',
+    header: t('Business'),
     cell: info => {
       const record = info.row.original.data;
       return (
@@ -128,9 +213,13 @@ const allColumns = columnHelper.columns([
           {record.vatNumber ? (
             <Hint>{record.vatNumber}</Hint>
           ) : info.row.original.side === 'expenses' && needsVatNumber(record) ? (
-            <Tooltip content="A regular input invoice is filed with the supplier's VAT number; without one it is filed as 999999999. Set it on the business.">
+            <Tooltip
+              content={t(
+                "A regular input invoice is filed with the supplier's VAT number; without one it is filed as 999999999. Set it on the business.",
+              )}
+            >
               <span>
-                <Hint error>No VAT number</Hint>
+                <Hint error>{t('No VAT number')}</Hint>
               </span>
             </Tooltip>
           ) : null}
@@ -140,7 +229,7 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.data.documentSerial ?? '', {
     id: 'documentSerial',
-    header: 'Serial',
+    header: t('Serial'),
     cell: info => {
       const record = info.row.original.data;
       const problem = allocationProblem(record);
@@ -148,11 +237,11 @@ const allColumns = columnHelper.columns([
         <div>
           <span className="whitespace-nowrap">{info.getValue()}</span>
           {record.allocationNumber ? (
-            <Hint>Alloc. {record.allocationNumber}</Hint>
+            <Hint>{t('Alloc. {number}', { number: record.allocationNumber })}</Hint>
           ) : problem ? (
             <Tooltip content={problem}>
               <span>
-                <Hint error>No allocation number</Hint>
+                <Hint error>{t('No allocation number')}</Hint>
               </span>
             </Tooltip>
           ) : null}
@@ -162,16 +251,16 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.data.documentDate ?? '', {
     id: 'documentDate',
-    header: 'Date',
+    header: t('Date'),
     cell: info => {
       const record = info.row.original.data;
       return (
         <div className="whitespace-nowrap">
           <DateCell date={record.documentDate ?? undefined} />
           {record.chargeDate && record.chargeDate !== record.documentDate && (
-            <Tooltip content="The charge's transaction date">
+            <Tooltip content={t("The charge's transaction date")}>
               <span>
-                <Hint>Paid {formatTimelessDate(record.chargeDate)}</Hint>
+                <Hint>{t('Paid {date}', { date: formatTimelessDate(record.chargeDate) })}</Hint>
               </span>
             </Tooltip>
           )}
@@ -183,7 +272,7 @@ const allColumns = columnHelper.columns([
   // Income: the two amounts the report adds up.
   columnHelper.accessor(row => row.data.taxReducedLocalAmount?.raw ?? 0, {
     id: 'incomeLocalAmount',
-    header: shekelsHeader('Amount ₪'),
+    header: shekelsHeader(t('Amount ₪')),
     cell: info => {
       const record = info.row.original.data;
       return <Shekels value={record.taxReducedLocalAmount?.formatted} hint={foreignHint(record)} />;
@@ -191,24 +280,29 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.cumulativeAmount, {
     id: 'incomeCumulativeAmount',
-    header: shekelsHeader('Cumulative ₪'),
+    header: shekelsHeader(t('Cumulative ₪')),
     cell: info => <Shekels value={`₪ ${formatStringifyAmount(info.getValue(), 0)}`} />,
   }),
 
   // Expenses: every shekel amount, in the order of the tax authority's input VAT table.
   columnHelper.accessor(row => row.data.taxReducedLocalAmount?.raw ?? 0, {
     id: 'taxReducedLocalAmount',
-    header: shekelsHeader('Before VAT ₪', 'The amount without VAT, as filed'),
+    header: shekelsHeader(t('Before VAT ₪'), t('The amount without VAT, as filed')),
     cell: info => <Shekels value={info.row.original.data.taxReducedLocalAmount?.formatted} />,
   }),
-  columnHelper.accessor(row => row.data.localVat?.raw ?? 0, {
+  columnHelper.accessor(row => documentVatInShekels(row.data)?.raw ?? 0, {
     id: 'localVat',
-    header: shekelsHeader('VAT ₪', 'The VAT on the document'),
-    cell: info => <Shekels value={info.row.original.data.localVat?.formatted} />,
+    header: shekelsHeader(t('VAT ₪'), t('The VAT on the document')),
+    cell: info => {
+      const vat = documentVatInShekels(info.row.original.data);
+      return (
+        <Shekels value={vat?.formatted} hint={vat?.foreign ? <Hint>{vat.foreign}</Hint> : null} />
+      );
+    },
   }),
   columnHelper.accessor(row => row.data.localVatAfterDeduction?.raw ?? 0, {
     id: 'localVatAfterDeduction',
-    header: shekelsHeader('Deductible ₪', 'The part of the VAT that may be deducted'),
+    header: shekelsHeader(t('Deductible ₪'), t('The part of the VAT that may be deducted')),
     cell: info => {
       const record = info.row.original.data;
       return (
@@ -226,14 +320,17 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.data.roundedLocalVatAfterDeduction?.raw ?? 0, {
     id: 'roundedLocalVatAfterDeduction',
-    header: shekelsHeader('Filed VAT ₪', 'The deductible VAT rounded to whole shekels, as filed'),
+    header: shekelsHeader(
+      t('Filed VAT ₪'),
+      t('The deductible VAT rounded to whole shekels, as filed'),
+    ),
     cell: info => (
       <Shekels value={info.row.original.data.roundedLocalVatAfterDeduction?.formatted} />
     ),
   }),
   columnHelper.accessor(row => row.data.localAmount?.raw ?? 0, {
     id: 'localAmount',
-    header: shekelsHeader('Total ₪', 'The document total with VAT'),
+    header: shekelsHeader(t('Total ₪'), t('The document total with VAT')),
     cell: info => {
       const record = info.row.original.data;
       return <Shekels value={record.localAmount?.formatted} hint={foreignHint(record)} />;
@@ -241,60 +338,28 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.cumulativeAmount, {
     id: 'cumulativeAmount',
-    header: shekelsHeader('Cum. before VAT ₪', 'Before VAT, this row and the rows above it'),
+    header: shekelsHeader(t('Cum. before VAT ₪'), t('Before VAT, this row and the rows above it')),
     cell: info => <Shekels value={`₪ ${formatStringifyAmount(info.getValue(), 0)}`} />,
   }),
   columnHelper.accessor(row => row.cumulativeVat, {
     id: 'cumulativeVat',
-    header: shekelsHeader('Cum. VAT ₪', 'Filed VAT, this row and the rows above it'),
+    header: shekelsHeader(t('Cum. VAT ₪'), t('Filed VAT, this row and the rows above it')),
     cell: info => <Shekels value={`₪ ${formatStringifyAmount(info.getValue(), 0)}`} />,
-  }),
-
-  columnHelper.display({
-    id: 'accountantApproval',
-    header: 'Approval',
-    cell: info => <AccountantApproval data={info.row.original.data} />,
-  }),
-  columnHelper.display({
-    id: 'actions',
-    header: '',
-    cell: info => {
-      const record = info.row.original.data;
-      return (
-        <div className="flex items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            title="Open the charge beside the report"
-            aria-label="Open the charge beside the report"
-            onClick={(): void => info.row.original.openCharge(record.charge.id)}
-          >
-            <PanelRightOpen className="size-4" />
-          </Button>
-          <ToggleMergeSelected
-            toggleMergeSelected={(): void => info.row.original.toggleMergeCharge(record.charge.id)}
-            mergeSelected={info.row.original.mergeSelectedCharges.has(record.charge.id)}
-          />
-          <ChargeNavigateButton chargeId={record.charge.id} />
-        </div>
-      );
-    },
   }),
 ]);
 
 const COLUMN_IDS: Record<VatReportSide, string[]> = {
   income: [
+    'controls',
     'document',
     'business',
     'documentSerial',
     'documentDate',
     'incomeLocalAmount',
     'incomeCumulativeAmount',
-    'accountantApproval',
-    'actions',
   ],
   expenses: [
+    'controls',
     'document',
     'business',
     'documentSerial',
@@ -306,8 +371,6 @@ const COLUMN_IDS: Record<VatReportSide, string[]> = {
     'localAmount',
     'cumulativeAmount',
     'cumulativeVat',
-    'accountantApproval',
-    'actions',
   ],
 };
 

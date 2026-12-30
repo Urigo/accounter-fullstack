@@ -10,7 +10,7 @@ GraphQL Yoga plugins that make a GraphQL API usable by AI agents: schema search,
   option. The server wires its own in `packages/server/src/plugins/agent-plugins.ts`.
 - `graphql` and `graphql-yoga` are peer dependencies. Do not add a runtime dependency without a
   reason a user of the package would accept.
-- Tests live in `tests/`, outside `src`, so `bob build` does not emit them. They use the fixture
+- Tests live in `tests/`, outside `src`, so the build does not emit them. They use the fixture
   schema in `tests/schema-search/fixture-schema.ts`, never the repository's own schema, except the
   one suite that runs against a large real schema when a file is there.
 - The server resolves this package through `dist`, like the generators: after a change, run

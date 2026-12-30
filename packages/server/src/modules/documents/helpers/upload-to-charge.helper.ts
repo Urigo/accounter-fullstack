@@ -29,6 +29,11 @@ export type DocumentSource = {
    */
   isUrl?: boolean;
   load: () => Promise<File | Blob>;
+  /**
+   * The file is already in file storage at this URL (the caller's own direct upload): it is read
+   * for OCR and recorded under this URL instead of being stored again.
+   */
+  storedFileUrl?: string;
 };
 
 export type UploadToChargeResult =
@@ -189,7 +194,17 @@ export async function uploadDocumentsToCharge(
     sources.map(async (source, index) => {
       try {
         const file = await source.load();
-        const document = await getDocumentFromFile(injector, file, chargeId ?? null, isSensitive);
+        const document = source.storedFileUrl
+          ? await getDocumentFromFile(
+              injector,
+              file,
+              chargeId ?? null,
+              isSensitive,
+              undefined,
+              undefined,
+              source.storedFileUrl,
+            )
+          : await getDocumentFromFile(injector, file, chargeId ?? null, isSensitive);
         return { index, document };
       } catch (error) {
         const errorClass = error instanceof Error ? error.constructor.name : typeof error;

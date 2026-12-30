@@ -15,6 +15,7 @@ import type { BusinessesOperationProvider } from '../businesses-operation.provid
 import type { BusinessesProvider } from '../businesses.provider.js';
 import { FinancialEntitiesProvider } from '../financial-entities.provider.js';
 import type { TaxCategoriesProvider } from '../tax-categories.provider.js';
+import { ClassificationHistoryProvider } from '../classification-history.provider.js';
 
 let pool: Pool;
 let ownerId: string;
@@ -56,7 +57,6 @@ function createProvider(): FinancialEntitiesProvider {
         tenant: { businessId: ownerId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -71,6 +71,10 @@ function createProvider(): FinancialEntitiesProvider {
     {} as BusinessesProvider,
     {} as BusinessesOperationProvider,
     {} as TaxCategoriesProvider,
+    {} as never,
+    {} as never,
+    {} as never,
+    new ClassificationHistoryProvider(new TenantAwareDBClient(new DBProvider(pool), authContextProvider)),
   );
 }
 

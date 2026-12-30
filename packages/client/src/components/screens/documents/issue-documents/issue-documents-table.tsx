@@ -2,19 +2,20 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { format, subMonths } from 'date-fns';
 import { X } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import { ROUTES } from '@/router/routes.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/fragment-masking.js';
 import {
-  AllOpenContractsDocument,
-  BillingCycle,
   MonthlyDocumentsDraftsDocument,
   NewDocumentDraftFragmentDoc,
-  type IssueMonthlyDocumentsMutationVariables,
 } from '../../../../gql/graphql.js';
+import { BillingCycle } from '../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../helpers/index.js';
+import { useGetOpenContracts } from '../../../../hooks/use-get-all-contracts.js';
 import { useIssueMonthlyDocuments } from '../../../../hooks/use-issue-monthly-documents.js';
+import { t } from '../../../../i18n/index.js';
+import type { UseIssueMonthlyDocumentsMutation } from '../../../../relay/__generated__/UseIssueMonthlyDocumentsMutation.graphql.js';
 import {
   ConfirmationModal,
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
@@ -37,31 +38,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip.js'
 import { AddDocumentToIssue } from './add-document-to-issue.js';
 import { EditIssueDocumentModal } from './edit-issue-document-modal.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllOpenContracts {
-    allOpenContracts {
-      id
-      client {
-        id
-        originalBusiness {
-          id
-          name
-        }
-      }
-      billingCycle
-    }
-  }
-`;
-
-export type IssueDocumentsVariables = Omit<
-  IssueMonthlyDocumentsMutationVariables,
-  'generateDocumentsInfo'
-> & {
-  generateDocumentsInfo: Extract<
-    IssueMonthlyDocumentsMutationVariables['generateDocumentsInfo'],
-    unknown[]
-  >;
+export type IssueDocumentsVariables = {
+  /** Mutable, as the form edits it. */
+  generateDocumentsInfo: UseIssueMonthlyDocumentsMutation['variables']['generateDocumentsInfo'][number][];
 };
 
 type IssueDocumentsTableProps = {
@@ -112,9 +91,7 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
   });
   const { issueDocuments, fetching: issuing } = useIssueMonthlyDocuments();
 
-  const [{ data: openContractsData }] = useQuery({
-    query: AllOpenContractsDocument,
-  });
+  const { openContracts } = useGetOpenContracts();
 
   const { fields, append, remove, update } = useFieldArray({
     control: form.control,
@@ -141,13 +118,13 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
 
   const unusedContracts = useMemo(
     () =>
-      openContractsData?.allOpenContracts.filter(
+      openContracts.filter(
         openContract =>
           openContract.billingCycle === BillingCycle.Monthly &&
           !controlledFields.some(controlled => controlled.client?.id === openContract.client.id),
       ),
     // .sort((a, b) => a.client?.name.localeCompare(b.client?.name)),
-    [controlledFields, openContractsData],
+    [controlledFields, openContracts],
   );
 
   return (
@@ -158,7 +135,7 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
         <form onSubmit={event => event.preventDefault()}>
           {/* date input for issueMonth */}
           <div className="flex gap-2 items-center mb-4">
-            <Label>Issue Month:</Label>
+            <Label>{t('Issue Month:')}</Label>
             <MonthPickerInput
               value={new Date(issueMonth)}
               onChange={date => {
@@ -173,11 +150,11 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Document</TableHead>
-                <TableHead>Amount</TableHead>
-                <TableHead>Remark</TableHead>
-                <TableHead>Recipients</TableHead>
+                <TableHead>{t('Name')}</TableHead>
+                <TableHead>{t('Document')}</TableHead>
+                <TableHead>{t('Amount')}</TableHead>
+                <TableHead>{t('Remark')}</TableHead>
+                <TableHead>{t('Recipients')}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -227,7 +204,7 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent>
-                            <p>Remove document</p>
+                            <p>{t('Remove document')}</p>
                           </TooltipContent>
                         </Tooltip>
                         <EditIssueDocumentModal
@@ -263,11 +240,13 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
             />
             <ConfirmationModal
               onConfirm={form.handleSubmit(onSubmit)}
-              title={`Are you sure you want to issue ${controlledFields.length} documents?`}
+              title={t('Are you sure you want to issue {count} documents?', {
+                count: controlledFields.length,
+              })}
             >
               <Button disabled={issuing}>
                 {issuing && <Spinner />}
-                Issue
+                {t('Issue')}
               </Button>
             </ConfirmationModal>
           </div>

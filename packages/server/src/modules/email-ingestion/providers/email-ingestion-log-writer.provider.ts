@@ -24,7 +24,7 @@ import type {
 const upsertEmailIngestionLogForControl = sql<IUpsertEmailIngestionLogForControlQuery>`
   INSERT INTO accounter_schema.email_ingestion_log
     (owner_id, correlation_id, grant_jti, message_id, received_at, from_address, from_name, subject, classification, business_id)
-  VALUES ($ownerId, $correlationId, $grantJti, $messageId, $receivedAt, $fromAddress, $fromName, $subject, $classification, $businessId)
+  VALUES ($ownerId!, $correlationId, $grantJti, $messageId!, $receivedAt, $fromAddress, $fromName, $subject, $classification, $businessId)
   ON CONFLICT (owner_id, correlation_id) WHERE correlation_id IS NOT NULL
   DO UPDATE SET
     grant_jti = EXCLUDED.grant_jti,

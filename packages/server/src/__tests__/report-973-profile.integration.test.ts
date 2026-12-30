@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -11,6 +10,7 @@ import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { currentTenantYear } from '../shared/helpers/index.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -21,9 +21,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * The suite brings its own owner businesses and users (unique `makeUUID` seeds), created in
  * `beforeAll` and removed in `afterAll`, so it can use real tax years.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -252,6 +249,7 @@ async function ensureOwner(client: PoolClient, ownerId: string, name: string) {
 }
 
 async function addMember(client: PoolClient, userId: string, businessId: string, role: string) {
+  await ensureUserAccount(client, userId);
   await client.query(
     `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
      VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,

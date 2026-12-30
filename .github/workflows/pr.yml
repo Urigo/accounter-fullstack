@@ -13,6 +13,15 @@ on:
     paths-ignore:
       - .changeset/**/*
 
+# A new push to a pull request cancels the runs of its older commits, so they don't hold runners
+# that the new run waits for. Every other run (a push to main or prod, a manual run) gets a group of
+# its own and is never cancelled.
+concurrency:
+  group:
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request' &&
+    github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     name: Lint
@@ -39,6 +48,9 @@ jobs:
     name: Dependencies changesets
 
     runs-on: ubuntu-latest
+    # Commits the changesets to the pull request's branch.
+    permissions:
+      contents: write
     if: github.event.pull_request.head.repo.full_name == github.repository
     steps:
       # The changesets-dependencies action diffs the package.json files in the

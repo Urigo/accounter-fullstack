@@ -1,13 +1,11 @@
-import {
-  DeleteMiscExpenseDocument,
-  type DeleteMiscExpenseMutation,
-  type DeleteMiscExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseDeleteMiscExpenseMutation } from '../relay/__generated__/UseDeleteMiscExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteMiscExpense($id: UUID!) {
+const mutation: MutationNode<UseDeleteMiscExpenseMutation> = graphql`
+  mutation UseDeleteMiscExpenseMutation($id: UUID!) {
     deleteMiscExpense(id: $id)
   }
 `;
@@ -15,8 +13,8 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseDeleteMiscExpense = {
   fetching: boolean;
   deleteMiscExpense: (
-    variables: DeleteMiscExpenseMutationVariables,
-  ) => Promise<DeleteMiscExpenseMutation['deleteMiscExpense'] | void>;
+    variables: UseDeleteMiscExpenseMutation['variables'],
+  ) => Promise<UseDeleteMiscExpenseMutation['response']['deleteMiscExpense'] | void>;
 };
 
 const NOTIFICATION_ID = 'deleteMiscExpense';
@@ -26,12 +24,12 @@ export const useDeleteMiscExpense = (): UseDeleteMiscExpense => {
   // TODO: add local data update method after deletion
 
   const { fetching, execute } = useApiMutation({
-    document: DeleteMiscExpenseDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.id}`,
-    loadingMessage: 'Deleting misc expense',
-    errorMessage: 'Error deleting misc expense',
+    loadingMessage: t('Deleting misc expense'),
+    errorMessage: t('Error deleting misc expense'),
     select: data => data.deleteMiscExpense,
-    successToast: { description: 'Misc expense was deleted successfully' },
+    successToast: { description: t('Misc expense was deleted successfully') },
   });
 
   return {

@@ -21,10 +21,13 @@ const { toastMock, useMutationMock, useQueryMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('sonner', () => ({ toast: toastMock }));
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<typeof import('urql')>()),
+vi.mock('../../../relay/use-mutation.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useMutation: useMutationMock,
-  useQuery: useQueryMock,
+}));
+vi.mock('../../../relay/form-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useFormQuery: (await import('../../../relay/testing.js')).mockedFormQuery(useQueryMock),
 }));
 // The menu's own behaviour is Radix's; here only what its items do matters.
 vi.mock('../../ui/dropdown-menu.js', () => ({

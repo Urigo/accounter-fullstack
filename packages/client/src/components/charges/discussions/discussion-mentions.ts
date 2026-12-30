@@ -1,4 +1,4 @@
-/**
+import { t } from '../../../i18n/index.js'; /**
  * Mentioning people while writing (design §4): finding the `@` the writer is typing after, filtering
  * the members by what was typed, and the token that goes into the text. The token is the server's
  * (`mentions.helper.ts`): `@[Name](user:<uuid>)`. The server rewrites the name to the member's
@@ -65,7 +65,7 @@ function tokenName(name: string): string {
     name
       .replaceAll(/[\n\r[\]]+/g, ' ')
       .replaceAll(/\s+/g, ' ')
-      .trim() || 'Unknown member'
+      .trim() || t('Unknown member')
   );
 }
 

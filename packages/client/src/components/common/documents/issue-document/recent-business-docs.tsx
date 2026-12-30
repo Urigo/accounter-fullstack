@@ -6,6 +6,7 @@ import { flexRender, useTable, type ColumnDef } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import { TableDocumentsRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import type { RecentBusinessDocsQuery } from '../../../../relay/__generated__/RecentBusinessDocsQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../../relay/section-query.js';
 import { asUrqlFragment } from '../../../../relay/shared-fragment-data.js';
@@ -74,7 +75,7 @@ export function RecentBusinessDocs({
 }: RecentBusinessDocsProps) {
   const [editDocumentId, setEditDocumentId] = useState<string | undefined>(undefined);
   const [shown, setShown] = useState(pageSize);
-  const [{ data, fetching }] = useSectionQuery<RecentBusinessDocsQuery>(
+  const [{ data, fetching }, refetch] = useSectionQuery<RecentBusinessDocsQuery>(
     recentBusinessDocsQuery,
     { businessId, limit: pageSize ? shown : limit },
     { keepPreviousData: !!pageSize },
@@ -93,12 +94,14 @@ export function RecentBusinessDocs({
           }
           return {
             ...(doc as RowType),
-            onUpdate: () => {},
+            onUpdate: (): void => {
+              void refetch();
+            },
             editDocument: () => setEditDocumentId(doc.id),
           };
         })
         .filter((row): row is RowType => !!row) ?? [],
-    [data?.recentDocumentsByBusiness],
+    [data?.recentDocumentsByBusiness, refetch],
   );
   const limitedColumns = [
     'date',
@@ -124,11 +127,11 @@ export function RecentBusinessDocs({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Recent Client Documents</CardTitle>
+        <CardTitle>{t('Recent Client Documents')}</CardTitle>
       </CardHeader>
       <CardContent>
-        {fetching && !(pageSize && data) ? (
-          <div>Loading...</div>
+        {fetching && !data ? (
+          <div>{t('Loading...')}</div>
         ) : (
           <Table>
             <TableHeader>
@@ -167,7 +170,7 @@ export function RecentBusinessDocs({
               ) : (
                 <TableRow>
                   <TableCell colSpan={table.options.columns.length} className="h-24 text-center">
-                    No results.
+                    {t('No results.')}
                   </TableCell>
                 </TableRow>
               )}
@@ -181,7 +184,7 @@ export function RecentBusinessDocs({
               disabled={fetching}
               onClick={(): void => setShown(shown + pageSize)}
             >
-              {fetching ? 'Loading…' : `Show ${pageSize} more`}
+              {fetching ? t('Loading…') : t('Show {count} more', { count: pageSize })}
             </Button>
           </div>
         ) : null}
@@ -189,7 +192,7 @@ export function RecentBusinessDocs({
       <EditDocumentModal
         documentId={editDocumentId}
         onDone={(): void => setEditDocumentId(undefined)}
-        onChange={() => {}}
+        onChange={() => void refetch()}
       />
     </Card>
   );

@@ -19,10 +19,13 @@ const { toastMock, useMutationMock, useQueryMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('sonner', () => ({ toast: toastMock }));
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<typeof import('urql')>()),
+vi.mock('../../../../relay/use-mutation.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useMutation: useMutationMock,
-  useQuery: useQueryMock,
+}));
+vi.mock('../../../../relay/form-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useFormQuery: (await import('../../../../relay/testing.js')).mockedFormQuery(useQueryMock),
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -112,7 +115,7 @@ describe('DeleteChargeButton', () => {
     );
 
     await click('Confirm');
-    expect(mutate).toHaveBeenCalledWith({ chargeId: CHARGE_ID, discussionsToDelete: 0 }, undefined);
+    expect(mutate).toHaveBeenCalledWith({ chargeId: CHARGE_ID, discussionsToDelete: 0 }, {});
     expect(onDeleted).toHaveBeenCalledTimes(1);
   });
 
@@ -129,7 +132,7 @@ describe('DeleteChargeButton', () => {
     );
 
     await click('Confirm');
-    expect(mutate).toHaveBeenCalledWith({ chargeId: CHARGE_ID, discussionsToDelete: 2 }, undefined);
+    expect(mutate).toHaveBeenCalledWith({ chargeId: CHARGE_ID, discussionsToDelete: 2 }, {});
   });
 
   it('holds Confirm back while the discussions are being counted', async () => {
@@ -157,7 +160,7 @@ describe('DeleteChargeButton', () => {
 
     expect(mutate).toHaveBeenLastCalledWith(
       { chargeId: CHARGE_ID, discussionsToDelete: 1 },
-      undefined,
+      {},
     );
     expect(onDeleted).not.toHaveBeenCalled();
     expect(onFailed).not.toHaveBeenCalled();
@@ -169,7 +172,7 @@ describe('DeleteChargeButton', () => {
     await click('Confirm');
     expect(mutate).toHaveBeenLastCalledWith(
       { chargeId: CHARGE_ID, discussionsToDelete: 3 },
-      undefined,
+      {},
     );
     expect(onDeleted).toHaveBeenCalledTimes(1);
   });

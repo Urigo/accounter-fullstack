@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import type { Control } from 'react-hook-form';
 import { AccountantStatus, ChargeFilterType } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { accountantApprovalOptions } from '../../../common/inputs/update-accountant-status.js';
 import { Button } from '../../../ui/button.js';
@@ -35,7 +36,7 @@ export function ClassificationSection({
         control={control}
         render={({ field }): ReactElement => (
           <FormItem className="h-min">
-            <FormLabel>Income / Expense</FormLabel>
+            <FormLabel>{t('Income / Expense')}</FormLabel>
             <FormControl>
               <div className="flex gap-1.5">
                 {chargesTypeFilterOptions.map(option => {
@@ -64,10 +65,10 @@ export function ClassificationSection({
       <MultiSelectField
         control={control}
         name="byChargeTypes"
-        label="Charge Type"
+        label={t('Charge Type')}
         options={chargeTypeNameOptions}
-        placeholder="All charge types"
-        searchPlaceholder="Search charge types..."
+        placeholder={t('All charge types')}
+        searchPlaceholder={t('Search charge types...')}
       />
 
       <FormField
@@ -75,7 +76,7 @@ export function ClassificationSection({
         control={control}
         render={({ field }): ReactElement => (
           <FormItem className="h-min">
-            <FormLabel>Accountant Status</FormLabel>
+            <FormLabel>{t('Accountant Status')}</FormLabel>
             <FormControl>
               <div className="flex gap-2">
                 {ACCOUNTANT_STATUSES.map(status => {
@@ -90,7 +91,7 @@ export function ClassificationSection({
                       aria-pressed={selected}
                       className={cn(
                         'h-auto flex-1 flex-col gap-1 py-2 text-xs font-medium',
-                        selected ? 'border-primary bg-accent' : option.bgColor,
+                        selected ? 'border-hc-accent-line bg-accent' : option.bgColor,
                       )}
                       onClick={(): void => {
                         const next = selected

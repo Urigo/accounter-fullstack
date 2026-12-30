@@ -1,5 +1,6 @@
 import { subYears } from 'date-fns';
 import type { Page } from 'playwright';
+import { z } from 'zod';
 import { waitUntil } from '../helpers/waiting.js';
 import { fetchPostWithinPage } from '../utils/fetch.js';
 import { sleep } from '../utils/sleep.js';
@@ -150,20 +151,22 @@ async function fetchTransactions(
   const transactions: CalTransaction[] = [];
 
   for (const card of cards) {
-    try {
-      console.debug(`Fetching completed transactions for card ${card.last4Digits}`);
-      const completedTxns = await fetchCompletedTransactions(
-        page,
-        card.cardUniqueId,
-        authToken,
-        xSiteId,
-        startDate,
+    console.debug(`Fetching completed transactions for card ${card.last4Digits}`);
+    const completedTxns = await fetchCompletedTransactions(
+      page,
+      card.cardUniqueId,
+      authToken,
+      xSiteId,
+      startDate,
+    ).catch((cause: unknown) => {
+      // Not skipped: the caller could not tell a card that failed from one with no transactions
+      throw new Error(
+        `Failed to fetch the transactions of card ${card.last4Digits}: ${cause instanceof Error ? cause.message : String(cause)}`,
+        { cause },
       );
-      console.debug(`Found ${completedTxns.length} completed transactions`);
-      transactions.push(...completedTxns);
-    } catch (error) {
-      console.error(`Failed to fetch completed transactions: ${card.last4Digits} ${error}`);
-    }
+    });
+    console.debug(`Found ${completedTxns.length} completed transactions`);
+    transactions.push(...completedTxns);
   }
 
   console.debug(`Found ${transactions.length} transactions in total`);
@@ -208,6 +211,14 @@ async function fetchCompletedTransactions(
   return transactions;
 }
 
+/** The `statusCode` of a request Cal answered. */
+const CAL_STATUS_OK = 1;
+
+const calStatusSchema = z.object({
+  statusCode: z.number(),
+  statusDescription: z.string().nullish(),
+});
+
 async function fetchMonthCompletedTransactions(
   page: Page,
   cardId: string,
@@ -230,25 +241,25 @@ async function fetchMonthCompletedTransactions(
     },
   );
 
+  // Before the schema: a refusal without a result would read as a response that changed shape
+  const refusal = calStatusSchema.safeParse(response);
+  if (refusal.success && refusal.data.statusCode !== CAL_STATUS_OK) {
+    const { statusCode, statusDescription } = refusal.data;
+    throw new Error(
+      `Cal refused the request (status ${statusCode}): ${statusDescription || 'no reason given'}`,
+    );
+  }
+
   const parsedResponse = calTransactionsSchema.safeParse(response);
   if (!parsedResponse.success) {
     console.error('failed to parse response', parsedResponse.error);
     throw new Error('Failed to parse response', parsedResponse.error);
   }
 
-  const { statusCode, result, statusDescription } = parsedResponse.data;
-
-  if (statusCode === 1) {
-    const bankAccounts = result?.bankAccounts || [];
-    const regularDebitDays = bankAccounts.flatMap(accounts => accounts.debitDates);
-    const immediateDebitDays = bankAccounts.flatMap(accounts => accounts.immidiateDebits.debitDays);
-    return [...regularDebitDays, ...immediateDebitDays].flatMap(
-      debitDate => debitDate.transactions,
-    );
-  }
-
-  console.error(`Failed to fetch completed transactions: ${statusDescription || 'Unknown error'}`);
-  return [];
+  const { bankAccounts } = parsedResponse.data.result;
+  const regularDebitDays = bankAccounts.flatMap(accounts => accounts.debitDates);
+  const immediateDebitDays = bankAccounts.flatMap(accounts => accounts.immidiateDebits.debitDays);
+  return [...regularDebitDays, ...immediateDebitDays].flatMap(debitDate => debitDate.transactions);
 }
 
 async function getCards(page: Page) {

@@ -1,12 +1,10 @@
-import { useCallback } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { useOnDiscussionsChanged } from '../components/charges/discussions/discussion-changes.js';
-import { DiscussionOpenIssuesDocument } from '../gql/graphql.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../providers/urql-error-handler.js';
+import type { UseOpenIssuesCountQuery } from '../relay/__generated__/UseOpenIssuesCountQuery.graphql.js';
+import { useSectionQuery } from '../relay/section-query.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DiscussionOpenIssues {
+const query = graphql`
+  query UseOpenIssuesCountQuery {
     discussionCounts {
       openIssues
     }
@@ -20,11 +18,11 @@ import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../providers/urql-error-handler.js
  * waits for the page to load first).
  */
 export function useOpenIssuesCount({ pause = false }: { pause?: boolean } = {}): number {
-  const [{ data }, refetch] = useQuery({
-    query: DiscussionOpenIssuesDocument,
-    context: SUPPRESS_ERROR_TOAST_CONTEXT,
-    pause,
-  });
-  useOnDiscussionsChanged(useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch]));
+  const [{ data }, refetch] = useSectionQuery<UseOpenIssuesCountQuery>(
+    query,
+    {},
+    { pause, quiet: true },
+  );
+  useOnDiscussionsChanged(refetch);
   return data?.discussionCounts.openIssues ?? 0;
 }

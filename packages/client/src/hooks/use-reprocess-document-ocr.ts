@@ -1,22 +1,20 @@
 import { useCallback } from 'react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useMutation } from 'urql';
-import {
-  BatchReprocessDocumentsOcrDocument,
-  ReprocessDocumentOcrDocument,
-  type BatchReprocessDocumentsOcrMutation,
-  type ReprocessDocumentOcrMutation,
-} from '../gql/graphql.js';
 import { handleCommonErrors } from '../helpers/error-handling.js';
 import {
   claimMutationCall,
   MUTATION_DEDUPE_WINDOW_MS,
   notifyDuplicateBlocked,
 } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
+import type { UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation } from '../relay/__generated__/UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation.graphql.js';
+import type { UseReprocessDocumentOcrReprocessDocumentOcrMutation } from '../relay/__generated__/UseReprocessDocumentOcrReprocessDocumentOcrMutation.graphql.js';
+import { useMutation, type MutationNode } from '../relay/use-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation ReprocessDocumentOcr($documentId: UUID!) {
+const reprocessDocumentOcrMutation: MutationNode<UseReprocessDocumentOcrReprocessDocumentOcrMutation> = graphql`
+  mutation UseReprocessDocumentOcrReprocessDocumentOcrMutation($documentId: UUID!) {
     reprocessDocumentOcr(documentId: $documentId) {
       __typename
       ... on ReprocessDocumentOcrSuccessfulResult {
@@ -32,9 +30,8 @@ import {
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation BatchReprocessDocumentsOcr($documentIds: [UUID!]!) {
+const batchReprocessDocumentsOcrMutation: MutationNode<UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation> = graphql`
+  mutation UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation($documentIds: [UUID!]!) {
     batchReprocessDocumentsOcr(documentIds: $documentIds) {
       __typename
       ... on ReprocessDocumentOcrSuccessfulResult {
@@ -50,8 +47,10 @@ import {
   }
 `;
 
-type ReprocessResult = ReprocessDocumentOcrMutation['reprocessDocumentOcr'];
-type BatchReprocessResult = BatchReprocessDocumentsOcrMutation['batchReprocessDocumentsOcr'];
+type ReprocessResult =
+  UseReprocessDocumentOcrReprocessDocumentOcrMutation['response']['reprocessDocumentOcr'];
+type BatchReprocessResult =
+  UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation['response']['batchReprocessDocumentsOcr'];
 
 type UseReprocessDocumentOcr = {
   fetching: boolean;
@@ -69,20 +68,20 @@ const NOTIFICATION_ID = 'reprocessDocumentOcr';
  * so. `updatedFields` is reported in the toast for exactly that reason.
  */
 export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
-  const [{ fetching: fetchingSingle }, mutateSingle] = useMutation(ReprocessDocumentOcrDocument);
+  const [{ fetching: fetchingSingle }, mutateSingle] = useMutation(reprocessDocumentOcrMutation);
   const [{ fetching: fetchingBatch }, mutateBatch] = useMutation(
-    BatchReprocessDocumentsOcrDocument,
+    batchReprocessDocumentsOcrMutation,
   );
 
   const reprocessDocumentOcr = useCallback(
     async (documentId: string) => {
-      const message = `Error re-running OCR for document ID [${documentId}]`;
+      const message = t('Error re-running OCR for document ID [{documentId}]', { documentId });
       const notificationId = `${NOTIFICATION_ID}-${documentId}`;
 
       // Every run is a paid OCR call, so a repeat is blocked for the window — after a failure too:
       // the server reports any error as a `CommonError`, including one after OCR already ran.
       const release = claimMutationCall(
-        ReprocessDocumentOcrDocument,
+        reprocessDocumentOcrMutation,
         { documentId },
         MUTATION_DEDUPE_WINDOW_MS,
       );
@@ -91,36 +90,38 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
         return void 0;
       }
 
-      toast.loading('Re-running OCR', {
+      toast.loading(t('Re-running OCR'), {
         id: notificationId,
-        description: 'Reading the stored file again — this can take a while',
+        description: t('Reading the stored file again — this can take a while'),
       });
       try {
         const res = await mutateSingle({ documentId });
         const data = handleCommonErrors(res, message, notificationId);
         if (data) {
           const result = data.reprocessDocumentOcr;
-          if (result.__typename === 'CommonError') {
-            throw new Error(result.message);
+          if (result.__typename !== 'ReprocessDocumentOcrSuccessfulResult') {
+            throw new Error(
+              result.__typename === 'CommonError' ? serverText(result.message) : message,
+            );
           }
           if (result.updatedFields.length === 0) {
-            toast.warning('Nothing extracted', {
+            toast.warning(t('Nothing extracted'), {
               id: notificationId,
-              description: 'OCR ran, but found nothing this document was missing',
+              description: t('OCR ran, but found nothing this document was missing'),
               duration: 100_000,
               closeButton: true,
             });
           } else {
-            toast.success('Success', {
+            toast.success(t('Success'), {
               id: notificationId,
-              description: `Filled in ${result.updatedFields.join(', ')}`,
+              description: t('Filled in {fields}', { fields: result.updatedFields.join(', ') }),
             });
           }
           return result;
         }
       } catch (e) {
         console.error(`${message}: ${e}`);
-        toast.error('Error', {
+        toast.error(t('Error'), {
           id: notificationId,
           description: e instanceof Error ? e.message : message,
           duration: 100_000,
@@ -136,13 +137,13 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
 
   const batchReprocessDocumentsOcr = useCallback(
     async (documentIds: string[]) => {
-      const message = 'Error re-running OCR';
+      const message = t('Error re-running OCR');
       // A fixed id for the batch: joining every UUID could grow unbounded.
       const notificationId = `${NOTIFICATION_ID}-batch`;
 
       // As for a single document: even an all-failed batch may have paid for OCR.
       const release = claimMutationCall(
-        BatchReprocessDocumentsOcrDocument,
+        batchReprocessDocumentsOcrMutation,
         { documentIds },
         MUTATION_DEDUPE_WINDOW_MS,
       );
@@ -151,10 +152,15 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
         return void 0;
       }
 
-      toast.loading(`Re-running OCR for ${documentIds.length} documents`, {
-        id: notificationId,
-        description: 'Reading the stored files again — this can take a while',
-      });
+      toast.loading(
+        t('Re-running OCR for {documentIdsCount} documents', {
+          documentIdsCount: documentIds.length,
+        }),
+        {
+          id: notificationId,
+          description: t('Reading the stored files again — this can take a while'),
+        },
+      );
       try {
         const res = await mutateBatch({ documentIds });
         const data = handleCommonErrors(res, message, notificationId);
@@ -164,7 +170,7 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
 
           // Every document failed — surface the combined message through the error branch below.
           if (failures.length > 0 && failures.length === results.length) {
-            throw new Error(failures.map(failure => failure.message).join('\n'));
+            throw new Error(failures.map(failure => serverText(failure.message)).join('\n'));
           }
 
           const enriched = results.filter(
@@ -174,23 +180,30 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
           );
 
           if (failures.length > 0) {
-            toast.warning('Partial success', {
+            toast.warning(t('Partial success'), {
               id: notificationId,
-              description: `${enriched.length}/${results.length} documents were updated. ${failures.length} failed.`,
+              description: t('{done}/{total} documents were updated. {failed} failed.', {
+                done: enriched.length,
+                total: results.length,
+                failed: failures.length,
+              }),
               duration: 100_000,
               closeButton: true,
             });
           } else {
-            toast.success('Success', {
+            toast.success(t('Success'), {
               id: notificationId,
-              description: `${enriched.length}/${results.length} documents were updated`,
+              description: t('{done}/{total} documents were updated', {
+                done: enriched.length,
+                total: results.length,
+              }),
             });
           }
           return results;
         }
       } catch (e) {
         console.error(`${message}: ${e}`);
-        toast.error('Error', {
+        toast.error(t('Error'), {
           id: notificationId,
           description: e instanceof Error ? e.message : message,
           duration: 100_000,

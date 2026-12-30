@@ -1,5 +1,6 @@
 import { useMemo, type ReactElement } from 'react';
 import { BanknoteArrowDown, BanknoteArrowUp, Sigma } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { Badge } from '../../ui/badge.js';
 import type { DepositTransactionRowType } from '../columns.js';
 
@@ -8,15 +9,15 @@ type Props = {
 };
 
 const SOURCE_LABEL: Record<string, string> = {
-  BANK: 'bank',
-  BANK_ALLOCATED: 'bank, allocated',
-  INFERRED: 'inferred',
+  BANK: t('bank'),
+  BANK_ALLOCATED: t('bank, allocated'),
+  INFERRED: t('inferred'),
 };
 
 const REALIZED_LABEL = {
-  capitalizedInterest: 'Capitalized interest',
-  tax: 'Tax withheld',
-  revaluation: 'Revaluation',
+  capitalizedInterest: t('Capitalized interest'),
+  tax: t('Tax withheld'),
+  revaluation: t('Revaluation'),
 } as const;
 
 export function DepositIndicator({ transaction }: Props): ReactElement {
@@ -43,21 +44,21 @@ export function DepositIndicator({ transaction }: Props): ReactElement {
         <>
           <BanknoteArrowDown className="size-4 text-red-600" />
           <Badge variant="outline" className="bg-red-50 text-red-700">
-            Interest
+            {t('Interest')}
           </Badge>
         </>
       ) : isDeposit ? (
         <>
           <BanknoteArrowUp className="size-4 text-green-600" />
           <Badge variant="outline" className="bg-green-50 text-green-700">
-            Deposit
+            {t('Deposit')}
           </Badge>
         </>
       ) : (
         <>
           <BanknoteArrowDown className="size-4 text-red-600" />
           <Badge variant="outline" className="bg-red-50 text-red-700">
-            Withdrawal
+            {t('Withdrawal')}
           </Badge>
         </>
       )}

@@ -47,13 +47,15 @@ export function ReportSection({
     <Card id={id} className="scroll-mt-4 p-6">
       <button
         type="button"
-        className="flex w-full items-start gap-2 text-left"
+        className="flex w-full items-start gap-2 text-start"
         aria-expanded={isOpened}
         onClick={(): void => setIsOpened(open => !open)}
         onPointerEnter={isOpened ? undefined : onIntent}
         onFocus={isOpened ? undefined : onIntent}
       >
-        <Chevron className="mt-1 size-5 shrink-0 text-muted-foreground" />
+        <Chevron
+          className={`mt-1 size-5 shrink-0 text-muted-foreground ${isOpened ? '' : 'rtl:rotate-180'}`}
+        />
         <span className="flex flex-col gap-1">
           <span className="flex items-center gap-2 text-lg font-semibold">
             {title}

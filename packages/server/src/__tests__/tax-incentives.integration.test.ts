@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -10,6 +9,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -22,9 +22,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * identities, the same-regime overlap constraint, tenant isolation and the table's RLS policy under
  * a non-superuser role.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -321,6 +318,7 @@ beforeAll(async () => {
       [WEAK_MEMBER_USER_ID, OWNER_ID, 'business_owner'],
       [WEAK_MEMBER_USER_ID, OTHER_OWNER_ID, 'employee'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
@@ -692,6 +690,41 @@ describe('tax incentive regimes', () => {
   });
 
   describe('taxIncentivesForYear', () => {
+    it('gives form 1214 its item 9 defaults (849 / 850), also for a technology enterprise alone', async () => {
+      await insertRegime({ ...preferred, fromYear: 2024, toYear: 2024 });
+      await insertRegime({
+        regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+        isIndustrial: false,
+        fromYear: 2025,
+      });
+      const defaultsOf = (year: number) =>
+        execute<{ report1214: { declarationDefaults: Record<string, boolean> } }>(
+          /* GraphQL */ `
+            query Report1214DeclarationDefaults($ownerId: UUID, $year: Int!) {
+              report1214(ownerId: $ownerId, year: $year) {
+                id
+                declarationDefaults {
+                  claimsCapitalInvestmentLawBenefits
+                  preferredEnterprise
+                }
+              }
+            }
+          `,
+          { ownerId: OWNER_ID, year },
+        ).then(data => data.report1214.declarationDefaults);
+
+      const marked = { claimsCapitalInvestmentLawBenefits: true, preferredEnterprise: true };
+      // a preferred enterprise
+      expect(await defaultsOf(2024)).toEqual(marked);
+      // a preferred technology enterprise alone
+      expect(await defaultsOf(2025)).toEqual(marked);
+      // no regime in force
+      expect(await defaultsOf(2023)).toEqual({
+        claimsCapitalInvestmentLawBenefits: false,
+        preferredEnterprise: false,
+      });
+    });
+
     it('derives the year facts from the stored regimes', async () => {
       await insertRegime({ ...preferred, developmentArea: 'AREA_A' });
       await insertRegime({
@@ -722,7 +755,8 @@ describe('tax incentive regimes', () => {
       const after = await forYear(2023);
       expect(after).toMatchObject({
         requiresForm901a: false,
-        preferredEnterprise: false,
+        // 850 covers the technology enterprise too
+        preferredEnterprise: true,
         benefitTypeCode102: 5,
       });
       expect(await forYear(2019)).toMatchObject({

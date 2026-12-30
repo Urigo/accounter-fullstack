@@ -1,25 +1,25 @@
 // @vitest-environment happy-dom
 
-import React from 'react';
-import { act } from 'react';
+import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserContext } from '../../providers/user-provider.js';
-import { ProtectedRoute, PublicOnlyGuard } from '../../router/guards/auth-guards.js';
+import { UserContext } from '../../providers/user-context.js';
+import { ProtectedRoute } from '../../router/guards/auth-guards.js';
 import { ROUTES } from '../../router/routes.js';
 
-const { useAuth0Mock, useSessionViewerMock, useViewerMock, refreshUserContextMock } = vi.hoisted(
-  () => ({
-    useAuth0Mock: vi.fn(),
-    useSessionViewerMock: vi.fn(),
-    useViewerMock: vi.fn(),
-    refreshUserContextMock: vi.fn<() => Promise<void>>(),
-  }),
-);
+const { session, useSessionViewerMock, useViewerMock, refreshUserContextMock } = vi.hoisted(() => ({
+  session: { opensSignedIn: true },
+  useSessionViewerMock: vi.fn(),
+  useViewerMock: vi.fn(),
+  refreshUserContextMock: vi.fn<() => Promise<void>>(),
+}));
 
-vi.mock('@auth0/auth0-react', () => ({
-  useAuth0: useAuth0Mock,
+vi.mock('../../lib/cookie-session.js', () => ({
+  get opensSignedIn() {
+    return session.opensSignedIn;
+  },
 }));
 
 // ProtectedRoute composes OnboardingGuard, which reads `viewer` from the boot request
@@ -36,11 +36,6 @@ const ACTIVE_VIEWER = {
   viewer: { email: 'member@example.com', emailVerified: true, status: 'ACTIVE' },
 };
 
-type AuthState = {
-  isAuthenticated: boolean;
-  isLoading: boolean;
-};
-
 type ViewerState = typeof ACTIVE_VIEWER | Record<string, unknown>;
 
 (
@@ -55,11 +50,9 @@ type ViewerState = typeof ACTIVE_VIEWER | Record<string, unknown>;
  */
 async function renderProtectedPath(
   pathname: string,
-  authState: AuthState,
   sessionState: ViewerState = ACTIVE_VIEWER,
   freshState: ViewerState = sessionState,
 ) {
-  useAuth0Mock.mockReturnValue(authState);
   useSessionViewerMock.mockReturnValue(sessionState);
   useViewerMock.mockReturnValue(freshState);
 
@@ -123,98 +116,26 @@ async function renderProtectedPath(
   return { html, router, cleanup };
 }
 
-async function renderPublicPath(pathname: string, authState: AuthState) {
-  useAuth0Mock.mockReturnValue(authState);
-
-  const router = createMemoryRouter(
-    [
-      {
-        path: ROUTES.LOGIN,
-        element: React.createElement(
-          PublicOnlyGuard,
-          null,
-          React.createElement('div', null, 'Login Page'),
-        ),
-      },
-      {
-        path: ROUTES.APP_HOME,
-        element: React.createElement('div', null, 'Home Page'),
-      },
-    ],
-    { initialEntries: [pathname] },
-  );
-
-  const container = document.createElement('div');
-  document.body.append(container);
-
-  let root: Root | null = null;
-  await act(async () => {
-    root = createRoot(container);
-    root.render(React.createElement(RouterProvider, { router }));
-    await Promise.resolve();
-  });
-
-  const html = container.innerHTML;
-
-  const cleanup = async () => {
-    await act(async () => {
-      root?.unmount();
-      await Promise.resolve();
-    });
-    container.remove();
-  };
-
-  return { html, router, cleanup };
-}
-
 describe('ProtectedRoute', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    session.opensSignedIn = true;
   });
 
-  it('redirects unauthenticated users to /login', async () => {
-    const { router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, {
-      isAuthenticated: false,
-      isLoading: false,
-    });
+  it('sends nobody to the sign-in screen, which knows the page they asked for', async () => {
+    session.opensSignedIn = false;
+    const { router, cleanup } = await renderProtectedPath(`${ROUTES.CHARGES.ROOT}?page=2`);
 
     expect(router.state.location.pathname).toBe(ROUTES.LOGIN);
+    expect(router.state.location.state).toEqual({ returnTo: `${ROUTES.CHARGES.ROOT}?page=2` });
     await cleanup();
   });
 
-  it('preserves attempted path in returnTo state', async () => {
-    const { router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, {
-      isAuthenticated: false,
-      isLoading: false,
-    });
-
-    expect(router.state.location.pathname).toBe(ROUTES.LOGIN);
-    expect(router.state.location.state).toEqual({ returnTo: ROUTES.CHARGES.ROOT });
-    await cleanup();
-  });
-
-  it('allows authenticated users to access protected route', async () => {
-    const { html, router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, {
-      isAuthenticated: true,
-      isLoading: false,
-    });
+  it('shows the page to somebody signed in', async () => {
+    const { html, router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT);
 
     expect(router.state.location.pathname).toBe(ROUTES.CHARGES.ROOT);
     expect(html).toContain('Charges Page');
-    await cleanup();
-  });
-
-  it('renders loading state while auth is loading', async () => {
-    const { html, router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, {
-      isAuthenticated: false,
-      isLoading: true,
-    });
-
-    expect(router.state.location.pathname).toBe(ROUTES.CHARGES.ROOT);
-    expect(html).toMatchSnapshot();
-    // Protected content is not rendered while loading
-    expect(html).not.toContain('Charges Page');
-    expect(router.state.location.pathname).not.toBe(ROUTES.LOGIN);
     await cleanup();
   });
 });
@@ -224,10 +145,8 @@ describe('OnboardingGuard', () => {
     vi.clearAllMocks();
   });
 
-  const authenticated = { isAuthenticated: true, isLoading: false };
-
   it('redirects an authenticated user with no workspace to /welcome', async () => {
-    const { router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, authenticated, {
+    const { router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, {
       fetching: false,
       error: undefined,
       viewer: { email: 'new@example.com', emailVerified: true, status: 'NO_WORKSPACE' },
@@ -237,11 +156,11 @@ describe('OnboardingGuard', () => {
     await cleanup();
   });
 
-  it('redirects an unverified-email user to /welcome', async () => {
-    const { router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, authenticated, {
+  it('redirects a user without an email address to /welcome', async () => {
+    const { router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, {
       fetching: false,
       error: undefined,
-      viewer: { email: 'new@example.com', emailVerified: false, status: 'EMAIL_UNVERIFIED' },
+      viewer: { email: null, emailVerified: false, status: 'EMAIL_UNVERIFIED' },
     });
 
     expect(router.state.location.pathname).toBe(ROUTES.WELCOME);
@@ -249,7 +168,7 @@ describe('OnboardingGuard', () => {
   });
 
   it('holds the app shell back while the boot request is in flight', async () => {
-    const { html, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, authenticated, {
+    const { html, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, {
       fetching: true,
       error: undefined,
       viewer: null,
@@ -260,11 +179,14 @@ describe('OnboardingGuard', () => {
   });
 
   it('renders the app on a boot request error rather than trapping the user', async () => {
-    const { html, router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, authenticated, {
-      fetching: false,
-      error: new Error('network down'),
-      viewer: null,
-    });
+    const { html, router, cleanup } = await renderProtectedPath(
+      ROUTES.CHARGES.ROOT,
+      {
+        fetching: false,
+        error: new Error('network down'),
+        viewer: null,
+      },
+    );
 
     expect(router.state.location.pathname).toBe(ROUTES.CHARGES.ROOT);
     expect(html).toContain('Charges Page');
@@ -279,7 +201,7 @@ describe('OnboardingGuard', () => {
     };
 
     it('sends no request of its own for an active session', async () => {
-      const { html, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, authenticated);
+      const { html, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT);
 
       expect(html).toContain('Charges Page');
       expect(useViewerMock).toHaveBeenCalledWith({ pause: true });
@@ -295,7 +217,6 @@ describe('OnboardingGuard', () => {
         vi.clearAllMocks();
         const { cleanup } = await renderProtectedPath(
           ROUTES.CHARGES.ROOT,
-          authenticated,
           sessionState,
         );
 
@@ -308,7 +229,6 @@ describe('OnboardingGuard', () => {
     it('reads a session that is not active again before redirecting', async () => {
       const { router, cleanup } = await renderProtectedPath(
         ROUTES.CHARGES.ROOT,
-        authenticated,
         noWorkspace,
       );
 
@@ -321,7 +241,6 @@ describe('OnboardingGuard', () => {
       // The boot request answered before the invitation was accepted, and is not sent again.
       const { html, router, cleanup } = await renderProtectedPath(
         ROUTES.CHARGES.ROOT,
-        authenticated,
         noWorkspace,
         ACTIVE_VIEWER,
       );
@@ -334,7 +253,6 @@ describe('OnboardingGuard', () => {
     it('has the boot request read again when the fresh read says active: its user context is as out of date', async () => {
       const { cleanup } = await renderProtectedPath(
         ROUTES.CHARGES.ROOT,
-        authenticated,
         noWorkspace,
         ACTIVE_VIEWER,
       );
@@ -352,7 +270,6 @@ describe('OnboardingGuard', () => {
         vi.clearAllMocks();
         const { cleanup } = await renderProtectedPath(
           ROUTES.CHARGES.ROOT,
-          authenticated,
           noWorkspace,
           freshState,
         );
@@ -363,7 +280,7 @@ describe('OnboardingGuard', () => {
 
       // An active session needs no second read, and so nothing can disagree with it.
       vi.clearAllMocks();
-      const { cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, authenticated);
+      const { cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT);
       expect(refreshUserContextMock).not.toHaveBeenCalled();
       await cleanup();
     });
@@ -371,7 +288,6 @@ describe('OnboardingGuard', () => {
     it('holds the app shell back, without redirecting, while the fresh read is in flight', async () => {
       const { html, router, cleanup } = await renderProtectedPath(
         ROUTES.CHARGES.ROOT,
-        authenticated,
         noWorkspace,
         { fetching: true, error: undefined, viewer: null },
       );
@@ -384,7 +300,6 @@ describe('OnboardingGuard', () => {
     it('renders the app when the fresh read fails rather than trapping the user', async () => {
       const { html, router, cleanup } = await renderProtectedPath(
         ROUTES.CHARGES.ROOT,
-        authenticated,
         noWorkspace,
         { fetching: false, error: new Error('network down'), viewer: null },
       );
@@ -393,33 +308,5 @@ describe('OnboardingGuard', () => {
       expect(html).toContain('Charges Page');
       await cleanup();
     });
-  });
-});
-
-describe('PublicOnlyGuard', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('redirects authenticated users away from login page', async () => {
-    const { router, cleanup } = await renderPublicPath(ROUTES.LOGIN, {
-      isAuthenticated: true,
-      isLoading: false,
-    });
-
-    expect(router.state.location.pathname).toBe(ROUTES.APP_HOME);
-    await cleanup();
-  });
-
-  it('allows forced reauth login page even when authenticated', async () => {
-    const { html, router, cleanup } = await renderPublicPath(`${ROUTES.LOGIN}?reauth=1`, {
-      isAuthenticated: true,
-      isLoading: false,
-    });
-
-    expect(router.state.location.pathname).toBe(ROUTES.LOGIN);
-    expect(router.state.location.search).toBe('?reauth=1');
-    expect(html).toContain('Login Page');
-    await cleanup();
   });
 });

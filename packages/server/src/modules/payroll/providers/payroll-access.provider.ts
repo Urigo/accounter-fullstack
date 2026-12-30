@@ -1,6 +1,8 @@
 import { GraphQLError } from 'graphql';
-import { Injectable, Scope } from 'graphql-modules';
+import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import { UUID_REGEX } from '../../../shared/constants.js';
+import { isReadOnlyRole } from '../../../shared/helpers/read-only-role.js';
+import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import {
   assertCanReadWorker,
@@ -21,6 +23,8 @@ export class PayrollAccessProvider {
   constructor(
     private authContextProvider: AuthContextProvider,
     private workersProvider: PayrollWorkersProvider,
+    // Optional: absent when the provider is built directly (tests, scripts).
+    @Optional() @Inject(CONTEXT) private requestContext?: GraphQLModules.GlobalContext,
   ) {}
 
   private callerPromise: Promise<PayrollCaller> | null = null;
@@ -44,13 +48,16 @@ export class PayrollAccessProvider {
       userId: user.userId && UUID_REGEX.test(user.userId) ? user.userId : null,
       roleId: user.roleId,
       businessId,
+      isAgent: agentClientOfContext(this.requestContext) !== null,
+      readOnly: !!authContext.readOnly || isReadOnlyRole(user.roleId),
     };
   }
 
   /**
    * The caller's own worker record in the business they act for, or null. Matches the worker by
    * the caller's user id and business explicitly; a worker invited but not linked yet is linked
-   * here when the caller is the one who accepted its invitation.
+   * here when the caller is the one who accepted its invitation (a caller who may only read gets
+   * the worker all the same, and the link is left for later).
    */
   public getCallerWorker(): Promise<WorkerRow | null> {
     this.callerWorkerPromise ??= (async () => {
@@ -62,10 +69,19 @@ export class PayrollAccessProvider {
       if (linked) {
         return linked;
       }
-      return this.workersProvider.linkWorkerFromAcceptedInvitation(
+      const invited = await this.workersProvider.getWorkerByAcceptedInvitation(
         caller.businessId,
         caller.userId,
       );
+      if (!invited || caller.readOnly) {
+        return invited;
+      }
+      await this.workersProvider.linkWorkerToUser(
+        caller.businessId,
+        invited.business_id,
+        caller.userId,
+      );
+      return this.workersProvider.getWorkerByUserId(caller.businessId, caller.userId);
     })();
     return this.callerWorkerPromise;
   }

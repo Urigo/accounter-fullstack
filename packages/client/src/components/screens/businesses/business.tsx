@@ -1,6 +1,6 @@
-import type { ReactElement } from 'react';
+import { useEffect, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
-import { useLoaderData, useParams } from 'react-router-dom';
+import { useLoaderData, useParams, useRevalidator } from 'react-router';
 import { prefetchDocumentsSection } from '@/components/business/documents-section.js';
 import Business from '@/components/business/index.js';
 import { prefetchTransactionsSection } from '@/components/business/transactions-section.js';
@@ -10,17 +10,18 @@ import { prefetchAllCountries } from '@/hooks/use-get-countries.js';
 import { prefetchSortCodes } from '@/hooks/use-get-sort-codes.js';
 import { prefetchTags } from '@/hooks/use-get-tags.js';
 import { prefetchTaxCategories } from '@/hooks/use-get-tax-categories.js';
-import type { UserInfo } from '@/providers/user-provider.js';
+import type { UserInfo } from '@/providers/user-context.js';
 import { BUSINESS_DEFAULT_TAB } from '@/router/routes.js';
+import { t } from '../../../i18n/index.js';
 import type { BusinessQuery } from '../../../relay/__generated__/BusinessQuery.graphql.js';
-import { RelayProvider } from '../../../relay/environment.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import { validateBusinessParams } from '../../../router/types.js';
 
 /**
  * The business page's query: the fields of the page's components, each a fragment declared beside
- * the component that reads it, and the roles that decide which tabs the page has (read by the
- * router for its breadcrumbs, before the page renders). The tabs that list records fetch them in
+ * the component that reads it, and the name and the roles that decide which tabs the page has (read
+ * by the router for its breadcrumbs, before the page renders). The tabs that list records fetch them in
  * queries of their own when they open.
  */
 export const businessQuery = graphql`
@@ -28,6 +29,7 @@ export const businessQuery = graphql`
     financialEntity(id: $businessId) {
       __typename
       id
+      name
       ... on LtdFinancialEntity {
         clientInfo {
           id
@@ -103,8 +105,19 @@ export const BusinessScreen = (): ReactElement => {
   );
   const financialEntity = data?.financialEntity ?? loaded.financialEntity;
 
+  // The breadcrumb names the business from the loader's data, which a rename does not change.
+  const { revalidate } = useRevalidator();
+  const isRenamed =
+    financialEntity.id === loaded.financialEntity.id &&
+    financialEntity.name !== loaded.financialEntity.name;
+  useEffect(() => {
+    if (isRenamed) {
+      void revalidate();
+    }
+  }, [isRenamed, revalidate]);
+
   if (!financialEntity.business) {
-    return <div>Business not found</div>;
+    return <div>{t('Business not found')}</div>;
   }
 
   return (

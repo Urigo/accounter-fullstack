@@ -1,6 +1,13 @@
 export type * from './__generated__/manual-automations.types.js';
 export type * from './__generated__/types.js';
 
+/** A side of a transfer between own accounts that got its counterparty, by ids. */
+export type OwnTransferCounterpartySetProto = {
+  __typename?: 'OwnTransferCounterpartySet';
+  transaction: string;
+  counterparty: string;
+};
+
 /** A transaction whose counterparty came from its bank transfer order, by ids. */
 export type TransferOrderCounterpartyAssignedProto = {
   __typename?: 'TransferOrderCounterpartyAssigned';

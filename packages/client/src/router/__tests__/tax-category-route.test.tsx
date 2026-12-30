@@ -1,6 +1,7 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router-dom';
+import { createMemoryRouter, type RouteObject } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaxCategoryScreenData } from '../../components/screens/tax-categories/tax-category.js';
 import { routes } from '../config.js';
@@ -39,7 +40,7 @@ vi.mock('urql', async importOriginal => ({
 // its error boundaries and `DocumentTitle` are the parts under test, so only these are stood in for.
 vi.mock('../layouts/root-layout.js', async () => {
   const { DocumentTitle: Title } = await import('../../components/layout/document-title.js');
-  const { Outlet: Out } = await import('react-router-dom');
+  const { Outlet: Out } = await import('react-router');
   return {
     RootLayout: () => (
       <>
@@ -50,7 +51,7 @@ vi.mock('../layouts/root-layout.js', async () => {
   };
 });
 vi.mock('../layouts/dashboard-layout.js', async () => {
-  const { Outlet: Out } = await import('react-router-dom');
+  const { Outlet: Out } = await import('react-router');
   return { DashboardLayoutRoute: () => <Out /> };
 });
 vi.mock('../guards/auth-guards.js', () => ({

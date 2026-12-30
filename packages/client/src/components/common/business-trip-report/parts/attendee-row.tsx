@@ -1,13 +1,12 @@
 import { useState, type ReactElement } from 'react';
 import { Check, Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import {
-  BusinessTripReportAttendeeRowFieldsFragmentDoc,
-  type BusinessTripAttendeeUpdateInput,
-} from '../../../../gql/graphql.js';
+import { BusinessTripReportAttendeeRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { BusinessTripAttendeeUpdateInput } from '../../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../../helpers/consts.js';
 import { useUpdateBusinessTripAttendee } from '../../../../hooks/use-update-business-trip-attendee.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Card } from '../../../ui/card.js';
 import {
@@ -88,13 +87,13 @@ export const AttendeeRow = ({ data, businessTripId, onChange }: Props): ReactEle
                 rules={{
                   pattern: {
                     value: TIMELESS_DATE_REGEX,
-                    message: 'Date must be in format yyyy-mm-dd',
+                    message: t('Date must be in format yyyy-mm-dd'),
                   },
                 }}
                 render={({ field, fieldState }): ReactElement => (
                   <FormItem className="h-min">
                     <FormLabel className="sr-only" htmlFor={`arrival-date-${attendee.id}`}>
-                      Arrival
+                      {t('Arrival')}
                     </FormLabel>
                     <FormControl>
                       <DatePickerInput
@@ -125,13 +124,13 @@ export const AttendeeRow = ({ data, businessTripId, onChange }: Props): ReactEle
               rules={{
                 pattern: {
                   value: TIMELESS_DATE_REGEX,
-                  message: 'Date must be in format yyyy-mm-dd',
+                  message: t('Date must be in format yyyy-mm-dd'),
                 },
               }}
               render={({ field, fieldState }): ReactElement => (
                 <FormItem className="h-min">
                   <FormLabel className="sr-only" htmlFor={`departure-date-${attendee.id}`}>
-                    Departure
+                    {t('Departure')}
                   </FormLabel>
                   <FormControl>
                     <DatePickerInput
@@ -152,7 +151,7 @@ export const AttendeeRow = ({ data, businessTripId, onChange }: Props): ReactEle
           )}
         </TableCell>
         <TableCell className="flex items-center gap-2">
-          <Tooltip content="Edit">
+          <Tooltip content={t('Edit')}>
             <Button
               disabled={updatingInProcess}
               variant={isEditMode ? 'default' : 'outline'}
@@ -167,7 +166,7 @@ export const AttendeeRow = ({ data, businessTripId, onChange }: Props): ReactEle
             </Button>
           </Tooltip>
           {isEditMode && (
-            <Tooltip content="Confirm Changes">
+            <Tooltip content={t('Confirm Changes')}>
               <Button
                 type="submit"
                 form={`form ${attendee.id}`}
@@ -199,7 +198,7 @@ export const AttendeeRow = ({ data, businessTripId, onChange }: Props): ReactEle
               <div className="flex flex-col gap-2">
                 {attendee.flights && (
                   <>
-                    <div>Flights:</div>
+                    <div>{t('Flights:')}</div>
                     <FlightsTable
                       businessTripId={businessTripId}
                       attendees={[]}
@@ -209,7 +208,7 @@ export const AttendeeRow = ({ data, businessTripId, onChange }: Props): ReactEle
                 )}
                 {attendee.accommodations && (
                   <>
-                    <div>Accommodations:</div>
+                    <div>{t('Accommodations:')}</div>
                     <AccommodationsTable
                       businessTripId={businessTripId}
                       expenses={attendee.accommodations}

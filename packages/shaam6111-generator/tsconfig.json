@@ -5,7 +5,10 @@
     "lib": ["es2023"],
     "forceConsistentCasingInFileNames": true,
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    // The published package has no `src` for a source map to point at.
+    "sourceMap": false
   },
   "include": ["src/**/*"],
   "exclude": ["tests/**/*", "specifications/**/*", "node_modules/**/*"]

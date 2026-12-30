@@ -1,44 +1,49 @@
 import type { ReactElement } from 'react';
-import { Form1214ReportSectionsFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import type { ReportSections_report$key } from '../../../../relay/__generated__/ReportSections_report.graphql.js';
 import { Form1214AmountsSection } from './sections/amounts-section.js';
 import { Form1214CompanySection } from './sections/company-section.js';
 import { Form1214DeclarationsSection } from './sections/declarations-section.js';
-import { Form1214OtherDetailsSection } from './sections/other-details-section.js';
+import { Form1214PartsNav } from './sections/parts-nav.js';
+import { Form1214PreparerSection } from './sections/preparer-section.js';
 import { Form1214RdInvestmentsSection } from './sections/rd-investments-section.js';
 import { Form1214RelatedCompaniesSection } from './sections/related-companies-section.js';
 import { Form1214ShareholdersSection } from './sections/shareholders-section.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form1214ReportSections on Report1214 {
+const reportFragment = graphql`
+  fragment ReportSections_report on Report1214 {
     id
-    ...Form1214ShareholdersSection
-    ...Form1214CompanySection
-    ...Form1214DeclarationsSection
-    ...Form1214RelatedCompaniesSection
-    ...Form1214RdInvestmentsSection
-    ...Form1214AmountsSection
-    ...Form1214OtherDetailsSection
+    ...DeclarationsSection_report
+    ...CompanySection_report
+    ...RelatedCompaniesSection_report
+    ...ShareholdersSection_report
+    ...PreparerSection_report
+    ...AmountsSection_report
+    ...RdInvestmentsSection_report
   }
 `;
 
 type Props = {
-  report: FragmentType<typeof Form1214ReportSectionsFragmentDoc>;
+  report: ReportSections_report$key;
 };
 
-/** The data form 1214 is built from, one section per part of the form. */
+/**
+ * The data form 1214 is built from, laid out as the printed form: parts א to ה (its first page),
+ * then parts ו to יח and the transmitter's box, and the R&D investments behind code 165. The form
+ * is a Hebrew document, so its parts read right to left in both interface languages.
+ */
 export function Form1214ReportSections({ report }: Props): ReactElement {
-  const data = getFragmentData(Form1214ReportSectionsFragmentDoc, report);
+  const data = useFragment(reportFragment, report);
   return (
-    <div className="space-y-4">
-      <Form1214ShareholdersSection data={data} />
-      <Form1214CompanySection data={data} />
+    <div dir="rtl" className="space-y-4">
+      <Form1214PartsNav />
       <Form1214DeclarationsSection data={data} />
+      <Form1214CompanySection data={data} />
       <Form1214RelatedCompaniesSection data={data} />
-      <Form1214RdInvestmentsSection data={data} />
+      <Form1214ShareholdersSection data={data} />
+      <Form1214PreparerSection data={data} />
       <Form1214AmountsSection data={data} />
-      <Form1214OtherDetailsSection data={data} />
+      <Form1214RdInvestmentsSection data={data} />
     </div>
   );
 }

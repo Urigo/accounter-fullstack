@@ -1,20 +1,13 @@
 import { useMemo, type ReactElement } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
-import {
-  PayrollAuditDocument,
-  PayrollAuditSeverity,
-  type PayrollAuditQuery,
-} from '../../../gql/graphql.js';
-import {
-  addMonths,
-  defaultPayrollMonth,
-  formatIls,
-  formatMonth,
-  isPayrollMonth,
-  type PayrollMonth,
-} from '../../../helpers/payroll.js';
+import { graphql } from 'react-relay';
+import { Link, useSearchParams } from 'react-router';
+import { PayrollAuditSeverity } from '../../../gql/schema-types.js';
+import { auditedMonths, formatIls, formatMonth } from '../../../helpers/payroll.js';
+import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
+import type { AuditPayrollQuery } from '../../../relay/__generated__/AuditPayrollQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -26,13 +19,9 @@ import { PayrollMonthInput } from '../period-pickers.js';
 import { SeverityBadge } from '../status-badges.js';
 import { Form126Card } from './form-126-card.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollAudit($fromMonth: String!, $toMonth: String!) {
+const auditQuery = graphql`
+  query AuditPayrollQuery($fromMonth: String!, $toMonth: String!) {
     payrollAudit(fromMonth: $fromMonth, toMonth: $toMonth) {
-      id
-      fromMonth
-      toMonth
       rulesVersion
       checkedMonths
       findings {
@@ -56,7 +45,7 @@ import { Form126Card } from './form-126-card.js';
   }
 `;
 
-type Finding = PayrollAuditQuery['payrollAudit']['findings'][number];
+type Finding = AuditPayrollQuery['response']['payrollAudit']['findings'][number];
 
 const SEVERITIES = [
   PayrollAuditSeverity.Error,
@@ -73,7 +62,7 @@ export type WorkerFindings = {
 };
 
 /** Findings by employee (most errors first), then by month, the most severe first. */
-export function groupFindings(findings: Finding[]): WorkerFindings[] {
+export function groupFindings(findings: readonly Finding[]): WorkerFindings[] {
   const byWorker = new Map<string, WorkerFindings>();
   for (const finding of findings) {
     const group = byWorker.get(finding.workerId) ?? {
@@ -127,11 +116,7 @@ function parseSeverities(value: string | null): Set<PayrollAuditSeverity> {
 
 export function PayrollAuditScreen(): ReactElement {
   const [searchParams, setSearchParams] = useSearchParams();
-  const defaultTo = defaultPayrollMonth();
-  const toParam = searchParams.get('to');
-  const fromParam = searchParams.get('from');
-  const toMonth: PayrollMonth = isPayrollMonth(toParam) ? toParam : defaultTo;
-  const fromMonth: PayrollMonth = isPayrollMonth(fromParam) ? fromParam : addMonths(toMonth, -11);
+  const { fromMonth, toMonth } = auditedMonths(searchParams);
   const severities = parseSeverities(searchParams.get('severity'));
 
   const setParam = (key: string, value: string | null): void =>
@@ -148,11 +133,11 @@ export function PayrollAuditScreen(): ReactElement {
       { replace: true },
     );
 
-  const [{ data, fetching, error }] = useQuery({
-    query: PayrollAuditDocument,
-    variables: { fromMonth, toMonth },
-    pause: fromMonth > toMonth,
-  });
+  const [{ data, fetching, error }] = useSectionQuery<AuditPayrollQuery>(
+    auditQuery,
+    { fromMonth, toMonth },
+    { pause: fromMonth > toMonth, keepPreviousData: true, quiet: true },
+  );
   const audit = data?.payrollAudit;
   const findings = useMemo(() => audit?.findings ?? [], [audit?.findings]);
   const counts = useMemo(() => {
@@ -169,24 +154,26 @@ export function PayrollAuditScreen(): ReactElement {
 
   return (
     <PageLayout
-      title="Payroll audit"
-      description="Stored payroll history re-checked against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax and year totals."
+      title={t('Payroll audit')}
+      description={t(
+        'Stored payroll history re-checked against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax and year totals.',
+      )}
     >
       <div className="flex flex-wrap items-end gap-4">
         <PayrollMonthInput
           id="audit-from"
-          label="From"
+          label={t('From')}
           month={fromMonth}
           onChange={month => setParam('from', month)}
         />
         <PayrollMonthInput
           id="audit-to"
-          label="To"
+          label={t('To')}
           month={toMonth}
           onChange={month => setParam('to', month)}
         />
         <fieldset className="flex items-center gap-4 pb-2">
-          <legend className="sr-only">Severity</legend>
+          <legend className="sr-only">{t('Severity')}</legend>
           {SEVERITIES.map(severity => (
             <label key={severity} className="flex items-center gap-1.5 text-sm">
               <Checkbox
@@ -212,9 +199,9 @@ export function PayrollAuditScreen(): ReactElement {
       </div>
 
       {fromMonth > toMonth && (
-        <p className="text-sm text-red-700">The first month is after the last one.</p>
+        <p className="text-sm text-red-700">{t('The first month is after the last one.')}</p>
       )}
-      <PayrollErrorAlert error={error} subject="the audit" />
+      <PayrollErrorAlert error={error} subject={t('the audit')} />
 
       {fetching && !data ? (
         <div className="flex justify-center">
@@ -223,15 +210,19 @@ export function PayrollAuditScreen(): ReactElement {
       ) : audit ? (
         <>
           <p className="text-sm text-gray-500">
-            {audit.checkedMonths.length} month{audit.checkedMonths.length === 1 ? '' : 's'} with
-            payroll checked, rules {audit.rulesVersion}.
+            {audit.checkedMonths.length === 1
+              ? t('1 month with payroll checked, rules {version}.', { version: audit.rulesVersion })
+              : t('{count} months with payroll checked, rules {version}.', {
+                  count: audit.checkedMonths.length,
+                  version: audit.rulesVersion,
+                })}
           </p>
           {groups.length === 0 ? (
             <Card>
               <CardContent className="py-8 text-center text-gray-500">
                 {findings.length === 0
-                  ? 'No findings. The stored payroll follows the rules.'
-                  : 'No findings of the chosen severities.'}
+                  ? t('No findings. The stored payroll follows the rules.')
+                  : t('No findings of the chosen severities.')}
               </CardContent>
             </Card>
           ) : (
@@ -257,13 +248,13 @@ export function PayrollAuditScreen(): ReactElement {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="w-36">Month</TableHead>
-                        <TableHead className="w-28">Charge</TableHead>
-                        <TableHead className="w-24">Severity</TableHead>
-                        <TableHead>Finding</TableHead>
-                        <TableHead className="text-right">Expected</TableHead>
-                        <TableHead className="text-right">Actual</TableHead>
-                        <TableHead className="text-right">Difference</TableHead>
+                        <TableHead className="w-36">{t('Month')}</TableHead>
+                        <TableHead className="w-28">{t('Charge')}</TableHead>
+                        <TableHead className="w-24">{t('Severity')}</TableHead>
+                        <TableHead>{t('Finding')}</TableHead>
+                        <TableHead className="text-end">{t('Expected')}</TableHead>
+                        <TableHead className="text-end">{t('Actual')}</TableHead>
+                        <TableHead className="text-end">{t('Difference')}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -291,7 +282,7 @@ export function PayrollAuditScreen(): ReactElement {
                                     className="text-blue-700 hover:underline"
                                     to={ROUTES.CHARGES.DETAIL(finding.salaryCharge.id)}
                                   >
-                                    Salary charge
+                                    {t('Salary charge')}
                                   </Link>
                                 )}
                               </TableCell>
@@ -299,20 +290,20 @@ export function PayrollAuditScreen(): ReactElement {
                                 <SeverityBadge severity={finding.severity} />
                               </TableCell>
                               <TableCell className="whitespace-normal">
-                                {finding.message}
-                                <span className="ml-2 font-mono text-xs text-gray-400">
+                                {serverText(finding.message)}
+                                <span className="ms-2 font-mono text-xs text-gray-400">
                                   {finding.code}
                                 </span>
                               </TableCell>
-                              <TableCell className="text-right tabular-nums">
+                              <TableCell className="text-end tabular-nums">
                                 {finding.expected == null ? '—' : formatIls(finding.expected)}
                               </TableCell>
-                              <TableCell className="text-right tabular-nums">
+                              <TableCell className="text-end tabular-nums">
                                 {finding.actual == null ? '—' : formatIls(finding.actual)}
                               </TableCell>
                               <TableCell
                                 className={cn(
-                                  'text-right tabular-nums',
+                                  'text-end tabular-nums',
                                   difference != null &&
                                     Math.abs(difference) >= 0.01 &&
                                     'text-red-700',

@@ -54,11 +54,11 @@ const insertShareholders = sql<IInsertShareholdersQuery>`
     sort_order
   )
   VALUES $$shareholders(
-    ownerId,
-    year,
+    ownerId!,
+    year!,
     businessId,
-    idNumber,
-    fullName,
+    idNumber!,
+    fullName!,
     isControlling,
     dividendRightsPercent,
     votingRightsPercent,
@@ -99,9 +99,9 @@ const copyShareholders = sql<ICopyShareholdersQuery>`
     s.voting_rights_percent,
     s.other_rights_percent,
     s.is_material,
-    s.salary_months_1_to_9,
-    s.salary_months_10_to_12,
-    s.other_payments,
+    NULL::numeric,
+    NULL::numeric,
+    NULL::numeric,
     s.sort_order
   FROM accounter_schema.shareholders s
   WHERE s.owner_id = $ownerId AND s.year = $fromYear
@@ -186,7 +186,9 @@ export class ShareholdersProvider {
   }
 
   /**
-   * Copies the owner's shareholders of `fromYear` into `toYear`, keeping their order. Throws
+   * Copies the owner's shareholders of `fromYear` into `toYear`, keeping their order. The amounts
+   * (the two salaries and the other payments) are not copied: a year's amount is never another
+   * year's, and a stored salary would replace the payroll salary of `toYear`. Throws
    * `SHAREHOLDERS_TARGET_YEAR_NOT_EMPTY` when `toYear` already has shareholders (the caller is
    * expected to confirm with the user and replace them with `replaceShareholders` instead). Returns
    * an empty list when `fromYear` has none.

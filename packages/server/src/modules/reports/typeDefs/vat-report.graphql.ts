@@ -13,7 +13,7 @@ export default gql`
   input VatReportFilter {
     " any day of the month to report (YYYY-MM-DD). The report covers that whole calendar month, by each document's VAT date: its VAT report date override, else its document date "
     monthDate: TimelessDate!
-    " leave unset (or ALL) for the full report. INCOME keeps only the income list and EXPENSE only the expenses list (the other comes back empty). The charge lists are only partly narrowed, by the sign of each charge's transactions (charges pulled in by a document of the month stay). summary always covers the whole month "
+    " leave unset (or ALL) for the full report. INCOME keeps only the income list and EXPENSE only the expenses list (the other comes back empty). The charge lists are only partly narrowed, by the sign of each charge's transactions (charges pulled in by a document of the month stay). summary and incompleteDocuments always cover the whole month "
     chargesType: ChargeFilterType
     " the reporting business: the owner of the documents and charges, one of your own businesses and never a counterparty. Its side on each document (creditor or debtor) decides income or expense "
     financialEntityId: UUID!
@@ -39,8 +39,48 @@ export default gql`
     vatPayments: [Charge!]!
     " charges of the month that are attached to a business trip, whether valid or not; they are not listed in otherCharges or, unless a document is incomplete, in missingInfo "
     businessTrips: [Charge!]!
-    " month totals as filed in the PCN874 header, in local currency. Covers the whole month: chargesType does not apply "
+    " month totals as filed in the PCN874 header, in local currency. Covers the whole month: chargesType does not apply. Leaves out the documents in incompleteDocuments: when one of them has blocksFiling the totals are partial and must not be filed "
     summary: VatReportSummary!
+    " VAT documents of the month that could not be computed, so income, expenses and summary leave them out: check this before trusting or filing the totals. Empty when the report is complete. Covers the whole month: chargesType does not apply. While one of them has blocksFiling the PCN874 file (pcnFile) refuses to build. Fix each document, or what it depends on, and read the report again "
+    incompleteDocuments: [VatReportIncompleteDocument!]!
+  }
+
+  " a VAT document (invoice, invoice-receipt or credit invoice) that the VAT report left out of its records and totals, with what has to be fixed "
+  type VatReportIncompleteDocument {
+    " the id of the document "
+    id: UUID!
+    " the document left out; fix its amount, currency or date with updateDocument "
+    document: Document
+    " the charge the document is attached to, which missingInfo lists too; null when that charge is not one of the reporting business's charges "
+    charge: Charge
+    " why the document was left out; more than one when several fields are missing "
+    reasons: [VatReportIncompleteReason!]!
+    " whether the document makes this month's totals partial, so that they must not be filed and pcnFile refuses. False only for a document with neither a date nor a VAT report date override: it belongs to no month, so it is listed in every month until it has a date and blocks none "
+    blocksFiling: Boolean!
+  }
+
+  " why the VAT report could not compute a document "
+  enum VatReportIncompleteReason {
+    " the document has no total amount (zero counts as none) "
+    NO_AMOUNT
+    " the document has no currency "
+    NO_CURRENCY
+    " the document has no document date. With a VAT report date override it is in that month; with neither, it belongs to no month and is listed in every month until it has a date, without blocking any "
+    NO_DATE
+    " no VAT rate is stored for the document's date "
+    NO_VAT_RATE
+    " the charge is marked as property (a fixed asset) but has no depreciation records "
+    PROPERTY_WITHOUT_DEPRECIATION
+    " no exchange rate is stored for the document's currency on or before its date; an exchange rate override on the document also settles it "
+    NO_EXCHANGE_RATE
+    " the other side of the document is not a business, or neither its creditor nor its debtor is the reporting business "
+    NO_COUNTERPARTY
+    " the charge the document is attached to is not one of the reporting business's charges "
+    CHARGE_NOT_FOUND
+    " a sale (the reporting business issued the document) whose VAT amount was never filled in; zero is a value, for a zero-rated or exempt sale "
+    NO_VAT_AMOUNT
+    " a sale whose total is zero or negative; a refund to a customer is a credit invoice with a positive total "
+    NON_POSITIVE_AMOUNT
   }
 
   " where an otherCharges charge stands. Done means both: the accountant approved it, and its stored ledger matches a fresh generation (Charge.metadata.invalidLedger is VALID) "

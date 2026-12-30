@@ -5,6 +5,7 @@ import { instantToTimelessDate } from '../../../shared/helpers/tenant-timezone.j
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { BoiExchangeRatesClient } from '../../app-providers/boi-exchange-rates-client.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
+import { holdConnection } from '../../app-providers/hold-connection.js';
 import {
   buildExchangeRateRows,
   EXCHANGE_RATES_BACKFILL_START,
@@ -53,7 +54,7 @@ const upsertExchangeRates = sql<IUpsertExchangeRatesQuery>`
     OR (exchange_rates.jpy IS NULL AND EXCLUDED.jpy IS NOT NULL)
     OR (exchange_rates.aud IS NULL AND EXCLUDED.aud IS NOT NULL)
     OR (exchange_rates.sek IS NULL AND EXCLUDED.sek IS NOT NULL)
-  RETURNING exchange_date, (xmax = 0) AS inserted;
+  RETURNING exchange_date, (xmax = 0) AS "inserted!";
 `;
 
 export type ExchangeRatesSyncResult = {
@@ -115,7 +116,7 @@ export class ExchangeRatesSyncProvider {
       return result;
     }
 
-    const client = await this.dbProvider.pool.connect();
+    const { client, release } = await holdConnection(this.dbProvider.pool);
     try {
       await client.query('BEGIN');
       const [{ locked } = { locked: false }] = await tryLockExchangeRatesSync.run(
@@ -154,7 +155,7 @@ export class ExchangeRatesSyncProvider {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally {
-      client.release();
+      release();
     }
 
     if (result.conflicts.length > 0) {

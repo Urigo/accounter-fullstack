@@ -10,12 +10,12 @@ export default gql`
   }
 
   extend type Mutation {
-    " Change which tax category, business or tag fills an accounting role in the admin context of the business the request acts on, or its default local currency, locality, ledger lock date and establishment details. Omitted or null fields keep their value, so a role or the ledger lock cannot be cleared here. context.ownerId and context.defaultForeignCurrency are ignored. Returns the context after the update. For the securities roles use updateSecuritiesContext. "
+    " Change which tax category, business or tag fills an accounting role in the admin context of the business the request acts on, or its default local currency, locality, ledger lock date and establishment details. Omitted or null fields keep their value, so a role or the ledger lock cannot be cleared here. context.ownerId and context.defaultForeignCurrency are ignored. Returns the context after the update. For the securities roles use updateSecuritiesContext. The reports of every year read some roles as they are now (fines, untaxable gifts, salary excess expenses, donations, dividends, foreign and local development, and the salary, imputed benefits, social security, training fund, pension fund, compensation fund and recovery reserve expenses): while a ledger lock is set, changing one of them, or setting it for the first time, is refused (error code LEDGER_LOCK_SETTING_ERROR) when the tax category it names or the new one has ledger records dated on or before the lock date, because the tax report and forms 6111, 1214 and 973 of those closed years would change. Instead, change the classification of the tax category itself from a tax year on (classificationFromYear), or choose a tax category with no records in the locked years. Several roles in one request are all named in the refusal. Other roles a report reads are not refused, only logged: the tax categories the year-end charges are recognised by, the exchange rate and fee categories, and the bank and card businesses. Every change is written to the audit log with the values before and after. "
     updateAdminContext(context: AdminContextInput!): AdminContextInfo!
       @requiresAuth
       @requiresRole(role: "business_owner")
       @agent
-    " Set or clear the securities ledger configuration of the business the request acts on: the general foreign-securities business, the sort code for new securities tax categories, and the tax category per securities key. Only the fields and keys passed change. Every tax category and the business must belong to that business and the sort code must exist, otherwise the call fails and nothing is saved. "
+    " Set or clear the securities ledger configuration of the business the request acts on: the general foreign-securities business, the sort code for new securities tax categories, and the tax category per securities key. Only the fields and keys passed change. Every tax category and the business must belong to that business and the sort code must exist, otherwise the call fails and nothing is saved. The tax computation of every year reads the sale, fair value, exchange revaluation, fees, financial consultancy, dividend and bond interest income and withholding tax keys as they are now, and the semi-annual securities report reads the local ones: while a ledger lock is set, assigning, replacing or clearing one of them is refused (error code LEDGER_LOCK_SETTING_ERROR) when the tax category it names or the new one has ledger records dated on or before the lock date. Every change is written to the audit log with the values before and after. "
     updateSecuritiesContext(input: SecuritiesContextInput!): SecuritiesContext!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -51,6 +51,10 @@ export default gql`
     FOREIGN_SECURITIES_FAIR_VALUE_GAIN
     " unrealized loss of the year-end fair value charge; left out of taxable income "
     FOREIGN_SECURITIES_FAIR_VALUE_LOSS
+    " the year-end currency revaluation of the securities holding accounts (the foreign securities account's tax categories, Long-Term Investments included), booked by the revaluation charge instead of the general exchange revaluation tax category; the currency revaluation of investments is left out of taxable income "
+    FOREIGN_SECURITIES_EXCHANGE_REVALUATION
+    " the securities clearing account: a trade or payment whose event date is not the day the bank moved its cash is booked against it on the event date, and cleared against the bank on the bank's date "
+    FOREIGN_SECURITIES_CLEARING
     " investment advice and portfolio management; counted with the fees as securities expenses "
     FINANCIAL_CONSULTANCY
   }
@@ -153,6 +157,14 @@ export default gql`
     recoveryReserveTaxCategoryId: UUID
     vacationReserveExpensesTaxCategoryId: UUID
     vacationReserveTaxCategoryId: UUID
+    " working days in a month that the vacation reserve divides a monthly wage by for an employee with a 5-day week, 1 to 31 (21.67 when never set) "
+    vacationReserveDivisorFiveDayWeek: Float
+    " working days in a month that the vacation reserve divides a monthly wage by for an employee with a 6-day week, 1 to 31 (25 when never set) "
+    vacationReserveDivisorSixDayWeek: Float
+    " a flat employer cost rate for the vacation reserve, in percent of the vacation pay, for every employee, 0 to 100. Used only when vacationReserveIncludeEmployerCosts is on; 0 or never set: each employee's rate is derived from their December salary record "
+    vacationReserveEmployerCostRate: Float
+    " add the employer costs on vacation pay (Bituach Leumi, pension, severance, training fund) to the vacation reserve; off: the reserve is the vacation pay only "
+    vacationReserveIncludeEmployerCosts: Boolean
     poalimBusinessId: UUID
     discountBusinessId: UUID
     otsarHahayalBusinessId: UUID
@@ -169,6 +181,10 @@ export default gql`
     dividendWithholdingTaxBusinessId: UUID
     dividendTaxCategoryId: UUID
     salaryExcessExpensesTaxCategoryId: UUID
+    " Tax category of donations: added back for tax, and reported on SHAAM 6111 line 183 "
+    donationsTaxCategoryId: UUID
+    " the retained earnings account (יתרת עודפים, עודפים), a balance sheet tax category in equity. Income and expense accounts open a year at zero, and the profit or loss of the earlier years opens on this account: the uniform format export (uniformFormat) reads it and fails with a message naming it when it is needed and not set. Not a profit and loss tax category (sort codes 800 to 999). Once a ledger lock is set, a chosen account cannot be replaced by another "
+    retainedEarningsTaxCategoryId: UUID
     " the ledger lock date (YYYY-MM-DD). Not settable here: a value is refused. Move the lock with lockLedgerRecords (forward) or unlockLedger (back, with a reason) "
     ledgerLock: TimelessDate @deprecated(reason: "Use lockLedgerRecords or unlockLedger")
     foreignSecuritiesBusinessId: UUID
@@ -276,6 +292,14 @@ export default gql`
     recoveryReserveTaxCategory: TaxCategory
     vacationReserveExpensesTaxCategory: TaxCategory
     vacationReserveTaxCategory: TaxCategory
+    " working days in a month that the vacation reserve divides a monthly wage by, 5-day week; null: 21.67 "
+    vacationReserveDivisorFiveDayWeek: Float
+    " working days in a month that the vacation reserve divides a monthly wage by, 6-day week; null: 25 "
+    vacationReserveDivisorSixDayWeek: Float
+    " flat employer cost rate for the vacation reserve, in percent, used when vacationReserveIncludeEmployerCosts is on; null or 0: derived per employee from the December salary record "
+    vacationReserveEmployerCostRate: Float
+    " whether the vacation reserve adds the employer costs on vacation pay; false (the default): vacation pay only "
+    vacationReserveIncludeEmployerCosts: Boolean!
     " the business that stands for Bank Hapoalim; one of the financial-accounts businesses (see UserContext.financialAccountsBusinessesIds) "
     poalimBusiness: Business
     " the business that stands for Discount Bank; one of the financial-accounts businesses "
@@ -308,6 +332,10 @@ export default gql`
     dividendTaxCategory: TaxCategory
     " excess salary expenses; the tax report totals the amounts booked to it separately "
     salaryExcessExpensesTaxCategory: TaxCategory!
+    " Tax category of donations: added back for tax, and reported on SHAAM 6111 line 183 "
+    donationsTaxCategory: TaxCategory
+    " the retained earnings account (יתרת עודפים, עודפים), a balance sheet tax category in equity. Income and expense accounts open a year at zero, and the profit or loss of the earlier years opens on this account: the uniform format export (uniformFormat) reads it and fails with a message naming it when it is needed and not set. Null when not configured "
+    retainedEarningsTaxCategory: TaxCategory
     " the ledger lock date: a charge whose earliest date (over its transactions, documents and ledger records) is on or before it is locked and its ledger is not regenerated. Null when no lock is set "
     ledgerLock: TimelessDate
     foreignSecuritiesBusiness: Business

@@ -1,24 +1,24 @@
 import { useState, type ReactElement } from 'react';
 import { Edit, Trash } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import {
-  DepreciationDisposalFieldsFragmentDoc,
-  DepreciationDisposalType,
-  type DepreciationDisposalFieldsFragment,
-} from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import { Link } from 'react-router';
+import { DepreciationDisposalType } from '../../../gql/schema-types.js';
 import { formatTimelessDate } from '../../../helpers/dates.js';
 import { formatStringifyAmount } from '../../../helpers/numbers.js';
 import { useDeleteDepreciationDisposal } from '../../../hooks/use-delete-depreciation-disposal.js';
+import { t } from '../../../i18n/index.js';
+import type {
+  DepreciationDisposalsList_disposals$data,
+  DepreciationDisposalsList_disposals$key,
+} from '../../../relay/__generated__/DepreciationDisposalsList_disposals.graphql.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Button } from '../../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ConfirmationModal, Tooltip } from '../index.js';
 import { DepreciationDisposalModal, REFUND_MODE_LABELS } from './depreciation-disposal-modal.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment DepreciationDisposalFields on DepreciationDisposal {
+const disposalsFragment = graphql`
+  fragment DepreciationDisposalsList_disposals on DepreciationDisposal @relay(plural: true) {
     id
     type
     refundMode
@@ -66,19 +66,19 @@ import { DepreciationDisposalModal, REFUND_MODE_LABELS } from './depreciation-di
   }
 `;
 
-type Disposal = DepreciationDisposalFieldsFragment;
+type Disposal = DepreciationDisposalsList_disposals$data[number];
 
 const TYPE_LABELS: Record<DepreciationDisposalType, string> = {
-  SALE: 'Sale',
-  COST_REFUND: 'Cost refund',
-  WRITE_OFF: 'Write-off',
+  SALE: t('Sale'),
+  COST_REFUND: t('Cost refund'),
+  WRITE_OFF: t('Write-off'),
 };
 
 const amount = (value: number) =>
   value < 0 ? `(${formatStringifyAmount(-value, 0)})` : formatStringifyAmount(value, 0);
 
 type Props = {
-  disposals: FragmentType<typeof DepreciationDisposalFieldsFragmentDoc>[];
+  disposals: DepreciationDisposalsList_disposals$key;
   /** Show which asset each disposal belongs to (on the sale / refund charge) */
   showAsset?: boolean;
   onChange?: () => void;
@@ -93,9 +93,7 @@ export function DepreciationDisposalsList({
   showAsset,
   onChange,
 }: Props): ReactElement | null {
-  const all = rawDisposals.map(disposal =>
-    getFragmentData(DepreciationDisposalFieldsFragmentDoc, disposal),
-  );
+  const all = useFragment(disposalsFragment, rawDisposals);
   const [editing, setEditing] = useState<Disposal | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const { deleteDepreciationDisposal } = useDeleteDepreciationDisposal();
@@ -113,7 +111,7 @@ export function DepreciationDisposalsList({
           className="underline"
           to={ROUTES.CHARGES.DETAIL(disposal.depreciationRecord.chargeId)}
         >
-          {disposal.depreciationRecord.charge.userDescription ?? 'Asset'}
+          {disposal.depreciationRecord.charge.userDescription ?? t('Asset')}
         </Link>
       </TableCell>
     );
@@ -136,7 +134,7 @@ export function DepreciationDisposalsList({
 
   const actionsCell = (disposal: Disposal, noun: string) => (
     <TableCell className="whitespace-nowrap">
-      <Tooltip content={`Edit ${noun}`}>
+      <Tooltip content={t('Edit {noun}', { noun })}>
         <Button
           variant="outline"
           size="icon"
@@ -149,7 +147,7 @@ export function DepreciationDisposalsList({
           <Edit className="size-4" />
         </Button>
       </Tooltip>
-      <Tooltip content={`Delete ${noun}`}>
+      <Tooltip content={t('Delete {noun}', { noun })}>
         <Button
           variant="outline"
           size="icon"
@@ -171,14 +169,14 @@ export function DepreciationDisposalsList({
         <Table className="border text-sm">
           <TableHeader>
             <TableRow>
-              {showAsset && <TableHead>Asset</TableHead>}
-              <TableHead>Date</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Disposed Cost</TableHead>
-              <TableHead>Accumulated Depreciation</TableHead>
-              <TableHead>Net Book Value</TableHead>
-              <TableHead>Proceeds</TableHead>
-              <TableHead>Gain / (Loss)</TableHead>
+              {showAsset && <TableHead>{t('Asset')}</TableHead>}
+              <TableHead>{t('Date')}</TableHead>
+              <TableHead>{t('Type')}</TableHead>
+              <TableHead>{t('Disposed Cost')}</TableHead>
+              <TableHead>{t('Accumulated Depreciation')}</TableHead>
+              <TableHead>{t('Net Book Value')}</TableHead>
+              <TableHead>{t('Proceeds')}</TableHead>
+              <TableHead>{t('Gain / (Loss)')}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -193,7 +191,7 @@ export function DepreciationDisposalsList({
                 <TableCell>{amount(disposal.netBookValue.raw)}</TableCell>
                 <TableCell>{amount(disposal.proceeds.raw)}</TableCell>
                 <TableCell>{amount(disposal.gainLoss.raw)}</TableCell>
-                {actionsCell(disposal, 'disposal')}
+                {actionsCell(disposal, t('disposal'))}
               </TableRow>
             ))}
           </TableBody>
@@ -203,11 +201,11 @@ export function DepreciationDisposalsList({
         <Table className="border text-sm">
           <TableHeader>
             <TableRow>
-              {showAsset && <TableHead>Asset</TableHead>}
-              <TableHead>Refund Date</TableHead>
-              <TableHead>Cost Refund Mode</TableHead>
-              <TableHead>Cost Reduction</TableHead>
-              <TableHead>Depreciation Correction (Income)</TableHead>
+              {showAsset && <TableHead>{t('Asset')}</TableHead>}
+              <TableHead>{t('Refund Date')}</TableHead>
+              <TableHead>{t('Cost Refund Mode')}</TableHead>
+              <TableHead>{t('Cost Reduction')}</TableHead>
+              <TableHead>{t('Depreciation Correction (Income)')}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -220,13 +218,13 @@ export function DepreciationDisposalsList({
                 <TableCell>
                   {amount(refund.costReduction.raw)}
                   {refund.originalAmount && (
-                    <span className="ml-1 text-xs text-muted-foreground">
+                    <span className="ms-1 text-xs text-muted-foreground">
                       ({refund.originalAmount.formatted})
                     </span>
                   )}
                 </TableCell>
                 <TableCell>{amount(refund.depreciationCorrection.raw)}</TableCell>
-                {actionsCell(refund, 'cost refund')}
+                {actionsCell(refund, t('cost refund'))}
               </TableRow>
             ))}
           </TableBody>
@@ -264,7 +262,7 @@ export function DepreciationDisposalsList({
             onChange?.();
           }
         }}
-        title="Delete this asset disposal?"
+        title={t('Delete this asset disposal?')}
       />
     </>
   );

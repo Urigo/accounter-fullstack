@@ -1,9 +1,9 @@
-import { useQuery } from 'urql';
-import { ProviderCredentialsDocument, type ProviderCredentialsQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { UseProviderCredentialsQuery } from '../relay/__generated__/UseProviderCredentialsQuery.graphql.js';
+import { useSectionQuery } from '../relay/section-query.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ProviderCredentials {
+const useProviderCredentialsQuery = graphql`
+  query UseProviderCredentialsQuery {
     providerCredentials {
       id
       provider
@@ -27,24 +27,27 @@ import { ProviderCredentialsDocument, type ProviderCredentialsQuery } from '../g
   }
 `;
 
-type ProviderCredentialStatus = ProviderCredentialsQuery['providerCredentials'][number];
+/** A connected integration of the business, without its secrets. */
+export type ProviderCredentialStatus =
+  UseProviderCredentialsQuery['response']['providerCredentials'][number];
 
 type UseProviderCredentials = {
-  data: ProviderCredentialStatus[] | undefined;
+  data: readonly ProviderCredentialStatus[] | undefined;
   fetching: boolean;
   error: Error | undefined;
   refetch: () => void;
 };
 
 export const useProviderCredentials = (): UseProviderCredentials => {
-  const [{ data, fetching, error }, reexecute] = useQuery({
-    query: ProviderCredentialsDocument,
-  });
+  const [{ data, fetching, error }, reexecute] = useSectionQuery<UseProviderCredentialsQuery>(
+    useProviderCredentialsQuery,
+    {},
+  );
 
   return {
     data: data?.providerCredentials,
     fetching,
     error,
-    refetch: () => reexecute({ requestPolicy: 'network-only' }),
+    refetch: () => void reexecute(),
   };
 };

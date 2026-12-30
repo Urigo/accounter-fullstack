@@ -6,10 +6,14 @@ import { useFieldArray, useForm, type SubmitHandler } from 'react-hook-form';
 import { toast } from 'sonner';
 import z from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Currency, type GenerateBalanceChargeMutationVariables } from '../../../gql/graphql.js';
+import { Currency } from '../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX, type TimelessDateString } from '../../../helpers/index.js';
-import { useGenerateBalanceCharge } from '../../../hooks/use-balance-charge.js';
+import {
+  useGenerateBalanceCharge,
+  type BalanceChargeVariables,
+} from '../../../hooks/use-balance-charge.js';
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
+import { t } from '../../../i18n/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { Button } from '../../ui/button.js';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog.js';
@@ -49,36 +53,36 @@ export function BalanceChargeModal({
 }
 
 const balanceRecordsSchema = z.object({
-  creditorId: z.string({ message: 'Required' }).uuid(),
-  debtorId: z.string({ message: 'Required' }).uuid(),
+  creditorId: z.string({ message: t('Required') }).uuid(),
+  debtorId: z.string({ message: t('Required') }).uuid(),
   amount: z.number(),
   currency: z.nativeEnum(Currency, {
-    message: 'Currency is required',
+    message: t('Currency is required'),
   }),
   description: z
     .string()
     .min(2, {
-      message: 'description must be at least 2 characters.',
+      message: t('description must be at least 2 characters.'),
     })
     .max(50, {
-      message: 'description must be at most 50 characters.',
+      message: t('description must be at most 50 characters.'),
     }),
   invoiceDate: z.string().regex(TIMELESS_DATE_REGEX, {
-    message: 'Date must be in format yyyy-mm-dd',
+    message: t('Date must be in format yyyy-mm-dd'),
   }),
   valueDate: z.date(),
 });
 
 const formSchema = z.object({
   description: z
-    .string({ message: 'Required' })
+    .string({ message: t('Required') })
     .min(2, {
-      message: 'description must be at least 2 characters.',
+      message: t('description must be at least 2 characters.'),
     })
     .max(50, {
-      message: 'description must be at most 50 characters.',
+      message: t('description must be at most 50 characters.'),
     }),
-  balanceRecords: z.array(balanceRecordsSchema).nonempty('Must include at least one expense'),
+  balanceRecords: z.array(balanceRecordsSchema).nonempty(t('Must include at least one expense')),
 });
 
 function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
@@ -95,12 +99,12 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
   const onSubmit: SubmitHandler<z.infer<typeof formSchema>> = useCallback(
     async data => {
       try {
-        await generateBalanceCharge(data as GenerateBalanceChargeMutationVariables);
+        await generateBalanceCharge(data as BalanceChargeVariables);
         onOpenChange(false);
       } catch (error) {
         console.error(error);
-        toast.error('Error', {
-          description: 'Failed to generate balance charge. Please try again.',
+        toast.error(t('Error'), {
+          description: t('Failed to generate balance charge. Please try again.'),
         });
       }
     },
@@ -115,13 +119,13 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
   return (
     <>
       <DialogHeader className="flex flex-row items-center justify-between">
-        <DialogTitle>Balance Charge</DialogTitle>
+        <DialogTitle>{t('Balance Charge')}</DialogTitle>
       </DialogHeader>
       <Form {...formManager}>
         <form onSubmit={handleSubmit(onSubmit)}>
           <div className="flex flex-col gap-4">
             <div>
-              <Label className="my-2">Charge Description</Label>
+              <Label className="my-2">{t('Charge Description')}</Label>
 
               <FormField
                 control={control}
@@ -141,17 +145,17 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
               />
             </div>
             <div>
-              <Label className="my-2">Expenses</Label>
+              <Label className="my-2">{t('Expenses')}</Label>
               <div className="flex flex-col gap-2">
                 <div className="flex flex-row gap-2">
                   <Button variant="ghost" size="icon" />
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 items-end w-full">
-                    <Label>Creditor</Label>
-                    <Label>Debtor</Label>
-                    <Label>Amount</Label>
-                    <Label>Description</Label>
-                    <Label>Invoice Date</Label>
-                    <Label>Value Date</Label>
+                    <Label>{t('Creditor')}</Label>
+                    <Label>{t('Debtor')}</Label>
+                    <Label>{t('Amount')}</Label>
+                    <Label>{t('Description')}</Label>
+                    <Label>{t('Invoice Date')}</Label>
+                    <Label>{t('Value Date')}</Label>
                   </div>
                 </div>
                 {fields?.map((_, index) => (
@@ -170,7 +174,8 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
                               `balanceRecords.${index}.debtorId`,
                             );
                             return (
-                              value !== debtorId || 'Creditor and Debtor cannot be the same entity'
+                              value !== debtorId ||
+                              t('Creditor and Debtor cannot be the same entity')
                             );
                           },
                         }}
@@ -183,7 +188,7 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
                                 data={financialEntities}
                                 value={field.value}
                                 disabled={fetchingFinancialEntities}
-                                placeholder="Creditor"
+                                placeholder={t('Creditor')}
                                 formPart
                               />
                             </FormControl>
@@ -203,7 +208,7 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
                             );
                             return (
                               value !== creditorId ||
-                              'Creditor and Debtor cannot be the same entity'
+                              t('Creditor and Debtor cannot be the same entity')
                             );
                           },
                         }}
@@ -216,7 +221,7 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
                                 data={financialEntities}
                                 value={field.value}
                                 disabled={fetchingFinancialEntities}
-                                placeholder="Debtor"
+                                placeholder={t('Debtor')}
                                 formPart
                               />
                             </FormControl>
@@ -285,7 +290,7 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
                           required: true,
                           pattern: {
                             value: TIMELESS_DATE_REGEX,
-                            message: 'Date must be in format yyyy-mm-dd',
+                            message: t('Date must be in format yyyy-mm-dd'),
                           },
                         }}
                         name={`balanceRecords.${index}.invoiceDate`}
@@ -342,7 +347,7 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
         </form>
       </Form>
       <DialogFooter>
-        <Button onClick={handleSubmit(onSubmit)}>Create Balance Charge</Button>
+        <Button onClick={handleSubmit(onSubmit)}>{t('Create Balance Charge')}</Button>
       </DialogFooter>
     </>
   );

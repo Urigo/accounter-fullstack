@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { ExternalLink } from 'lucide-react';
 import { useQuery } from 'urql';
 import type { AnnualAuditStepStatus } from '@/gql/graphql.js';
-import { AnnualAuditReportType, Step05TemplatesDocument } from '@/gql/graphql.js';
+import { Step05TemplatesDocument } from '@/gql/graphql.js';
+import { AnnualAuditReportType } from '@/gql/schema-types.js';
 import type { TimelessDateString } from '@/helpers/index.js';
 import { useSetAnnualAuditWorkingTemplate } from '@/hooks/use-set-annual-audit-working-template.js';
 import { ROUTES } from '@/router/routes.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { t, tc } from '../../../../../i18n/index.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { balanceSheetHref, profitAndLossHref } from '../report-links.js';
 import {
@@ -15,6 +17,7 @@ import {
   type StepAction,
   type StepStatus,
 } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 import { selectableTemplateOptions, TemplateSelect } from '../template-select.js';
 import { findStepEvidence, parseFinalTemplates, parseWorkingTemplates } from '../template-slots.js';
 
@@ -74,7 +77,9 @@ function SlotRow({
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2" data-testid={`slot-${reportType}`}>
       <div className="w-32 text-sm font-medium">{label}</div>
       <div className="flex w-72 items-center gap-1 truncate text-sm">
-        <span className="text-muted-foreground">Baseline ({baselineYear}):</span>
+        <span className="text-muted-foreground">
+          {t('Baseline ({year}):', { year: baselineYear })}
+        </span>
         {baselineName ? (
           <a
             href={hrefFor(baselineName)}
@@ -87,20 +92,20 @@ function SlotRow({
             <ExternalLink className="size-3" />
           </a>
         ) : (
-          <span className="italic text-muted-foreground">none locked</span>
+          <span className="italic text-muted-foreground">{t('none locked')}</span>
         )}
       </div>
       <div className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground">Working:</span>
+        <span className="text-sm text-muted-foreground">{t('Working:')}</span>
         <TemplateSelect
           value={workingName}
           options={options}
-          placeholder={baselineName ? 'Same as baseline' : 'Select a working template...'}
-          clearLabel={baselineName ? 'Back to baseline' : 'Clear'}
+          placeholder={baselineName ? t('Same as baseline') : t('Select a working template…')}
+          clearLabel={baselineName ? t('Back to baseline') : t('Clear')}
           onChange={name => onWorkingChange(reportType, name)}
           onOpen={onOpen}
           disabled={saving}
-          ariaLabel={`Working ${label} template`}
+          ariaLabel={t('Working {label} template', { label })}
         />
         {workingName && (
           <a
@@ -110,7 +115,7 @@ function SlotRow({
             className="inline-flex items-center gap-1 text-sm underline-offset-2 hover:underline"
             data-testid={`working-link-${reportType}`}
           >
-            Open
+            {tc('action', 'Open')}
             <ExternalLink className="size-3" />
           </a>
         )}
@@ -203,21 +208,21 @@ export function Step05MainProcess(props: Step05Props) {
     const dynamicReportActions: StepAction[] = [];
     if (bsTemplate) {
       dynamicReportActions.push({
-        label: 'Balance Sheet',
+        label: t('Balance Sheet'),
         href: bsHref(bsTemplate),
         openInNewTab: true,
       });
     }
     if (pnlTemplate) {
       dynamicReportActions.push({
-        label: 'Profit and Loss',
+        label: t('Profit and Loss'),
         href: pnlHref(pnlTemplate),
         openInNewTab: true,
       });
     }
     if (dynamicReportActions.length === 0) {
       dynamicReportActions.push({
-        label: 'Create Dynamic Report Template',
+        label: t('Create Dynamic Report Template'),
         href: ROUTES.REPORTS.DYNAMIC_REPORT(),
         openInNewTab: true,
       });
@@ -226,17 +231,28 @@ export function Step05MainProcess(props: Step05Props) {
     return [
       ...dynamicReportActions,
       {
-        label: 'Trial Balance',
+        label: t('Trial Balance'),
         href: ROUTES.REPORTS.TRIAL_BALANCE({
           ownerIds: adminBusinessId ? [adminBusinessId] : undefined,
-          fromDate: '1900-01-01' as TimelessDateString,
+          // From 1 January, so that income and expense accounts show the audited year alone and
+          // the earlier years' result is in retained earnings.
+          fromDate: `${year}-01-01` as TimelessDateString,
           toDate: `${year}-12-31` as TimelessDateString,
           isShowZeroedAccounts: true,
         }),
       },
-      { label: 'Review Tax Report', href: ROUTES.REPORTS.TAX(year) },
+      { label: t('Review Tax Report'), href: ROUTES.REPORTS.TAX(year) },
     ];
   }, [year, adminBusinessId, working, baseline, bsHref, pnlHref]);
+
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
 
   return (
     <BaseStepCard
@@ -250,7 +266,7 @@ export function Step05MainProcess(props: Step05Props) {
         <>
           <div className="space-y-3 px-6 pb-4" data-testid="report-templates">
             <SlotRow
-              label="Balance Sheet"
+              label={t('Balance Sheet')}
               reportType={AnnualAuditReportType.BalanceSheet}
               baselineYear={year - 1}
               baselineName={baseline.balanceSheetTemplateName}
@@ -262,7 +278,7 @@ export function Step05MainProcess(props: Step05Props) {
               saving={saving}
             />
             <SlotRow
-              label="Profit and Loss"
+              label={t('Profit and Loss')}
               reportType={AnnualAuditReportType.ProfitAndLoss}
               baselineYear={year - 1}
               baselineName={baseline.profitAndLossTemplateName}
@@ -275,7 +291,7 @@ export function Step05MainProcess(props: Step05Props) {
             />
           </div>
           <Collapsible open={isExpanded}>
-            <CollapsibleContent>
+            <StepDetails open={isExpanded}>
               <div className="px-6 pb-4 pt-2 border-t">
                 <ApprovalControl
                   ownerId={adminBusinessId}
@@ -285,10 +301,10 @@ export function Step05MainProcess(props: Step05Props) {
                     (persistedStepRecord?.status as AnnualAuditStepStatus | undefined) ?? undefined
                   }
                   initialNotes={persistedManualNotes}
-                  onSaved={status => setStatus(status)}
+                  onSaved={onApprovalSaved}
                 />
               </div>
-            </CollapsibleContent>
+            </StepDetails>
           </Collapsible>
         </>
       )}

@@ -57,6 +57,9 @@ function issue(
  * - set in the profile and different from the regime: the stored value is kept as an override and
  *   a `declarationConflict` warning is raised. A stored `true` with no supporting regime is a
  *   conflict too: the regime is probably missing from the business's tax incentive regimes.
+ *   850 is the form's item 9א, "במפעל מועדף/טכנולוגי": a (special) preferred technology enterprise
+ *   counts for it like a (special) preferred one, so it is defaulted to "yes" for either and a
+ *   stored "no" is a conflict for either.
  * - a stored 849 of "no" leaves the Capital Investment Law section unanswered: 850 and 851-852 get
  *   no default then (a stored value of their own is still compared), and the 849 conflict is kept.
  * - a stored notice date with no derived one is a conflict only when no benefited enterprise with
@@ -93,7 +96,7 @@ export function applyRegimeDeclarationDefaults(
       key: 'preferredEnterprise',
       field: '850',
       derived: incentives.preferredEnterprise,
-      supports: 'a preferred or special preferred enterprise regime is active',
+      supports: 'a preferred or technological enterprise regime is active',
     },
   ] as const;
   const lawSectionDeclined = stored.claimsCapitalInvestmentLawBenefits === false;

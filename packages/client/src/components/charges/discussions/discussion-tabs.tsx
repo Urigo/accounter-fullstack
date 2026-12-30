@@ -1,10 +1,9 @@
 import type { ReactElement } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
-import type {
-  DiscussionViewFieldsFragmentDoc,
-  ReplyToDiscussionInput,
-} from '../../../gql/graphql.js';
+import type { DiscussionViewFieldsFragmentDoc } from '../../../gql/graphql.js';
 import type { FragmentType } from '../../../gql/index.js';
+import type { ReplyToDiscussionInput } from '../../../gql/schema-types.js';
+import { t } from '../../../i18n/index.js';
 import type { DiscussionActions } from './discussion-actions.js';
 import { DiscussionReplyBox } from './discussion-reply-box.js';
 import { DiscussionView } from './discussion-view.js';
@@ -75,14 +74,14 @@ export function DiscussionTabs({
   return (
     <Tabs value={tab} onValueChange={value => onTabChange(value as DiscussionsTab)}>
       <TabsList>
-        <TabsTrigger value="open">Open ({open.length})</TabsTrigger>
-        <TabsTrigger value="all">All ({all.length})</TabsTrigger>
+        <TabsTrigger value="open">{t('Open ({count})', { count: open.length })}</TabsTrigger>
+        <TabsTrigger value="all">{t('All ({count})', { count: all.length })}</TabsTrigger>
       </TabsList>
       <TabsContent value="open">
         <DiscussionList
           businessId={businessId}
           discussions={open}
-          empty={`No open issues on ${scope}.`}
+          empty={t('No open issues on {scope}.', { scope })}
           onReply={onReply}
           actions={actions}
         />
@@ -91,7 +90,7 @@ export function DiscussionTabs({
         <DiscussionList
           businessId={businessId}
           discussions={all}
-          empty={`No discussions on ${scope}.`}
+          empty={t('No discussions on {scope}.', { scope })}
           onReply={onReply}
           actions={actions}
         />

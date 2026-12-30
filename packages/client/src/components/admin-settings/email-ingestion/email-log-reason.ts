@@ -1,3 +1,5 @@
+import { t } from '../../../i18n/index.js';
+
 /**
  * Plain-words explanations for the business's email log, built from what the server stored for
  * each email: the outcome and reason code of the ingest step, and the gateway's treatment summary.
@@ -50,26 +52,28 @@ export interface EmailLogEntryForReason {
 }
 
 const UNREADABLE_WORDS: Record<EmailLogUnreadableReason, string> = {
-  PARSE_ERROR:
+  PARSE_ERROR: t(
     'This email could not be read: it is malformed. Ask the sender for a new copy, or forward the documents in a new email.',
-  OVERSIZE_MESSAGE:
+  ),
+  OVERSIZE_MESSAGE: t(
     'This email is too large to process: over 25 MB, more than 10 PDF or image attachments, or attachments over 20 MB in all. Forward the documents in smaller emails.',
+  ),
 };
 
 /** An email with no answer from ingest after this long is reported as stuck, not in progress. */
 export const EMAIL_LOG_STALE_MS = 15 * 60 * 1000;
 
 const LINK_STATUS_WORDS: Record<EmailLogLinkStatus, string> = {
-  FETCHED: 'fetched',
-  NOT_FOUND: 'no link in the email matches it',
-  INVALID_URL: 'it is not a valid web address',
-  BLOCKED: 'the link points at a private address and was not opened',
-  FETCH_FAILED: 'the site did not answer',
-  HTTP_ERROR: 'the site answered with an error',
-  UNSUPPORTED_CONTENT: 'the link leads to something that is neither a PDF nor a web page',
-  TOO_LARGE: 'the file is too large',
-  EMPTY: 'the link returned nothing usable',
-  FAILED: 'fetching it failed',
+  FETCHED: t('fetched'),
+  NOT_FOUND: t('no link in the email matches it'),
+  INVALID_URL: t('it is not a valid web address'),
+  BLOCKED: t('the link points at a private address and was not opened'),
+  FETCH_FAILED: t('the site did not answer'),
+  HTTP_ERROR: t('the site answered with an error'),
+  UNSUPPORTED_CONTENT: t('the link leads to something that is neither a PDF nor a web page'),
+  TOO_LARGE: t('the file is too large'),
+  EMPTY: t('the link returned nothing usable'),
+  FAILED: t('fetching it failed'),
 };
 
 function describeLink(
@@ -77,9 +81,9 @@ function describeLink(
 ): string {
   const words =
     link.status === 'HTTP_ERROR' && link.httpStatus
-      ? `the site answered with error ${link.httpStatus}`
+      ? t('the site answered with error {status}', { status: link.httpStatus })
       : LINK_STATUS_WORDS[link.status];
-  return `the document link ${link.pattern}: ${words}`;
+  return t('the document link {pattern}: {words}', { pattern: link.pattern, words });
 }
 
 /** What the treatment step tried and why it found nothing, as short clauses. */
@@ -92,32 +96,45 @@ function explainNoDocuments(treatment: EmailLogEntryForReason['treatment']): str
   if (attachments && attachments.kept === 0) {
     const skipped = attachments.skipped ?? 0;
     if (attachments.dropped > 0) {
+      const droppedTypes = attachments.droppedTypes?.length
+        ? ` (${attachments.droppedTypes.join(', ')})`
+        : '';
       parts.push(
-        `${attachments.dropped} attachment${attachments.dropped === 1 ? ' was' : 's were'} of a type this supplier's settings do not keep${
-          attachments.droppedTypes?.length ? ` (${attachments.droppedTypes.join(', ')})` : ''
-        }`,
+        (attachments.dropped === 1
+          ? t("1 attachment was of a type this supplier's settings do not keep")
+          : t("{count} attachments were of a type this supplier's settings do not keep", {
+              count: attachments.dropped,
+            })) + droppedTypes,
       );
     }
     if (skipped > 0) {
+      const skippedTypes = attachments.skippedTypes?.length
+        ? ` (${attachments.skippedTypes.join(', ')})`
+        : '';
       parts.push(
-        `${skipped} attachment${skipped === 1 ? ' was' : 's were'} not a PDF or an image${
-          attachments.skippedTypes?.length ? ` (${attachments.skippedTypes.join(', ')})` : ''
-        }, so Accounter does not read ${skipped === 1 ? 'it' : 'them'}`,
+        skipped === 1
+          ? t('1 attachment was not a PDF or an image{types}, so Accounter does not read it', {
+              types: skippedTypes,
+            })
+          : t(
+              '{count} attachments were not a PDF or an image{types}, so Accounter does not read them',
+              { count: skipped, types: skippedTypes },
+            ),
       );
     }
     if (attachments.dropped === 0 && skipped === 0) {
-      parts.push('there were no attachments');
+      parts.push(t('there were no attachments'));
     }
   }
   switch (treatment.body) {
     case 'NOT_REQUESTED':
-      parts.push("the supplier's settings do not keep the email body");
+      parts.push(t("the supplier's settings do not keep the email body"));
       break;
     case 'EMPTY':
-      parts.push('the email body was empty');
+      parts.push(t('the email body was empty'));
       break;
     case 'FAILED':
-      parts.push('the email body could not be turned into a PDF');
+      parts.push(t('the email body could not be turned into a PDF'));
       break;
     default:
       break;
@@ -128,7 +145,7 @@ function explainNoDocuments(treatment: EmailLogEntryForReason['treatment']): str
     }
   }
   if (treatment.stripe?.failed) {
-    parts.push('the Stripe invoice could not be downloaded');
+    parts.push(t('the Stripe invoice could not be downloaded'));
   }
   return parts;
 }
@@ -136,29 +153,33 @@ function explainNoDocuments(treatment: EmailLogEntryForReason['treatment']): str
 /** One sentence on what happened to the email, for the log's "What happened" column. */
 export function describeEmailLogEntry(entry: EmailLogEntryForReason, now = Date.now()): string {
   if (entry.reasonCode === 'SERVER_ERROR') {
-    return 'Accounter failed while saving this email. Forward it again, or contact support.';
+    return t('Accounter failed while saving this email. Forward it again, or contact support.');
   }
 
   switch (entry.outcome) {
     case 'INSERTED': {
       const count = entry.documentCount ?? 0;
       return count > 0
-        ? `Created a charge with ${count} document${count === 1 ? '' : 's'}.`
-        : 'Created a charge.';
+        ? count === 1
+          ? t('Created a charge with 1 document.')
+          : t('Created a charge with {count} documents.', { count })
+        : t('Created a charge.');
     }
     case 'DUPLICATE':
-      return 'Already received: this email was processed before, so nothing new was added.';
+      return t('Already received: this email was processed before, so nothing new was added.');
     case 'IGNORED':
       return entry.reasonCode === 'SELF_ISSUED'
-        ? 'A copy of a document your business issued itself, which is already in Accounter.'
-        : 'Skipped on purpose.';
+        ? t('A copy of a document your business issued itself, which is already in Accounter.')
+        : t('Skipped on purpose.');
     case 'REJECTED':
       return entry.reasonCode === 'GRANT_INVALID' || entry.reasonCode === 'TENANT_MISMATCH'
-        ? 'Rejected: the email took too long to process or was processed twice. Forward it again.'
-        : `Rejected (${entry.reasonCode ?? 'unknown reason'}).`;
+        ? t(
+            'Rejected: the email took too long to process or was processed twice. Forward it again.',
+          )
+        : t('Rejected ({reason}).', { reason: entry.reasonCode ?? t('unknown reason') });
     case 'QUARANTINED': {
       if (entry.reasonCode === 'UPLOAD_FAILED') {
-        return 'The documents could not be stored. Forward the email again.';
+        return t('The documents could not be stored. Forward the email again.');
       }
       if (entry.reasonCode === 'NO_DOCUMENTS') {
         const unreadable = entry.treatment?.unreadable;
@@ -167,16 +188,16 @@ export function describeEmailLogEntry(entry: EmailLogEntryForReason, now = Date.
         }
         const why = explainNoDocuments(entry.treatment);
         return why.length > 0
-          ? `No documents found: ${why.join('; ')}.`
-          : 'No documents found in this email.';
+          ? t('No documents found: {reasons}.', { reasons: why.join('; ') })
+          : t('No documents found in this email.');
       }
-      return `Not processed (${entry.reasonCode ?? 'unknown reason'}).`;
+      return t('Not processed ({reason}).', { reason: entry.reasonCode ?? t('unknown reason') });
     }
     default: {
       const age = now - new Date(entry.receivedAt).getTime();
       return age > EMAIL_LOG_STALE_MS
-        ? 'Received, but processing never finished. Forward the email again.'
-        : 'Received, still processing.';
+        ? t('Received, but processing never finished. Forward the email again.')
+        : t('Received, still processing.');
     }
   }
 }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import type { CombinedError } from 'urql';
+import { t } from '../i18n/index.js';
 
 /**
  * Reports a failed lookup query as a toast, once per error.
@@ -28,9 +29,9 @@ export function useQueryErrorToast(
     // render a `CombinedError` with its `graphQLErrors` and stack intact, all of
     // which template interpolation would flatten into `[object Object]`-ish text.
     console.error(`Error fetching ${subject}:`, error);
-    toast.error('Error', {
+    toast.error(t('Error'), {
       id: `fetch-${subject}`,
-      description: `Unable to fetch ${subject}`,
+      description: t('Unable to fetch {subject}', { subject }),
     });
   }, [error, subject]);
 }

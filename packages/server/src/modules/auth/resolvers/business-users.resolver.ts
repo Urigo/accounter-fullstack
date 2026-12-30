@@ -13,7 +13,7 @@ export const businessUsersResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to list business users', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'BUSINESS_USER_LIST_FAILED' },
         });
       }
@@ -29,8 +29,22 @@ export const businessUsersResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to remove business user', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'BUSINESS_USER_REMOVAL_FAILED' },
+        });
+      }
+    },
+    changeBusinessUserRole: async (_, { userId, roleId }, { injector }) => {
+      try {
+        return await injector.get(BusinessUsersProvider).changeBusinessUserRole(userId, roleId);
+      } catch (error) {
+        if (error instanceof GraphQLError) {
+          throw error;
+        }
+
+        throw new GraphQLError('Failed to change the role of the business user', {
+          cause: error,
+          extensions: { code: 'BUSINESS_USER_ROLE_CHANGE_FAILED' },
         });
       }
     },

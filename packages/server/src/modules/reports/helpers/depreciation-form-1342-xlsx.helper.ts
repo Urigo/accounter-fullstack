@@ -10,8 +10,8 @@ import {
   sanitizeTextContent,
   type FoundElement,
 } from 'write-excel-file/utility';
-import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { Form1342, Form1342Note, Form1342Row } from './depreciation-form-1342.helper.js';
+import { toExcelDate, XLSX_MIME_TYPE } from './report-xlsx.helper.js';
 
 /*
  * Form 1342 as an Excel workbook: one right-to-left, landscape sheet laid out like the accountant's
@@ -31,8 +31,7 @@ import type { Form1342, Form1342Note, Form1342Row } from './depreciation-form-13
 
 export const FORM_1342_XLSX_SHEET_NAME = 'טופס 1342';
 
-export const FORM_1342_XLSX_MIME_TYPE =
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const FORM_1342_XLSX_MIME_TYPE = XLSX_MIME_TYPE;
 
 /**
  * The template's widths of its columns C to O, in characters, except the notes column (M): wider
@@ -59,11 +58,14 @@ const WHOLE_PERCENT_FORMAT = '0%';
 const PERCENT_FORMAT = '0.0%';
 const DATE_FORMAT = 'dd/mm/yyyy';
 
-const BORDER: CellObject = { borderStyle: 'thin' };
-const TABLE_CELL: CellObject = { ...BORDER, alignVertical: 'center' };
+/** The formatting of a cell, without its value */
+type CellStyle = Omit<CellObject, 'value' | 'type'>;
+
+const BORDER: CellStyle = { borderStyle: 'thin' };
+const TABLE_CELL: CellStyle = { ...BORDER, alignVertical: 'center' };
 /** A text cell of the table, aligned to the start (right) of the right-to-left line */
-const TABLE_TEXT_CELL: CellObject = { ...TABLE_CELL, align: 'right' };
-const HEADING_CELL: CellObject = {
+const TABLE_TEXT_CELL: CellStyle = { ...TABLE_CELL, align: 'right' };
+const HEADING_CELL: CellStyle = {
   ...TABLE_CELL,
   fontWeight: 'bold',
   align: 'center',
@@ -105,7 +107,7 @@ function emptyRow(): Cell[] {
 }
 
 /** A row of the table: every cell bordered, with `style` on each */
-function tableRow(style: CellObject = {}): Cell[] {
+function tableRow(style: CellStyle = {}): Cell[] {
   return Array.from({ length: COLUMN_COUNT }, () => ({ ...TABLE_CELL, ...style }));
 }
 
@@ -115,12 +117,6 @@ function put(row: Cell[], column: number, cell: CellObject, span = 1): void {
   for (let index = column + 1; index < column + span; index++) {
     row[index] = null;
   }
-}
-
-/** The date at UTC midnight, which `write-excel-file` stores as that calendar date's serial */
-function toExcelDate(date: TimelessDateString): Date {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day));
 }
 
 function amountValue(value: number | null): CellObject {
@@ -158,7 +154,7 @@ function mergedTextHeight(text: string, fontSize: number): number {
 }
 
 /** A row with one wrapped cell merged across the whole table */
-function fullWidthRow(text: string | null, style: CellObject = {}): Row {
+function fullWidthRow(text: string | null, style: CellStyle = {}): Row {
   const row = emptyRow();
   const fontSize = style.fontSize ?? FONT_SIZE;
   put(
@@ -187,7 +183,7 @@ function titleRows(form: Form1342): Row[] {
     fontSize: SUBTITLE_FONT_SIZE,
     align: 'left',
   });
-  const centred: CellObject = { fontWeight: 'bold', align: 'center' };
+  const centred: CellStyle = { fontWeight: 'bold', align: 'center' };
   return [
     formNumber,
     fullWidthRow(texts.ordinance, { ...centred, fontSize: TITLE_FONT_SIZE }),
@@ -229,7 +225,7 @@ function tableHeaderRows(form: Form1342): Row[] {
     );
   }
 
-  const numberCell: CellObject = {
+  const numberCell: CellStyle = {
     ...TABLE_CELL,
     align: 'center',
     fontSize: COLUMN_NUMBER_FONT_SIZE,
@@ -251,7 +247,7 @@ function tableHeaderRows(form: Form1342): Row[] {
   return [groupHeadings, numbers, labels];
 }
 
-function amountCells(row: Cell[], formRow: Form1342Row, style: CellObject): void {
+function amountCells(row: Cell[], formRow: Form1342Row, style: CellStyle): void {
   for (const [formColumn, key] of AMOUNT_COLUMNS) {
     put(row, sheetColumn(formColumn), { ...TABLE_CELL, ...style, ...amountValue(formRow[key]) });
   }
@@ -260,7 +256,7 @@ function amountCells(row: Cell[], formRow: Form1342Row, style: CellObject): void
 function tableBodyRow(formRow: Form1342Row): Row {
   switch (formRow.kind) {
     case 'CATEGORY_HEADER': {
-      const style: CellObject = { fontWeight: 'bold' };
+      const style: CellStyle = { fontWeight: 'bold' };
       const row = tableRow(style);
       put(row, 0, { ...TABLE_TEXT_CELL, ...style, value: formRow.label ?? undefined }, 3);
       put(row, STATUTORY_RATE_COLUMN, {
@@ -299,7 +295,7 @@ function tableBodyRow(formRow: Form1342Row): Row {
     }
     case 'CATEGORY_TOTAL':
     case 'GRAND_TOTAL': {
-      const style: CellObject = { fontWeight: 'bold', topBorderStyle: 'medium' };
+      const style: CellStyle = { fontWeight: 'bold', topBorderStyle: 'medium' };
       const row = tableRow(style);
       put(row, 0, { ...TABLE_TEXT_CELL, ...style, value: formRow.label ?? undefined }, 3);
       amountCells(row, formRow, style);
@@ -311,7 +307,7 @@ function tableBodyRow(formRow: Form1342Row): Row {
 /** The total depreciation box: its label over columns 5–6, the amount under column 7 */
 function totalDepreciationRow(form: Form1342): Row {
   const row = emptyRow();
-  const style: CellObject = { ...TABLE_CELL, fontWeight: 'bold' };
+  const style: CellStyle = { ...TABLE_CELL, fontWeight: 'bold' };
   put(
     row,
     STATUTORY_RATE_COLUMN,
@@ -324,7 +320,7 @@ function totalDepreciationRow(form: Form1342): Row {
 
 function footerRows(form: Form1342): Row[] {
   const { texts, footer } = form;
-  const style: CellObject = { fontSize: FOOTER_FONT_SIZE, align: 'right' };
+  const style: CellStyle = { fontSize: FOOTER_FONT_SIZE, align: 'right' };
   const line = (text: string | null) => fullWidthRow(text, style);
   return [
     line(footer.instructionsHeading),

@@ -1,6 +1,7 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useUrlQuery } from '../../../../../hooks/use-url-query.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '../depreciation-report-filters-utils.js';

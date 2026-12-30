@@ -4,6 +4,8 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import { corporateTaxRulingComplianceReport } from '../reports/corporate-tax-ruling-compliance-report.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 /**
  * Characterisation of the compliance report's R&D classification by sort code (invented data):
@@ -25,6 +27,7 @@ const entities = [
   entity('salary-2', 931),
   entity('tools', 925),
   entity('revenue', 810),
+  entity('other-8xx', 820),
   entity('office', 940),
   entity('supplier', 600),
   entity('no-code', null),
@@ -49,6 +52,8 @@ function record(overrides: Record<string, unknown>) {
 const records = [
   // revenue 10,000 (credit side)
   record({ charge_id: 'c1', credit_entity1: 'revenue', credit_local_amount1: '10000', debit_entity1: 'supplier', debit_local_amount1: '10000' }),
+  // an 8xx sort code that is not on the P&L Revenue line (800, 810): not income
+  record({ charge_id: 'c13', credit_entity1: 'other-8xx', credit_local_amount1: '4000', debit_entity1: 'supplier', debit_local_amount1: '4000' }),
   // local development 1,000
   record({ charge_id: 'c2', debit_entity1: LOCAL, debit_local_amount1: '1000', credit_entity1: 'supplier', credit_local_amount1: '1000' }),
   // foreign development 300
@@ -72,6 +77,8 @@ const records = [
 
 function injector(): Injector {
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {
@@ -92,13 +99,26 @@ function injector(): Injector {
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
 
+const run = (years: number[]) =>
+  (corporateTaxRulingComplianceReport as unknown as (
+    parent: unknown,
+    args: { years: number[] },
+    context: { injector: Injector },
+  ) => Promise<Record<string, any>[]>)(null, { years }, { injector: injector() });
+
 describe('corporateTaxRulingComplianceReport', () => {
+  it('gives each rule an id of its own in every year, as its result differs between them', async () => {
+    const reports = await run([2023, 2024]);
+    const ids = reports.flatMap(report => [
+      report.rndRelativeToIncome.id,
+      report.localDevelopmentRelativeToRnd.id,
+      report.foreignDevelopmentRelativeToRnd.id,
+    ]);
+    expect(new Set(ids).size).toBe(6);
+  });
+
   it('classifies the R&D sort codes as before', async () => {
-    const reports = await (corporateTaxRulingComplianceReport as unknown as (
-      parent: unknown,
-      args: { years: number[] },
-      context: { injector: Injector },
-    ) => Promise<Record<string, any>[]>)(null, { years: [2024] }, { injector: injector() });
+    const reports = await run([2024]);
 
     expect(reports).toHaveLength(1);
     const [report] = reports;
@@ -110,7 +130,7 @@ describe('corporateTaxRulingComplianceReport', () => {
     expect(report.researchAndDevelopmentExpenses.raw).toBe(900 + 300 + 200 + 50 + 120 + 500);
     expect(report.totalIncome.raw).toBe(10000);
     expect([...report.chargeIds].toSorted()).toEqual(
-      ['c1', 'c10', 'c11', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'].toSorted(),
+      ['c1', 'c10', 'c11', 'c13', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'].toSorted(),
     );
   });
 });

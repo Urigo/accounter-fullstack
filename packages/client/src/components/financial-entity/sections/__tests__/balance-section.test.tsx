@@ -1,8 +1,8 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { BalanceSection } from '../balance-section.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,7 +26,6 @@ vi.mock('@/hooks/use-business-year-range.js', async importOriginal => ({
 
 const userWithScope = (activeReadScope: string[]): UserInfo =>
   ({
-    username: 'user',
     context: { adminBusinessId: activeReadScope[0] ?? '', activeReadScope },
   }) as unknown as UserInfo;
 
@@ -84,6 +83,7 @@ describe('BalanceSection', () => {
     expect(lastProps()).toEqual({
       businessID: 'entity-1',
       filter: { ownerIds: ['admin-business'], fromDate: '2026-01-01', toDate: '2026-12-31' },
+      showOpeningBalance: true,
     });
   });
 
@@ -96,7 +96,11 @@ describe('BalanceSection', () => {
   it('hands over no dates for all years', () => {
     render('/businesses/entity-1', 'all', null);
 
-    expect(lastProps()).toEqual({ businessID: 'entity-1', filter: {} });
+    expect(lastProps()).toEqual({
+      businessID: 'entity-1',
+      filter: {},
+      showOpeningBalance: false,
+    });
   });
 
   it('hands over no dates for ?year=all, over a default year', () => {
@@ -123,9 +127,10 @@ describe('BalanceSection', () => {
     const href = container.querySelector('a')!.getAttribute('href')!;
     const url = new URL(href, 'http://localhost');
     expect(url.pathname).toBe('/tax-categories/entity-1/ledger');
-    expect(
-      JSON.parse(decodeURIComponent(url.searchParams.get('ledgerRecordsFilters')!)),
-    ).toEqual({ fromDate: '2025-01-01', toDate: '2025-12-31' });
+    expect(JSON.parse(decodeURIComponent(url.searchParams.get('ledgerRecordsFilters')!))).toEqual({
+      fromDate: '2025-01-01',
+      toDate: '2025-12-31',
+    });
   });
 
   it('renders the full-screen button as one labelled link, with no button inside it', () => {
@@ -137,6 +142,16 @@ describe('BalanceSection', () => {
     expect(container.querySelector('button a')).toBeNull();
   });
 
+  it('explains the full-screen button in a tooltip', () => {
+    render('/tax-categories/entity-1', 2026);
+
+    act(() => container.querySelector('a')!.focus());
+
+    expect(document.body.querySelector('[data-slot="tooltip-content"]')?.textContent).toContain(
+      'Open full-screen ledger',
+    );
+  });
+
   it('links the full-screen button without a filter for all years', () => {
     render('/tax-categories/entity-1?year=all', 2026);
 
@@ -145,11 +160,19 @@ describe('BalanceSection', () => {
     );
   });
 
-  it('says a year shows its movements only, without an opening balance', () => {
+  it('says a year shows its movements after the opening balance', () => {
     render('/tax-categories/entity-1?year=2025', 2026);
 
-    expect(container.textContent).toContain('Movements in 2025 (opening balance not included)');
+    expect(container.textContent).toContain('Movements in 2025, after the opening balance');
+    expect(lastProps()).toMatchObject({ showOpeningBalance: true });
     expect(container.textContent).not.toContain('Balance overview');
+  });
+
+  it('says there is no opening balance, and asks for none, with several businesses in scope', () => {
+    render('/tax-categories/entity-1?year=2025', 2026, userWithScope(['business-a', 'business-b']));
+
+    expect(container.textContent).toContain('Movements in 2025 (opening balance not included)');
+    expect(lastProps()).toMatchObject({ showOpeningBalance: false });
   });
 
   it('keeps the balance overview wording for all years', () => {
@@ -173,7 +196,11 @@ describe('BalanceSection', () => {
     // The default year is clamped to the overridden range
     expect(lastProps().filter).toMatchObject({ fromDate: '2025-01-01', toDate: '2025-12-31' });
 
-    act(() => container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!.click());
+    act(() =>
+      container
+        .querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!
+        .click(),
+    );
 
     expect(gridYears().get('2024')?.disabled).toBe(true);
     expect(gridYears().get('2027')?.disabled).toBe(false);

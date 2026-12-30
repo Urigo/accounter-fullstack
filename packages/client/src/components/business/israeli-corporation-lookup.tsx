@@ -8,6 +8,7 @@ import { formatTimelessDate } from '@/helpers/dates.js';
 import { isValidIsraeliId, normalizeIsraeliId } from '@/helpers/israeli-id.js';
 import { cn } from '@/lib/utils.js';
 import { useSectionQuery } from '@/relay/section-query.js';
+import { t } from '../../i18n/index.js';
 import type { IsraeliCorporationLookupQuery } from '../../relay/__generated__/IsraeliCorporationLookupQuery.graphql.js';
 
 const israeliCorporationLookupQuery = graphql`
@@ -46,16 +47,16 @@ type IsraeliCorporation = NonNullable<
   IsraeliCorporationLookupQuery['response']['israeliCorporation']
 >;
 
-const REGISTRY_NAMES: Record<IsraeliCorporation['kind'], string> = {
-  COMPANY: 'Israeli Corporations Registry',
-  NON_PROFIT: 'Israeli Non-Profits Registry (רשם העמותות)',
-  PARTNERSHIP: 'Israeli Partnerships Registry',
+const FOUND_IN: Record<IsraeliCorporation['kind'], string> = {
+  COMPANY: t('Found in the Israeli Corporations Registry'),
+  NON_PROFIT: t('Found in the Israeli Non-Profits Registry'),
+  PARTNERSHIP: t('Found in the Israeli Partnerships Registry'),
 };
 
 const KIND_LABELS: Record<IsraeliCorporation['kind'], string> = {
-  COMPANY: 'Company',
-  NON_PROFIT: 'Non-profit',
-  PARTNERSHIP: 'Partnership',
+  COMPANY: t('Company'),
+  NON_PROFIT: t('Non-profit'),
+  PARTNERSHIP: t('Partnership'),
 };
 
 /** Business form fields that can be filled from the registry */
@@ -84,17 +85,17 @@ function formatAddress(address: IsraeliCorporation['address']): string | null {
 /** Validation feedback for a number we won't look up */
 function invalidIdMessage(id: string): string | null {
   if (!/^\d+$/.test(id)) {
-    return 'An Israeli company number has digits only.';
+    return t('An Israeli company number has digits only.');
   }
   if (id.length < 9) {
     // Still typing
     return null;
   }
   if (id.length > 9) {
-    return 'An Israeli company number has 9 digits.';
+    return t('An Israeli company number has 9 digits.');
   }
   if (!isValidIsraeliId(id)) {
-    return "This number's check digit doesn't match — it may contain a typo.";
+    return t("This number's check digit doesn't match — it may contain a typo.");
   }
   return null;
 }
@@ -153,7 +154,7 @@ function CorporationCard({
           <BadgeCheck className="mt-0.5 size-4 shrink-0 text-green-600" aria-hidden />
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">
-              Found in the {REGISTRY_NAMES[corporation.kind]}
+              {FOUND_IN[corporation.kind]}
             </p>
             <p className="truncate font-medium">
               <span dir="rtl">{corporation.name}</span>
@@ -179,7 +180,7 @@ function CorporationCard({
           {corporation.isGovernmental && (
             <Badge variant="outline">
               <Landmark aria-hidden />
-              Governmental
+              {t('Governmental')}
             </Badge>
           )}
           {corporation.violations && (
@@ -192,17 +193,17 @@ function CorporationCard({
 
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
         {kind && (
-          <Detail label="Type">
+          <Detail label={t('Type')}>
             <span dir="rtl">{kind}</span>
           </Detail>
         )}
         {corporation.registrationDate && (
-          <Detail label="Registered">
+          <Detail label={t('Registered')}>
             {formatTimelessDate(corporation.registrationDate, 'dd/MM/yyyy')}
           </Detail>
         )}
         {corporation.lastAnnualReport != null && (
-          <Detail label="Last annual report">{corporation.lastAnnualReport}</Detail>
+          <Detail label={t('Last annual report')}>{corporation.lastAnnualReport}</Detail>
         )}
       </dl>
 
@@ -219,7 +220,7 @@ function CorporationCard({
             )}
             {corporation.purpose && (
               <p className="truncate" title={corporation.purpose}>
-                Purpose: <span dir="rtl">{corporation.purpose}</span>
+                {t('Purpose:')} <span dir="rtl">{corporation.purpose}</span>
               </p>
             )}
           </div>
@@ -232,7 +233,7 @@ function CorporationCard({
               onClick={() => onApply(registryToFormFields(corporation))}
             >
               <WandSparkles className="size-3.5" aria-hidden />
-              Fill empty fields
+              {t('Fill empty fields')}
             </Button>
           )}
         </div>
@@ -302,22 +303,23 @@ export function IsraeliCorporationLookup({
   if (isPending) {
     return (
       <Notice tone="muted" icon={<Spinner className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        Checking the Israeli registries…
+        {t('Checking the Israeli registries…')}
       </Notice>
     );
   }
   if (error) {
     return (
       <Notice tone="muted" icon={<CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        Couldn&apos;t reach the Israeli registry right now. You can still save the business.
+        {t("Couldn't reach the Israeli registry right now. You can still save the business.")}
       </Notice>
     );
   }
   if (!corporation) {
     return (
       <Notice tone="warning" icon={<SearchX className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        No matching company, partnership or non-profit was found in the Israeli registries. You can
-        still save the business.
+        {t(
+          "No matching company, partnership or non-profit was found in the Israeli registries. Sole proprietors aren't listed there — you can still save the business.",
+        )}
       </Notice>
     );
   }

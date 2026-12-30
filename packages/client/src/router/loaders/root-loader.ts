@@ -1,12 +1,7 @@
-import type { ShouldRevalidateFunction } from 'react-router-dom';
-import { UserContextDocument } from '../../gql/graphql.js';
+import type { ShouldRevalidateFunction } from 'react-router';
 import { REMEMBERED_USER_CONTEXT_KEY } from '../../helpers/remembered-user-context.js';
-import {
-  canSendAuthenticatedRequests,
-  getBusinessScopeIds,
-  getUrqlClient,
-} from '../../providers/urql.js';
-import { toUserInfoContext, type UserInfo } from '../../providers/user-provider.js';
+import { canSendAuthenticatedRequests, getBusinessScopeIds } from '../../providers/urql.js';
+import { toUserInfoContext, type UserInfo } from '../../providers/user-context.js';
 
 /** The last user context read in this browser, with the business scope it was read in. */
 type RememberedUserContext = { scope: string; context: UserInfo['context'] };
@@ -44,28 +39,28 @@ export function rememberedUserContext(): UserInfo['context'] | null {
 }
 
 /**
- * The user context, read the way the user provider reads it: the same query with the same (empty)
- * variables, so a read already answered or in flight is shared (`lookupCacheExchange`, urql's own
- * sharing of an active query) instead of sent again. Null without a session or on a failure: the
- * provider reads it too, and reports a failure itself.
+ * The user context, read the way the user provider reads it, so a read already answered or in
+ * flight is shared (`relay/lookup-query.ts`) instead of sent again. Null without a session or on a
+ * failure: the provider reads it too, and reports a failure itself.
+ *
+ * The provider's module is imported here, not at the top of the file: it brings Relay, and the
+ * router is in the first chunk of every page.
  */
-export function readLoaderUserContext(): Promise<UserInfo['context'] | null> {
-  // Through a resolved promise, so a throw or a non-promise answer ends up in the catch below.
-  return Promise.resolve()
-    .then(() => canSendAuthenticatedRequests())
-    .then(async canSend => {
-      if (!canSend) {
-        return null;
-      }
-      const result = await getUrqlClient().query(UserContextDocument, {}).toPromise();
-      const userContext = result.data?.userContext;
-      const context = userContext ? toUserInfoContext(userContext) : null;
-      if (context) {
-        rememberUserContext(context);
-      }
-      return context;
-    })
-    .catch(() => null);
+export async function readLoaderUserContext(): Promise<UserInfo['context'] | null> {
+  if (!canSendAuthenticatedRequests()) {
+    return null;
+  }
+  try {
+    const { readUserContext } = await import('../../providers/signed-in-user-provider.js');
+    const { userContext } = await readUserContext();
+    const context = userContext ? toUserInfoContext(userContext) : null;
+    if (context) {
+      rememberUserContext(context);
+    }
+    return context;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -75,9 +70,7 @@ export function readLoaderUserContext(): Promise<UserInfo['context'] | null> {
  * waits for this read here.
  */
 export function rootLoader(): null {
-  // Started a tick later: this loader belongs to the root route, and an error here would replace
-  // every page with the root's error screen. readLoaderUserContext swallows its failures.
-  void Promise.resolve().then(readLoaderUserContext);
+  void readLoaderUserContext();
   return null;
 }
 

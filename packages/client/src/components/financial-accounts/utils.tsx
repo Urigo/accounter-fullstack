@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { BadgeQuestionMark, Bitcoin, Building2, CreditCard } from 'lucide-react';
 import { FinancialAccountType } from '@/gql/graphql.js';
+import { t } from '../../i18n/index.js';
 
 export const getAccountIcon = (type: FinancialAccountType): ReactNode => {
   switch (type) {
@@ -22,16 +23,16 @@ export const getAccountIcon = (type: FinancialAccountType): ReactNode => {
 export const getAccountTypeLabel = (type: FinancialAccountType): string => {
   switch (type) {
     case FinancialAccountType.BankAccount:
-      return 'Bank Account';
+      return t('Bank Account');
     case FinancialAccountType.CreditCard:
-      return 'Credit Card';
+      return t('Credit Card');
     case FinancialAccountType.CryptoWallet:
-      return 'Crypto Wallet';
+      return t('Crypto Wallet');
     case FinancialAccountType.BankDepositAccount:
-      return 'Bank Deposit Account';
+      return t('Bank Deposit Account');
     case FinancialAccountType.ForeignSecurities:
-      return 'Foreign Securities';
+      return t('Foreign Securities');
     default:
-      return 'Unknown Account Type';
+      return t('Unknown Account Type');
   }
 };

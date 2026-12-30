@@ -1,13 +1,11 @@
-import {
-  BatchUpdateChargesTagsDocument,
-  type BatchUpdateChargesTagsMutation,
-  type BatchUpdateChargesTagsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseBatchUpdateChargesTagsMutation } from '../relay/__generated__/UseBatchUpdateChargesTagsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation BatchUpdateChargesTags(
+const mutation: MutationNode<UseBatchUpdateChargesTagsMutation> = graphql`
+  mutation UseBatchUpdateChargesTagsMutation(
     $chargeIds: [UUID!]!
     $addTagIds: [UUID!]
     $removeTagIds: [UUID!]
@@ -21,7 +19,7 @@ import { useApiMutation } from './use-api-mutation.js';
       ... on BatchUpdateChargesTagsSuccessfulResult {
         charges {
           id
-          ...ChargeMutationResultFields
+          ...ChargeRows_charges
         }
       }
       ... on CommonError {
@@ -32,14 +30,14 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type Charges = Extract<
-  BatchUpdateChargesTagsMutation['batchUpdateChargesTags'],
+  UseBatchUpdateChargesTagsMutation['response']['batchUpdateChargesTags'],
   { __typename: 'BatchUpdateChargesTagsSuccessfulResult' }
 >['charges'];
 
 type UseBatchUpdateChargesTags = {
   fetching: boolean;
   batchUpdateChargesTags: (
-    variables: BatchUpdateChargesTagsMutationVariables,
+    variables: UseBatchUpdateChargesTagsMutation['variables'],
   ) => Promise<Charges | void>;
 };
 
@@ -47,16 +45,21 @@ const NOTIFICATION_ID = 'batchUpdateChargesTags';
 
 export const useBatchUpdateChargesTags = (): UseBatchUpdateChargesTags => {
   const { fetching, execute } = useApiMutation({
-    document: BatchUpdateChargesTagsDocument,
+    mutation,
     // Short, stable toast id — a batch action, so don't build it from every selected UUID.
     notificationId: `${NOTIFICATION_ID}-batch`,
-    loadingMessage: 'Updating tags',
-    errorMessage: 'Error updating charges tags',
+    loadingMessage: t('Updating tags'),
+    errorMessage: t('Error updating charges tags'),
     commonErrorPath: 'batchUpdateChargesTags',
     select: data => data.batchUpdateChargesTags.charges,
     successToast: (_result, variables) => {
       const count = variables.chargeIds.length;
-      return { description: `Tags updated for ${count} charge${count > 1 ? 's' : ''}` };
+      return {
+        description:
+          count > 1
+            ? t('Tags updated for {count} charges', { count })
+            : t('Tags updated for {count} charge', { count }),
+      };
     },
   });
 

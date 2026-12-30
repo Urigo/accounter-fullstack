@@ -36,6 +36,7 @@ const BOUNDED_WITHOUT_PAGING: Record<string, string> = {
   chargeDetails: 'one entry per id asked for',
   chargesLedgerStatus: 'one entry per id asked for',
   securitiesChargeExecutions: 'one entry per id asked for',
+  documentFilePages: 'at most 5 pages of one document, with nextPage',
   findChargeMatches: 'at most 5 matches',
   miscExpensesByCharge: 'the misc expenses of one charge',
   myBusinesses: "the caller's own memberships",
@@ -48,6 +49,9 @@ const BOUNDED_WITHOUT_PAGING: Record<string, string> = {
   listClients: 'reference data of the businesses in scope',
   listBusinessTrips: 'reference data of the businesses in scope',
   accountBalances: 'one row per bank account and currency',
+  annualFinancialStatements: 'the rows, notes and checks of one year of one business',
+  balanceReport: 'one entry per period between two dates',
+  balanceReportBreakdown: 'one entry per counterparty or tag of a report the filters bound',
   securityHoldings: 'one row per security held',
 };
 
@@ -57,6 +61,7 @@ const BOUNDED_WITHOUT_PAGING: Record<string, string> = {
  */
 const UNPAGED_BY_SCHEMA = [
   'searchTransactions',
+  'swiftTransferDetails',
   'searchDocuments',
   'ledgerBalances',
   'ledgerStatement',

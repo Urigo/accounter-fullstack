@@ -1,14 +1,12 @@
-import {
-  AddBusinessTripOtherExpenseDocument,
-  type AddBusinessTripOtherExpenseMutation,
-  type AddBusinessTripOtherExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
+import type { UseAddBusinessTripOtherExpenseMutation } from '../relay/__generated__/UseAddBusinessTripOtherExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AddBusinessTripOtherExpense($fields: AddBusinessTripOtherExpenseInput!) {
+const mutation: MutationNode<UseAddBusinessTripOtherExpenseMutation> = graphql`
+  mutation UseAddBusinessTripOtherExpenseMutation($fields: AddBusinessTripOtherExpenseInput!) {
     addBusinessTripOtherExpense(fields: $fields)
   }
 `;
@@ -16,8 +14,10 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseAddBusinessTripOtherExpense = {
   fetching: boolean;
   addBusinessTripOtherExpense: (
-    variables: AddBusinessTripOtherExpenseMutationVariables,
-  ) => Promise<AddBusinessTripOtherExpenseMutation['addBusinessTripOtherExpense'] | void>;
+    variables: UseAddBusinessTripOtherExpenseMutation['variables'],
+  ) => Promise<
+    UseAddBusinessTripOtherExpenseMutation['response']['addBusinessTripOtherExpense'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'addBusinessTripOtherExpense';
@@ -27,13 +27,13 @@ export const useAddBusinessTripOtherExpense = (): UseAddBusinessTripOtherExpense
   // TODO: add local data update method after update
 
   const { fetching, execute } = useApiMutation({
-    document: AddBusinessTripOtherExpenseDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Adding trip "other" expense',
-    errorMessage: 'Error adding business trip "other" expense',
+    loadingMessage: t('Adding trip "other" expense'),
+    errorMessage: t('Error adding business trip "other" expense'),
     select: data => data.addBusinessTripOtherExpense,
-    successToast: { description: 'Business trip "other" expense was added' },
+    successToast: { description: t('Business trip "other" expense was added') },
   });
 
   return {

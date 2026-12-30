@@ -15,6 +15,7 @@ import {
   startOfTimelessYear,
 } from '../../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import {
@@ -22,7 +23,7 @@ import {
   decorateLedgerRecords,
   getProfitLossReportAmounts,
 } from '../../helpers/profit-and-loss.helper.js';
-import { calculateYearTax } from '../../helpers/tax.helper.js';
+import { businessTripsExcessExpensesWarnings, calculateYearTax } from '../../helpers/tax.helper.js';
 
 export const taxReport: ResolverFn<
   ResolversTypes['TaxReport'],
@@ -50,6 +51,7 @@ export const taxReport: ResolverFn<
   const financialEntities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
 
   const financialEntitiesDict = new Map(financialEntities.map(entity => [entity.id, entity]));
+  const classificationTimeline = await injector.get(ClassificationHistoryProvider).getTimeline();
 
   const decoratedLedgerByYear = new Map<number, DecoratedLedgerRecord[]>();
   for (let year = fromYear; year <= toYear; year++) {
@@ -58,7 +60,11 @@ export const taxReport: ResolverFn<
 
   ledgerRecords.map(record => {
     const year = getTimelessDateYear(record.invoice_date);
-    const [decoratedRecord] = decorateLedgerRecords([record], financialEntitiesDict);
+    // with the sort codes the entities had in the record's tax year
+    const [decoratedRecord] = decorateLedgerRecords(
+      [record],
+      classificationTimeline.entitiesByIdAt(financialEntitiesDict, year),
+    );
     decoratedLedgerByYear.get(year)?.push(decoratedRecord);
   });
 
@@ -74,9 +80,12 @@ export const taxReport: ResolverFn<
       fines,
       untaxableGifts,
       businessTripsExcessExpensesAmount,
+      unsummarisedBusinessTrips,
+      yearEndBusinessTripsLeftOut,
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
+      donations,
       securitiesFairValue,
       taxableIncomeAmount,
       taxRate,
@@ -84,7 +93,13 @@ export const taxReport: ResolverFn<
       specialTaxRate,
       currentTaxExpense,
       taxableLoss,
+      taxableIncomeLoss,
+      specialTaxableIncomeLoss,
+      capitalLossOffset,
+      capitalLoss,
+      foreignTaxCredit,
       mixedRateLoss,
+      donationsTaxCredit,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
 
     yearlyReports.push({
@@ -105,23 +120,39 @@ export const taxReport: ResolverFn<
       fines,
       untaxableGifts,
       businessTripsExcessExpensesAmount,
+      warnings: [
+        ...businessTripsExcessExpensesWarnings(year, {
+          unsummarisedBusinessTrips,
+          yearEndBusinessTripsLeftOut,
+        }),
+        ...donationsTaxCredit.warnings,
+      ],
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
+      donations,
       securitiesFairValue,
 
       taxableIncome: taxableIncomeAmount,
       taxRate,
       specialTaxableIncome,
       specialTaxRate,
+      donationsTaxCredit: donationsTaxCredit.credit,
+      uncreditedDonations: donationsTaxCredit.uncreditedDonations,
       annualTaxExpense: currentTaxExpense,
       taxableLoss,
+      taxableIncomeLoss,
+      specialTaxableIncomeLoss,
+      capitalLossOffset,
+      capitalLoss,
+      foreignTaxCredit,
       mixedRateLoss,
     });
   }
 
   return {
-    id: `tax-report-${reportYear}`,
+    // The reference years are part of what the report holds.
+    id: ['tax-report', reportYear, ...referenceYears].join('-'),
     report: yearlyReports.find(report => report.year === reportYear)!,
     reference: yearlyReports.filter(report => report.year !== reportYear),
   };
@@ -205,6 +236,15 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       records: parent.nontaxableLinkage.records,
     };
   },
+  donations: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return {
+      amount: formatFinancialAmount(parent.donations.amount, defaultLocalCurrency),
+      records: parent.donations.records,
+    };
+  },
   securitiesFairValue: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
       .get(AdminContextProvider)
@@ -213,6 +253,17 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       amount: formatFinancialAmount(parent.securitiesFairValue.amount, defaultLocalCurrency),
       records: parent.securitiesFairValue.records,
     };
+  },
+  // the lines above taxable income add up to this: taxable income is what is left of it once the
+  // income taxed apart is taken out
+  adjustedProfit: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(
+      parent.taxableIncome + parent.specialTaxableIncome.amount,
+      defaultLocalCurrency,
+    );
   },
   taxableIncome: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
@@ -236,6 +287,48 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
     return formatFinancialAmount(parent.taxableLoss, defaultLocalCurrency);
+  },
+  taxableIncomeLoss: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.taxableIncomeLoss, defaultLocalCurrency);
+  },
+  specialTaxableIncomeLoss: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.specialTaxableIncomeLoss, defaultLocalCurrency);
+  },
+  capitalLossOffset: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.capitalLossOffset, defaultLocalCurrency);
+  },
+  capitalLoss: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.capitalLoss, defaultLocalCurrency);
+  },
+  foreignTaxCredit: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.foreignTaxCredit, defaultLocalCurrency);
+  },
+  donationsTaxCredit: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.donationsTaxCredit, defaultLocalCurrency);
+  },
+  uncreditedDonations: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.uncreditedDonations, defaultLocalCurrency);
   },
   annualTaxExpense: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector

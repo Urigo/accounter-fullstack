@@ -1,9 +1,4 @@
-import {
-  DiscussionContentState,
-  DiscussionKind,
-  DocumentType,
-  type DiscussionViewFieldsFragment,
-} from '../../../../gql/graphql.js';
+import { DiscussionContentState, DiscussionKind, DocumentType, type DiscussionViewFieldsFragment } from '../../../../gql/graphql.js';
 
 /** Generic people, items and texts for the discussions tests and stories. */
 

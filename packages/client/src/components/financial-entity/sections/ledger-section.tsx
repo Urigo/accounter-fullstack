@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import { t } from '../../../i18n/index.js';
 import type { LedgerSectionQuery } from '../../../relay/__generated__/LedgerSectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
@@ -110,9 +111,11 @@ export function LedgerSection({ entityId, defaultYear, minYear, maxYear }: Props
     <Card>
       <CardHeader className="flex w-full flex-row flex-wrap items-center justify-between gap-y-2 space-y-0">
         <div>
-          <CardTitle>Ledger Records</CardTitle>
+          <CardTitle>{t('Ledger Records')}</CardTitle>
           <CardDescription>
-            {year === 'all' ? 'Complete ledger history' : `Ledger records of ${year}`}
+            {year === 'all'
+              ? t('Complete ledger history')
+              : t('Ledger records of {year}', { year })}
           </CardDescription>
         </div>
         <EntityYearFilter
@@ -124,7 +127,7 @@ export function LedgerSection({ entityId, defaultYear, minYear, maxYear }: Props
       </CardHeader>
       <CardContent>
         {fetching ? (
-          <div>Loading ledger records...</div>
+          <div>{t('Loading ledger records...')}</div>
         ) : (
           <>
             {records.length >= LEDGER_SECTION_LIMIT && (

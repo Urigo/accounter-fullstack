@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -20,23 +21,23 @@ import type {
 } from '../types.js';
 
 const getAllTags = sql<IGetAllTagsQuery>`
-  SELECT *
+  SELECT id AS "id!", parent, name AS "name!", names_path, ids_path, owner_id AS "owner_id!"
   FROM accounter_schema.extended_tags;
 `;
 
 const getTagsByIDs = sql<IGetTagsByIDsQuery>`
-  SELECT *
+  SELECT id AS "id!", parent, name AS "name!", names_path, ids_path, owner_id AS "owner_id!"
   FROM accounter_schema.extended_tags
   WHERE id in $$tagIDs;`;
 
 const getTagsByNames = sql<IGetTagsByNamesQuery>`
-  SELECT *
+  SELECT id AS "id!", parent, name AS "name!", names_path, ids_path, owner_id AS "owner_id!"
   FROM accounter_schema.extended_tags
   WHERE name in $$tagNames;`;
 
 const addNewTag = sql<IAddNewTagQuery>`
   INSERT INTO accounter_schema.tags (name, parent, owner_id)
-  VALUES ($name, $parentId, $ownerId)
+  VALUES ($name!, $parentId, $ownerId!)
   RETURNING *;
 `;
 
@@ -92,21 +93,21 @@ export class TagsProvider {
 
   private async batchTagsByID(tagIDs: readonly string[]) {
     const tags = await getTagsByIDs.run({ tagIDs }, this.db);
-    return tagIDs.map(id => tags.find(tag => tag.id === id));
+    return findByKeys(tagIDs, tags, tag => tag.id);
   }
 
   public getTagByIDLoader = new DataLoader((keys: readonly string[]) => this.batchTagsByID(keys));
 
   private async batchTagsByNames(tagNames: readonly string[]) {
     const tags = await getTagsByNames.run({ tagNames }, this.db);
-    return tagNames.map(name => tags.find(tag => tag.name === name));
+    return findByKeys(tagNames, tags, tag => tag.name);
   }
 
   public getTagByNameLoader = new DataLoader((keys: readonly string[]) =>
     this.batchTagsByNames(keys),
   );
 
-  public async addNewTag(params: IAddNewTagParams) {
+  public async addNewTag(params: OptionalOwnerId<IAddNewTagParams>) {
     this.clearCache();
 
     // TODO(multi-business): accept an explicit target business once the addTag

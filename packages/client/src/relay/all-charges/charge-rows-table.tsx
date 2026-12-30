@@ -26,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table.js';
+import { t } from '../../i18n/index.js';
 import { paginatedTableFeaturesConfig } from '../../lib/table-features.js';
 import { ChargeRefreshProvider } from '../../providers/charge-refresh.js';
 import { useStoreFragments } from '../use-store-fragment.js';
@@ -69,8 +70,7 @@ type Props = {
 };
 
 /**
- * Charges in Relay's store, for a screen that saves through the Relay charge hooks
- * (`RelayChargeHooksProvider`): their payloads are in the store as they arrive, so a row needs no
+ * Charges in Relay's store. What a save hands back is in the store as it arrives, so a row needs no
  * request after an edit that handed back its charge or its status. After any other edit the row
  * reads its charge again by id.
  */
@@ -132,13 +132,13 @@ export function ChargeRowsTable({
           deferredById.get(charge.id),
           {
             onChange: refresh,
-            // The Relay mutation filed the charge it handed back; without one, read the row again.
+            // The save filed the charge it handed back; without one, read the row again.
             onSaved: saved => {
               if (!saved) {
                 refresh();
               }
             },
-            // The Relay mutation set the status on the charge.
+            // The save set the status on the charge.
             onApprovalSaved: () => undefined,
             onChangeWithExpansion: detailsOpen => refreshCharge(charge.id, detailsOpen),
             onDelete: () => removeRow(charge.id),
@@ -192,15 +192,14 @@ export function ChargeRowsTable({
       <div className="flex flex-col w-full">
         {showExport && (
           <div className="flex items-center justify-end gap-3 pb-2">
-            <span className="text-sm text-muted-foreground">{rows.length} charges</span>
+            <span className="text-sm text-muted-foreground">
+              {t('{count} charges', { count: rows.length })}
+            </span>
             <DownloadChargesCsv chargeIds={chargeIds} />
           </div>
         )}
-        <div
-          className="overflow-clip rounded-md border w-full bg-white dark:bg-gray-950"
-          {...approach}
-        >
-          <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
+        <div className="overflow-clip rounded-md border w-full bg-white " {...approach}>
+          <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-start [&_th_button]:whitespace-normal">
             <TableHeader>
               {table.getHeaderGroups().map(headerGroup => (
                 <TableRow key={headerGroup.id}>
@@ -231,7 +230,7 @@ export function ChargeRowsTable({
               ) : (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="h-24 text-center">
-                    No results.
+                    {t('No results.')}
                   </TableCell>
                 </TableRow>
               )}

@@ -39,9 +39,15 @@ export const envSchema = zod
   .object({
     // --- Required (no safe default) ---
     MCP_PUBLIC_BASE_URL: zod.url({ message: 'MCP_PUBLIC_BASE_URL must be a valid URL' }),
-    AUTH0_ISSUER_URL: zod.url({ message: 'AUTH0_ISSUER_URL must be a valid URL' }),
-    AUTH0_AUDIENCE: zod.string().min(1, { message: 'AUTH0_AUDIENCE must be a non-empty string' }),
     GRAPHQL_UPSTREAM_URL: zod.url({ message: 'GRAPHQL_UPSTREAM_URL must be a valid URL' }),
+    // Where people sign in to connect an assistant, and what this server proves itself with there.
+    // The same two values as the API's own variables of these names.
+    AUTH_PUBLIC_URL: zod.url({
+      message: "AUTH_PUBLIC_URL must be a valid URL: the API's address, where people sign in",
+    }),
+    MCP_SERVER_SECRET: zod
+      .string({ message: 'MCP_SERVER_SECRET must be set, to the same value as on the API' })
+      .min(32, { message: 'MCP_SERVER_SECRET must have at least 32 characters' }),
 
     // --- Optional with secure defaults ---
     MCP_SERVER_PORT: emptyStringAsUndefined(
@@ -51,8 +57,8 @@ export const envSchema = zod
     // Tool allowlist: an empty value imposes no restriction (every registered
     // tool is exposed); a non-empty value restricts `tools/list` and `tools/call`
     // to exactly the named tools. Enforced in `mcp/handler.ts` via
-    // `tools/allowlist.ts`. When narrowing, keep `accounter_list_business_memberships`
-    // in the set — it is the discovery entry point for business scoping.
+    // `tools/allowlist.ts`. When narrowing, keep `accounter_search` in the set: the model
+    // finds what to ask for with it.
     MCP_TOOL_ALLOWLIST: emptyStringAsUndefined(zod.string().optional().default('')),
     // Master switch for mutating tools. Defaults to OFF so upgrading a running
     // deployment never silently grants the model write access: an operator has
@@ -60,29 +66,13 @@ export const envSchema = zod
     // MCP_TOOL_ALLOWLIST — turning writes on still respects a narrowed allowlist,
     // and a write tool named in the allowlist stays hidden while this is off.
     MCP_ENABLE_WRITE_TOOLS: booleanFlag('0'),
-    // What becomes of the per-capability tools now that the schema-native ones lead
-    // (`accounter_search`, `accounter_query`, `accounter_mutate`, `accounter_feedback`):
-    //   listed   - still in `tools/list`, each as a one-line deprecation stub, and callable. The
-    //              default, because published pages call them by name and a client may refuse a
-    //              call to a tool it was not shown.
-    //   callable - out of `tools/list`, still callable by name.
-    //   off      - gone.
-    // The write switch and the allowlist apply to them as before.
-    MCP_LEGACY_TOOLS: emptyStringAsUndefined(
-      zod.enum(['listed', 'callable', 'off']).optional().default('listed'),
-    ),
-    AUTH0_JWKS_URL: emptyStringAsUndefined(
-      zod.url({ message: 'AUTH0_JWKS_URL must be a valid URL' }).optional(),
-    ),
     GRAPHQL_UPSTREAM_TIMEOUT_MS: emptyStringAsUndefined(
       zod.coerce.number().int().positive().max(120_000).optional().default(10_000),
     ),
-    // Budget for the operations that are slow by nature rather than by fault:
-    // document ingestion downloads the file, uploads it to Cloudinary and runs
-    // OCR before it writes, and the VAT report read validates every charge in
-    // the month before it answers. The ordinary budget is sized for a database
-    // read and expires before either finishes, so those calls get this one
-    // instead.
+    // Budget for an operation a model runs. One an agent composed can be as heavy
+    // as a report, and a mutation can ingest a document (download, upload, OCR)
+    // before it writes. The ordinary budget is sized for a database read (the
+    // membership lookup, schema search) and would expire before those finish.
     GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS: emptyStringAsUndefined(
       zod.coerce.number().int().positive().max(900_000).optional().default(300_000),
     ),
@@ -175,18 +165,19 @@ export interface AppConfig {
     toolAllowlist: readonly string[];
     /** Whether mutating (write) tools are exposed at all. Off by default. */
     writeToolsEnabled: boolean;
-    /** What becomes of the per-capability tools: see `MCP_LEGACY_TOOLS`. */
-    legacyTools: 'listed' | 'callable' | 'off';
   };
   /**
    * Local dev-auth mode (`MCP_LOCAL_DEV_AUTH_USER_ID`), or `null` when off (the default). When
    * set, requests are not authenticated: each acts as `userId`. See `auth/local-dev-auth.ts`.
    */
   localDevAuth: { userId: string } | null;
-  auth0: {
+  /** The API's OAuth server, which issues the tokens that assistants connect with. */
+  auth: {
+    /** The API's public origin. Where clients send people to sign in, and the tokens' issuer. */
     issuerUrl: string;
-    audience: string;
     jwksUrl: string;
+    /** What this server proves itself with to the API (`upstream/fetch.ts`). */
+    serverSecret: string;
   };
   upstream: {
     graphqlUrl: string;
@@ -236,11 +227,6 @@ export class EnvValidationError extends Error {
 
 const stripTrailingSlash = (url: string): string => url.replace(/\/+$/, '');
 
-const ensureTrailingSlash = (url: string): string => `${stripTrailingSlash(url)}/`;
-
-const deriveJwksUrl = (issuerUrl: string): string =>
-  new URL('.well-known/jwks.json', ensureTrailingSlash(issuerUrl)).toString();
-
 /**
  * Validate a raw environment source and build the typed config. Throws
  * {@link EnvValidationError} on any validation failure. Pure and side-effect
@@ -274,16 +260,15 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppConfig {
         .map(name => name.trim())
         .filter(Boolean),
       writeToolsEnabled: raw.MCP_ENABLE_WRITE_TOOLS === '1',
-      legacyTools: raw.MCP_LEGACY_TOOLS,
     },
     localDevAuth:
       raw.MCP_LOCAL_DEV_AUTH_USER_ID === undefined
         ? null
         : { userId: raw.MCP_LOCAL_DEV_AUTH_USER_ID.toLowerCase() },
-    auth0: {
-      issuerUrl: ensureTrailingSlash(raw.AUTH0_ISSUER_URL),
-      audience: raw.AUTH0_AUDIENCE,
-      jwksUrl: raw.AUTH0_JWKS_URL ?? deriveJwksUrl(raw.AUTH0_ISSUER_URL),
+    auth: {
+      issuerUrl: new URL(raw.AUTH_PUBLIC_URL).origin,
+      jwksUrl: new URL('/oauth/jwks', raw.AUTH_PUBLIC_URL).toString(),
+      serverSecret: raw.MCP_SERVER_SECRET,
     },
     upstream: {
       graphqlUrl: raw.GRAPHQL_UPSTREAM_URL,
@@ -334,7 +319,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppConfig {
     return parseEnv(source);
   } catch (error) {
     if (error instanceof EnvValidationError) {
-      // oxlint-disable-next-line no-console
       console.error('[env] Invalid environment variables:\n' + error.report);
       process.exit(1);
     }

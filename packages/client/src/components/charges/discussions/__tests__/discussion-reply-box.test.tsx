@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ReplyToDiscussionInput } from '../../../../gql/graphql.js';
+import type { ReplyToDiscussionInput } from '../../../../gql/schema-types.js';
 import { DiscussionReplyBox } from '../discussion-reply-box.js';
 import { BUSINESS_ID } from './discussion-fixtures.js';
 import { submit, writeText } from './discussion-helpers.js';

@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -15,6 +14,7 @@ import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { DocumentType } from '../shared/enums.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -23,9 +23,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * tags and binding them to the grant, the ingest step tagging the new charge, tenant
  * isolation and the table's RLS policy under a non-superuser role.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -264,6 +261,7 @@ beforeAll(async () => {
       [USER_ID, OWNER_ID],
       [OTHER_USER_ID, OTHER_OWNER_ID],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,

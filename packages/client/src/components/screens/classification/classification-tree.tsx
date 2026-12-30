@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElem
 import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
@@ -110,8 +111,8 @@ const NodeRow = memo(function NodeRow({
         node.kind === 'section' && 'bg-muted/40 font-semibold',
         assignCode !== undefined &&
           isDragging &&
-          'bg-accent/10 outline-dashed outline-1 -outline-offset-2 outline-primary/40',
-        isOver && 'bg-accent outline-solid outline-2 -outline-offset-2 outline-primary',
+          'bg-accent/10 outline-dashed outline-1 -outline-offset-2 outline-hc-accent-line/40',
+        isOver && 'bg-accent outline-solid outline-2 -outline-offset-2 outline-hc-accent-line',
         isInvalid && 'text-amber-700',
       )}
       style={{ paddingInlineStart: `${depth * INDENT_PX + 8}px` }}
@@ -120,11 +121,15 @@ const NodeRow = memo(function NodeRow({
         <button
           type="button"
           className="p-0.5 text-muted-foreground hover:text-foreground"
-          aria-label={expanded ? 'Collapse' : 'Expand'}
+          aria-label={expanded ? t('Collapse') : t('Expand')}
           aria-expanded={expanded}
           onClick={() => onToggle(node.id)}
         >
-          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          {expanded ? (
+            <ChevronDown size={14} />
+          ) : (
+            <ChevronRight size={14} className="rtl:rotate-180" />
+          )}
         </button>
       ) : (
         <span className="w-5" />
@@ -297,12 +302,12 @@ export function ClassificationTree({
     <div className="flex h-full min-h-96 flex-col rounded-md border">
       <div className="flex flex-col gap-2 border-b p-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-semibold">{tab === 'irs' ? 'IRS codes' : 'Sort codes'}</h3>
+          <h3 className="font-semibold">{tab === 'irs' ? t('IRS codes') : t('Sort codes')}</h3>
           <div className="flex items-center gap-1">
             <Input
               value={search}
               onChange={event => setSearch(event.target.value)}
-              placeholder="Search code, name or entity"
+              placeholder={t('Search code, name or entity')}
               className="h-8 max-w-56"
             />
             <Button
@@ -311,7 +316,7 @@ export function ClassificationTree({
               size="sm"
               onClick={() => setExpanded(new Set(nodes.map(n => n.id)))}
             >
-              Expand all
+              {t('Expand all')}
             </Button>
             <Button
               type="button"
@@ -319,7 +324,7 @@ export function ClassificationTree({
               size="sm"
               onClick={() => setExpanded(new Set())}
             >
-              Collapse all
+              {t('Collapse all')}
             </Button>
           </div>
         </div>
@@ -329,14 +334,14 @@ export function ClassificationTree({
             checked={onlyInUse}
             onCheckedChange={setOnlyInUse}
           />
-          <Label htmlFor="classification-only-in-use">Only codes in use</Label>
+          <Label htmlFor="classification-only-in-use">{t('Only codes in use')}</Label>
         </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {rows.length === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground">
-            {onlyInUse && !search ? 'No entity is classified yet.' : 'No codes match.'}
+            {onlyInUse && !search ? t('No entity is classified yet.') : t('No codes match.')}
           </p>
         ) : (
           rows.map(row =>
@@ -364,7 +369,10 @@ export function ClassificationTree({
                   size="sm"
                   onClick={() => showMore(row.nodeId)}
                 >
-                  Show {Math.min(ENTITY_PAGE_SIZE, row.remaining)} more ({row.remaining} not shown)
+                  {t('Show {count} more ({remaining} not shown)', {
+                    count: Math.min(ENTITY_PAGE_SIZE, row.remaining),
+                    remaining: row.remaining,
+                  })}
                 </Button>
               </div>
             ) : (
@@ -391,6 +399,6 @@ function inheritedHint(
   placement: EntityPlacement | undefined,
 ): string | undefined {
   return placement?.inherited && entity.sortCode != null
-    ? `inherited from sort code ${entity.sortCode}`
+    ? t('inherited from sort code {code}', { code: entity.sortCode })
     : undefined;
 }

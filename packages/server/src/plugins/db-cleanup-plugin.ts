@@ -1,4 +1,4 @@
-import { Kind, type DocumentNode } from 'graphql';
+import { getOperationAST, Kind, type DocumentNode } from 'graphql';
 import { isAsyncIterable, Plugin } from 'graphql-yoga';
 import { getLogger, serializeError } from '../observability/log.js';
 import type { AccounterContext, DbRequestState } from '../shared/types/index.js';
@@ -21,6 +21,7 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
         disposed: false,
         requestId: requestIdOf(accounterContext.request),
         operationName: null,
+        operationType: null,
       };
       accounterContext.dbRequest = state;
 
@@ -64,6 +65,8 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
         // Names the operation in DB log lines (leak reclaimed, session killed),
         // so a leak can be traced to the request that caused it.
         state.operationName = args.operationName ?? operationNameOf(args.document) ?? 'anonymous';
+        // Credentials that only read write nothing outside a mutation.
+        state.operationType = operationTypeOf(args.document, args.operationName);
       }
 
       return {
@@ -84,12 +87,14 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
               },
               return: async () => {
                 // If the stream is cancelled/closed early
+                markAbandoned(state);
                 await endExecution(state);
                 return originalIterator.return
                   ? originalIterator.return()
                   : { done: true, value: undefined };
               },
               throw: async e => {
+                markAbandoned(state);
                 await endExecution(state);
                 return originalIterator.throw
                   ? originalIterator.throw(e)
@@ -116,6 +121,9 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
       // the watchdog reclaimed it as a leak. Cancelling the stream ends execution through that
       // wrapper. Yoga picks its result processor before user plugins run, so a missing one here
       // means the 406.
+      //
+      // A caller that hangs up needs nothing here, even before the stream starts: the HTTP adapter
+      // cancels the response body, and Yoga closes the result with it.
       if (resultProcessor || !isAsyncIterable(result)) {
         return;
       }
@@ -126,6 +134,13 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
         });
     },
   };
+}
+
+/** The stream was closed before its end, so nobody gets what its resolvers are still loading. */
+function markAbandoned(state: DbRequestState | undefined) {
+  if (state && !state.disposed) {
+    state.abandoned = true;
+  }
 }
 
 /** Execution is over: nothing is in flight any more, so disposal is unconditional. */
@@ -148,6 +163,13 @@ function operationNameOf(document: DocumentNode | undefined): string | undefined
     }
   }
   return undefined;
+}
+
+function operationTypeOf(
+  document: DocumentNode | undefined,
+  operationName: string | null | undefined,
+): DbRequestState['operationType'] {
+  return (document && getOperationAST(document, operationName)?.operation) ?? null;
 }
 
 async function disposeClients(state: DbRequestState, options?: { whenIdle?: boolean }) {

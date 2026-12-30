@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -32,7 +33,7 @@ const getBankDepositsByIds = sql<IGetBankDepositsByIdsQuery>`
 
 const insertBankDeposit = sql<IInsertBankDepositQuery>`
   INSERT INTO accounter_schema.bank_deposits (name, currency, account_id, open_date, close_date, owner_id)
-  VALUES ($name, $currency, $accountId, $openDate, $closeDate, $ownerId)
+  VALUES ($name!, $currency, $accountId, $openDate, $closeDate, $ownerId!)
   RETURNING id, name, currency, account_id, open_date, close_date, owner_id;`;
 
 const updateBankDeposit = sql<IUpdateBankDepositQuery>`
@@ -89,14 +90,14 @@ export class BankDepositsProvider {
 
   private async batchBankDepositsByIds(depositIds: readonly string[]) {
     const deposits = await getBankDepositsByIds.run({ depositIds }, this.db);
-    return depositIds.map(id => deposits.find(d => d.id === id) ?? null);
+    return findByKeys(depositIds, deposits, d => d.id).map(d => d ?? null);
   }
 
   public bankDepositByIdLoader = new DataLoader((keys: readonly string[]) =>
     this.batchBankDepositsByIds(keys),
   );
 
-  public async insertBankDeposit(params: IInsertBankDepositParams) {
+  public async insertBankDeposit(params: OptionalOwnerId<IInsertBankDepositParams>) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const [result] = await insertBankDeposit.run(reassureOwnerIdExists(params, ownerId), this.db);

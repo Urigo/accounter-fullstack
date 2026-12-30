@@ -1,15 +1,10 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { ArrowUpDown, Search } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
+import { Link, useSearchParams } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  PayrollFundKind,
-  PayrollWorkersDocument,
-  WorkerEmploymentType,
-  type PayrollWorkersQuery,
-} from '../../../gql/graphql.js';
+import { PayrollFundKind, WorkerEmploymentType } from '../../../gql/schema-types.js';
 import {
   EMPLOYMENT_TYPE_LABELS,
   EMPLOYMENT_TYPES,
@@ -18,6 +13,9 @@ import {
   formatPercent,
 } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
+import { t, tc } from '../../../i18n/index.js';
+import type { WorkersQuery } from '../../../relay/__generated__/WorkersQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -29,9 +27,8 @@ import { Tabs, TabsList, TabsTrigger } from '../../ui/tabs.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { CreateWorkerDialog, PROVIDER_LABELS } from './create-worker-dialog.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollWorkers {
+const workersQuery = graphql`
+  query WorkersQuery {
     workers {
       id
       name
@@ -67,7 +64,7 @@ import { CreateWorkerDialog, PROVIDER_LABELS } from './create-worker-dialog.js';
   }
 `;
 
-export type WorkerRow = PayrollWorkersQuery['workers'][number];
+type WorkerRow = WorkersQuery['response']['workers'][number];
 
 /** `?kind=` values: one per employment type, and `all` */
 const KIND_PARAM = 'kind';
@@ -76,9 +73,9 @@ const SEARCH_PARAM = 'q';
 
 type StatusFilter = 'active' | 'ended' | 'all';
 const STATUS_LABELS: Record<StatusFilter, string> = {
-  active: 'Active',
-  ended: 'Ended',
-  all: 'All',
+  active: t('Active'),
+  ended: t('Ended'),
+  all: t('All'),
 };
 
 function parseKind(value: string | null): WorkerEmploymentType | 'all' {
@@ -100,7 +97,7 @@ function sortableHeader(label: string) {
     return (
       <Button
         variant="ghost"
-        className="-ml-3"
+        className="-ms-3"
         onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
       >
         {label}
@@ -115,22 +112,22 @@ const pensionFundOf = (worker: WorkerRow): string | null =>
 
 function SelfServiceBadge({ worker }: { worker: WorkerRow }): ReactElement | null {
   if (worker.hasLogin) {
-    return <Badge variant="secondary">Self-service</Badge>;
+    return <Badge variant="secondary">{t('Self-service')}</Badge>;
   }
   if (worker.invitationPending) {
-    return <Badge variant="outline">Invited</Badge>;
+    return <Badge variant="outline">{t('Invited')}</Badge>;
   }
   return null;
 }
 
 /** Columns for the kind shown: Israeli employees carry payroll facts, the others their contract. */
-export function workerColumns(
+function workerColumns(
   kind: WorkerEmploymentType | 'all',
 ): ColumnDef<TableFeaturesConfig, WorkerRow>[] {
   const name: ColumnDef<TableFeaturesConfig, WorkerRow> = {
     id: 'name',
     accessorKey: 'name',
-    header: sortableHeader('Name'),
+    header: sortableHeader(t('Name')),
     cell: ({ row }) => (
       <div className="flex flex-col gap-1">
         <Link
@@ -141,8 +138,8 @@ export function workerColumns(
         </Link>
         <div className="flex gap-1">
           {row.original.controllingShareholder && (
-            <Badge variant="outline" title="Controlling shareholder (בעל שליטה)">
-              Controlling
+            <Badge variant="outline" title={t('Controlling shareholder (בעל שליטה)')}>
+              {t('Controlling')}
             </Badge>
           )}
           <SelfServiceBadge worker={row.original} />
@@ -153,18 +150,18 @@ export function workerColumns(
   const kindColumn: ColumnDef<TableFeaturesConfig, WorkerRow> = {
     id: 'kind',
     accessorKey: 'employmentType',
-    header: sortableHeader('Kind'),
+    header: sortableHeader(t('Kind')),
     cell: ({ row }) => EMPLOYMENT_TYPE_LABELS[row.original.employmentType],
   };
   const dates: ColumnDef<TableFeaturesConfig, WorkerRow> = {
     id: 'startDate',
     accessorKey: 'startDate',
-    header: sortableHeader('Employed'),
+    header: sortableHeader(t('Employed')),
     cell: ({ row }) => (
       <div className="flex flex-col text-sm tabular-nums">
         <span>{row.original.startDate}</span>
         {row.original.endDate ? (
-          <span className="text-gray-500">until {row.original.endDate}</span>
+          <span className="text-gray-500">{t('until {date}', { date: row.original.endDate })}</span>
         ) : null}
       </div>
     ),
@@ -172,15 +169,15 @@ export function workerColumns(
   const status: ColumnDef<TableFeaturesConfig, WorkerRow> = {
     id: 'status',
     accessorKey: 'active',
-    header: 'Status',
+    header: t('Status'),
     cell: ({ row }) =>
       row.original.active ? (
         <Badge variant="outline" className="border-transparent bg-green-100 text-green-900">
-          Active
+          {t('Active')}
         </Badge>
       ) : (
         <Badge variant="outline" className="border-transparent bg-gray-100 text-gray-600">
-          Ended
+          {t('Ended')}
         </Badge>
       ),
   };
@@ -189,19 +186,19 @@ export function workerColumns(
     {
       id: 'nationalId',
       accessorKey: 'nationalId',
-      header: 'ID',
+      header: tc('national', 'ID'),
       cell: ({ row }) => <span className="tabular-nums">{row.original.nationalId ?? '—'}</span>,
     },
     {
       id: 'baseSalary',
       accessorFn: row => row.terms?.baseSalary ?? null,
-      header: sortableHeader('Base salary'),
+      header: sortableHeader(t('Base salary')),
       cell: ({ row }) => (
         <div className="flex flex-col tabular-nums">
           <span>{formatIls(row.original.terms?.baseSalary)}</span>
           {row.original.terms && row.original.terms.jobPercentage !== 100 && (
             <span className="text-xs text-gray-500">
-              {formatPercent(row.original.terms.jobPercentage)} job
+              {t('{percent} job', { percent: formatPercent(row.original.terms.jobPercentage) })}
             </span>
           )}
         </div>
@@ -210,21 +207,21 @@ export function workerColumns(
     {
       id: 'pensionFund',
       accessorFn: pensionFundOf,
-      header: 'Pension fund',
+      header: t('Pension fund'),
       cell: ({ row }) =>
-        pensionFundOf(row.original) ?? <span className="text-amber-700">Not set</span>,
+        pensionFundOf(row.original) ?? <span className="text-amber-700">{t('Not set')}</span>,
     },
     {
       id: 'creditPoints',
       accessorFn: row => row.taxProfile?.authorityCreditPoints ?? null,
-      header: 'Credit points',
+      header: t('Credit points'),
       cell: ({ row }) =>
         row.original.taxProfile ? (
           <span className="tabular-nums">
             {formatNumber(row.original.taxProfile.authorityCreditPoints)}
           </span>
         ) : (
-          <span className="text-amber-700">No Form 101</span>
+          <span className="text-amber-700">{t('No Form 101')}</span>
         ),
     },
   ];
@@ -233,13 +230,13 @@ export function workerColumns(
     {
       id: 'provider',
       accessorKey: 'provider',
-      header: 'Paid through',
+      header: t('Paid through'),
       cell: ({ row }) => PROVIDER_LABELS[row.original.provider] ?? row.original.provider,
     },
     {
       id: 'contract',
       accessorKey: 'deelContractId',
-      header: 'Contract',
+      header: t('Contract'),
       cell: ({ row }) => (
         <span className="font-mono text-xs">{row.original.deelContractId ?? '—'}</span>
       ),
@@ -247,7 +244,7 @@ export function workerColumns(
     {
       id: 'currency',
       accessorKey: 'currency',
-      header: 'Currency',
+      header: t('Currency'),
       cell: ({ row }) => row.original.currency ?? '—',
     },
   ];
@@ -261,7 +258,7 @@ export function workerColumns(
       kindColumn,
       {
         id: 'details',
-        header: 'Details',
+        header: t('Details'),
         cell: ({ row }) =>
           row.original.employmentType === WorkerEmploymentType.IsraeliEmployee ? (
             <span className="tabular-nums">
@@ -283,7 +280,7 @@ export function workerColumns(
 }
 
 /** Whether a worker matches the free-text search: name, national id, email or contract. */
-export function matchesSearch(worker: WorkerRow, search: string): boolean {
+function matchesSearch(worker: WorkerRow, search: string): boolean {
   const needle = search.trim().toLowerCase();
   if (!needle) {
     return true;
@@ -294,7 +291,11 @@ export function matchesSearch(worker: WorkerRow, search: string): boolean {
 }
 
 export function Workers(): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({ query: PayrollWorkersDocument });
+  const [{ data, fetching, error }, refetch] = useSectionQuery<WorkersQuery>(
+    workersQuery,
+    {},
+    { quiet: true },
+  );
   const { isOwner } = usePayrollRole();
   const [searchParams, setSearchParams] = useSearchParams();
   const kind = parseKind(searchParams.get(KIND_PARAM));
@@ -355,13 +356,15 @@ export function Workers(): ReactElement {
 
   return (
     <PageLayout
-      title="Workers"
-      description="Everyone the business pays: Israeli employees, workers employed through Deel or another provider, contractors and consultants."
+      title={t('Workers')}
+      description={t(
+        'Everyone the business pays: Israeli employees, workers employed through Deel or another provider, contractors and consultants.',
+      )}
       headerActions={
         isOwner ? (
           <CreateWorkerDialog
             defaultType={kind === 'all' ? WorkerEmploymentType.IsraeliEmployee : kind}
-            onCreated={() => refetch({ requestPolicy: 'network-only' })}
+            onCreated={refetch}
           />
         ) : undefined
       }
@@ -372,21 +375,26 @@ export function Workers(): ReactElement {
           onValueChange={value => setParam(KIND_PARAM, value === 'all' ? null : value)}
         >
           <TabsList>
-            <TabsTrigger value="all">All ({counts.get('all') ?? 0})</TabsTrigger>
+            <TabsTrigger value="all">
+              {t('All ({count})', { count: counts.get('all') ?? 0 })}
+            </TabsTrigger>
             {EMPLOYMENT_TYPES.map(type => (
               <TabsTrigger key={type} value={type}>
-                {EMPLOYMENT_TYPE_LABELS[type]} ({counts.get(type) ?? 0})
+                {t('{label} ({count})', {
+                  label: EMPLOYMENT_TYPE_LABELS[type],
+                  count: counts.get(type) ?? 0,
+                })}
               </TabsTrigger>
             ))}
           </TabsList>
         </Tabs>
         <div className="flex items-center gap-2">
           <div className="relative">
-            <Search className="absolute top-2.5 left-2 size-4 text-gray-400" />
+            <Search className="absolute top-2.5 start-2 size-4 text-gray-400" />
             <Input
-              aria-label="Search workers"
-              placeholder="Name, ID, email, contract"
-              className="w-64 pl-8"
+              aria-label={t('Search workers')}
+              placeholder={t('Name, ID, email, contract')}
+              className="w-64 ps-8"
               value={search}
               onChange={event => setParam(SEARCH_PARAM, event.target.value || null)}
             />
@@ -406,7 +414,7 @@ export function Workers(): ReactElement {
         </div>
       </div>
 
-      <PayrollErrorAlert error={error} subject="the workers" />
+      <PayrollErrorAlert error={error} subject={t('the workers')} />
 
       {fetching && !data ? (
         <div className="flex justify-center">
@@ -432,7 +440,7 @@ export function Workers(): ReactElement {
               {table.getRowModel().rows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="py-8 text-center text-gray-500">
-                    {workers.length === 0 ? 'No workers yet' : 'No workers match the filters'}
+                    {workers.length === 0 ? t('No workers yet') : t('No workers match the filters')}
                   </TableCell>
                 </TableRow>
               ) : (

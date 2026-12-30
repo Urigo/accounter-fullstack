@@ -1,6 +1,7 @@
 import { format, startOfMonth } from 'date-fns';
 import { type Page } from 'playwright';
 import type { $ZodIssue } from 'zod/v4/core';
+import { readBankJson, type InPageResponse } from '../../utils/fetch.js';
 import { sleep } from '../../utils/sleep.js';
 import { OtsarHahayalOptions } from './index.js';
 import { creditCardBillingPeriodSchema } from './schemas.js';
@@ -9,6 +10,9 @@ import type {
   CreditCardTransactionsRequest,
   TimelessDateString,
 } from './types.js';
+
+const CREDIT_CARD_TRANSACTIONS_URL =
+  'https://online.bankotsar.co.il/appsng/bff-portal-creditcards/api/v1/creditCardTransactions';
 
 const dealGroups: (keyof CreditCardBillingPeriod)[] = [
   'localDeals',
@@ -37,37 +41,39 @@ export async function getCreditCardTransactions(
 
   const date = format(startOfMonth(month), 'yyyy-MM-dd') as TimelessDateString;
 
-  const apiData = await page.evaluate(
-    async ({ headers, card, date }) => {
+  const response = await page.evaluate(
+    async ({ url, headers, card, date }): Promise<InPageResponse> => {
       const body: CreditCardTransactionsRequest = {
         ...card,
         date,
       };
-      const response = await fetch(
-        'https://online.bankotsar.co.il/appsng/bff-portal-creditcards/api/v1/creditCardTransactions',
-        {
-          method: 'POST',
-          body: JSON.stringify(body),
-          headers: {
-            accept: 'application/json, text/plain, */*',
-            'accept-language': 'en-US,en;q=0.9',
-            'content-type': 'application/json',
-            priority: 'u=1, i',
-            'sec-ch-ua': '"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"',
-            'sec-ch-ua-mobile': '?0',
-            'sec-ch-ua-platform': '"macOS"',
-            'sec-fetch-dest': 'empty',
-            'sec-fetch-mode': 'cors',
-            'sec-fetch-site': 'same-origin',
-            Referer: 'https://online.bankotsar.co.il/',
-            ...headers,
-          },
+      const response = await fetch(url, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: {
+          accept: 'application/json, text/plain, */*',
+          'accept-language': 'en-US,en;q=0.9',
+          'content-type': 'application/json',
+          priority: 'u=1, i',
+          'sec-ch-ua': '"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"',
+          'sec-ch-ua-mobile': '?0',
+          'sec-ch-ua-platform': '"macOS"',
+          'sec-fetch-dest': 'empty',
+          'sec-fetch-mode': 'cors',
+          'sec-fetch-site': 'same-origin',
+          Referer: 'https://online.bankotsar.co.il/',
+          ...headers,
         },
-      );
+      });
 
-      return response.json();
+      return { status: response.status, text: await response.text() };
     },
-    { headers, card, date },
+    { url: CREDIT_CARD_TRANSACTIONS_URL, headers, card, date },
+  );
+  const apiData = readBankJson<CreditCardBillingPeriod>(
+    'POST',
+    CREDIT_CARD_TRANSACTIONS_URL,
+    response,
   );
 
   let result: {

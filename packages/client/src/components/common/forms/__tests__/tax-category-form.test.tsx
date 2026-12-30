@@ -1,23 +1,18 @@
+import type { UseUpdateTaxCategoryMutation } from '../../../../relay/__generated__/UseUpdateTaxCategoryMutation.graphql.js';
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  TaxCategoryFormFieldsFragmentDoc,
-  type InsertTaxCategoryInput,
-  type UpdateTaxCategoryInput,
-  type UpdateTaxCategoryMutationVariables,
-} from '../../../../gql/graphql.js';
-import { makeFragmentData } from '../../../../gql/index.js';
+import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../../gql/schema-types.js';
 import { formatIrsCode } from '../../../../helpers/irs-codes.js';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { Form } from '../../../ui/form.js';
 import { ModifyTaxCategoryFields } from '../modify-tax-category-fields.js';
 import { TaxCategoryForm } from '../tax-category-form.js';
 
 const { updateTaxCategoryMock } = vi.hoisted(() => ({
   updateTaxCategoryMock:
-    vi.fn<(variables: UpdateTaxCategoryMutationVariables) => Promise<unknown>>(),
+    vi.fn<(variables: UseUpdateTaxCategoryMutation['variables']) => Promise<unknown>>(),
 }));
 
 vi.mock('../../../../hooks/use-update-tax-category.js', () => ({
@@ -84,7 +79,6 @@ vi.mock('../../inputs/sort-code-select.js', () => ({
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const userContext = {
-  username: 'user',
   context: { adminBusinessId: 'admin-business' },
 } as unknown as UserInfo;
 
@@ -128,13 +122,7 @@ describe('TaxCategoryForm', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <TaxCategoryForm
-            data={makeFragmentData(
-              { __typename: 'TaxCategory', ...taxCategory, ...overrides },
-              TaxCategoryFormFieldsFragmentDoc,
-            )}
-            onSaved={onSaved}
-          />
+          <TaxCategoryForm taxCategory={{ ...taxCategory, ...overrides }} onSaved={onSaved} />
         </UserContext.Provider>,
       ),
     );
@@ -202,7 +190,9 @@ describe('TaxCategoryForm', () => {
     updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
     render();
 
-    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click(),
+    );
     await submit();
 
     expect(updateTaxCategoryMock).toHaveBeenCalledWith({
@@ -397,11 +387,11 @@ describe('TaxCategoryForm', () => {
       });
     });
 
-    it("warns that an IRS code equal to the sort code's default is a redundant override", () => {
+    it("warns that an IRS code equal to the sort code's default is a duplicate", () => {
       render({ irsCode: 2400 });
 
       expect(note()?.dataset.source).toBe('redundant');
-      expect(note()?.textContent).toContain('Redundant override');
+      expect(note()?.textContent).toContain('Duplicate');
       expect(noteButton()?.textContent).toBe('Clear override');
     });
 
@@ -445,7 +435,7 @@ describe('TaxCategoryForm', () => {
       expect(note()).toBeNull();
     });
 
-    it("drops a copy of the previous sort code's default when the new sort code has none", async () => {
+    it("leaves a stored copy of the previous sort code's default for the user to clear", async () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
       render({ irsCode: 2400 });
 
@@ -458,7 +448,7 @@ describe('TaxCategoryForm', () => {
       await submit();
       expect(updateTaxCategoryMock).toHaveBeenCalledWith({
         taxCategoryId: 'tax-category-1',
-        fields: expect.objectContaining({ sortCode: 950, irsCode: null }),
+        fields: expect.objectContaining({ sortCode: 950, irsCode: 2400 }),
       });
     });
 
@@ -479,18 +469,24 @@ describe('TaxCategoryForm', () => {
       });
     });
 
-    it("drops the category's own IRS code when a sort code with a default is picked", async () => {
+    it("keeps the category's own IRS code when a sort code with another default is picked", async () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
       render();
 
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-object"]')!.click());
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-object"]')!
+          .click(),
+      );
 
-      expect(note()?.dataset.source).toBe('derived');
-      expect(note()?.textContent).toBe(`Derived from sort code Travel (900): ${formatIrsCode(2500)}`);
+      expect(note()?.dataset.source).toBe('override');
+      expect(note()?.textContent).toContain(
+        `Overrides the default of sort code Travel (900): ${formatIrsCode(2500)}`,
+      );
       await submit();
       expect(updateTaxCategoryMock).toHaveBeenCalledWith({
         taxCategoryId: 'tax-category-1',
-        fields: expect.objectContaining({ sortCode: 900, irsCode: null }),
+        fields: expect.objectContaining({ sortCode: 900, irsCode: 2300 }),
       });
     });
   });
@@ -516,13 +512,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <TaxCategoryForm
-            data={makeFragmentData(
-              { __typename: 'TaxCategory', ...taxCategory },
-              TaxCategoryFormFieldsFragmentDoc,
-            )}
-            readOnly={readOnly}
-          />
+          <TaxCategoryForm taxCategory={{ ...taxCategory }} readOnly={readOnly} />
         </UserContext.Provider>,
       ),
     );
@@ -578,13 +568,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <TaxCategoryForm
-            data={makeFragmentData(
-              { __typename: 'TaxCategory', ...taxCategory, irsCode: 2400 },
-              TaxCategoryFormFieldsFragmentDoc,
-            )}
-            readOnly
-          />
+          <TaxCategoryForm taxCategory={{ ...taxCategory, irsCode: 2400 }} readOnly />
         </UserContext.Provider>,
       ),
     );
@@ -637,7 +621,9 @@ describe('ModifyTaxCategoryFields', () => {
     act(() => root.render(<InsertFields />));
     expect(container.querySelector('[data-testid="irs-code-source"]')).toBeNull();
 
-    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click(),
+    );
 
     expect(
       container.querySelector<HTMLElement>('[data-testid="irs-code-source"]')?.textContent,

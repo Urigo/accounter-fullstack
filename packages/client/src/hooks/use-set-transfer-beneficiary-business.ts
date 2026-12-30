@@ -1,13 +1,11 @@
-import {
-  SetTransferBeneficiaryBusinessDocument,
-  type SetTransferBeneficiaryBusinessMutation,
-  type SetTransferBeneficiaryBusinessMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseSetTransferBeneficiaryBusinessMutation } from '../relay/__generated__/UseSetTransferBeneficiaryBusinessMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetTransferBeneficiaryBusiness($id: UUID!, $businessId: UUID) {
+const mutation: MutationNode<UseSetTransferBeneficiaryBusinessMutation> = graphql`
+  mutation UseSetTransferBeneficiaryBusinessMutation($id: UUID!, $businessId: UUID) {
     setBankTransferBeneficiaryBusiness(id: $id, businessId: $businessId) {
       id
       business {
@@ -19,12 +17,12 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type UpdatedBeneficiary =
-  SetTransferBeneficiaryBusinessMutation['setBankTransferBeneficiaryBusiness'];
+  UseSetTransferBeneficiaryBusinessMutation['response']['setBankTransferBeneficiaryBusiness'];
 
 type UseSetTransferBeneficiaryBusiness = {
   fetching: boolean;
   setTransferBeneficiaryBusiness: (
-    variables: SetTransferBeneficiaryBusinessMutationVariables,
+    variables: UseSetTransferBeneficiaryBusinessMutation['variables'],
   ) => Promise<UpdatedBeneficiary | void>;
 };
 
@@ -33,15 +31,16 @@ const NOTIFICATION_ID = 'setTransferBeneficiaryBusiness';
 /** Sets (or, with a null `businessId`, clears) the business a saved transfer beneficiary is. */
 export const useSetTransferBeneficiaryBusiness = (): UseSetTransferBeneficiaryBusiness => {
   const { fetching, execute } = useApiMutation({
-    document: SetTransferBeneficiaryBusinessDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.id}`,
-    loadingMessage: 'Saving beneficiary business',
-    errorMessage: variables => `Error setting the business of beneficiary ID [${variables.id}]`,
+    loadingMessage: t('Saving beneficiary business'),
+    errorMessage: variables =>
+      t('Error setting the business of beneficiary ID [{id}]', { id: variables.id }),
     select: data => data.setBankTransferBeneficiaryBusiness,
     successToast: beneficiary => ({
       description: beneficiary.business
-        ? `Later transfers to this beneficiary go to ${beneficiary.business.name}`
-        : 'Business cleared',
+        ? t('Later transfers to this beneficiary go to {name}', { name: beneficiary.business.name })
+        : t('Business cleared'),
     }),
   });
 

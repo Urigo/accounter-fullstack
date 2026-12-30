@@ -7,6 +7,7 @@ import type {
   RelatedCompany,
   Report1214Input,
 } from '@accounter/opcn1214-generator';
+import type { Report1214BookAnswers } from './helpers/report-1214-book-declarations.helper.js';
 
 export type * from './__generated__/types.js';
 export type * from './__generated__/shareholders.types.js';
@@ -115,9 +116,11 @@ export interface Report1214AmountProto {
   code: string;
   /** The amount in the input: the override when there is one, the computed amount otherwise. */
   amount: number;
-  source: 'COMPUTED' | 'OVERRIDE' | 'REGIME';
+  source: 'COMPUTED' | 'OVERRIDE' | 'REGIME' | 'DEFAULT';
   /** The amount Accounter computed for the code, also when an override replaces it. */
   computedAmount: number | null;
+  /** The code's fixed default (`AMOUNT_DEFAULTS`), also when something replaces it. */
+  defaultAmount: number | null;
   /** The code's Hebrew name, for the codes Accounter computes. */
   label: string | null;
 }
@@ -129,6 +132,8 @@ export interface Report1214BuildResult {
   mappingIssues: Report1214IssueProto[];
   /** The record 1000 amounts of `input`, sorted by code (empty when there is no input). */
   amounts: Report1214AmountProto[];
+  /** What the books say about declarations 862 and 848. */
+  bookAnswers: Report1214BookAnswers;
 }
 
 /**

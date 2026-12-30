@@ -1,7 +1,13 @@
 # Operations Docs
 
+- [Sign-in runbook](sign-in-runbook.md): someone cannot sign in, ending someone's access, emails
+  that are not sent, changing secrets.
+- [Moving off Auth0](moving-off-auth0.md): for a deployment that signs people in with Auth0, what to
+  do before it updates.
 - [Local copy of the production database](prod-db-local-copy.md): `yarn db:fetch-prod` copies
   production into a new, timestamped local database for testing.
+- [Container images](container-images.md): building, running and checking the images of the API
+  server and the MCP server.
 
 ## Migration Conflict Guard
 
@@ -26,3 +32,9 @@ Intentional override flow:
 Rollout mode:
 
 - Set MIGRATION_CONFLICT_WARN_ONLY=1 to report conflicts without failing the check
+
+## Securities withholding corrections
+
+- [Corrections of the tax withheld on a dividend](securities-withholding-corrections.md): how a
+  cancelled and re-paid dividend is gathered into one charge, and how to split an older charge where
+  the correction was merged into the original dividend's.

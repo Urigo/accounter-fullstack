@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { Search } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { Input } from '@/components/ui/input.js';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
 import type { DiscussionFilter } from '../../../gql/graphql.js';
 import { useDebouncedValue } from '../../../hooks/use-debounced-value.js';
 import { useOpenIssuesCount } from '../../../hooks/use-open-issues-count.js';
+import { t } from '../../../i18n/index.js';
 import { DiscussionsResults } from '../../charges/discussions/discussions-results.js';
 import { useDiscussionActions } from '../../charges/discussions/use-discussion-actions.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -18,10 +19,10 @@ type DiscussionsPageTab = 'open' | 'all';
 function emptyMessage(tab: DiscussionsPageTab, text: string): string {
   if (text) {
     return tab === 'open'
-      ? `No open issue mentions “${text}”.`
-      : `No discussion mentions “${text}”.`;
+      ? t('No open issue mentions “{text}”.', { text })
+      : t('No discussion mentions “{text}”.', { text });
   }
-  return tab === 'open' ? 'No open issues.' : 'No discussions yet.';
+  return tab === 'open' ? t('No open issues.') : t('No discussions yet.');
 }
 
 /**
@@ -49,8 +50,8 @@ export function DiscussionsPage(): ReactElement {
 
   return (
     <PageLayout
-      title="Discussions"
-      description="Notes and issues on charges, documents and transactions"
+      title={t('Discussions')}
+      description={t('Notes and issues on charges, documents and transactions')}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs
@@ -61,9 +62,9 @@ export function DiscussionsPage(): ReactElement {
         >
           <TabsList>
             <TabsTrigger value="open" data-open-issues-count={openIssues}>
-              Open issues ({openIssues})
+              {t('Open issues ({count})', { count: openIssues })}
             </TabsTrigger>
-            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="all">{t('All')}</TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="relative w-72">
@@ -71,8 +72,8 @@ export function DiscussionsPage(): ReactElement {
           <Input
             type="search"
             className="ps-8"
-            placeholder="Search the text of discussions"
-            aria-label="Search discussions"
+            placeholder={t('Search the text of discussions')}
+            aria-label={t('Search discussions')}
             value={search}
             onChange={event => setSearch(event.target.value)}
           />

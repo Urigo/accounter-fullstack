@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactElement } from 'react';
 import { RefreshCcwDot } from 'lucide-react';
 import { useRegenerateLedgerRecords } from '../../../hooks/use-regenerate-ledger-records.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Button } from '../../ui/button.js';
 import { ConfirmationModal, Tooltip } from '../index.js';
@@ -22,10 +23,10 @@ export function RegenerateLedgerRecordsButton({
   }
 
   return (
-    <Tooltip content="Regenerate Ledger">
+    <Tooltip content={t('Regenerate Ledger')}>
       <ConfirmationModal
         onConfirm={onRegenerate}
-        title="Are you sure you want to regenerate ledger records?"
+        title={t('Are you sure you want to regenerate ledger records?')}
       >
         <Button
           variant="outline"

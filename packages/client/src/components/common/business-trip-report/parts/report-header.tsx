@@ -4,6 +4,7 @@ import { ROUTES } from '@/router/routes.js';
 import { BusinessTripReportHeaderFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { formatTimelessDate } from '../../../../helpers/dates.js';
+import { t } from '../../../../i18n/index.js';
 import { CopyToClipboardButton } from '../../index.js';
 import { AccountantApproval } from '../buttons/accountant-approval.js';
 import { BusinessTripToggleMenu } from './business-trip-toggle-menu.js';
@@ -55,25 +56,27 @@ export const ReportHeader = ({ data, onChange }: Props): ReactElement => {
         </div>
       </div>
       <div className="col-span-12 min-[992px]:col-span-6 min-[1200px]:col-span-3 min-[1408px]:col-span-2">
-        From Date:
-        <div className="text-lg">{dates?.start ? formatTimelessDate(dates.start) : 'Missing'}</div>
+        {t('From Date:')}
+        <div className="text-lg">
+          {dates?.start ? formatTimelessDate(dates.start) : t('Missing')}
+        </div>
       </div>
       <div className="col-span-12 min-[992px]:col-span-6 min-[1200px]:col-span-3 min-[1408px]:col-span-2">
-        To Date:
-        <div className="text-lg">{dates?.end ? formatTimelessDate(dates.end) : 'Missing'}</div>
+        {t('To Date:')}
+        <div className="text-lg">{dates?.end ? formatTimelessDate(dates.end) : t('Missing')}</div>
       </div>
       <div className="col-span-12 min-[992px]:col-span-6 min-[1200px]:col-span-3 min-[1408px]:col-span-2">
-        Destination:
+        {t('Destination:')}
         <div className="text-lg">{destination?.name}</div>
       </div>
       {/* `orderMd={6}` moved this column last from 992px up; every sibling keeps order 0. */}
       <div className="col-span-12 min-[992px]:order-6 min-[1200px]:col-span-6 min-[1408px]:col-span-4">
-        Description:
+        {t('Description:')}
         <div className="text-lg">{purpose}</div>
       </div>
       <div className="col-span-12 min-[992px]:col-span-6 min-[1200px]:col-span-3 min-[1408px]:col-span-2">
-        Total Days:
-        <div className="text-lg">{dates ? getDaysDiff(dates.start, dates.end) : 'Missing'}</div>
+        {t('Total Days:')}
+        <div className="text-lg">{dates ? getDaysDiff(dates.start, dates.end) : t('Missing')}</div>
       </div>
     </div>
   );

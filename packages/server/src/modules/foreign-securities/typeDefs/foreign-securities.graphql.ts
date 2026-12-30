@@ -78,7 +78,7 @@ export default gql`
     capitalGain: SecurityCapitalGainResult
   }
 
-  " The capital gain of a sale or a redemption, from the FIFO lots it disposes of. Local amounts are at the Bank of Israel rates of the trade dates. The real/inflationary split is a company's, with the CPI as the index: for an individual, s.88 makes the exchange rate the index on foreign-currency securities, which is what the bank's figures follow. Commissions are left out: they are booked as fees "
+  " The capital gain of a sale or a redemption, from the FIFO lots it disposes of. Local amounts are at the Bank of Israel representative rates of the event dates (see SecurityExecution.eventDate) of the disposal and of each lot's acquisition, the rates the ledger books them at. The real/inflationary split is a company's, with the CPI as the index: for an individual, s.88 makes the exchange rate the index on foreign-currency securities, which is what the bank's figures follow. Commissions are left out: they are booked as fees "
   type SecurityCapitalGain {
     " The disposal's execution id "
     id: ID!
@@ -86,7 +86,7 @@ export default gql`
     quantity: Float!
     " What the units fetched before tax, in the currency they were paid in "
     proceeds: FinancialAmount!
-    " The rate of the sale's trade date "
+    " The representative rate of the disposal's event date: a sale's trade date, a redemption's redemption date, or a corrected date entered by hand "
     saleRate: Float!
     " What the units cost, in the currency they were paid in "
     cost: FinancialAmount!
@@ -117,9 +117,9 @@ export default gql`
     quantity: Float!
     " What the units cost, in the currency they were paid in "
     cost: FinancialAmount!
-    " The cost at the rate of the purchase date: the original price "
+    " The cost at purchaseRate: the original price "
     costLocal: FinancialAmount!
-    " Exchange rate to the local currency on the purchase date; 1 when the security is paid in the local currency "
+    " Exchange rate to the local currency on the acquisition's event date: a buy's trade date, a dividend in kind's distribution date, or a corrected date entered by hand; 1 when the security is paid in the local currency "
     purchaseRate: Float!
     " The lot's share of the local proceeds: the consideration "
     consideration: FinancialAmount!

@@ -1,10 +1,7 @@
 import type { ReactElement } from 'react';
-import {
-  SecuritiesIncomeKind,
-  SecuritiesSemiAnnualDeclarationFragmentDoc,
-  YearHalf,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import { SecuritiesIncomeKind, YearHalf } from '../../../../gql/schema-types.js';
+import type { DeclarationDocument_report$key } from '../../../../relay/__generated__/DeclarationDocument_report.graphql.js';
 import {
   Amount,
   BilingualLabel,
@@ -23,9 +20,8 @@ import {
   INCOME_LOCALITY_LABELS,
 } from './helpers.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment SecuritiesSemiAnnualDeclaration on SecuritiesSemiAnnualReport {
+const reportFragment = graphql`
+  fragment DeclarationDocument_report on SecuritiesSemiAnnualReport {
     id
     year
     half
@@ -176,7 +172,7 @@ const deductionsOf = (bucket: {
 }) => bucket.capitalLossOffset.raw + bucket.expensesDeducted.raw;
 
 type Props = {
-  data: FragmentType<typeof SecuritiesSemiAnnualDeclarationFragmentDoc>;
+  data: DeclarationDocument_report$key;
   /** The day the document is prepared on, `YYYY-MM-DD` */
   preparedOn: string;
   issueCount: number;
@@ -187,7 +183,7 @@ type Props = {
  * was worked out — on an A4 sheet, in Hebrew with English subtitles.
  */
 export function DeclarationDocument({ data, preparedOn, issueCount }: Props): ReactElement {
-  const report = getFragmentData(SecuritiesSemiAnnualDeclarationFragmentDoc, data);
+  const report = useFragment(reportFragment, data);
   const halfLabel = HALF_LABELS[report.half];
   const period = `${formatShortDate(report.fromDate)} – ${formatShortDate(report.toDate)}`;
   const israeliWithheld =

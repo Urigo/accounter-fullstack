@@ -1,14 +1,12 @@
-import {
-  CopyShareholdersFromYearDocument,
-  type CopyShareholdersFromYearMutation,
-  type CopyShareholdersFromYearMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
+import type { UseCopyShareholdersFromYearMutation } from '../relay/__generated__/UseCopyShareholdersFromYearMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CopyShareholdersFromYear($fromYear: Int!, $toYear: Int!) {
+const mutation: MutationNode<UseCopyShareholdersFromYearMutation> = graphql`
+  mutation UseCopyShareholdersFromYearMutation($fromYear: Int!, $toYear: Int!) {
     copyShareholdersFromYear(fromYear: $fromYear, toYear: $toYear) {
       id
       idNumber
@@ -33,24 +31,31 @@ type UseCopyShareholdersFromYear = {
    * Resolves to the copied shareholders: an empty list when `fromYear` has none.
    */
   copyShareholdersFromYear: (
-    variables: CopyShareholdersFromYearMutationVariables,
-  ) => Promise<CopyShareholdersFromYearMutation['copyShareholdersFromYear'] | void>;
+    variables: UseCopyShareholdersFromYearMutation['variables'],
+  ) => Promise<UseCopyShareholdersFromYearMutation['response']['copyShareholdersFromYear'] | void>;
 };
 
 export const useCopyShareholdersFromYear = (): UseCopyShareholdersFromYear => {
   const { fetching, execute } = useApiMutation({
-    document: CopyShareholdersFromYearDocument,
+    mutation,
     notificationId: ({ fromYear, toYear }) => `copyShareholdersFromYear-${fromYear}-${toYear}`,
-    loadingMessage: ({ fromYear }) => `Copying the shareholders of ${fromYear}`,
+    loadingMessage: ({ fromYear }) => t('Copying the shareholders of {fromYear}', { fromYear }),
     errorMessage: ({ fromYear, toYear }) =>
-      `Error copying the shareholders of ${fromYear} into ${toYear}`,
+      t('Error copying the shareholders of {fromYear} into {toYear}', { fromYear, toYear }),
     select: data => data.copyShareholdersFromYear,
     successToast: (shareholders, { fromYear, toYear }) =>
       shareholders.length === 0
-        ? { variant: 'info', title: `No shareholders in ${fromYear}` }
+        ? { variant: 'info', title: t('No shareholders in {fromYear}', { fromYear }) }
         : {
-            title: 'Shareholders copied',
-            description: `${shareholders.length} shareholder${shareholders.length === 1 ? '' : 's'} copied from ${fromYear} into ${toYear}`,
+            title: t('Shareholders copied'),
+            description:
+              shareholders.length === 1
+                ? t('1 shareholder copied from {fromYear} into {toYear}', { fromYear, toYear })
+                : t('{count} shareholders copied from {fromYear} into {toYear}', {
+                    count: shareholders.length,
+                    fromYear,
+                    toYear,
+                  }),
           },
     // Creates rows: a double click must not send it twice (the second would fail anyway, as the
     // target year is no longer empty)

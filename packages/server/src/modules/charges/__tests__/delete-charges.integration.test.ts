@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -12,6 +11,8 @@ import { createGraphQLApp } from '../../../modules-app.js';
 import { agentPlugins } from '../../../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
+import { queryPastLedgerLockTrigger } from '../../../__tests__/helpers/locked-ledger-records.js';
+import { ensureUserAccount } from '../../../__tests__/helpers/seed-helpers.js';
 
 /**
  * Deleting a charge is one transaction, end to end through the real application
@@ -26,9 +27,6 @@ import { ChargesProvider } from '../providers/charges.provider.js';
  * they were. The same holds when the deletion runs inside a larger transaction (`mutation @atomic`):
  * only the deletion's own savepoint rolls back, and the rest of the operation commits.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -320,9 +318,10 @@ async function removeTestRows() {
       ALL_DOCUMENTS,
     ]);
     for (const [table, column] of ANNOTATIONS) {
-      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE ${column} = ANY($1)`, [
-        ALL_CHARGES,
-      ]);
+      const sql = `DELETE FROM ${qualifyTable(table)} WHERE ${column} = ANY($1)`;
+      await (table === 'ledger_records'
+        ? queryPastLedgerLockTrigger(client, sql, [ALL_CHARGES])
+        : client.query(sql, [ALL_CHARGES]));
     }
     await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = ANY($1)`, [ALL_CHARGES]);
   });
@@ -357,6 +356,7 @@ beforeAll(async () => {
   await removeFixtures();
 
   await withSuperuserClient(async client => {
+    await ensureUserAccount(client, OWNER_USER);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,

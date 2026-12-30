@@ -1,4 +1,5 @@
-import type { ShareholderInput } from '../../../../gql/graphql.js';
+import type { ShareholderInput } from '../../../../gql/schema-types.js';
+import { t } from '../../../../i18n/index.js';
 
 /** A shareholder as the report query returns it. */
 export type ShareholderData = {
@@ -12,9 +13,60 @@ export type ShareholderData = {
   isMaterialShareholder?: boolean | null;
   salaryMonths1To9?: number | null;
   salaryMonths10To12?: number | null;
+  /** The gross salary payroll paid the shareholder as a worker, which a blank salary stands for. */
+  payrollSalaryMonths1To9?: number | null;
+  payrollSalaryMonths10To12?: number | null;
   otherPayments?: number | null;
   businessId?: string | null;
 };
+
+/** The salary fields the report fills from payroll while they are blank. */
+export const SALARY_FIELDS = ['salaryMonths1To9', 'salaryMonths10To12'] as const;
+export type SalaryField = (typeof SALARY_FIELDS)[number];
+
+/** The payroll salaries of one shareholder, by the salary field each one fills. */
+export type PayrollSalaries = Partial<Record<SalaryField, number>>;
+
+/**
+ * What the server matches a shareholder's worker by: the ID number as it is stored (zero-padded to
+ * 9 digits) and the linked business. A row that changes either one is, for payroll, another
+ * shareholder until it is saved.
+ */
+function payrollKey(row: { idNumber: string; businessId?: string | null }): string {
+  return `${row.idNumber.trim().padStart(9, '0')}|${row.businessId ?? ''}`;
+}
+
+/**
+ * The payroll salaries of each editor row, by the row's position: those the server gave the saved
+ * shareholder at that position, `undefined` when it gave none.
+ *
+ * The server works them out for the saved list as a whole: a worker's salary goes to one row only,
+ * so which row has it depends on the other rows. The hints therefore show only while the rows are
+ * the saved shareholders, in the saved order, each with its saved ID number and business link.
+ * Once a row is added, removed, moved, or has its ID number or link changed, no row shows a hint
+ * until the list is saved; typing a salary or any other value keeps them.
+ */
+export function payrollSalariesOfRows(
+  rows: ReadonlyArray<Pick<ShareholderRow, 'idNumber' | 'businessId'>>,
+  shareholders: readonly ShareholderData[],
+): Array<PayrollSalaries | undefined> {
+  const sameList =
+    rows.length === shareholders.length &&
+    rows.every((row, index) => payrollKey(row) === payrollKey(shareholders[index]));
+  if (!sameList) {
+    return rows.map(() => undefined);
+  }
+  return shareholders.map(shareholder => {
+    const salaries: PayrollSalaries = {};
+    if (shareholder.payrollSalaryMonths1To9 != null) {
+      salaries.salaryMonths1To9 = shareholder.payrollSalaryMonths1To9;
+    }
+    if (shareholder.payrollSalaryMonths10To12 != null) {
+      salaries.salaryMonths10To12 = shareholder.payrollSalaryMonths10To12;
+    }
+    return Object.keys(salaries).length > 0 ? salaries : undefined;
+  });
+}
 
 /** The numeric fields of a shareholder, edited as text so a half-typed number survives. */
 export const PERCENT_FIELDS = [
@@ -155,7 +207,7 @@ export function isDividendTotalComplete(total: number): boolean {
   return Math.abs(total - 100) < 1e-9;
 }
 
-const NUMBER_FORMAT_MESSAGE = 'Use digits and a dot, e.g. 12.5';
+const NUMBER_FORMAT_MESSAGE = t('Use digits and a dot, e.g. 12.5');
 
 /** Whether `text` (trimmed, not blank) is a plain decimal number: `12`, `12.5`, `.5`, `5.`. */
 function isDecimalText(text: string, allowNegative: boolean): boolean {
@@ -178,14 +230,16 @@ export function validateShareholderRow(row: ShareholderRow): ShareholderRowError
 
   const idNumber = row.idNumber.trim();
   if (!ID_NUMBER_PATTERN.test(idNumber)) {
-    errors.idNumber = 'ID number must be 1-9 digits';
+    errors.idNumber = t('ID number must be 1-9 digits');
   }
 
   const fullName = row.fullName.trim();
   if (fullName === '') {
-    errors.fullName = 'Full name is required';
+    errors.fullName = t('Full name is required');
   } else if (fullName.length > MAX_FULL_NAME_LENGTH) {
-    errors.fullName = `Full name must be at most ${MAX_FULL_NAME_LENGTH} characters`;
+    errors.fullName = t('Full name must be at most {max} characters', {
+      max: MAX_FULL_NAME_LENGTH,
+    });
   }
 
   for (const field of PERCENT_FIELDS) {
@@ -196,9 +250,9 @@ export function validateShareholderRow(row: ShareholderRow): ShareholderRowError
     if (!isDecimalText(text, false)) {
       errors[field] = NUMBER_FORMAT_MESSAGE;
     } else if (Number(text) > 100) {
-      errors[field] = 'Must be at most 100';
+      errors[field] = t('Must be at most 100');
     } else if (!hasAtMostPercentDecimals(Number(text))) {
-      errors[field] = `At most ${MAX_PERCENT_DECIMALS} decimals`;
+      errors[field] = t('At most {max} decimals', { max: MAX_PERCENT_DECIMALS });
     }
   }
 
@@ -206,7 +260,7 @@ export function validateShareholderRow(row: ShareholderRow): ShareholderRowError
   for (const field of AMOUNT_FIELDS) {
     const text = row[field].trim();
     if (text !== '' && !isDecimalText(text, true)) {
-      errors[field] = `Must be a number. ${NUMBER_FORMAT_MESSAGE}`;
+      errors[field] = t('Must be a number. Use digits and a dot, e.g. 12.5');
     }
   }
 
@@ -250,7 +304,7 @@ export function validateShareholderRows(rows: ShareholderRow[]): ShareholderRowE
     const errors = validateShareholderRow(row);
     const first = duplicates.get(index);
     if (first !== undefined && !errors.idNumber) {
-      errors.idNumber = `Same ID as row ${first + 1}`;
+      errors.idNumber = t('Same ID as row {row}', { row: first + 1 });
     }
     return errors;
   });

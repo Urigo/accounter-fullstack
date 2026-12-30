@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { t } from '../../../../../i18n/index.js';
 import { ROUTES } from '../../../../../router/routes.js';
 import { type BaseStepProps } from '../step-base.js';
 import { StepWithLink } from '../step-with-link.js';
@@ -17,8 +18,8 @@ export function Step18Form1214({ adminBusinessId, year, ...props }: Step18Props)
       stepId="18"
       adminBusinessId={adminBusinessId}
       year={year}
-      description="Fix the validation issues and download the 1214 file for SHAAM"
-      links={[{ label: 'Open 1214 Report', href: form1214Href }]}
+      description={t('Fix the validation issues and download the 1214 file for SHAAM')}
+      links={[{ label: t('Open 1214 Report'), href: form1214Href }]}
     />
   );
 }

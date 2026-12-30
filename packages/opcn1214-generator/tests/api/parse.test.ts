@@ -9,6 +9,7 @@ import {
   foreignAppendixWithBreakdown,
   improvements,
   minimalInput,
+  minimalInput2025,
   noWithholding1322Appendix,
   noWithholding1326Appendix,
   oilPartnershipAppendix,
@@ -93,18 +94,18 @@ describe('parse1214', () => {
   });
 
   it('reads the layout from the tax year of record 1000', () => {
-    const { bytes: bytes2025 } = generate1214(minimalInput({ taxYear: 2025 }), OPTIONS);
+    const { bytes: bytes2025 } = generate1214(
+      minimalInput2025({ declarations: { undistributedProfitsSection6Applies: true } }),
+      OPTIONS,
+    );
     const result = parse1214(bytes2025);
     expect(result.report.taxYear).toBe(2025);
-    // A 2025 file is read with the provisional 2024 layout (SPEC §14).
-    expect(result.issues).toEqual([
-      expect.objectContaining({
-        ruleId: 'struct.taxYear.provisionalLayout',
-        severity: 'warning',
-        path: 'taxYear',
-        value: 2025,
-      }),
-    ]);
+    // 1000@1103 and the yes/no at 1032 are fields of the 2025 layout only.
+    expect(result.report.declarations).toMatchObject({
+      fewMembersCompany62A: false,
+      undistributedProfitsSection6Applies: true,
+    });
+    expect(result.issues).toEqual([]);
   });
 
   it('returns an empty save date and software name when the file leaves them blank', () => {

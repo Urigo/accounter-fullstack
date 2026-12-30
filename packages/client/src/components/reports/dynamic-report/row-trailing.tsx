@@ -77,7 +77,7 @@ export function RowTrailing({
   );
 
   return (
-    <div className="flex items-center gap-2 ml-auto">
+    <div className="flex items-center gap-2 ms-auto">
       <DiffMarkers diff={annotations.diff} />
 
       {valueTooltip ? (

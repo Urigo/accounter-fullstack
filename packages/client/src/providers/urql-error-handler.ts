@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import type { OperationResult } from 'urql';
+import { t } from '../i18n/index.js';
 
 /**
  * Query context for operations that report their own failures inline (e.g. a lookup whose
@@ -17,8 +18,8 @@ export function handleUrqlError(result: OperationResult) {
   // Handle network errors
   if (result.error?.networkError) {
     console.error('Network Error:', result.error.networkError);
-    toast.error('Network Error', {
-      description: 'Failed to connect to the server. Please check your connection.',
+    toast.error(t('Network Error'), {
+      description: t('Failed to connect to the server. Please check your connection.'),
       duration: 5000,
     });
     return;
@@ -48,8 +49,8 @@ export function handleUrqlError(result: OperationResult) {
 
     // Show toast for common GraphQL errors
     console.error('GraphQL Error:', graphqlError);
-    toast.error('Operation Error', {
-      description: message || 'An error occurred while processing your request.',
+    toast.error(t('Operation Error'), {
+      description: message || t('An error occurred while processing your request.'),
       duration: 5000,
     });
   }

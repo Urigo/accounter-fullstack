@@ -19,6 +19,7 @@ import {
   suggestionDataSchema,
   type SuggestionData,
 } from '../../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
+import { getParsedSuggestionData } from '../../../financial-entities/helpers/parsed-suggestion-data.helper.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
@@ -50,38 +51,39 @@ type AllBusinesses = Awaited<ReturnType<BusinessesProvider['getBusinessSuggestio
 // rather than once per charge (thousands of businesses carry suggestion data).
 const phraseSuggestionsByBusinesses = new WeakMap<
   AllBusinesses,
-  Record<string, PhraseSuggestion>
+  [phrase: string, suggestion: PhraseSuggestion][]
 >();
 
 /**
- * Every suggestion phrase of every business, mapped to that business's suggestion. A phrase two
+ * Every suggestion phrase of every business, with that business's suggestion. A phrase two
  * businesses share goes to the later one. Only the description and the raw tag references are
  * kept: tags are looked up once a phrase matches, for that one suggestion.
  */
-export function getPhraseSuggestions(businesses: AllBusinesses): Record<string, PhraseSuggestion> {
+export function getPhraseSuggestions(
+  businesses: AllBusinesses,
+): [phrase: string, suggestion: PhraseSuggestion][] {
   const cached = phraseSuggestionsByBusinesses.get(businesses);
   if (cached) {
     return cached;
   }
-  const suggestions: Record<string, PhraseSuggestion> = {};
-  for (const business of businesses) {
-    if (!business.suggestion_data) continue;
-    const {
-      data: suggestionData,
-      error,
-      success,
-    } = suggestionDataSchema.safeParse(business.suggestion_data);
-    if (!success) {
+  const suggestionByPhrase: Record<string, PhraseSuggestion> = {};
+  for (const { businessId, result } of getParsedSuggestionData(businesses)) {
+    if (!result.success) {
       console.error('Failed to parse suggestion data for business', {
-        businessId: business.id,
-        error,
+        businessId,
+        error: result.error,
       });
       continue;
     }
+    const suggestionData = result.data;
     for (const phrase of suggestionData.phrases ?? []) {
-      suggestions[phrase] = { description: suggestionData.description, tags: suggestionData.tags };
+      suggestionByPhrase[phrase] = {
+        description: suggestionData.description,
+        tags: suggestionData.tags,
+      };
     }
   }
+  const suggestions = Object.entries(suggestionByPhrase);
   phraseSuggestionsByBusinesses.set(businesses, suggestions);
   return suggestions;
 }
@@ -213,7 +215,7 @@ const missingInfoSuggestions: Resolver<
       .transactionsByChargeIDLoader.load(DbCharge.id);
     const description = transactions.map(t => t.source_description).join(' ');
 
-    for (const [phrase, suggestion] of Object.entries(suggestions)) {
+    for (const [phrase, suggestion] of suggestions) {
       if (description.includes(phrase)) {
         return {
           description: suggestion.description,
@@ -577,9 +579,12 @@ const missingInfoSuggestions: Resolver<
 };
 
 /**
- * The counterparty suggested for the charge's main transactions that have none: the one business
- * the transaction suggestions agree on, or null. Fees are left out, as the charge's counterparty
- * comes from its main transactions.
+ * The counterparty suggested for the charge's transactions that have none: the one business the
+ * transaction suggestions agree on, or null.
+ *
+ * Fees are left out of a charge that has main transactions, as its counterparty comes from those.
+ * A charge of fees alone has only the fees to complete, so there the suggestion is for them: the
+ * bank or the network that charged the fee.
  */
 const counterpartySuggestion: ChargesModule.ChargeResolvers['counterpartySuggestion'] = async (
   DbCharge,
@@ -590,17 +595,22 @@ const counterpartySuggestion: ChargesModule.ChargeResolvers['counterpartySuggest
     const transactions = await injector
       .get(TransactionsProvider)
       .transactionsByChargeIDLoader.load(DbCharge.id);
-    const withoutCounterparty = transactions.filter(
-      transaction => !transaction.business_id && !transaction.is_fee,
+    const mainTransactions = transactions.filter(transaction => !transaction.is_fee);
+    const feesOnly = mainTransactions.length === 0;
+    const withoutCounterparty = (feesOnly ? transactions : mainTransactions).filter(
+      transaction => !transaction.business_id,
     );
     if (withoutCounterparty.length === 0) {
       return null;
     }
     const businessIds = new Set(
       await Promise.all(
-        withoutCounterparty.map(transaction =>
-          suggestTransactionBusinessId(injector, transaction.id),
-        ),
+        withoutCounterparty.map(transaction => {
+          const suggestion = suggestTransactionBusinessId(injector, transaction.id);
+          // A fee's suggestion throws where the tenant has not set the fee's business (Swift, the
+          // bank). On the row that is no suggestion, not an error.
+          return feesOnly ? suggestion.catch(() => null) : suggestion;
+        }),
       ),
     );
     const [businessId] = businessIds;
@@ -627,6 +637,10 @@ const counterpartySuggestion: ChargesModule.ChargeResolvers['counterpartySuggest
  * counterparty and no documents, so as a derived COMMON charge it is reported as missing both.
  * Booked as COMMON on the general fees tax category it needs neither: suggest that, while the
  * charge's type is still derived.
+ *
+ * A fees-only charge stored as FINANCIAL is offered the same fix, whatever its tax category: that
+ * type is for accounting-only charges with no bank transactions, and on a charge of fees it only
+ * leaves the charge without a ledger.
  */
 const generalFeesSuggestion: ChargesModule.ChargeResolvers['generalFeesSuggestion'] = async (
   DbCharge,
@@ -634,7 +648,8 @@ const generalFeesSuggestion: ChargesModule.ChargeResolvers['generalFeesSuggestio
   { injector },
 ) => {
   try {
-    if (DbCharge.type) {
+    const wronglyFinancial = DbCharge.type === 'FINANCIAL';
+    if (DbCharge.type && !wronglyFinancial) {
       return null;
     }
     const [transactions, adminContext] = await Promise.all([
@@ -645,7 +660,7 @@ const generalFeesSuggestion: ChargesModule.ChargeResolvers['generalFeesSuggestio
       return null;
     }
     const { generalFeeTaxCategoryId } = adminContext.general.taxCategories;
-    if (DbCharge.tax_category_id === generalFeeTaxCategoryId) {
+    if (DbCharge.tax_category_id === generalFeeTaxCategoryId && !wronglyFinancial) {
       return null;
     }
     const taxCategory = await injector

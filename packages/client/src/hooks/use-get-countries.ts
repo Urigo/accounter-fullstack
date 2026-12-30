@@ -1,11 +1,13 @@
-import { useQuery } from 'urql';
-import { AllCountriesDocument, type AllCountriesQuery } from '../gql/graphql.js';
-import { getUrqlClient } from '../providers/urql.js';
+import { graphql } from 'react-relay';
+import type {
+  UseGetCountriesQuery,
+  UseGetCountriesQuery$data,
+} from '../relay/__generated__/UseGetCountriesQuery.graphql.js';
+import { prefetchLookup, useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllCountries {
+const query = graphql`
+  query UseGetCountriesQuery {
     allCountries {
       id
       name
@@ -14,7 +16,11 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
   }
 `;
 
-type AllCountries = Array<Omit<AllCountriesQuery['allCountries'][number], '__typename' | 'id'>>;
+type AllCountries = ReadonlyArray<
+  Omit<UseGetCountriesQuery$data['allCountries'][number], '__typename' | 'id'>
+>;
+
+const NO_COUNTRIES: AllCountries = [];
 
 type UseAllCountries = {
   fetching: boolean;
@@ -23,22 +29,21 @@ type UseAllCountries = {
 };
 
 export const useAllCountries = (): UseAllCountries => {
-  const [{ data, fetching, error }, fetch] = useQuery({ query: AllCountriesDocument });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetCountriesQuery>(query, {});
 
   useQueryErrorToast(error, 'countries');
 
   return {
     fetching,
-    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
-    refresh: () => fetch({ requestPolicy: 'network-only' }),
-    countries: data?.allCountries ?? [],
+    refresh,
+    countries: data?.allCountries ?? NO_COUNTRIES,
   };
 };
 
 /**
- * Reads the countries before a tab that shows them renders, for a route loader. The answer stays in
- * the lookup cache (`lookupCacheExchange`), where the hook above finds it without a request.
+ * Starts reading the countries before a tab that shows them renders, for a route loader. The
+ * hook above shares the answer.
  */
-export function prefetchAllCountries(): Promise<unknown> {
-  return getUrqlClient().query(AllCountriesDocument, {}).toPromise();
+export function prefetchAllCountries(): Promise<void> {
+  return prefetchLookup<UseGetCountriesQuery>(query, {});
 }

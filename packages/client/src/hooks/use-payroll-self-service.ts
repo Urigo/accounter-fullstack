@@ -1,13 +1,14 @@
-import {
-  GiveMyPayslipConsentDocument,
-  SubmitMyMonthInputsDocument,
-  type SubmitMyMonthInputsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UsePayrollSelfServiceGiveMyPayslipConsentMutation } from '../relay/__generated__/UsePayrollSelfServiceGiveMyPayslipConsentMutation.graphql.js';
+import type { UsePayrollSelfServiceLogMyLeaveDaysMutation } from '../relay/__generated__/UsePayrollSelfServiceLogMyLeaveDaysMutation.graphql.js';
+import type { UsePayrollSelfServiceRemoveMyLeaveDayMutation } from '../relay/__generated__/UsePayrollSelfServiceRemoveMyLeaveDayMutation.graphql.js';
+import type { UsePayrollSelfServiceSubmitMyMonthInputsMutation } from '../relay/__generated__/UsePayrollSelfServiceSubmitMyMonthInputsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SubmitMyMonthInputs(
+const submitMyMonthInputsMutation: MutationNode<UsePayrollSelfServiceSubmitMyMonthInputsMutation> = graphql`
+  mutation UsePayrollSelfServiceSubmitMyMonthInputsMutation(
     $month: String!
     $vacationDays: Float!
     $sickDays: Float!
@@ -27,9 +28,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation GiveMyPayslipConsent {
+const giveMyPayslipConsentMutation: MutationNode<UsePayrollSelfServiceGiveMyPayslipConsentMutation> = graphql`
+  mutation UsePayrollSelfServiceGiveMyPayslipConsentMutation {
     giveMyPayslipConsent {
       id
       payslipConsent {
@@ -40,17 +40,75 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-export function useSubmitMyMonthInputs(): {
+const logMyLeaveDaysMutation: MutationNode<UsePayrollSelfServiceLogMyLeaveDaysMutation> = graphql`
+  mutation UsePayrollSelfServiceLogMyLeaveDaysMutation(
+    $from: TimelessDate!
+    $to: TimelessDate
+    $kind: PayrollLeaveKind!
+    $portion: Float
+    $note: String
+  ) {
+    logMyLeaveDays(from: $from, to: $to, kind: $kind, portion: $portion, note: $note) {
+      id
+      date
+    }
+  }
+`;
+
+const removeMyLeaveDayMutation: MutationNode<UsePayrollSelfServiceRemoveMyLeaveDayMutation> = graphql`
+  mutation UsePayrollSelfServiceRemoveMyLeaveDayMutation($id: UUID!) {
+    removeMyLeaveDay(id: $id)
+  }
+`;
+
+export function useLogMyLeaveDays(): {
   fetching: boolean;
-  submitMyMonthInputs: (variables: SubmitMyMonthInputsMutationVariables) => Promise<boolean>;
+  logMyLeaveDays: (
+    variables: UsePayrollSelfServiceLogMyLeaveDaysMutation['variables'],
+  ) => Promise<number | null>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: SubmitMyMonthInputsDocument,
+    mutation: logMyLeaveDaysMutation,
+    notificationId: variables => `logMyLeaveDays-${variables.from}`,
+    loadingMessage: t('Logging your days'),
+    errorMessage: t('Error logging your days'),
+    select: data => data.logMyLeaveDays.length,
+    successToast: { description: t('Logged, and sent to your employer for approval') },
+  });
+  return {
+    fetching,
+    logMyLeaveDays: async variables => (await execute(variables)) ?? null,
+  };
+}
+
+export function useRemoveMyLeaveDay(): {
+  fetching: boolean;
+  removeMyLeaveDay: (id: string) => Promise<boolean>;
+} {
+  const { fetching, execute } = useApiMutation({
+    mutation: removeMyLeaveDayMutation,
+    notificationId: variables => `removeMyLeaveDay-${variables.id}`,
+    loadingMessage: t('Removing the day'),
+    errorMessage: t('Error removing the day'),
+    select: data => data.removeMyLeaveDay,
+    successToast: { description: t('Removed') },
+  });
+  return { fetching, removeMyLeaveDay: async id => (await execute({ id })) ?? false };
+}
+
+export function useSubmitMyMonthInputs(): {
+  fetching: boolean;
+  submitMyMonthInputs: (
+    variables: UsePayrollSelfServiceSubmitMyMonthInputsMutation['variables'],
+  ) => Promise<boolean>;
+} {
+  const { fetching, execute } = useApiMutation({
+    mutation: submitMyMonthInputsMutation,
     notificationId: variables => `submitMyMonthInputs-${variables.month}`,
-    loadingMessage: 'Submitting your days',
-    errorMessage: 'Error submitting your days',
+    loadingMessage: t('Submitting your days'),
+    errorMessage: t('Error submitting your days'),
     select: () => true,
-    successToast: { description: 'Submitted for approval' },
+    successToast: { description: t('Submitted for approval') },
   });
   return {
     fetching,
@@ -63,12 +121,12 @@ export function useGiveMyPayslipConsent(): {
   giveMyPayslipConsent: () => Promise<boolean>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: GiveMyPayslipConsentDocument,
+    mutation: giveMyPayslipConsentMutation,
     notificationId: 'giveMyPayslipConsent',
-    loadingMessage: 'Recording your consent',
-    errorMessage: 'Error recording your consent',
+    loadingMessage: t('Recording your consent'),
+    errorMessage: t('Error recording your consent'),
     select: () => true,
-    successToast: { description: 'You will receive your payslips digitally' },
+    successToast: { description: t('You will receive your payslips digitally') },
   });
   return { fetching, giveMyPayslipConsent: async () => (await execute({})) ?? false };
 }

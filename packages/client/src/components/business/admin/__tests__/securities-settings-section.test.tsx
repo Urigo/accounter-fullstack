@@ -1,8 +1,8 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SecuritiesContextInput } from '../../../../gql/graphql.js';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import type { SecuritiesContextInput } from '../../../../gql/schema-types.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { SecuritiesSettingsSection } from '../securities-settings-section.js';
 
 const { useQueryMock, refetchMock, updateSecuritiesContextMock } = vi.hoisted(() => ({
@@ -136,7 +136,6 @@ const securitiesContext = {
 
 function userInfo(role: string, activeReadScope = ['owner']): UserInfo {
   return {
-    username: 'user',
     context: {
       memberships: [
         { businessId: 'owner', role },
@@ -226,8 +225,8 @@ describe('SecuritiesSettingsSection', () => {
     expect(selectOf('Local dividend income').value).toBe('');
     // a key the server returned nothing for is listed too, unset
     expect(selectOf('Financial consultancy').value).toBe('');
-    // the business and sort code, then the 17 tax category keys
-    expect(rows().size).toBe(19);
+    // the business and sort code, then the 19 tax category keys
+    expect(rows().size).toBe(21);
     expect(container.textContent).toContain('does not regenerate existing ledgers');
     expect(button('Save Changes').disabled).toBe(true);
   });

@@ -22,7 +22,8 @@ import {
 } from '../../src/model/index.js';
 import type { OtherTransactionsAppendix } from '../../src/model/input.js';
 
-const layout = getLayout(2024);
+// The unions are generated from the newest layout year (SPEC §5.3).
+const layout = getLayout(2025);
 const codesOf = (type: RecordType) => layout.records[type].codes;
 
 describe('code unions — types', () => {
@@ -76,14 +77,14 @@ describe('code unions — types', () => {
 });
 
 describe('code unions — runtime arrays match the layout', () => {
-  it('lists the 102 main-form codes, 7 of them derived and 95 input codes', () => {
+  it('lists the 110 main-form codes, 7 of them derived and 103 input codes', () => {
     const all = codesOf('1000');
     expect(MAIN_FORM_CODES).toEqual(all.map(code => code.code));
     expect(DERIVED_MAIN_CODES).toEqual(all.filter(code => code.derived).map(code => code.code));
     expect(MAIN_FORM_INPUT_CODES).toEqual(all.filter(code => !code.derived).map(code => code.code));
-    expect(MAIN_FORM_CODES).toHaveLength(102);
+    expect(MAIN_FORM_CODES).toHaveLength(110);
     expect(DERIVED_MAIN_CODES).toHaveLength(7);
-    expect(MAIN_FORM_INPUT_CODES).toHaveLength(95);
+    expect(MAIN_FORM_INPUT_CODES).toHaveLength(103);
   });
 
   it('lists the 51 foreign-appendix codes and the 23 with a per-country breakdown', () => {

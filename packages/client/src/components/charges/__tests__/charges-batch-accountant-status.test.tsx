@@ -1,48 +1,42 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { Client, Provider, fetchExchange } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Table } from '@tanstack/react-table';
 import { AccountantStatus } from '../../../gql/graphql.js';
 import type { PaginatedTableFeaturesConfig } from '../../../lib/table-features.js';
+import { createTestEnvironment } from '../../../relay/testing-environment.js';
 import { ChargesBatchActionsMenu } from '../charges-batch-actions-menu.js';
 import type { ChargeRow } from '../charges-table.js';
+
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type Request = { operationName: string; variables: Record<string, unknown> };
 
-/** An urql client whose fetch records each request and answers the batch status mutation. */
-function makeClient(requests: Request[], updatedIds?: string[]): Client {
-  const mockFetch = (async (_url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body)) as Request;
-    requests.push(body);
-    const ids = updatedIds ?? (body.variables.chargeIds as string[]);
-    const payload = JSON.stringify({
+/** A server that records each request and answers the batch status mutation. */
+function serve(requests: Request[], updatedIds?: string[]): void {
+  current.environment = createTestEnvironment((operationName, variables) => {
+    requests.push({ operationName, variables });
+    const ids = updatedIds ?? (variables.chargeIds as string[]);
+    return {
       data: {
         batchUpdateChargesAccountantApproval: {
           __typename: 'BatchUpdateChargesSuccessfulResult',
           charges: ids.map(id => ({
             __typename: 'CommonCharge',
             id,
-            accountantApproval: body.variables.status,
+            accountantApproval: variables.status,
           })),
         },
       },
-    });
-    return {
-      status: 200,
-      ok: true,
-      headers: new Headers({ 'Content-Type': 'application/json' }),
-      text: async () => payload,
-      json: async () => JSON.parse(payload),
-    } as unknown as Response;
-  }) as unknown as typeof fetch;
-  return new Client({
-    url: 'http://localhost/graphql',
-    exchanges: [fetchExchange],
-    fetch: mockFetch,
-    preferGetMethod: false,
+    };
   });
 }
 
@@ -110,11 +104,10 @@ describe('ChargesBatchActionsMenu: accountant status', () => {
       onSaved: vi.fn(),
       onApprovalSaved: vi.fn(),
     }));
+    serve(requests);
     act(() =>
       root.render(
-        <Provider value={makeClient(requests)}>
-          <ChargesBatchActionsMenu table={makeTable(rows)} variant="buttons" />
-        </Provider>,
+          <ChargesBatchActionsMenu table={makeTable(rows)} variant="buttons" />,
       ),
     );
 
@@ -122,7 +115,7 @@ describe('ChargesBatchActionsMenu: accountant status', () => {
 
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
-      operationName: 'BatchUpdateChargesAccountantApproval',
+      operationName: 'UseBatchUpdateChargesAccountantApprovalMutation',
       variables: { chargeIds: ['charge-1', 'charge-2'], status: 'APPROVED' },
     });
     // A store-backed table (All Charges) takes the status as is, without reloading the row.
@@ -139,11 +132,10 @@ describe('ChargesBatchActionsMenu: accountant status', () => {
       onChange: vi.fn(),
       onSaved: vi.fn(),
     }));
+    serve(requests, ['charge-2']);
     act(() =>
       root.render(
-        <Provider value={makeClient(requests, ['charge-2'])}>
-          <ChargesBatchActionsMenu table={makeTable(rows)} variant="buttons" />
-        </Provider>,
+          <ChargesBatchActionsMenu table={makeTable(rows)} variant="buttons" />,
       ),
     );
 
@@ -159,14 +151,13 @@ describe('ChargesBatchActionsMenu: accountant status', () => {
 
   it('sends nothing when the confirmation is cancelled', () => {
     const requests: Request[] = [];
+    serve(requests);
     act(() =>
       root.render(
-        <Provider value={makeClient(requests)}>
           <ChargesBatchActionsMenu
             table={makeTable([{ id: 'charge-1', onChange: vi.fn(), onSaved: vi.fn() }])}
             variant="buttons"
-          />
-        </Provider>,
+          />,
       ),
     );
     act(() => {

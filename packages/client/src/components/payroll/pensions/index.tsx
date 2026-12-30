@@ -1,9 +1,12 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
-import { PayrollPensionOverviewDocument } from '../../../gql/graphql.js';
-import { formatIls } from '../../../helpers/payroll.js';
+import { graphql } from 'react-relay';
+import { Link, useSearchParams } from 'react-router';
+import { formatIls, parsePayrollYear } from '../../../helpers/payroll.js';
+import { t, tc } from '../../../i18n/index.js';
+import type { PensionsQuery } from '../../../relay/__generated__/PensionsQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -21,40 +24,27 @@ import {
 } from '../../ui/table.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { YearStepper } from '../period-pickers.js';
-import { DepositsTable, type PensionOverviewWorker } from './deposits-table.js';
+import { DepositsTable } from './deposits-table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollPensionOverview($year: Int!) {
+const pensionsQuery = graphql`
+  query PensionsQuery($year: Int!) {
     pensionOverview(year: $year) {
-      id
-      year
       workers {
         worker {
           id
           name
         }
         pensionAccount {
-          id
           fundId
           fundName
           policyNumber
-          employeeRate
-          employerRate
-          severanceRate
-          section14
         }
         trainingFundAccount {
-          id
           fundId
           fundName
-          policyNumber
-          employeeRate
-          employerRate
         }
         months {
           month
-          source
           pensionFundId
           trainingFundId
           pensionEmployee
@@ -62,7 +52,6 @@ import { DepositsTable, type PensionOverviewWorker } from './deposits-table.js';
           severance
           trainingFundEmployee
           trainingFundEmployer
-          total
         }
         totals {
           pensionEmployee
@@ -73,6 +62,7 @@ import { DepositsTable, type PensionOverviewWorker } from './deposits-table.js';
           total
         }
         missingMonths
+        ...DepositsTable_worker
       }
       totals {
         pensionEmployee
@@ -86,6 +76,8 @@ import { DepositsTable, type PensionOverviewWorker } from './deposits-table.js';
   }
 `;
 
+type PensionOverviewWorker = PensionsQuery['response']['pensionOverview']['workers'][number];
+
 type FundTotal = {
   fundId: string;
   name: string;
@@ -97,7 +89,7 @@ type FundTotal = {
 };
 
 /** Sums of deposits per fund, from the months' fund ids; names come from the workers' accounts. */
-export function totalsPerFund(workers: PensionOverviewWorker[]): FundTotal[] {
+function totalsPerFund(workers: readonly PensionOverviewWorker[]): FundTotal[] {
   const names = new Map<string, string>();
   for (const { pensionAccount, trainingFundAccount } of workers) {
     if (pensionAccount?.fundId && pensionAccount.fundName) {
@@ -122,7 +114,7 @@ export function totalsPerFund(workers: PensionOverviewWorker[]): FundTotal[] {
     const key = `${kind}:${fundId ?? 'none'}`;
     const total = totals.get(key) ?? {
       fundId: fundId ?? '',
-      name: fundId ? (names.get(fundId) ?? 'Unknown fund') : 'No fund set',
+      name: fundId ? (names.get(fundId) ?? t('Unknown fund')) : t('No fund set'),
       kind,
       employee: 0,
       employer: 0,
@@ -160,18 +152,22 @@ export function totalsPerFund(workers: PensionOverviewWorker[]): FundTotal[] {
   );
 }
 
-function parseYear(value: string | null): number {
-  const year = Number(value);
-  return Number.isInteger(year) && year > 1990 && year < 2100 ? year : new Date().getFullYear();
+export function Pensions(): ReactElement {
+  return (
+    <RelayProvider>
+      <PensionsScreen />
+    </RelayProvider>
+  );
 }
 
-export function Pensions(): ReactElement {
+function PensionsScreen(): ReactElement {
   const [searchParams, setSearchParams] = useSearchParams();
-  const year = parseYear(searchParams.get('year'));
-  const [{ data, fetching, error }] = useQuery({
-    query: PayrollPensionOverviewDocument,
-    variables: { year },
-  });
+  const year = parsePayrollYear(searchParams.get('year'));
+  const [{ data, fetching, error }] = useSectionQuery<PensionsQuery>(
+    pensionsQuery,
+    { year },
+    { quiet: true },
+  );
   const [open, setOpen] = useState<Set<string>>(new Set());
   const overview = data?.pensionOverview;
   const workers = useMemo(() => overview?.workers ?? [], [overview?.workers]);
@@ -180,8 +176,10 @@ export function Pensions(): ReactElement {
 
   return (
     <PageLayout
-      title="Pensions & training funds"
-      description="Deposits of every employee by month, from finalized payroll runs and salary records."
+      title={t('Pensions & training funds')}
+      description={t(
+        'Deposits of every employee by month, from finalized payroll runs and salary records.',
+      )}
       headerActions={
         <YearStepper
           year={year}
@@ -198,7 +196,7 @@ export function Pensions(): ReactElement {
         />
       }
     >
-      <PayrollErrorAlert error={error} subject="the pension overview" />
+      <PayrollErrorAlert error={error} subject={t('the pension overview')} />
       {fetching && !data ? (
         <div className="flex justify-center">
           <AccounterBarSpinner />
@@ -206,14 +204,14 @@ export function Pensions(): ReactElement {
       ) : overview ? (
         <>
           <div className="grid gap-4 md:grid-cols-4">
-            <Summary label="Total deposits" value={formatIls(overview.totals.total)} />
+            <Summary label={t('Total deposits')} value={formatIls(overview.totals.total)} />
             <Summary
-              label="Pension (employee + employer)"
+              label={t('Pension (employee + employer)')}
               value={formatIls(overview.totals.pensionEmployee + overview.totals.pensionEmployer)}
             />
-            <Summary label="Severance" value={formatIls(overview.totals.severance)} />
+            <Summary label={t('Severance')} value={formatIls(overview.totals.severance)} />
             <Summary
-              label="Missing months"
+              label={t('Missing months')}
               value={String(missingCount)}
               tone={missingCount > 0 ? 'bad' : 'good'}
             />
@@ -221,46 +219,46 @@ export function Pensions(): ReactElement {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Totals per fund</CardTitle>
+              <CardTitle className="text-base">{t('Totals per fund')}</CardTitle>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Fund</TableHead>
-                    <TableHead>Kind</TableHead>
-                    <TableHead className="text-right">Months</TableHead>
-                    <TableHead className="text-right">Employee</TableHead>
-                    <TableHead className="text-right">Employer</TableHead>
-                    <TableHead className="text-right">Severance</TableHead>
-                    <TableHead className="text-right">Total</TableHead>
+                    <TableHead>{t('Fund')}</TableHead>
+                    <TableHead>{t('Kind')}</TableHead>
+                    <TableHead className="text-end">{t('Months')}</TableHead>
+                    <TableHead className="text-end">{t('Employee')}</TableHead>
+                    <TableHead className="text-end">{t('Employer')}</TableHead>
+                    <TableHead className="text-end">{t('Severance')}</TableHead>
+                    <TableHead className="text-end">{t('Total')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {funds.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={7} className="text-center text-gray-500">
-                        No deposits in {year}
+                        {t('No deposits in {year}', { year })}
                       </TableCell>
                     </TableRow>
                   ) : (
                     funds.map(fund => (
                       <TableRow key={`${fund.kind}-${fund.fundId}`} data-testid="fund-total">
                         <TableCell>{fund.name}</TableCell>
-                        <TableCell>{fund.kind}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {fund.months.size}
+                        <TableCell>
+                          {fund.kind === 'Pension' ? t('Pension') : t('Training fund')}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-end tabular-nums">{fund.months.size}</TableCell>
+                        <TableCell className="text-end tabular-nums">
                           {formatIls(fund.employee)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-end tabular-nums">
                           {formatIls(fund.employer)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-end tabular-nums">
                           {formatIls(fund.severance)}
                         </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">
+                        <TableCell className="text-end font-medium tabular-nums">
                           {formatIls(fund.employee + fund.employer + fund.severance)}
                         </TableCell>
                       </TableRow>
@@ -276,21 +274,21 @@ export function Pensions(): ReactElement {
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-8" />
-                  <TableHead>Employee</TableHead>
-                  <TableHead>Pension fund</TableHead>
-                  <TableHead>Training fund</TableHead>
-                  <TableHead className="text-right">Pension</TableHead>
-                  <TableHead className="text-right">Severance</TableHead>
-                  <TableHead className="text-right">Training fund</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead>Missing</TableHead>
+                  <TableHead>{t('Employee')}</TableHead>
+                  <TableHead>{t('Pension fund')}</TableHead>
+                  <TableHead>{t('Training fund')}</TableHead>
+                  <TableHead className="text-end">{t('Pension')}</TableHead>
+                  <TableHead className="text-end">{t('Severance')}</TableHead>
+                  <TableHead className="text-end">{t('Training fund')}</TableHead>
+                  <TableHead className="text-end">{t('Total')}</TableHead>
+                  <TableHead>{t('Missing')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {workers.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={9} className="py-6 text-center text-gray-500">
-                      No employees with deposits in {year}
+                      {t('No employees with deposits in {year}', { year })}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -321,19 +319,19 @@ export function Pensions(): ReactElement {
               <TableFooter>
                 <TableRow>
                   <TableCell />
-                  <TableCell colSpan={3}>Total</TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell colSpan={3}>{t('Total')}</TableCell>
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(overview.totals.pensionEmployee + overview.totals.pensionEmployer)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(overview.totals.severance)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(
                       overview.totals.trainingFundEmployee + overview.totals.trainingFundEmployer,
                     )}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(overview.totals.total)}
                   </TableCell>
                   <TableCell />
@@ -368,10 +366,14 @@ function WorkerRows({
             size="icon"
             className="size-7"
             aria-expanded={isOpen}
-            aria-label={`${isOpen ? 'Hide' : 'Show'} the deposits of ${worker.name}`}
+            aria-label={
+              isOpen
+                ? t('Hide the deposits of {name}', { name: worker.name })
+                : t('Show the deposits of {name}', { name: worker.name })
+            }
             onClick={toggle}
           >
-            {isOpen ? <ChevronDown /> : <ChevronRight />}
+            {isOpen ? <ChevronDown /> : <ChevronRight className="rtl:rotate-180" />}
           </Button>
         </TableCell>
         <TableCell>
@@ -391,24 +393,26 @@ function WorkerRows({
               )}
             </>
           ) : (
-            <span className="text-amber-700">None</span>
+            <span className="text-amber-700">{tc('empty', 'None')}</span>
           )}
         </TableCell>
         <TableCell className="text-sm">{trainingFundAccount?.fundName ?? '—'}</TableCell>
-        <TableCell className="text-right tabular-nums">
+        <TableCell className="text-end tabular-nums">
           {formatIls(totals.pensionEmployee + totals.pensionEmployer)}
         </TableCell>
-        <TableCell className="text-right tabular-nums">{formatIls(totals.severance)}</TableCell>
-        <TableCell className="text-right tabular-nums">
+        <TableCell className="text-end tabular-nums">{formatIls(totals.severance)}</TableCell>
+        <TableCell className="text-end tabular-nums">
           {formatIls(totals.trainingFundEmployee + totals.trainingFundEmployer)}
         </TableCell>
-        <TableCell className="text-right font-medium tabular-nums">
+        <TableCell className="text-end font-medium tabular-nums">
           {formatIls(totals.total)}
         </TableCell>
         <TableCell>
           {missingMonths.length > 0 ? (
             <Badge variant="outline" className="border-red-300 text-red-800">
-              {missingMonths.length} month{missingMonths.length > 1 ? 's' : ''}
+              {missingMonths.length > 1
+                ? t('{count} months', { count: missingMonths.length })
+                : t('1 month')}
             </Badge>
           ) : (
             <span className="text-sm text-gray-400">—</span>

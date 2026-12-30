@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { businessQuery } from '../../../components/screens/businesses/business.js';
 import { REMEMBERED_USER_CONTEXT_KEY } from '../../../helpers/remembered-user-context.js';
@@ -12,7 +12,7 @@ const { fetchMock } = vi.hoisted(() => ({
 vi.mock('../../../relay/section-query.js', () => ({ fetchSectionQuery: fetchMock }));
 
 const { canSendMock } = vi.hoisted(() => ({
-  canSendMock: vi.fn<() => Promise<boolean>>(),
+  canSendMock: vi.fn<() => boolean>(),
 }));
 
 const { landingMock, readContextMock } = vi.hoisted(() => ({
@@ -68,7 +68,7 @@ describe('businessLoader', () => {
   beforeEach(() => {
     fetchMock.mockReset();
     canSendMock.mockReset();
-    canSendMock.mockResolvedValue(true);
+    canSendMock.mockReturnValue(true);
     landingMock.mockReset();
     landingMock.mockReturnValue(null);
     readContextMock.mockReset();
@@ -107,7 +107,7 @@ describe('businessLoader', () => {
 
   it('starts no tab prefetch from a remembered context when a request cannot carry credentials', async () => {
     remember(USER_CONTEXT);
-    canSendMock.mockResolvedValue(false);
+    canSendMock.mockReturnValue(false);
     fetchMock.mockResolvedValue(DATA);
 
     await runLoader({ businessId: 'business-1' }, '/businesses/x?tab=ledger');
@@ -174,22 +174,8 @@ describe('businessLoader', () => {
     );
   });
 
-  it('sends the query only once a request can carry the sign-in token', async () => {
-    let tokenReady: (value: boolean) => void = () => {};
-    canSendMock.mockReturnValue(new Promise<boolean>(resolve => (tokenReady = resolve)));
-    fetchMock.mockResolvedValue(DATA);
-
-    const loading = runLoader({ businessId: 'business-1' });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    tokenReady(true);
-    await expect(loading).resolves.toBe(DATA);
-    expect(fetchMock).toHaveBeenCalledOnce();
-  });
-
-  it('still sends the query without a session, which starts the login as before', async () => {
-    canSendMock.mockResolvedValue(false);
+  it('sends the query without a session too: its answer has the person sign in', async () => {
+    canSendMock.mockReturnValue(false);
     fetchMock.mockResolvedValue(DATA);
 
     await expect(runLoader({ businessId: 'business-1' })).resolves.toBe(DATA);

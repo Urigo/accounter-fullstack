@@ -8,6 +8,7 @@ import {
 import { getFragmentData } from '@/gql/index.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 import { useRegisterChargeRefresh } from '../../providers/charge-refresh.js';
 import { dropRowClassName, useChargeFileDrop } from '../common/index.js';
 import { Card } from '../ui/card.js';
@@ -136,7 +137,7 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
         {...drop.dropProps}
       >
         {fetching && !row.original ? (
-          <TableCell colSpan={row.getVisibleCells().length + 1}>Loading...</TableCell>
+          <TableCell colSpan={row.getVisibleCells().length + 1}>{t('Loading...')}</TableCell>
         ) : (
           <>
             {row.getVisibleCells().map(cell => (

@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 import { BusinessTripReportFlightsTableFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Table,
   TableBody,
@@ -50,8 +51,8 @@ export const FlightsTable = ({
         <TableHeader>
           <TableRow>
             <CoreExpenseHeader />
-            <TableHead>Flight</TableHead>
-            <TableHead>Attendees</TableHead>
+            <TableHead>{t('Flight')}</TableHead>
+            <TableHead>{t('Attendees')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>

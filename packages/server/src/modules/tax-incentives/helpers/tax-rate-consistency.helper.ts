@@ -12,15 +12,10 @@ export const TAX_RATE_CONSISTENCY_RULES = {
   reducedRateWithoutRegime: 'accounter.taxIncentives.reducedRateWithoutRegime',
   /** The year's tax rate is above the regular rate: a data problem, not a regime one. */
   rateAboveRegularRate: 'accounter.taxIncentives.rateAboveRegularRate',
-  /** info (raised by the report, not by `checkTaxRateConsistency`): the check could not run. */
-  notChecked: 'accounter.taxIncentives.rateNotChecked',
 } as const;
 
 export interface TaxRateConsistencyFinding {
-  ruleId: Exclude<
-    (typeof TAX_RATE_CONSISTENCY_RULES)[keyof typeof TAX_RATE_CONSISTENCY_RULES],
-    typeof TAX_RATE_CONSISTENCY_RULES.notChecked
-  >;
+  ruleId: (typeof TAX_RATE_CONSISTENCY_RULES)[keyof typeof TAX_RATE_CONSISTENCY_RULES];
   message: string;
 }
 

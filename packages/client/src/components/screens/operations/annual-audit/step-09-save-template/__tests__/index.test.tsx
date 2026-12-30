@@ -1,17 +1,13 @@
 // @vitest-environment happy-dom
 
-import React from 'react';
-import { act } from 'react';
+import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Step09SaveTemplate } from '../index.js';
 
 // ── hoisted mocks ──────────────────────────────────────────────────────────
 
-const {
-  useQueryMock,
-  setStep09StatusMock,
-  useSetAnnualAuditStep09StatusMock,
-} = vi.hoisted(() => {
+const { useQueryMock, setStep09StatusMock, useSetAnnualAuditStep09StatusMock } = vi.hoisted(() => {
   const setStep09StatusMock = vi.fn();
   const useSetAnnualAuditStep09StatusMock = vi.fn();
 
@@ -21,6 +17,13 @@ const {
     useSetAnnualAuditStep09StatusMock,
   };
 });
+
+vi.mock('../../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../../relay/testing.js')).mockedSectionQuery(
+    useQueryMock,
+  ),
+}));
 
 vi.mock('urql', () => ({
   useQuery: useQueryMock,
@@ -34,7 +37,6 @@ vi.mock('@/hooks/use-set-annual-audit-step09-status', () => ({
 // Stub graphql documents so the module doesn't complain about missing codegen
 vi.mock('../../../../../../gql/graphql.js', () => ({
   Step09SaveTemplateStatusDocument: {},
-  AllDynamicReportsDocument: {},
   AnnualAuditReportType: {
     BalanceSheet: 'BALANCE_SHEET',
     ProfitAndLoss: 'PROFIT_AND_LOSS',
@@ -49,19 +51,30 @@ vi.mock('../../../../../../gql/graphql.js', () => ({
 
 // Stub shadcn/ui Select to simpler elements for test
 vi.mock('../../../../../ui/select.js', () => ({
-  Select: ({ children, value, onValueChange, disabled }: {
+  Select: ({
+    children,
+    value,
+    onValueChange,
+    disabled,
+  }: {
     children: React.ReactNode;
     value?: string;
     onValueChange?: (v: string) => void;
     disabled?: boolean;
   }) =>
-    React.createElement('div', { 'data-testid': 'select', 'data-value': value, 'data-disabled': disabled },
-      React.createElement('select', {
-        value: value,
-        disabled,
-        onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onValueChange?.(e.target.value),
-        'data-testid': 'select-input',
-      }, children),
+    React.createElement(
+      'div',
+      { 'data-testid': 'select', 'data-value': value, 'data-disabled': disabled },
+      React.createElement(
+        'select',
+        {
+          value: value,
+          disabled,
+          onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onValueChange?.(e.target.value),
+          'data-testid': 'select-input',
+        },
+        children,
+      ),
     ),
   SelectTrigger: ({ children }: { children: React.ReactNode }) =>
     React.createElement('div', null, children),
@@ -92,10 +105,9 @@ vi.mock('../../step-base.js', () => ({
     ),
 }));
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
-
-import { Step09SaveTemplate } from '../index.js';
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -115,14 +127,15 @@ async function render(props: {
   stepStatuses?: Array<{ stepId: string; status: string; evidence?: string | null }>;
   templates?: Array<{ id: string; name: string; isLocked: boolean; updated: Date }>;
   /** The page's step-status rows — step 05's evidence holds the working templates */
-  manualData?: Array<{ id: string; stepId: string; status: string; notes: null; evidence: string | null }>;
+  manualData?: Array<{
+    id: string;
+    stepId: string;
+    status: string;
+    notes: null;
+    evidence: string | null;
+  }>;
 }): Promise<{ container: HTMLDivElement; cleanup: () => Promise<void> }> {
-  const {
-    year = 2024,
-    id = '9',
-    stepStatuses = [],
-    templates = [],
-  } = props;
+  const { year = 2024, id = '9', stepStatuses = [], templates = [] } = props;
   const adminBusinessId = props.adminBusinessId;
 
   // First useQuery call → Step09SaveTemplateStatus (step statuses)
@@ -210,7 +223,10 @@ describe('Step09SaveTemplate', () => {
 
   it('shows "blocked" status when no adminBusinessId is provided', async () => {
     useQueryMock.mockReturnValue([{ data: undefined, fetching: false }, vi.fn()]);
-    useSetAnnualAuditStep09StatusMock.mockReturnValue({ fetching: false, setStep09Status: vi.fn() });
+    useSetAnnualAuditStep09StatusMock.mockReturnValue({
+      fetching: false,
+      setStep09Status: vi.fn(),
+    });
 
     const { container, cleanup } = await render({});
 
@@ -227,7 +243,11 @@ describe('Step09SaveTemplate', () => {
       makeTemplate({ name: 'template-C', isLocked: true }), // locked by another year — hidden
     ];
 
-    const { container, cleanup } = await render({ adminBusinessId: 'owner-1', stepStatuses: [], templates });
+    const { container, cleanup } = await render({
+      adminBusinessId: 'owner-1',
+      stepStatuses: [],
+      templates,
+    });
 
     const card = container.querySelector('[data-testid="base-step-card"]');
     expect(card?.getAttribute('data-status')).toBe('pending');
@@ -254,7 +274,11 @@ describe('Step09SaveTemplate', () => {
       makeTemplate({ name: 'template-B', isLocked: false }),
     ];
 
-    const { container, cleanup } = await render({ adminBusinessId: 'owner-1', stepStatuses, templates });
+    const { container, cleanup } = await render({
+      adminBusinessId: 'owner-1',
+      stepStatuses,
+      templates,
+    });
 
     const card = container.querySelector('[data-testid="base-step-card"]');
     expect(card?.getAttribute('data-status')).toBe('completed');
@@ -262,9 +286,11 @@ describe('Step09SaveTemplate', () => {
     expect(description?.textContent).toBe('Final template: template-A');
 
     for (const reportType of [BS, PNL]) {
-      expect(slot(container, reportType)?.querySelector('[data-testid="select"]')?.getAttribute('data-value')).toBe(
-        'template-A',
-      );
+      expect(
+        slot(container, reportType)
+          ?.querySelector('[data-testid="select"]')
+          ?.getAttribute('data-value'),
+      ).toBe('template-A');
     }
 
     await cleanup();
@@ -275,7 +301,10 @@ describe('Step09SaveTemplate', () => {
       {
         stepId: '9',
         status: 'COMPLETED',
-        evidence: JSON.stringify({ balanceSheetTemplateName: 'bs', profitAndLossTemplateName: 'pnl' }),
+        evidence: JSON.stringify({
+          balanceSheetTemplateName: 'bs',
+          profitAndLossTemplateName: 'pnl',
+        }),
       },
     ];
     const templates = [
@@ -284,7 +313,11 @@ describe('Step09SaveTemplate', () => {
       makeTemplate({ name: 'other-locked', isLocked: true }),
     ];
 
-    const { container, cleanup } = await render({ adminBusinessId: 'owner-1', stepStatuses, templates });
+    const { container, cleanup } = await render({
+      adminBusinessId: 'owner-1',
+      stepStatuses,
+      templates,
+    });
 
     const description = container.querySelector('[data-testid="step-description"]');
     expect(description?.textContent).toBe(
@@ -336,7 +369,9 @@ describe('Step09SaveTemplate', () => {
     });
 
     const selectValue = (reportType: string) =>
-      slot(container, reportType)?.querySelector('[data-testid="select"]')?.getAttribute('data-value');
+      slot(container, reportType)
+        ?.querySelector('[data-testid="select"]')
+        ?.getAttribute('data-value');
     expect(selectValue(BS)).toBe('bs');
     expect(selectValue(PNL)).toBe('');
     expect(slot(container, PNL)?.textContent).not.toContain('Locked:');
@@ -354,7 +389,11 @@ describe('Step09SaveTemplate', () => {
     const templates = [makeTemplate({ name: 'template-A', isLocked: false })];
     setStep09StatusMock.mockResolvedValue({ stepId: '9', status: 'IN_PROGRESS' });
 
-    const { container, cleanup } = await render({ adminBusinessId: 'owner-1', stepStatuses: [], templates });
+    const { container, cleanup } = await render({
+      adminBusinessId: 'owner-1',
+      stepStatuses: [],
+      templates,
+    });
 
     await chooseInSlot(container, PNL, 'template-A');
 
@@ -401,7 +440,9 @@ describe('Step09SaveTemplate', () => {
       }),
     });
 
-    const button = container.querySelector('[data-testid="lock-working-templates"]') as HTMLButtonElement;
+    const button = container.querySelector(
+      '[data-testid="lock-working-templates"]',
+    ) as HTMLButtonElement;
     expect(button.textContent).toBe('Lock working templates');
     await act(async () => {
       button.click();
@@ -425,10 +466,15 @@ describe('Step09SaveTemplate', () => {
     const { container, cleanup } = await render({
       adminBusinessId: 'owner-1',
       templates: [makeTemplate({ name: 'wip', isLocked: false })],
-      manualData: workingEvidence({ balanceSheetTemplateName: 'wip', profitAndLossTemplateName: 'wip' }),
+      manualData: workingEvidence({
+        balanceSheetTemplateName: 'wip',
+        profitAndLossTemplateName: 'wip',
+      }),
     });
 
-    const button = container.querySelector('[data-testid="lock-working-templates"]') as HTMLButtonElement;
+    const button = container.querySelector(
+      '[data-testid="lock-working-templates"]',
+    ) as HTMLButtonElement;
     await act(async () => {
       button.click();
       await Promise.resolve();
@@ -512,11 +558,17 @@ describe('Step09SaveTemplate', () => {
         {
           stepId: '9',
           status: 'COMPLETED',
-          evidence: JSON.stringify({ balanceSheetTemplateName: 'wip', profitAndLossTemplateName: 'wip' }),
+          evidence: JSON.stringify({
+            balanceSheetTemplateName: 'wip',
+            profitAndLossTemplateName: 'wip',
+          }),
         },
       ],
       templates: [makeTemplate({ name: 'wip', isLocked: true })],
-      manualData: workingEvidence({ balanceSheetTemplateName: 'wip', profitAndLossTemplateName: 'wip' }),
+      manualData: workingEvidence({
+        balanceSheetTemplateName: 'wip',
+        profitAndLossTemplateName: 'wip',
+      }),
     });
 
     expect(container.querySelector('[data-testid="lock-working-templates"]')).toBeNull();

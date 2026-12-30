@@ -1,14 +1,16 @@
 import path from 'node:path';
 import relay from 'rolldown-plugin-relay';
 import { defineConfig } from 'vite';
-import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { loadEnvFiles } from '../migrations/src/env-files.js';
 import { clientBuildEnvDefines } from './build-env.js';
+import { hebrewDictionary } from './hebrew-dictionary.js';
+import { landingHeadPlugin } from './landing-head.js';
 import { preconnectHints } from './preconnect-hints.js';
 import { preloadRouteChunks } from './preload-route-chunks.js';
 import { relayCompiler } from './relay-compiler-plugin.js';
+import { securityHeaders } from './security-headers.js';
 import { splitGraphqlDocuments } from './split-graphql-documents.js';
 
 // Fills `process.env` for `clientBuildEnvDefines`: `packages/client/.env` first, then the root `.env`.
@@ -30,32 +32,40 @@ export default defineConfig({
     react(),
     tailwindcss(),
     splitGraphqlDocuments(),
-    // The API and Auth0 are other hosts: their connections open while the app's code downloads.
+    // The Hebrew interface text, loaded before the app and only in Hebrew.
+    hebrewDictionary(path.resolve(import.meta.dirname, './src/i18n/he')),
+    // What search engines and link previews read about the landing page, in the HTML of each
+    // language's address, with `robots.txt` and `sitemap.xml`.
+    landingHeadPlugin(),
+    // The API is another host: the connection to it opens while the app's code downloads.
     preconnectHints(),
     // All Charges is where the app opens: its chunks download with the page, not after it. The
     // business and tax category pages also wait for their chunks (and the Relay code in them)
     // before their loaders can send the page query.
-    preloadRouteChunks([
-      { path: '/charges', module: 'src/relay/all-charges/all-charges-screen.tsx' },
-      { path: '/businesses/:businessId', module: 'src/components/screens/businesses/business.tsx' },
+    preloadRouteChunks(
+      [
+        { path: '/charges', module: 'src/relay/all-charges/all-charges-screen.tsx' },
+        {
+          path: '/businesses/:businessId',
+          module: 'src/components/screens/businesses/business.tsx',
+        },
+        {
+          path: '/tax-categories/:taxCategoryId',
+          module: 'src/components/screens/tax-categories/tax-category.tsx',
+        },
+        {
+          path: '/businesses/contracts',
+          module: 'src/components/screens/businesses/clients/contracts/contracts.tsx',
+        },
+      ],
+      // Every signed-in page waits for the user context, read by a chunk that brings Relay.
       {
-        path: '/tax-categories/:taxCategoryId',
-        module: 'src/components/screens/tax-categories/tax-category.tsx',
+        except: ['/', '/en', '/login', '/sign-in/email'],
+        module: 'src/providers/signed-in-user-provider.tsx',
       },
-    ]),
-    nodePolyfills({
-      include: ['path', 'stream', 'util'],
-      exclude: ['http'],
-      globals: {
-        Buffer: true,
-        global: true,
-        process: true,
-      },
-      overrides: {
-        fs: 'memfs',
-      },
-      protocolImports: true,
-    }),
+    ),
+    // What a page may load, connect to and be shown in: `_headers` in the build.
+    securityHeaders(),
   ],
   resolve: {
     alias: {

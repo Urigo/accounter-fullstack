@@ -1,14 +1,13 @@
 import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
+import { Navigate, useParams, useSearchParams } from 'react-router';
 import { PrintToPdfButton } from '@/components/common/index.js';
-import { ProfitAndLossReportDocument } from '../../../gql/graphql.js';
-import {
-  dedupeFragments,
-  parseYearListSearchParam,
-  parseYearSearchParam,
-} from '../../../helpers/index.js';
+import { parseYearListSearchParam, parseYearSearchParam } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
+import type { ProfitAndLossReportQuery } from '../../../relay/__generated__/ProfitAndLossReportQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import {
   getReportYearsSearchParams,
   REPORT_REFERENCE_YEAR_PARAM,
@@ -19,16 +18,11 @@ import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportCommentaryRow } from '../shared/report-commentary-row.js';
+import { ProfitAndLossXlsxButton } from '../shared/report-xlsx-button.js';
 import { ProfitAndLossReportFilter } from './profit-and-loss-report-filters.js';
 
-// Hoisted, matching `vat-monthly-report/index.tsx`: `dedupeFragments` builds a new
-// `DocumentNode` on every call, so doing it inline re-printed and re-hashed the
-// document on each render just to arrive at the same operation key.
-const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ProfitAndLossReport($reportYear: Int!, $referenceYears: [Int!]!) {
+const profitAndLossReportQuery = graphql`
+  query ProfitAndLossReportQuery($reportYear: Int!, $referenceYears: [Int!]!) {
     profitAndLossReport(reportYear: $reportYear, referenceYears: $referenceYears) {
       id
       report {
@@ -38,13 +32,13 @@ const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         costOfSales {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         grossProfit {
           formatted
@@ -53,19 +47,19 @@ const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         marketingExpenses {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         managementAndGeneralExpenses {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         operatingProfit {
           formatted
@@ -74,13 +68,13 @@ const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         otherIncome {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         profitBeforeTax {
           formatted
@@ -163,7 +157,13 @@ export const ProfitAndLossReportYearRedirect = (): ReactElement => {
   return <Navigate replace to={ROUTES.REPORTS.PROFIT_AND_LOSS(year, referenceYears)} />;
 };
 
-export const ProfitAndLossReport = (): ReactElement => {
+export const ProfitAndLossReport = (): ReactElement => (
+  <RelayProvider>
+    <ProfitAndLossReportScreen />
+  </RelayProvider>
+);
+
+const ProfitAndLossReportScreen = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -209,13 +209,14 @@ export const ProfitAndLossReport = (): ReactElement => {
   );
 
   // fetch data
-  const [{ data, fetching }] = useQuery({
-    query: profitAndLossReportQuery,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<ProfitAndLossReportQuery>(
+    profitAndLossReportQuery,
+    {
       reportYear: year,
       referenceYears,
     },
-  });
+    { keepPreviousData: true },
+  );
 
   useEffect(() => {
     setFiltersContext(
@@ -236,8 +237,13 @@ export const ProfitAndLossReport = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Profit and Loss Report"
-      headerActions={<PrintToPdfButton filename={`profit_and_loss_${year}`} />}
+      title={t('Profit and Loss Report')}
+      headerActions={
+        <div className="flex items-center gap-2">
+          <ProfitAndLossXlsxButton year={year} referenceYears={referenceYears} />
+          <PrintToPdfButton filename={`profit_and_loss_${year}`} />
+        </div>
+      }
     >
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
@@ -259,7 +265,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableHead>Revenue</TableHead>
+                      <TableHead>{t('Revenue')}</TableHead>
                       <TableHead>{report.revenue.amount.formatted}</TableHead>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -272,7 +278,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Cost of Sales</TableCell>
+                      <TableCell>{t('Cost of Sales')}</TableCell>
                       <TableCell>{report.costOfSales.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -285,7 +291,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                   commentaryData={report.costOfSales}
                 />
                 <TableRow>
-                  <TableHead>Gross Profit</TableHead>
+                  <TableHead>{t('Gross Profit')}</TableHead>
                   <TableHead>{report.grossProfit.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
@@ -295,7 +301,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>R&D Expenses</TableCell>
+                      <TableCell>{t('R&D Expenses')}</TableCell>
                       <TableCell>
                         {report.researchAndDevelopmentExpenses.amount.formatted}
                       </TableCell>
@@ -312,7 +318,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Marketing Expenses</TableCell>
+                      <TableCell>{t('Marketing Expenses')}</TableCell>
                       <TableCell>{report.marketingExpenses.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -327,7 +333,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Management and General Expenses</TableCell>
+                      <TableCell>{t('Management and General Expenses')}</TableCell>
                       <TableCell>{report.managementAndGeneralExpenses.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -340,7 +346,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                   commentaryData={report.managementAndGeneralExpenses}
                 />
                 <TableRow>
-                  <TableHead>Operating Profit</TableHead>
+                  <TableHead>{t('Operating Profit')}</TableHead>
                   <TableHead>{report.operatingProfit.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
@@ -350,7 +356,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Financial Expenses</TableCell>
+                      <TableCell>{t('Financial Expenses')}</TableCell>
                       <TableCell>{report.financialExpenses.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -365,7 +371,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Other Income</TableCell>
+                      <TableCell>{t('Other Income')}</TableCell>
                       <TableCell>{report.otherIncome.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -378,7 +384,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                   commentaryData={report.otherIncome}
                 />
                 <TableRow>
-                  <TableHead>Profit Before Tax</TableHead>
+                  <TableHead>{t('Profit Before Tax')}</TableHead>
                   <TableHead>{report.profitBeforeTax.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
@@ -386,7 +392,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                   ))}
                 </TableRow>
                 <TableRow>
-                  <TableCell>Tax</TableCell>
+                  <TableCell>{t('Tax')}</TableCell>
                   <TableCell>{report.tax.formatted}</TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
@@ -396,7 +402,7 @@ export const ProfitAndLossReport = (): ReactElement => {
               </TableBody>
               <tfoot>
                 <TableRow>
-                  <TableHead>Net Profit</TableHead>
+                  <TableHead>{t('Net Profit')}</TableHead>
                   <TableHead>{report.netProfit.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (

@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { ToggleGroup } from 'radix-ui';
 import type { Control, FieldPath, FieldValues, UseFormReturn } from 'react-hook-form';
+import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
@@ -81,7 +82,7 @@ export function TextField<T extends FieldValues>({
 }: {
   control: Control<T>;
   name: FieldPath<T>;
-  label: string;
+  label: ReactNode;
   placeholder?: string;
   description?: ReactNode;
   inputMode?: 'numeric' | 'email' | 'text';
@@ -93,7 +94,7 @@ export function TextField<T extends FieldValues>({
       name={name}
       render={({ field }): ReactElement => (
         <FormItem className={className}>
-          <FormLabel>{label}</FormLabel>
+          <FormLabel className="font-normal">{label}</FormLabel>
           <FormControl>
             <Input
               {...field}
@@ -116,20 +117,24 @@ export function PhoneFields<T extends FieldValues>({
   control,
   name,
   label,
+  text,
   placeholder,
 }: {
   control: Control<T>;
   /** Path of a `{ prefix, number }` member. */
   name: string;
+  /** The field's name, for the accessible names of its two inputs. */
   label: string;
+  /** What is shown above the inputs, when it is not `label`. */
+  text?: ReactNode;
   placeholder?: string;
 }): ReactElement {
   const prefixName = `${name}.prefix` as FieldPath<T>;
   const numberName = `${name}.number` as FieldPath<T>;
   return (
     <div className="space-y-2">
-      <span className="text-sm font-medium">{label}</span>
-      <div className="flex items-start gap-2">
+      <span className="text-sm">{text ?? label}</span>
+      <div dir="ltr" className="flex items-start gap-2">
         <FormField
           control={control}
           name={prefixName}
@@ -140,8 +145,8 @@ export function PhoneFields<T extends FieldValues>({
                 onValueChange={value => field.onChange(value === UNSET_OPTION ? '' : value)}
               >
                 <FormControl>
-                  <SelectTrigger aria-label={`${label} prefix`}>
-                    <SelectValue placeholder="Prefix" />
+                  <SelectTrigger aria-label={t('{label} prefix', { label })}>
+                    <SelectValue placeholder={t('Prefix')} />
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
@@ -166,9 +171,9 @@ export function PhoneFields<T extends FieldValues>({
                 <Input
                   {...field}
                   value={(field.value as string | undefined) ?? ''}
-                  aria-label={`${label} number`}
+                  aria-label={t('{label} number', { label })}
                   inputMode="numeric"
-                  placeholder={placeholder ?? '7 digits'}
+                  placeholder={placeholder ?? t('7 digits')}
                 />
               </FormControl>
               <FormMessage />
@@ -180,10 +185,11 @@ export function PhoneFields<T extends FieldValues>({
   );
 }
 
+/** The form's own wording of the two answers: it is Hebrew in both languages. */
 const TRI_STATE_OPTIONS = [
-  { value: 'yes', label: 'Yes' },
-  { value: 'no', label: 'No' },
-  { value: 'unanswered', label: 'Not answered' },
+  { value: 'yes', label: 'כן' },
+  { value: 'no', label: 'לא' },
+  { value: 'unanswered', label: t('Not answered') },
 ] as const;
 
 function toToggleValue(value: TriState): string {
@@ -198,13 +204,17 @@ function fromToggleValue(value: string): TriState | undefined {
 }
 
 /**
- * Yes / No / Not answered, as a single-choice toggle group (arrow keys move between the options).
+ * כן / לא / Not answered, as a single-choice toggle group (arrow keys move between the options).
+ * `yesLabel` is the form's wording of "yes" where it names a form to attach ("כן, מצ"ב טופס 1213").
+ * `unsetLabel` replaces "Not answered" where leaving the item open means something.
  * Other props (`id`, `aria-invalid`, `aria-describedby` from `FormControl`) reach the group.
  */
 export function TriStateControl({
   value,
   onChange,
   label,
+  yesLabel,
+  unsetLabel,
   ...props
 }: Omit<
   ComponentProps<typeof ToggleGroup.Root>,
@@ -213,7 +223,10 @@ export function TriStateControl({
   value: TriState;
   onChange: (value: TriState) => void;
   label: string;
+  yesLabel?: string;
+  unsetLabel?: string;
 }): ReactElement {
+  const labels: Partial<Record<string, string>> = { yes: yesLabel, unanswered: unsetLabel };
   return (
     <ToggleGroup.Root
       {...props}
@@ -227,7 +240,7 @@ export function TriStateControl({
           onChange(answer);
         }
       }}
-      className="flex shrink-0 gap-1"
+      className="flex shrink-0 flex-wrap gap-1"
     >
       {TRI_STATE_OPTIONS.map(option => (
         <ToggleGroup.Item
@@ -235,10 +248,10 @@ export function TriStateControl({
           value={option.value}
           className={cn(
             toggleVariants({ variant: 'outline', size: 'sm' }),
-            'px-3 data-[state=on]:bg-gray-900 data-[state=on]:text-gray-50 dark:data-[state=on]:bg-gray-50 dark:data-[state=on]:text-gray-900',
+            'px-3 data-[state=on]:bg-gray-900 data-[state=on]:text-gray-50 ',
           )}
         >
-          {option.label}
+          {labels[option.value] || option.label}
         </ToggleGroup.Item>
       ))}
     </ToggleGroup.Root>
@@ -253,23 +266,25 @@ export function EditorActions({
   isDirty,
   saving,
   onCancel,
+  className,
 }: {
   isDirty: boolean;
   saving: boolean;
   onCancel: () => void;
+  className?: string;
 }): ReactElement {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className={cn('flex flex-wrap items-center justify-end gap-2', className)}>
       {isDirty ? (
-        <Badge variant="outline">Unsaved changes</Badge>
+        <Badge variant="outline">{t('Unsaved changes')}</Badge>
       ) : (
-        <span className="text-sm text-muted-foreground">No changes to save</span>
+        <span className="text-sm text-muted-foreground">{t('No changes to save')}</span>
       )}
       <Button type="button" variant="outline" disabled={!isDirty || saving} onClick={onCancel}>
-        Cancel
+        {t('Cancel')}
       </Button>
       <Button type="submit" disabled={!isDirty || saving}>
-        {saving ? 'Saving…' : 'Save'}
+        {saving ? t('Saving…') : t('Save')}
       </Button>
     </div>
   );

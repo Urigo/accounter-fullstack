@@ -13,6 +13,8 @@ const FEE_ASSOCIATION_MAX_DAYS = 7;
 const AUXILIARY_COMPONENT_MAX_RATIO = 0.02;
 const RECURRING_PAYMENT_MAX_RELATIVE_AMOUNT_DIFF = 0.1;
 const EMBEDDED_REFERENCE_MIN_DIGITS = 8;
+const OTSAR_HAHAYAL_BANK_ORIGIN = 'OTSAR_HAHAYAL';
+const OTSAR_HAHAYAL_CREDIT_CARD_ORIGIN = 'OTSAR_HAHAYAL_CREDIT_CARD';
 
 type CandidateWithCharge = {
   transaction: IGetReferenceMergeCandidatesResult;
@@ -24,10 +26,17 @@ type ChargeMatchGroup = {
   transactions: IGetReferenceMergeCandidatesResult[];
 };
 
+export type TransactionCounterparty = {
+  transactionId: string;
+  businessId: string;
+};
+
 export type MergeChargePlan = {
   reference: string;
   baseChargeId: string;
   chargeIdsToMerge: string[];
+  /** Counterparties to set together with the merge, for the steps that work them out */
+  counterparties?: TransactionCounterparty[];
 };
 
 type BuildMergeChargePlanParams = {
@@ -93,6 +102,10 @@ function groupCandidatesByReference({
       continue;
     }
 
+    if (!hasOtsarHahayalEventReference(candidate, sourceReference)) {
+      continue;
+    }
+
     const references = getCandidateReferenceKeys(candidate, charge, sourceReference);
     for (const reference of references) {
       if (!referenceMap.has(reference)) {
@@ -112,6 +125,10 @@ function getCandidateReferenceKeys(
   sourceReference: string,
 ) {
   const references = new Set<string>([sourceReference]);
+
+  if (isOtsarHahayalCandidate(candidate)) {
+    return references;
+  }
 
   const normalizedSourceReference = normalizeNumericReference(sourceReference);
   if (normalizedSourceReference) {
@@ -142,7 +159,12 @@ function isForeignSecuritiesCandidate(
     return true;
   }
 
-  const normalizedSourceDescription = normalizeDescription(candidate.source_description);
+  return hasSecuritiesDescription(candidate.source_description);
+}
+
+/** Whether a Poalim description names the bank's foreign securities system (FSEC, or ניע"ז). */
+function hasSecuritiesDescription(description: string | null) {
+  const normalizedSourceDescription = normalizeDescription(description);
   if (!normalizedSourceDescription) {
     return false;
   }
@@ -230,6 +252,10 @@ function getConnectedCandidateClusters(candidates: CandidateWithCharge[]): Candi
 }
 
 function isPotentialMatch(left: CandidateWithCharge, right: CandidateWithCharge) {
+  if (isOtsarHahayalCandidate(left.transaction) || isOtsarHahayalCandidate(right.transaction)) {
+    return isOtsarHahayalMatch(left.transaction, right.transaction);
+  }
+
   if (isCrossConversionBoundary(left, right)) {
     return false;
   }
@@ -240,6 +266,10 @@ function isPotentialMatch(left: CandidateWithCharge, right: CandidateWithCharge)
     if (!isSameEventDate) {
       return false;
     }
+  }
+
+  if (isDifferentSecuritiesMovement(left, right)) {
+    return false;
   }
 
   const isBothConversion = isConversionCandidate(left) && isConversionCandidate(right);
@@ -297,6 +327,134 @@ function isPotentialMatch(left: CandidateWithCharge, right: CandidateWithCharge)
   return true;
 }
 
+function isOtsarHahayalCandidate(candidate: IGetReferenceMergeCandidatesResult) {
+  return (
+    candidate.source_origin === OTSAR_HAHAYAL_BANK_ORIGIN ||
+    candidate.source_origin === OTSAR_HAHAYAL_CREDIT_CARD_ORIGIN
+  );
+}
+
+/**
+ * Whether an Otsar Hahayal row's reference can name one event. A card row carries the id of its
+ * card as its reference, the same on every row of the card, so only the card's fees stay in, for
+ * the fee and waiver rule of `isOtsarHahayalMatch`. A bank row with no reference of its own carries
+ * zero.
+ */
+function hasOtsarHahayalEventReference(
+  candidate: IGetReferenceMergeCandidatesResult,
+  sourceReference: string,
+) {
+  if (candidate.source_origin === OTSAR_HAHAYAL_CREDIT_CARD_ORIGIN) {
+    return candidate.is_fee;
+  }
+
+  if (candidate.source_origin === OTSAR_HAHAYAL_BANK_ORIGIN) {
+    return !/^0+$/.test(sourceReference);
+  }
+
+  return true;
+}
+
+/**
+ * Otsar Hahayal's own rule, in place of the Poalim one. At this bank a reference is not the number
+ * of one event: the bank account reuses one for every payment to the same payee, every monthly fee
+ * of a kind and every trade in a security, and a card row carries its card's id. So a shared
+ * reference joins two rows only when the rows themselves show they are one event, on the same day:
+ * on the bank account, a movement and a fee charged with it (a transfer and its commissions); on a
+ * card, the card fee and the waiver that cancels it. Two movements never join, however alike.
+ */
+function isOtsarHahayalMatch(
+  left: IGetReferenceMergeCandidatesResult,
+  right: IGetReferenceMergeCandidatesResult,
+) {
+  if (left.source_origin !== right.source_origin || left.event_date !== right.event_date) {
+    return false;
+  }
+
+  if (left.source_origin === OTSAR_HAHAYAL_CREDIT_CARD_ORIGIN) {
+    return isFeeWithItsWaiver(left, right);
+  }
+
+  return left.is_fee || right.is_fee;
+}
+
+function isFeeWithItsWaiver(
+  left: IGetReferenceMergeCandidatesResult,
+  right: IGetReferenceMergeCandidatesResult,
+) {
+  if (!left.is_fee || !right.is_fee || left.currency !== right.currency) {
+    return false;
+  }
+
+  const leftAmount = Number.parseFloat(left.amount);
+  const rightAmount = Number.parseFloat(right.amount);
+  if (!Number.isFinite(leftAmount) || !Number.isFinite(rightAmount)) {
+    return false;
+  }
+
+  return (
+    Math.abs(leftAmount) > AMOUNT_EPSILON && Math.abs(leftAmount + rightAmount) < AMOUNT_EPSILON
+  );
+}
+
+/**
+ * Whether an Otsar Hahayal cluster holds movements of more than one charge. Fees on a day can tie
+ * two payments that share a payee's reference into one cluster, and nothing says which payment a
+ * fee belongs to, so such a cluster is left for the user.
+ */
+function hasSeveralOtsarHahayalMovementCharges(chargeMatches: ChargeMatchGroup[]) {
+  const movementCharges = chargeMatches.filter(match =>
+    match.transactions.some(
+      transaction => isOtsarHahayalCandidate(transaction) && !transaction.is_fee,
+    ),
+  );
+
+  return movementCharges.length > 1;
+}
+
+type SecuritiesMovementKind = 'SALE' | 'PURCHASE_OR_PAYMENT';
+
+// The bank words a purchase's cash row like a payment ("תשלומים"), so a purchase and a payment
+// cannot be told apart by their descriptions. A sale can.
+const SECURITIES_MOVEMENT_KINDS: ReadonlyArray<[SecuritiesMovementKind, readonly string[]]> = [
+  ['SALE', ['מכירה', 'sell']],
+  ['PURCHASE_OR_PAYMENT', ['קניה', 'קנייה', 'buy', 'תשלום', 'תשלומים', 'pymnt']],
+];
+
+/** Whether a Poalim securities row says it is a sale, or a purchase or payment; else null. */
+function getSecuritiesMovementKind(description: string | null): SecuritiesMovementKind | null {
+  const normalizedDescription = normalizeDescription(description);
+  if (!normalizedDescription) {
+    return null;
+  }
+
+  const kinds = SECURITIES_MOVEMENT_KINDS.filter(([, words]) =>
+    words.some(word => normalizedDescription.includes(word)),
+  );
+
+  return kinds.length === 1 ? kinds[0][0] : null;
+}
+
+/**
+ * Two securities rows of which one says it is a sale and the other a purchase or a payment, such
+ * as the sale of a security and a dividend it paid on the same day. They can meet under one key, because a commission charged in
+ * ILS carries the security's number as its reference and every row of the security embeds that
+ * number. Each commission belongs with its own movement, so such a pair is never a match.
+ */
+function isDifferentSecuritiesMovement(left: CandidateWithCharge, right: CandidateWithCharge) {
+  if (
+    !isForeignSecuritiesAliasCandidate(left.transaction, left.charge) ||
+    !isForeignSecuritiesAliasCandidate(right.transaction, right.charge)
+  ) {
+    return false;
+  }
+
+  const leftKind = getSecuritiesMovementKind(left.transaction.source_description);
+  const rightKind = getSecuritiesMovementKind(right.transaction.source_description);
+
+  return !!leftKind && !!rightKind && leftKind !== rightKind;
+}
+
 function isForeignSecuritiesCrossReferencePair(
   left: CandidateWithCharge,
   right: CandidateWithCharge,
@@ -314,11 +472,25 @@ function isForeignSecuritiesCrossReferencePair(
   );
 }
 
+/**
+ * A commission the bank charges on a securities trade in the trade's currency, out of the foreign
+ * currency account. The import files such a row as a fee in a charge of type CONVERSION, because
+ * the bank reports it under an activity code it shares with conversions. It belongs with its trade,
+ * whose bank reference it carries, so it is not a conversion here whatever its charge's type.
+ */
+function isSecuritiesCommission(transaction: IGetReferenceMergeCandidatesResult) {
+  return transaction.is_fee && hasSecuritiesDescription(transaction.source_description);
+}
+
 function isCrossConversionBoundary(left: CandidateWithCharge, right: CandidateWithCharge) {
   return isConversionCandidate(left) !== isConversionCandidate(right);
 }
 
 function isConversionCandidate(candidate: CandidateWithCharge) {
+  if (isSecuritiesCommission(candidate.transaction)) {
+    return false;
+  }
+
   if (candidate.charge.type === 'CONVERSION') {
     return true;
   }
@@ -505,6 +677,10 @@ function buildClusterMergePlan(
   }
 
   if (hasConflictingMainReferences(chargeMatches)) {
+    return null;
+  }
+
+  if (hasSeveralOtsarHahayalMovementCharges(chargeMatches)) {
     return null;
   }
 

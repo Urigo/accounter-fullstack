@@ -1,14 +1,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DiscussionKind,
-  EditDiscussionMessageDocument,
-  RemoveDiscussionMessageDocument,
-  ReopenDiscussionDocument,
-  ResolveDiscussionDocument,
-  SetDiscussionKindDocument,
-} from '../../gql/graphql.js';
+import { DiscussionKind } from '../../gql/graphql.js';
 import { useEditDiscussionMessage } from '../use-edit-discussion-message.js';
 import { useRemoveDiscussionMessage } from '../use-remove-discussion-message.js';
 import { useReopenDiscussion } from '../use-reopen-discussion.js';
@@ -28,8 +21,8 @@ const { toastMock, useMutationMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('sonner', () => ({ toast: toastMock }));
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<typeof import('urql')>()),
+vi.mock('../../relay/use-mutation.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useMutation: useMutationMock,
 }));
 
@@ -58,6 +51,9 @@ async function renderHook<T>(useHook: () => T, mutate: ReturnType<typeof vi.fn>)
   return () => latest as T;
 }
 
+/** The name of the mutation the hook was built with. */
+const mutationName = (): string => useMutationMock.mock.lastCall![0].params.name;
+
 const answers = (field: string) =>
   vi.fn().mockResolvedValue({ data: { [field]: { id: DISCUSSION_ID } } });
 
@@ -82,8 +78,8 @@ describe('the discussion action hooks', () => {
       result = await hook().resolveDiscussion({ discussionId: DISCUSSION_ID });
     });
 
-    expect(useMutationMock).toHaveBeenCalledWith(ResolveDiscussionDocument);
-    expect(mutate).toHaveBeenCalledWith({ discussionId: DISCUSSION_ID }, undefined);
+    expect(mutationName()).toBe('UseResolveDiscussionMutation');
+    expect(mutate).toHaveBeenCalledWith({ discussionId: DISCUSSION_ID }, {});
     expect(result).toEqual({ id: DISCUSSION_ID });
   });
 
@@ -95,8 +91,8 @@ describe('the discussion action hooks', () => {
       await hook().reopenDiscussion({ discussionId: DISCUSSION_ID });
     });
 
-    expect(useMutationMock).toHaveBeenCalledWith(ReopenDiscussionDocument);
-    expect(mutate).toHaveBeenCalledWith({ discussionId: DISCUSSION_ID }, undefined);
+    expect(mutationName()).toBe('UseReopenDiscussionMutation');
+    expect(mutate).toHaveBeenCalledWith({ discussionId: DISCUSSION_ID }, {});
   });
 
   it('set kind sends setDiscussionKind with the id and the kind', async () => {
@@ -107,10 +103,10 @@ describe('the discussion action hooks', () => {
       await hook().setDiscussionKind({ discussionId: DISCUSSION_ID, kind: DiscussionKind.Note });
     });
 
-    expect(useMutationMock).toHaveBeenCalledWith(SetDiscussionKindDocument);
+    expect(mutationName()).toBe('UseSetDiscussionKindMutation');
     expect(mutate).toHaveBeenCalledWith(
       { discussionId: DISCUSSION_ID, kind: DiscussionKind.Note },
-      undefined,
+      {},
     );
   });
 
@@ -122,8 +118,8 @@ describe('the discussion action hooks', () => {
       await hook().editDiscussionMessage({ messageId: MESSAGE_ID, content: 'New text' });
     });
 
-    expect(useMutationMock).toHaveBeenCalledWith(EditDiscussionMessageDocument);
-    expect(mutate).toHaveBeenCalledWith({ messageId: MESSAGE_ID, content: 'New text' }, undefined);
+    expect(mutationName()).toBe('UseEditDiscussionMessageMutation');
+    expect(mutate).toHaveBeenCalledWith({ messageId: MESSAGE_ID, content: 'New text' }, {});
   });
 
   it('remove sends removeDiscussionMessage with the message id', async () => {
@@ -134,8 +130,8 @@ describe('the discussion action hooks', () => {
       await hook().removeDiscussionMessage({ messageId: MESSAGE_ID });
     });
 
-    expect(useMutationMock).toHaveBeenCalledWith(RemoveDiscussionMessageDocument);
-    expect(mutate).toHaveBeenCalledWith({ messageId: MESSAGE_ID }, undefined);
+    expect(mutationName()).toBe('UseRemoveDiscussionMessageMutation');
+    expect(mutate).toHaveBeenCalledWith({ messageId: MESSAGE_ID }, {});
   });
 
   it('none of them blocks a repeat with identical variables', async () => {
