@@ -295,5 +295,7 @@ export type SecurityCapitalGainProto = {
   exchangeRateGain: number;
   inflationaryAmount: number;
   realGain: number;
+  /** The executions the lots' `purchaseExecutionId` may name, by id; not part of the GraphQL type */
+  acquisitions: ReadonlyMap<string, SecurityExecutionRow>;
   lots: SecurityCapitalGainLotProto[];
 };

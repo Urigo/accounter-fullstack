@@ -32,6 +32,8 @@ const turnoverOf = (overrides: Partial<SecuritiesAnnualTurnover> = {}): Securiti
   yearEnded: true,
   staleAccountCount: 0,
   issues: [],
+  sales: [],
+  executionsById: new Map(),
   ...overrides,
 });
 

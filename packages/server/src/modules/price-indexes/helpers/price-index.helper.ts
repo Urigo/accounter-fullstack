@@ -117,6 +117,27 @@ export function resolvePoint(series: PriceIndexSeries, point: PriceIndexPoint): 
   return row;
 }
 
+/** The month whose index is the known one on a date, when each is published on its usual day */
+export function usualKnownPeriod(date: TimelessDateString): TimelessDateString {
+  const previousMonth = addMonths(toPeriodStart(date), -1);
+  return defaultPublicationDate(previousMonth) < date
+    ? previousMonth
+    : addMonths(previousMonth, -1);
+}
+
+/**
+ * The month whose index should be the known one on a date and is not in the series, so that
+ * `resolvePoint` answers with an older one; null when the series has it. An index that was
+ * published late is in the series, and the older one is then right.
+ */
+export function missingKnownPeriod(
+  series: Pick<PriceIndexSeries, 'rows'>,
+  date: TimelessDateString,
+): TimelessDateString | null {
+  const period = usualKnownPeriod(date);
+  return series.rows.some(row => row.period === period) ? null : period;
+}
+
 function getBase(series: PriceIndexSeries, baseLabel: string): PriceIndexBase {
   const base = series.bases.find(candidate => candidate.baseLabel === baseLabel);
   if (!base) {
