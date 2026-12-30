@@ -424,7 +424,7 @@
   "Skipping reference \"{0}\": charge {1} is already scheduled to merge into {2}": "מדלגים על אסמכתא \"{0}\": חיוב {1} כבר מתוכנן למיזוג לתוך {2}",
   "the correction of {0} posted on {1}": "התיקון של {0} שנרשם בתאריך {1}",
   "Failed to set the counterparty of transaction ID={0}: {1}": "קביעת הצד הנגדי של תנועה מזהה {0} נכשלה: {1}",
-  "Left the correction \"{0}\" as it is: charge ID={1} is locked or was not found": "התיקון \"{0}\" הושאר כפי שהוא: חיוב מזהה {1} נעול או לא נמצא",
+  "Left the correction \"{0}\" as it is: charge ID={1} has locked ledger records or was not found": "התיקון \"{0}\" הושאר כפי שהוא: לחיוב מזהה {1} יש פקודות יומן נעולות או שהוא לא נמצא",
   "Failed to gather the correction \"{0}\": {1}": "ריכוז התיקון \"{0}\" בחיוב אחד נכשל: {1}",
   "Gathered the correction \"{0}\", but its charge could not be loaded": "התיקון \"{0}\" רוכז בחיוב אחד, אך לא ניתן היה לטעון את החיוב",
   "Failed to open a charge for it": "פתיחת חיוב עבורו נכשלה",

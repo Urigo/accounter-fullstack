@@ -43,11 +43,17 @@ type OwnTransferPlans = {
  *   its counterparty, which is the same whichever it is
  *
  * Two sides that are in one charge already only get the counterparties they lack.
+ *
+ * A charge with a frozen ledger record cannot be merged into another one, so it is the one that is
+ * kept, and two such charges are not merged. They still count as fits, so that they do not make
+ * another transfer look like the only one. No counterparty is set in such a charge on its own, and
+ * no fee is moved out of it or into it.
  */
 export function buildOwnTransferPlans(
   transfers: readonly OwnTransfer[],
   /** What the charges of the transfers hold. Equal transfers are only paired when it is known */
   chargeById: ReadonlyMap<string, TransferCharge> = new Map(),
+  frozenChargeIds: ReadonlySet<string> = new Set(),
 ): OwnTransferPlans {
   const merged = transfers.filter(transfer => isMerged(transfer));
   const certain = transfers.filter(
@@ -60,11 +66,32 @@ export function buildOwnTransferPlans(
     depositsByWithdrawal.get(transfer.withdrawalId) === 1 &&
     withdrawalsByDeposit.get(transfer.depositId) === 1;
   const single = certain.filter(fitsOnlyEachOther);
+  const isFrozen = (chargeId: string) => frozenChargeIds.has(chargeId);
+  const canMerge = (transfer: OwnTransfer) =>
+    !isFrozen(transfer.withdrawalChargeId) || !isFrozen(transfer.depositChargeId);
+  // the frozen charge must be kept, so a description on the other one would be lost
+  const losesDescription = ({ withdrawalChargeId, depositChargeId }: OwnTransfer) => {
+    const isDescribed = (chargeId: string) => !!chargeById.get(chargeId)?.isDescribed;
+    return (
+      (isFrozen(withdrawalChargeId) &&
+        !isDescribed(withdrawalChargeId) &&
+        isDescribed(depositChargeId)) ||
+      (isFrozen(depositChargeId) &&
+        !isDescribed(depositChargeId) &&
+        isDescribed(withdrawalChargeId))
+    );
+  };
+  const toPlan = (transfer: OwnTransfer) =>
+    toMergePlan(transfer, isFrozen(transfer.depositChargeId));
 
   const planned = transactionIdsOf(single);
   const equalGroups = pairEqualTransfers(
     transfers.filter(transfer => !isMerged(transfer) && !involves(transfer, planned)),
     chargeById,
+  ).filter(
+    ({ pairs, feeMoves }) =>
+      pairs.every(pair => canMerge(pair) && !losesDescription(pair)) &&
+      !feeMoves.some(move => isFrozen(move.fromChargeId) || isFrozen(move.toChargeId)),
   );
   const paired = transactionIdsOf(equalGroups.flatMap(group => group.pairs));
 
@@ -72,7 +99,7 @@ export function buildOwnTransferPlans(
     transfer => !fitsOnlyEachOther(transfer) && !involves(transfer, paired),
   );
   const skippedWithdrawals = new Map(
-    ambiguous.map(transfer => {
+    ambiguous.filter(canMerge).map(transfer => {
       const { withdrawal_date, withdrawal_amount, currency } = transfer.candidate;
       return [
         transfer.withdrawalId,
@@ -81,23 +108,30 @@ export function buildOwnTransferPlans(
     }),
   );
 
+  const mergeable = single.filter(canMerge);
+  const undescribed = mergeable.filter(losesDescription).map(transfer => {
+    const { withdrawal_date, withdrawal_amount, currency } = transfer.candidate;
+    return `Left the withdrawal "${referenceOf(transfer)}" of ${withdrawal_date} (${withdrawal_amount} ${currency}) for you to merge: the charge with locked ledger records must be kept, and only the other one has a description`;
+  });
+
   return {
-    plans: single.map(toMergePlan),
+    plans: mergeable.filter(transfer => !losesDescription(transfer)).map(toPlan),
     equalTransfers: equalGroups.map(({ pairs, feeMoves }) => ({
       feeMoves,
-      plans: pairs.map(toMergePlan),
+      plans: pairs.map(toPlan),
       notes: [describePairing(pairs), ...(feeMoves.length > 0 ? [describeSpreadFees(pairs)] : [])],
     })),
-    counterparties: missingCounterparties([...merged, ...ambiguous]),
-    skipped: [...skippedWithdrawals.values()],
+    counterparties: missingCounterparties([...merged, ...ambiguous], isFrozen),
+    skipped: [...skippedWithdrawals.values(), ...undescribed],
   };
 }
 
-function toMergePlan(transfer: OwnTransfer): MergeChargePlan {
+function toMergePlan(transfer: OwnTransfer, intoDeposit: boolean): MergeChargePlan {
+  const { withdrawalChargeId, depositChargeId } = transfer;
   return {
     reference: referenceOf(transfer),
-    baseChargeId: transfer.withdrawalChargeId,
-    chargeIdsToMerge: [transfer.depositChargeId],
+    baseChargeId: intoDeposit ? depositChargeId : withdrawalChargeId,
+    chargeIdsToMerge: [intoDeposit ? withdrawalChargeId : depositChargeId],
     counterparties: missingCounterparties([transfer]),
   };
 }
@@ -141,13 +175,16 @@ function referenceOf({ candidate }: OwnTransfer): string {
   return candidate.withdrawal_reference?.trim() || candidate.withdrawal_id;
 }
 
-function missingCounterparties(transfers: readonly OwnTransfer[]): TransactionCounterparty[] {
+function missingCounterparties(
+  transfers: readonly OwnTransfer[],
+  isLeftAlone: (chargeId: string) => boolean = () => false,
+): TransactionCounterparty[] {
   const businessIds = new Map<string, string>();
   for (const transfer of transfers) {
-    if (!transfer.candidate.withdrawal_business_id) {
+    if (!transfer.candidate.withdrawal_business_id && !isLeftAlone(transfer.withdrawalChargeId)) {
       businessIds.set(transfer.withdrawalId, transfer.withdrawalCounterpartyId);
     }
-    if (!transfer.candidate.deposit_business_id) {
+    if (!transfer.candidate.deposit_business_id && !isLeftAlone(transfer.depositChargeId)) {
       businessIds.set(transfer.depositId, transfer.depositCounterpartyId);
     }
   }

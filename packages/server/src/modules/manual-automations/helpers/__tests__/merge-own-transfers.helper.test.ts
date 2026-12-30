@@ -119,4 +119,60 @@ describe('buildOwnTransferPlans', () => {
       buildOwnTransferPlans([transfer('w1', 'd1', { ...merged, withdrawal_business_id: 'bank' })]),
     ).toEqual({ ...nothing, counterparties: [{ transactionId: 'd1', businessId: 'wallet' }] });
   });
+
+  describe('with locked ledger records', () => {
+    const frozen = (...ids: string[]) => new Set(ids.map(id => `charge-${id}`));
+    const described = (id: string) =>
+      new Map([[`charge-${id}`, { transactions: [], isDescribed: true }]]);
+
+    it.each([
+      ['withdrawal', 'w1', 'd1'],
+      ['deposit', 'd1', 'w1'],
+    ])('keeps the charge of the %s when that one has them', (_, kept, merged) => {
+      const { plans } = buildOwnTransferPlans([transfer('w1', 'd1')], new Map(), frozen(kept));
+
+      expect(plans).toMatchObject([
+        { baseChargeId: `charge-${kept}`, chargeIdsToMerge: [`charge-${merged}`] },
+      ]);
+    });
+
+    it('changes nothing when both charges have them', () => {
+      expect(
+        buildOwnTransferPlans([transfer('w1', 'd1')], new Map(), frozen('w1', 'd1')),
+      ).toEqual(nothing);
+    });
+
+    it('leaves the merge to a person when it would lose the only description', () => {
+      const { plans, skipped } = buildOwnTransferPlans(
+        [transfer('w1', 'd1')],
+        described('d1'),
+        frozen('w1'),
+      );
+
+      expect(plans).toEqual([]);
+      expect(skipped).toEqual([expect.stringContaining('only the other one has a description')]);
+    });
+
+    it('does not take a transfer for the only fit because the other one cannot be merged', () => {
+      // w1 fits d1 and d2, and only d1 can still be merged into it
+      const { plans, counterparties, skipped } = buildOwnTransferPlans(
+        [transfer('w1', 'd1'), transfer('w1', 'd2')],
+        new Map(),
+        frozen('w1', 'd2'),
+      );
+
+      expect(plans).toEqual([]);
+      // only the open charge gets its counterparty
+      expect(counterparties).toEqual([{ transactionId: 'd1', businessId: 'wallet' }]);
+      expect(skipped).toHaveLength(1);
+    });
+
+    it('sets no counterparty in a merged charge that has them', () => {
+      const merged = { withdrawal_charge_id: 'one', deposit_charge_id: 'one' };
+
+      expect(
+        buildOwnTransferPlans([transfer('w1', 'd1', merged)], new Map(), new Set(['one'])),
+      ).toEqual(nothing);
+    });
+  });
 });

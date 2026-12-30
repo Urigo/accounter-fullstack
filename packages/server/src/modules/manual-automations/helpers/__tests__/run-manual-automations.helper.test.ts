@@ -3,7 +3,10 @@ import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
-import { deleteChargesIfEmpty } from '../../../charges/helpers/delete-empty-charges.helper.js';
+import {
+  chargesEmptiedByMove,
+  deleteChargesIfEmpty,
+} from '../../../charges/helpers/delete-empty-charges.helper.js';
 import { mergeChargesExecutor } from '../../../charges/helpers/merge-charges.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
@@ -11,7 +14,7 @@ import { syncDeelDocuments } from '../../../deel/helpers/sync-deel-documents.hel
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
-import { isChargeLocked } from '../../../ledger/helpers/ledger-lock.js';
+import { findChargesWithFrozenRecords } from '../../../ledger/helpers/ledger-lock.js';
 import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
 import { OwnTransfersProvider } from '../../../transactions/providers/own-transfers.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
@@ -34,10 +37,11 @@ vi.mock('../../../accountant-approval/helpers/degrade-charges.helper.js', () => 
   degradeChargesAccountantApproval: vi.fn(),
 }));
 vi.mock('../../../charges/helpers/delete-empty-charges.helper.js', () => ({
+  chargesEmptiedByMove: vi.fn(),
   deleteChargesIfEmpty: vi.fn(),
 }));
 vi.mock('../../../ledger/helpers/ledger-lock.js', () => ({
-  isChargeLocked: vi.fn(),
+  findChargesWithFrozenRecords: vi.fn(),
 }));
 vi.mock('../../../deel/helpers/sync-deel-documents.helper.js', () => ({
   syncDeelDocuments: vi.fn(),
@@ -268,10 +272,18 @@ describe('buildMergedChargeSnapshots', () => {
   });
 });
 
+/** Says which charges have a locked ledger record; the code asks about some of them at a time */
+function mockFrozenCharges(...frozenIds: string[]) {
+  vi.mocked(findChargesWithFrozenRecords).mockImplementation(
+    async chargeIds => new Set([...chargeIds].filter(id => frozenIds.includes(id))),
+  );
+}
+
 describe('runManualAutomations', () => {
   beforeEach(() => {
     vi.mocked(mergeChargesExecutor).mockReset().mockResolvedValue(undefined);
-    vi.mocked(isChargeLocked).mockReset().mockResolvedValue(false);
+    vi.mocked(findChargesWithFrozenRecords).mockReset().mockResolvedValue(new Set());
+    vi.mocked(chargesEmptiedByMove).mockReset().mockResolvedValue([]);
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
     vi.mocked(deleteChargesIfEmpty).mockReset().mockResolvedValue([]);
     vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [], bookingIssues: [], notes: [] });
@@ -828,6 +840,80 @@ describe('runManualAutomations', () => {
       );
     });
 
+    describe('with locked ledger records', () => {
+      const gathered = [
+        row('tx-cancellation', 'charge-cancellation', '-700'),
+        row('tx-repayment', 'charge-repayment', '750'),
+        commission('tx-refund', 'charge-commissions', '10'),
+        commission('tx-commission', 'charge-commissions', '-10'),
+      ];
+      const gatheredCharges = () => [
+        buildCharge('charge-cancellation'),
+        buildCharge('charge-repayment'),
+        buildCharge('charge-commissions'),
+      ];
+      const stepOf = (events: ManualAutomationEventProto[]) =>
+        events.findLast(
+          event =>
+            event.__typename === 'ManualAutomationStepStatus' &&
+            event.step === 'MERGE_DIVIDEND_CORRECTION_CHARGES',
+        );
+
+      it('gathers a correction into a charge that has them', async () => {
+        mockFrozenCharges('charge-repayment');
+        const { injector } = setUp(gathered, gatheredCharges());
+
+        const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+        expect(mergeChargesExecutor).toHaveBeenCalledTimes(1);
+        expect(stepOf(events)).toMatchObject({ state: 'SUCCEEDED', affectedCount: 1 });
+      });
+
+      it('leaves a correction whose merged charge has them, and says which', async () => {
+        mockFrozenCharges('charge-commissions');
+        const { injector, updateTransactions } = setUp(gathered, gatheredCharges());
+
+        const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+        expect(mergeChargesExecutor).not.toHaveBeenCalled();
+        expect(updateTransactions).not.toHaveBeenCalled();
+        expect(stepOf(events)).toMatchObject({
+          state: 'COMPLETED_WITH_ERRORS',
+          errors: [expect.stringContaining('ID=charge-commissions has locked ledger records')],
+        });
+      });
+
+      it.each([
+        ['moves a correction out of a charge that has them and keeps other movements', [], 1],
+        ['leaves it when the move would empty that charge', ['charge-original'], 0],
+      ])('%s', async (_, emptied, affectedCount) => {
+        mockFrozenCharges('charge-original');
+        vi.mocked(chargesEmptiedByMove).mockResolvedValue(emptied);
+        const charges = [buildCharge('charge-original'), buildCharge('charge-commissions')];
+        const newCharge = buildCharge('charge-new', { type: 'FOREIGN_SECURITIES' });
+        const generateCharge = vi.fn(async () => {
+          charges.push(newCharge);
+          return newCharge;
+        });
+        const { injector } = setUp(
+          [
+            row('tx-original', 'charge-original', '700', { event_date: ORIGINAL_DAY }),
+            row('tx-cancellation', 'charge-original', '-700'),
+            row('tx-repayment', 'charge-original', '750'),
+            commission('tx-refund', 'charge-commissions', '10'),
+            commission('tx-commission', 'charge-commissions', '-10'),
+          ],
+          charges,
+          { chargesProvider: { generateCharge } },
+        );
+
+        const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+        expect(generateCharge).toHaveBeenCalledTimes(affectedCount);
+        expect(stepOf(events)).toMatchObject({ affectedCount });
+      });
+    });
+
     it('changes nothing when a write fails, and reports the correction', async () => {
       vi.mocked(mergeChargesExecutor).mockRejectedValue(new Error('locked'));
       const charges = [
@@ -1359,8 +1445,8 @@ describe('runManualAutomations', () => {
       );
     });
 
-    it('leaves locked charges as they are', async () => {
-      vi.mocked(isChargeLocked).mockImplementation(async charge => charge.id === 'charge-d1');
+    it('leaves a transfer between two charges with locked records as it is', async () => {
+      mockFrozenCharges('charge-w1', 'charge-d1');
       const injector = buildInjector(
         noOtherWork,
         [buildCharge('charge-w1'), buildCharge('charge-d1')],
@@ -1371,6 +1457,19 @@ describe('runManualAutomations', () => {
 
       expect(mergeChargesExecutor).not.toHaveBeenCalled();
       expect(events.some(event => event.__typename !== 'ManualAutomationStepStatus')).toBe(false);
+    });
+
+    it('keeps the charge of the deposit when that one has locked records', async () => {
+      mockFrozenCharges('charge-d1');
+      const injector = buildInjector(
+        noOtherWork,
+        [buildCharge('charge-w1'), buildCharge('charge-d1')],
+        { ownTransfers: [ownTransfer('w1', 'd1')] },
+      );
+
+      await collect(runManualAutomations(injector, 'owner-1'));
+
+      expect(mergeChargesExecutor).toHaveBeenCalledWith(['charge-w1'], 'charge-d1', injector);
     });
   });
 
