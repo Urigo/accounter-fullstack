@@ -1,10 +1,8 @@
 import type { Injector } from 'graphql-modules';
 import type { Report1344 } from '../../../__generated__/types.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
-import { endOfTimelessYear } from '../../../shared/helpers/timeless-date.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
-import { isYearLocked } from '../../ledger/helpers/ledger-lock-date.helper.js';
 import { sumEntityDebitBalance } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/tax-expenses-ledger-generation.resolver.js';
 import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
 import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
@@ -118,7 +116,8 @@ export function form1344Of(
 }
 
 /**
- * Row 5 of last year's form 1344, computed from the ledger already read. When last year's taxes
+ * Row 5 of last year's form 1344, of the columns it can be relied on for, computed from the ledger
+ * already read. When last year's taxes
  * cannot be computed (no tax rate for it, say) there is no such form to go by: nothing is carried,
  * and this year's form goes on without it.
  */
@@ -191,7 +190,6 @@ export async function loadReport1344(
     ownerId,
     year,
     required: form.required,
-    isYearLocked: isYearLocked(endOfTimelessYear(year), adminContext?.ledgerLock),
     companyName: identity.companyName ?? null,
     fileNumber: identity.fileNumber ?? null,
     otherLossDetails: mapReport1344ProfileRow(profileRow).otherLossDetails,

@@ -48,7 +48,7 @@ export default gql`
     preferredEnterprise: Boolean!
     " Field 862 (item 10, a dividend was distributed in the year): the year's ledger debits the admin context's dividend tax category, as line 585 of form 6111 reports. Null when the books cannot tell: no such category is set, or nothing is booked in the year "
     dividendDistributed: Boolean
-    " Field 848 (item 7, form 1344, losses carried forward): a tax loss is carried into the year (an opening deferred tax asset, or a manual amount on line 480 of form 6111) or the year has a loss, a capital loss included. Null when the books cannot tell: no loss shows, and no deferred tax asset category is set or nothing is booked in the year "
+    " Field 848 (item 7, form 1344, losses carried forward): a tax loss is carried into the year (an opening deferred tax asset, or a manual amount on line 480 of form 6111), the year has a loss, a capital loss included, or form 1344 has losses typed on it. Null when the books cannot tell: no loss shows, and no deferred tax asset category is set or nothing is booked in the year "
     form1344Attached: Boolean
   }
 

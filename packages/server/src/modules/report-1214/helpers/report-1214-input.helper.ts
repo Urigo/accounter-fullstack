@@ -65,12 +65,12 @@ import {
   excessExpensesOnForm6111Issues,
   TURNOVER_CODE,
 } from './report-1214-defaults.helper.js';
-import { form1344Issues } from './report-1214-form-1344.helper.js';
 import {
   foreignIncomeIssues,
   loadReport1214ForeignIncome,
   type Report1214ForeignIncome,
 } from './report-1214-foreign-income.helper.js';
+import { form1344Issues } from './report-1214-form-1344.helper.js';
 import {
   amountOverrideCodes,
   bankAccountToGql,
@@ -951,6 +951,14 @@ export async function buildReport1214Input(
     loadReport1214ForeignIncome(injector, ownerId, year),
     injector.get(Report1344ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
   ]);
+  const form1344 = taxData.tax
+    ? form1344Of({
+        annualTaxData: taxData.tax,
+        adminContext,
+        regimeRows,
+        profileRow: form1344ProfileRow,
+      })
+    : null;
   return assembleReport1214Input({
     year,
     business: business ?? null,
@@ -961,19 +969,13 @@ export async function buildReport1214Input(
     taxData,
     securitiesTurnover,
     foreignIncome,
-    form1344: taxData.tax
-      ? form1344Of({
-          annualTaxData: taxData.tax,
-          adminContext,
-          regimeRows,
-          profileRow: form1344ProfileRow,
-        })
-      : null,
+    form1344,
     taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
     bookAnswers: report1214BookAnswers({
       tax: taxData.tax,
       adminContext: adminContext ?? null,
       form6111Overrides: form6111Settings.taxAdjustmentOverrides,
+      form1344,
     }),
   });
 }

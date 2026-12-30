@@ -82,14 +82,6 @@ export function normalizeReport1344Input(input: Report1344Input): Report1344Prof
   return { setAmounts, clearAmounts, otherLossDetails };
 }
 
-/** The error of a save in a year whose ledger is locked. */
-export function lockedYearError(year: number): GraphQLError {
-  return new GraphQLError(
-    `The year ${year} is locked, so the values of its form 1344 can't be changed`,
-    { extensions: { code: 'LOCKED_PERIOD' } },
-  );
-}
-
 export type Report1344Profile = {
   amounts: Form1344Amounts;
   otherLossDetails: string | null;

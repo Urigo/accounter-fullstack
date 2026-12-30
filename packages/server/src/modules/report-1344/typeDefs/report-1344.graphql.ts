@@ -14,7 +14,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Type amounts on form 1344 (losses carried forward) of a tax year, or clear them so that the form shows the computed ones again. Only the cells given are changed. Refused in a year whose ledger is locked. Returns the form, computed again "
+    " Type amounts on form 1344 (losses carried forward) of a tax year, or clear them so that the form shows the computed ones again. Only the cells given are changed. A locked ledger does not stop it: forms are filled in after the ledger is locked. Returns the form, computed again "
     updateReport1344(
       " Must be the active business; the active business when omitted "
       ownerId: UUID
@@ -65,9 +65,9 @@ export default gql`
 
   " Which form of last year a suggested amount of form 1344 is from "
   enum Report1344SuggestionSource {
-    " Row 5 of last year's form 1344, as computed now "
+    " Row 5 of last year's form 1344, when row 1 was typed there and its column has no error "
     FORM_1344
-    " The field typed on last year's form 1214, when its form 1344 says nothing "
+    " The field typed on last year's form 1214, when its form 1344 cannot be relied on "
     FORM_1214
   }
 
@@ -91,8 +91,6 @@ export default gql`
     year: Int!
     " Whether the form has to be filed: one of its columns has a loss, of the year or of earlier years "
     required: Boolean!
-    " Whether the ledger of the year is locked: typed amounts can then not be changed "
-    isYearLocked: Boolean!
     " The company name printed on the form "
     companyName: String
     " The tax file number (מספר תיק) "
@@ -120,7 +118,7 @@ export default gql`
     total: Float
     " Row 4: losses offset in the tax year. In a year with a profit it is a proposal to confirm "
     utilized: Report1344Cell!
-    " Row 5: losses carried to the next year, row 3 - row 4; null when the column is empty, or when row 4 is more than row 3. Fills the field of form 1214 unless one is typed there "
+    " Row 5: losses carried to the next year, row 3 - row 4; null when the column is empty, or when row 4 is more than row 3. Fills the field of form 1214, unless one is typed there, once row 1 is typed (0 when there are no earlier losses) and the column has no error "
     carriedForward: Float
   }
 

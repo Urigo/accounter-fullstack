@@ -85,8 +85,8 @@ export type Report1214CodeSources = Readonly<
 
 /**
  * A field of the losses carried to the next year: row 5 of its column on form 1344, whose last line
- * says which field of form 1214 it is copied to. Nothing when form 1344 has no loss, or when the
- * column has an error (`form1344Issues` reports it).
+ * says which field of form 1214 it is copied to. Nothing when form 1344 has no loss, when row 1 of
+ * the column was never typed, or when the column has an error (`form1344Issues` gives the reason).
  */
 function carriedLossSource(
   column: Form1344Column,

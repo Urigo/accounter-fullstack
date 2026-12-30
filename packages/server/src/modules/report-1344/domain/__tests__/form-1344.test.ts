@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeForm1344,
+  form1344Carried,
   FORM_1344_COLUMNS,
   type Form1344Amounts,
   type Form1344Books,
@@ -116,7 +117,7 @@ describe('computeForm1344', () => {
         capitalLossOffset: 120,
       });
       expect(rows(result, 'CAPITAL')).toEqual([null, 500, 500, 120, 380]);
-      expect(codes(result)).toEqual([]);
+      expect(codes(result)).toEqual(['OPENING_NOT_CONFIRMED']);
     });
 
     it('offsets no more than the loss when it is typed lower than in the books', () => {
@@ -125,7 +126,7 @@ describe('computeForm1344', () => {
         { 'CAPITAL.CURRENT_YEAR': 30 },
       );
       expect(rows(result, 'CAPITAL')).toEqual([null, 30, 30, 30, 0]);
-      expect(codes(result)).toEqual([]);
+      expect(codes(result)).toEqual(['OPENING_NOT_CONFIRMED']);
     });
 
     it('proposes a carried capital loss against a capital gain only', () => {
@@ -231,6 +232,31 @@ describe('computeForm1344', () => {
     });
   });
 
+  describe('row 5 as other forms may use it', () => {
+    const loss = { income: { all: -80_000 } };
+
+    it('needs row 1 typed, a zero included, and says so', () => {
+      const untouched = form(loss);
+      expect(form1344Carried(untouched)).toEqual({});
+      expect(untouched.issues).toMatchObject([
+        { code: 'OPENING_NOT_CONFIRMED', severity: 'WARNING', column: 'BUSINESS' },
+      ]);
+      expect(form1344Carried(form(loss, { 'BUSINESS.OPENING': 0 }))).toEqual({ BUSINESS: 80_000 });
+      const typed = form(loss, { 'BUSINESS.OPENING': 500_000 });
+      expect(form1344Carried(typed)).toEqual({ BUSINESS: 580_000 });
+      expect(typed.issues).toEqual([]);
+    });
+
+    it('leaves out a column with any error', () => {
+      const typed: Form1344Amounts = { 'OTHER.OPENING': 50_000 };
+      expect(form1344Carried(form({}, typed))).toEqual({});
+      expect(form1344Carried(form({}, typed, 'Example merger loss'))).toEqual({ OTHER: 50_000 });
+      expect(form1344Carried(form({}, { 'BUSINESS.OPENING': 1, 'BUSINESS.UTILIZED': 2 }))).toEqual(
+        {},
+      );
+    });
+  });
+
   describe('issues', () => {
     it('refuses more losses offset than there are', () => {
       const result = form({}, { 'BUILDING_RENTAL.OPENING': 10, 'BUILDING_RENTAL.UTILIZED': 11 });
@@ -245,19 +271,31 @@ describe('computeForm1344', () => {
     });
 
     it('warns when form 1214 has another figure typed, and names both', () => {
-      const result = form({ income: { all: -7655 }, form1214Amounts: { '086': 777 } });
+      const result = form(
+        { income: { all: -7655 }, form1214Amounts: { '086': 777 } },
+        { 'BUSINESS.OPENING': 0 },
+      );
       expect(result.issues).toMatchObject([
         { code: 'FORM_1214_DIFFERS', severity: 'WARNING', column: 'BUSINESS' },
       ]);
       expect(result.issues[0].message).toContain('777');
       expect(result.issues[0].message).toContain('7655');
-      // a loss typed on form 1214 that this form does not have at all
-      expect(codes(form({ form1214Amounts: { '225': 9 } }))).toEqual(['FORM_1214_DIFFERS']);
+      // a loss typed on form 1214 in a column this form leaves empty
+      const other = form({ form1214Amounts: { '225': 9 } }, { 'BUSINESS.OPENING': 5 });
+      expect(codes(other)).toEqual(['FORM_1214_DIFFERS']);
+      // or that this form says is used up
+      expect(codes(form({ form1214Amounts: { '086': 9 } }, { 'BUSINESS.OPENING': 0 }))).toEqual([
+        'FORM_1214_DIFFERS',
+      ]);
+    });
+
+    it('says nothing about form 1214 when this form has no loss', () => {
+      expect(codes(form({ form1214Amounts: { '086': 5, '225': 9 } }))).toEqual([]);
     });
 
     it('does not warn when form 1214 has the same figure, or a zero for no loss', () => {
       const same = { '086': 7655, '225': 0, '299': 4 };
-      expect(codes(form({ income: { all: -7655 }, form1214Amounts: same }))).toEqual([]);
+      expect(codes(form({ income: { all: -7655 }, form1214Amounts: same }, { 'BUSINESS.OPENING': 0 }))).toEqual([]);
     });
 
     it('asks what the other loss is', () => {

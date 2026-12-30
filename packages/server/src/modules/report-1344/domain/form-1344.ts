@@ -75,7 +75,7 @@ export type Form1344Books = {
   capitalLossOffset: number;
   /** The books carry a deferred tax asset into the year: an earlier year had a loss. */
   deferredTaxAssetCarriedIn: boolean;
-  /** Row 5 of last year's form 1344, for the columns that have one. */
+  /** Row 5 of last year's form 1344, for the columns it can be relied on for (`form1344Carried`). */
   lastYearCarried: Form1344Carried;
   /**
    * The amounts typed on last year's form 1214, by field: what it carried to this year. Both are
@@ -86,7 +86,7 @@ export type Form1344Books = {
   form1214Amounts: Readonly<Partial<Record<string, number>>>;
 };
 
-/** Row 5 by column; a column with nothing to carry, or with an error, is left out. */
+/** Row 5 by column; only the columns `form1344Carried` takes. */
 export type Form1344Carried = Readonly<Partial<Record<Form1344Column, number>>>;
 
 export type Form1344CellSource = 'COMPUTED' | 'MANUAL' | 'EMPTY';
@@ -126,6 +126,7 @@ export type Form1344IssueCode =
   | 'OTHER_LOSS_DETAILS_MISSING'
   | 'REGULAR_RATE_LOSS_NOT_PLACED'
   | 'OPENING_MISSING'
+  | 'OPENING_NOT_CONFIRMED'
   | 'UTILIZATION_PROPOSED';
 
 export type Form1344Issue = {
@@ -290,52 +291,96 @@ export function computeForm1344(
     };
   });
 
+  const required = columns.some(({ total }) => total !== null && total > 0);
   return {
-    required: columns.some(({ total }) => total !== null && total > 0),
+    required,
     columns,
-    issues: form1344Issues(books, columns, otherLossDetails),
+    issues: form1344Issues(books, { required, columns }, otherLossDetails),
   };
 }
 
-/** Row 5 of the form's columns that have one. */
-export function form1344Carried({ columns }: Pick<Form1344Result, 'columns'>): Form1344Carried {
+/**
+ * How far row 5 of a column can be relied on by another form:
+ * - `ERROR`: the column has an error, so it is not to be filed.
+ * - `EMPTY`: there is nothing in the column.
+ * - `UNCONFIRMED`: nobody typed row 1, so losses of earlier years may be missing from row 5. The
+ *   books do not know them; a typed 0 says there are none.
+ * - `CONFIRMED`: row 5 is the loss to carry, 0 included.
+ */
+export type Form1344ColumnStatus = 'ERROR' | 'EMPTY' | 'UNCONFIRMED' | 'CONFIRMED';
+
+export function form1344ColumnStatus(
+  { issues }: Pick<Form1344Result, 'issues'>,
+  { column, opening, carriedForward }: Form1344ColumnResult,
+): Form1344ColumnStatus {
+  if (issues.some(issue => issue.severity === 'ERROR' && issue.column === column)) {
+    return 'ERROR';
+  }
+  if (carriedForward === null) {
+    return 'EMPTY';
+  }
+  return opening.source === 'MANUAL' ? 'CONFIRMED' : 'UNCONFIRMED';
+}
+
+/** Row 5 of the `CONFIRMED` columns: what form 1214 and next year's form may take over. */
+export function form1344Carried(form: Form1344Result): Form1344Carried {
   return Object.fromEntries(
-    columns.flatMap(({ column, carriedForward }) =>
-      carriedForward === null ? [] : [[column, carriedForward]],
+    form.columns.flatMap(result =>
+      form1344ColumnStatus(form, result) === 'CONFIRMED'
+        ? [[result.column, result.carriedForward]]
+        : [],
     ),
   );
 }
 
-/** Whether a column has more losses offset (row 4) than it has losses (row 3). */
-export function isUtilizedAboveTotal({
-  total,
-  utilized,
-}: Pick<Form1344ColumnResult, 'total' | 'utilized'>): boolean {
-  return (utilized.amount ?? 0) > (total ?? 0);
+/**
+ * The loss a field of form 1214 set by hand is compared with, or `null` when there is nothing to
+ * compare: the form has no loss at all, or row 5 cannot be computed. A column left empty beside
+ * others with losses carries 0.
+ */
+export function form1344CarriedToCompare(
+  { required }: Pick<Form1344Result, 'required'>,
+  { carriedForward, total, utilized }: Form1344ColumnResult,
+): number | null {
+  if (carriedForward !== null) {
+    return carriedForward;
+  }
+  return required && total === null && utilized.amount === null ? 0 : null;
 }
 
 function form1344Issues(
   books: Form1344Books,
-  columns: readonly Form1344ColumnResult[],
+  form: Pick<Form1344Result, 'required' | 'columns'>,
   otherLossDetails: string | null,
 ): Form1344Issue[] {
+  const { columns } = form;
   const issues: Form1344Issue[] = [];
 
   for (const result of columns) {
-    const { column, field1214, carriedForward } = result;
-    const on1214 = books.form1214Amounts[field1214];
-    if (isUtilizedAboveTotal(result)) {
+    const { column, field1214, total, utilized, opening } = result;
+    if ((utilized.amount ?? 0) > (total ?? 0)) {
       issues.push({
         code: 'UTILIZED_ABOVE_TOTAL',
         severity: 'ERROR',
         message: `Column ${field1214}: the losses offset this year (row 4) are more than the losses that can be offset (row 3)`,
         column,
       });
-    } else if (on1214 !== undefined && on1214 !== (carriedForward ?? 0)) {
+    }
+    const on1214 = books.form1214Amounts[field1214];
+    const carried = form1344CarriedToCompare(form, result);
+    if (on1214 !== undefined && carried !== null && on1214 !== carried) {
       issues.push({
         code: 'FORM_1214_DIFFERS',
         severity: 'WARNING',
-        message: `Column ${field1214}: form 1214 has ${on1214} set by hand in this field, while this form carries ${carriedForward ?? 0} to the next year (row 5). Correct one of them`,
+        message: `Column ${field1214}: form 1214 has ${on1214} set by hand in this field, while this form carries ${carried} to the next year (row 5). Correct one of them`,
+        column,
+      });
+    }
+    if ((total ?? 0) > 0 && opening.source !== 'MANUAL') {
+      issues.push({
+        code: 'OPENING_NOT_CONFIRMED',
+        severity: 'WARNING',
+        message: `Column ${field1214}: losses of earlier years (row 1) are not entered, so form 1214 is not filled from this column. Type them, or 0 when there are none`,
         column,
       });
     }

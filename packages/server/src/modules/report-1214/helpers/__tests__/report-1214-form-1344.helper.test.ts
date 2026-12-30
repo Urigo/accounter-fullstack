@@ -10,7 +10,11 @@ import { form1344Issues, REPORT_1214_FORM_1344_RULES } from '../report-1214-form
 
 const YEAR = 2024;
 
-const form = (typed: Form1344Amounts = {}, over: Partial<Form1344Books> = {}) =>
+const form = (
+  typed: Form1344Amounts = {},
+  over: Partial<Form1344Books> = {},
+  details: string | null = 'Example merger loss',
+) =>
   computeForm1344(
     {
       technologyEnterprise: false,
@@ -24,7 +28,7 @@ const form = (typed: Form1344Amounts = {}, over: Partial<Form1344Books> = {}) =>
       ...over,
     },
     typed,
-    null,
+    details,
   );
 const amountsOf = (form1344: ReturnType<typeof form> | null) =>
   computeMainFormAmounts({ year: YEAR, tax: null, form1344, profile: { rdInvestments: [] } })
@@ -70,40 +74,70 @@ describe('the loss fields of form 1214, from form 1344', () => {
 });
 
 describe('form1344Issues', () => {
+  const { differs, invalid, openingMissing } = REPORT_1214_FORM_1344_RULES;
+  const loss = { income: { all: -7655 } };
+  const found = (...args: Parameters<typeof form1344Issues>) =>
+    form1344Issues(...args).map(({ ruleId, severity, code }) => [ruleId, severity, code]);
+
   it('warns when the figure set by hand is another one, and names both', () => {
-    const issues = form1344Issues(YEAR, form({}, { income: { all: -7655 } }), [
-      override('086', 777),
-    ]);
-    expect(issues).toEqual([
+    for (const typed of [{ 'BUSINESS.OPENING': 0 }, {}]) {
+      const rows = [override('086', 777)];
+      expect(found(YEAR, form(typed, loss), rows)).toEqual([[differs, 'warning', '086']]);
+      expect(form1344Issues(YEAR, form(typed, loss), rows)[0].message).toMatch(/777.*7655/);
+    }
+  });
+
+  it('warns about a loss in a column that form 1344 leaves empty', () => {
+    const typed = { 'BUSINESS.OPENING': 5 };
+    expect(found(YEAR, form(typed), [override('225', 50)])).toEqual([[differs, 'warning', '225']]);
+  });
+
+  it('is silent when both say the same, or when form 1344 has no loss or was not computed', () => {
+    const same = [override('086', 7655), override('225', 0)];
+    expect(found(YEAR, form({}, loss), same)).toEqual([]);
+    expect(found(YEAR, form(), [override('086', 777), override('225', 5)])).toEqual([]);
+    expect(found(YEAR, null, [override('086', 777)])).toEqual([]);
+  });
+
+  it('fills nothing while row 1 was never typed, and gives the reason', () => {
+    const untouched = form({}, { income: { all: -80_000 }, deferredTaxAssetCarriedIn: true });
+    expect(amountsOf(untouched)).toEqual({});
+    expect(found(YEAR, untouched, [])).toEqual([[openingMissing, 'warning', '086']]);
+    expect(form1344Issues(YEAR, untouched, [])[0].message).toContain('80000');
+
+    // a zero says there are none
+    const confirmed = form({ 'BUSINESS.OPENING': 0 }, { income: { all: -80_000 } });
+    expect(amountsOf(confirmed)).toEqual({ '086': 80_000 });
+    expect(found(YEAR, confirmed, [])).toEqual([]);
+  });
+
+  it('says that losses in the books are on neither form', () => {
+    const profitYear = form({}, { income: { all: 10 }, deferredTaxAssetCarriedIn: true });
+    expect(found(YEAR, profitYear, [])).toEqual([[openingMissing, 'warning', '086']]);
+    expect(found(YEAR, profitYear, [override('086', 50)])).toEqual([]);
+  });
+
+  it.each([
+    ['more losses offset than there are', { 'BUSINESS.OPENING': 10, 'BUSINESS.UTILIZED': 11 }, '086'],
+    ['an other loss that is not specified', { 'OTHER.OPENING': 50_000 }, '065'],
+  ])('does not fill a column with an error: %s', (_, typed, code) => {
+    const withError = form(typed, {}, null);
+    expect(amountsOf(withError)).toEqual({});
+    expect(form1344Issues(YEAR, withError, [])).toEqual([
       expect.objectContaining({
-        ruleId: REPORT_1214_FORM_1344_RULES.differs,
-        severity: 'warning',
-        code: '086',
-        path: 'amounts["086"]',
+        ruleId: invalid,
+        code,
+        message: expect.stringContaining('is not filled'),
       }),
     ]);
-    expect(issues[0].message).toContain('777');
-    expect(issues[0].message).toContain('7655');
   });
 
-  it('warns about a loss that form 1344 does not have', () => {
-    expect(form1344Issues(YEAR, form(), [override('225', 50)])).toHaveLength(1);
-  });
-
-  it('is silent when both say the same, or when form 1344 could not be computed', () => {
-    const loss = form({}, { income: { all: -7655 } });
-    expect(form1344Issues(YEAR, loss, [override('086', 7655), override('225', 0)])).toEqual([]);
-    expect(form1344Issues(YEAR, null, [override('086', 777)])).toEqual([]);
-  });
-
-  it('says that a column with more losses offset than there are gives no amount', () => {
-    const invalid = form({ 'BUSINESS.OPENING': 10, 'BUSINESS.UTILIZED': 11 });
-    expect(form1344Issues(YEAR, invalid, [])).toEqual([
-      expect.objectContaining({
-        ruleId: REPORT_1214_FORM_1344_RULES.invalid,
-        severity: 'warning',
-        code: '086',
-      }),
-    ]);
+  it('does not say a field is not filled when it is set by hand', () => {
+    const withError = form({ 'BUSINESS.OPENING': 10, 'BUSINESS.UTILIZED': 11 });
+    const [issue, ...rest] = form1344Issues(YEAR, withError, [override('086', 777)]);
+    expect(rest).toEqual([]);
+    expect(issue.ruleId).toBe(invalid);
+    expect(issue.message).toContain('set by hand to 777');
+    expect(issue.message).not.toContain('not filled');
   });
 });

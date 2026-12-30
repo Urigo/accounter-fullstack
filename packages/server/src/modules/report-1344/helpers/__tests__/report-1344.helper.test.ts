@@ -57,6 +57,9 @@ describe('form1344BooksOf', () => {
     expect(columns.find(({ column }) => column === 'TECHNOLOGY_ENTERPRISE')!.carriedForward).toBe(
       1000,
     );
-    expect(issues).toEqual([]);
+    expect(issues.map(({ code }) => code)).toEqual([
+      'OPENING_NOT_CONFIRMED',
+      'OPENING_NOT_CONFIRMED',
+    ]);
   });
 });

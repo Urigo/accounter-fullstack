@@ -11,6 +11,7 @@ import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import type { Report1214ProfileProto, ShareholderProto } from '../../types.js';
 import { REPORT_1214_DEFAULT_RULES } from '../report-1214-defaults.helper.js';
 import { REPORT_1214_REGIME_RULES } from '../report-1214-regime-defaults.helper.js';
+import { computeForm1344 } from '../../../report-1344/domain/form-1344.js';
 import { CODE_SOURCES, type Report1214CodeSources } from '../report-1214-amounts.helper.js';
 import { collectReport1214Issues, issueToGql } from '../report-1214-issues.helper.js';
 import { REPORT_1214_PHONE_PREFIXES } from '../report-1214-profile.helper.js';
@@ -667,6 +668,35 @@ describe('assembleReport1214Input', () => {
 
     // without the books, the code is not computed at all
     expect(assemble({ codeSources }).input!.amounts).not.toHaveProperty('010');
+  });
+
+  describe('a business without losses', () => {
+    const noLosses = computeForm1344(
+      {
+        technologyEnterprise: false,
+        income: { all: 40_000 },
+        capitalResult: 0,
+        capitalLossOffset: 0,
+        deferredTaxAssetCarriedIn: false,
+        lastYearCarried: {},
+        lastYear1214Amounts: {},
+        form1214Amounts: {},
+      },
+      {},
+      null,
+    );
+
+    it.each([
+      ['nothing set by hand', {}],
+      ['losses set by hand', { '086': 777, '225': 5, '299': 3 }],
+    ])('has the same report as without form 1344: %s', (_, losses) => {
+      const stored = profile();
+      const params = {
+        profile: { ...stored, amountOverrides: { ...stored.amountOverrides, ...losses } },
+      };
+      expect(noLosses.required).toBe(false);
+      expect(assemble({ ...params, form1344: noLosses })).toEqual(assemble(params));
+    });
   });
 
   describe('turnover (094), the 6111 obligation (834) and the fixed defaults', () => {

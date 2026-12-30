@@ -103,7 +103,6 @@ function report(overrides: Record<string, unknown> = {}) {
     id: 'owner:2024',
     year: 2024,
     required: true,
-    isYearLocked: false,
     companyName: 'חברה לדוגמה',
     fileNumber: '514000009',
     otherLossDetails: null,
@@ -282,13 +281,6 @@ describe('Form1344Report', () => {
     );
     expect(byTestId(el, 'not-required-banner')).toBeNull();
     expect(byTestId(el, 'form-1344-issues')!.textContent).toContain('A loss');
-  });
-
-  it('is read-only in a locked year, and says why', async () => {
-    const el = await render(report({ isYearLocked: true }));
-    expect(byTestId(el, 'cell-edit')).toBeNull();
-    expect(byTestId(el, 'form-1344-note')!.textContent).toContain('locked');
-    expect(cell(el, 1, 'BUSINESS').textContent).toBe('2,000');
   });
 
   it('marks the paper of a form with errors, and no other', async () => {

@@ -9,6 +9,7 @@ import {
 import { Plus, Trash2 } from 'lucide-react';
 import { useFieldArray, type Control } from 'react-hook-form';
 import { graphql, useFragment } from 'react-relay';
+import { Link } from 'react-router';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { t } from '../../../../../i18n/index.js';
@@ -17,6 +18,7 @@ import type {
   AmountsSection_report$data,
   AmountsSection_report$key,
 } from '../../../../../relay/__generated__/AmountsSection_report.graphql.js';
+import { ROUTES } from '../../../../../router/routes.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import {
@@ -308,6 +310,11 @@ function AmountsEditor({
                     <LineGroup
                       key={group.title ?? groupIndex}
                       title={group.title && form1214Text(group.title, year)}
+                      source={
+                        groupLines.some(({ fromForm1344 }) => fromForm1344) && (
+                          <Form1344Source year={year} />
+                        )
+                      }
                     >
                       {groupLines.map(line => {
                         const index = indexByCode.get(line.code);
@@ -498,13 +505,23 @@ function PartCard({
 }
 
 /** The lines the form prints under one side heading. */
-function LineGroup({ title, children }: { title?: string; children: ReactNode }): ReactElement {
+function LineGroup({
+  title,
+  source,
+  children,
+}: {
+  title?: string;
+  /** Where the group's lines are filled from, when it is another form */
+  source?: ReactNode;
+  children: ReactNode;
+}): ReactElement {
   if (!title) {
     return <div className="divide-y">{children}</div>;
   }
   return (
     <div role="group" aria-label={title} className="py-2">
       <p className="pt-1 text-sm font-semibold">{title}</p>
+      {source}
       <div className="divide-y ps-3">{children}</div>
     </div>
   );
@@ -614,11 +631,11 @@ function LineRow({
               )}
             >
               {field.value === ''
-                ? HINT_SOURCES[hint.source]
+                ? hintSource(line, hint)
                 : // filled in, also with the same amount: the line no longer follows the report
                   t('Filled in here, in place of {amount} ({source})', {
                     amount: placeholder ?? '',
-                    source: HINT_SOURCES[hint.source],
+                    source: hintSource(line, hint),
                   })}
             </p>
           )}
@@ -635,6 +652,24 @@ const HINT_SOURCES: Record<AmountReferenceSource, string> = {
   REGIME: t("Filled in from the business's tax incentive regimes"),
   DEFAULT: t("The code's default"),
 };
+
+function hintSource(line: Form1214Line, hint: ReportAmountHint): string {
+  return hint.source === 'COMPUTED' && line.fromForm1344
+    ? t('From form 1344')
+    : HINT_SOURCES[hint.source];
+}
+
+/** Says that the losses carried forward come from form 1344, and links to it */
+function Form1344Source({ year }: { year: number }): ReactElement {
+  return (
+    <p className="text-xs text-muted-foreground" dir="auto" data-testid="form-1344-source">
+      {t('Losses entered on form 1344 fill these lines, unless you fill them in here.')}{' '}
+      <Link to={ROUTES.REPORTS.FORM_1344(year)} className="underline">
+        {t('Open form 1344')}
+      </Link>
+    </p>
+  );
+}
 
 /** The form's values of a line, plus a stored value the form does not list (kept selectable). */
 function choicesWithStored(line: Form1214Line, stored: string) {
