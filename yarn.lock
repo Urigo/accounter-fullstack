@@ -51,8 +51,8 @@ __metadata:
     "@accounter/shaam6111-generator": "workspace:^"
     "@atlaskit/pragmatic-drag-and-drop": "npm:4.0.2"
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "npm:3.0.1"
-    "@fontsource-variable/frank-ruhl-libre": "npm:5.3.1"
-    "@fontsource-variable/noto-sans-hebrew": "npm:5.3.1"
+    "@fontsource-variable/frank-ruhl-libre": "npm:6.0.0"
+    "@fontsource-variable/noto-sans-hebrew": "npm:6.0.1"
     "@hookform/resolvers": "npm:7.0.29"
     "@playwright/test": "npm:1.66.1"
     "@simplewebauthn/browser": "npm:14.2.0"
@@ -1719,17 +1719,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@fontsource-variable/frank-ruhl-libre@npm:5.3.1":
-  version: 5.3.1
-  resolution: "@fontsource-variable/frank-ruhl-libre@npm:5.3.1"
-  checksum: 10c0/1759c3389d86c6eba21dc84a7bf9798bdb67ccdc55921d08fe5e225635efa7a58576205519fa29b31a7be7917eaf97bde51543346aed84ff33aa86137d982920
+"@fontsource-variable/frank-ruhl-libre@npm:6.0.0":
+  version: 6.0.0
+  resolution: "@fontsource-variable/frank-ruhl-libre@npm:6.0.0"
+  checksum: 10c0/0d9b9dcb7c893ecb4cfe04dc5cbe11fa7d1a3955e6bf852e06c7341bbd3599c46c94e4b4224e585f7a784ae01e2f1075aa031f614c545f108656d6cb6e21ad3f
   languageName: node
   linkType: hard
 
-"@fontsource-variable/noto-sans-hebrew@npm:5.3.1":
-  version: 5.3.1
-  resolution: "@fontsource-variable/noto-sans-hebrew@npm:5.3.1"
-  checksum: 10c0/31b2e109f3b41d6455fd7335a4744335f88cd23e82b9758a31d92fbcf4a0c67e8395fcfadf95a98c974025a313a5c46757f376ded8186f25abc8d7a58df05ad1
+"@fontsource-variable/noto-sans-hebrew@npm:6.0.1":
+  version: 6.0.1
+  resolution: "@fontsource-variable/noto-sans-hebrew@npm:6.0.1"
+  checksum: 10c0/53e22283393844d6f6e87cb6adb09071b6e41c8513595e42c4a9fc4f18ad3868798e42a63a1cd65f704cb9601d5b799e33d4814273241e72d746f5dd94e47b71
   languageName: node
   linkType: hard
 
