@@ -182,7 +182,8 @@ describe('Form1322Sheet', () => {
   it('saves a typed amount, refuses one the form cannot hold, and clears a typed one', async () => {
     const saveCells = vi.fn<Report1322Editing['saveCells']>().mockResolvedValue(true);
     const el = await render1322({}, { saving: false, saveCells });
-    const open = (cellId: string) => click(el.querySelector(`[data-cell="${cellId}"]`)!);
+    const cell = (cellId: string) => el.querySelector(`[data-cell="${cellId}"]`)!;
+    const open = (cellId: string) => click(cell(cellId));
 
     await open('form:LOCAL-H1:63');
     const input = inPopover('cell-form').querySelector('input')!;
@@ -196,6 +197,8 @@ describe('Form1322Sheet', () => {
     await typeInto(input, '1,200');
     await click(inPopover('cell-save'));
     expect(saveCells).toHaveBeenLastCalledWith([{ cellId: 'form:LOCAL-H1:63', value: '1200' }]);
+    // the popover gives the focus back on a timer, which would close another one opened before it
+    await vi.waitFor(() => expect(document.activeElement).toBe(cell('form:LOCAL-H1:63')));
 
     await open('form:LOCAL-H1:33');
     await click(inPopover('cell-clear'));
