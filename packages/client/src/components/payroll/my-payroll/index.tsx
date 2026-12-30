@@ -216,10 +216,10 @@ function MyPayrollContent({
                 href={OFFICIAL_FORM_101}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-blue-700 underline"
+                className="text-blue-700 underline"
               >
                 {t('Official Form 101 on the Tax Authority site')}
-                <ExternalLink className="size-3" />
+                <ExternalLink className="ms-1 inline size-3" />
               </a>
             </CardDescription>
           </CardHeader>
