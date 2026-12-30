@@ -189,7 +189,7 @@ function MyPayrollContent({
                   {t('By law your employer may send payslips digitally only with your consent.')}
                 </p>
                 <Button
-                  className="w-fit"
+                  className="h-auto w-fit text-start whitespace-normal"
                   disabled={consenting}
                   onClick={async () => {
                     if (await giveMyPayslipConsent()) {
