@@ -50,6 +50,7 @@ import { priceIndexesModule } from './modules/price-indexes/index.js';
 import { providerCredentialsModule } from './modules/provider-credentials/index.js';
 import { report973Module } from './modules/report-973/index.js';
 import { report1214Module } from './modules/report-1214/index.js';
+import { report1344Module } from './modules/report-1344/index.js';
 import { reportsModule } from './modules/reports/index.js';
 import { salariesModule } from './modules/salaries/index.js';
 import { scraperIngestionModule } from './modules/scraper-ingestion/index.js';
@@ -104,6 +105,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       financialStatementsModule,
       taxAdjustmentDocumentModule,
       report1214Module,
+      report1344Module,
       report973Module,
       taxIncentivesModule,
       emailIngestionModule,

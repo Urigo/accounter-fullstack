@@ -356,6 +356,11 @@ export const ROUTES = {
     SHAAM_6111: '/reports/shaam-6111',
     FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
     /**
+     * Form 1344, losses carried forward (`components/screens/reports/form-1344-report/`).
+     * Like 1214, the year is a query parameter and the owner is the active business.
+     */
+    FORM_1344: (year?: number) => (year ? `/reports/1344?year=${year}` : '/reports/1344'),
+    /**
      * Form 901א (`components/screens/reports/form-901a-report/`).
      * Like 1214 and SHAAM 6111, the year is a query parameter and the owner is the active business.
      */
