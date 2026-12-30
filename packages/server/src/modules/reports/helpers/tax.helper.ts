@@ -185,6 +185,7 @@ export async function calculateYearTax(
     sortCodeTaxTreatments,
     ownerAdminContext,
     priorPeriod.recordsOfPriorPeriods(year),
+    priorPeriod.chargesOfPriorPeriods(year),
   );
 
   return {
@@ -218,6 +219,8 @@ export async function calculateTaxAmounts(
    * in `decoratedLedgerRecords`: they are taken out of the profit whole, and adjusted for nothing else
    */
   priorPeriodRecords: DecoratedLedgerRecord[] = [],
+  /** Every charge that belongs to an earlier year, also those that book nothing in this one */
+  chargesOfPriorPeriods: ReadonlySet<string> = new Set(),
 ) {
   const ownerAdminContext = await resolveTaxAdminContext(injector, adminContext);
   const ownerId = ownerAdminContext.ownerId.toLowerCase();
@@ -247,9 +250,11 @@ export async function calculateTaxAmounts(
   const taxRateVariablesPromise = injector
     .get(CorporateTaxesProvider)
     .getCorporateTaxByCorporateIdAndDate(ownerId, `${year}-01-01` as TimelessDateString);
-  // the excess of a trip, without the part of the charges taken out whole as prior-period ones
-  const priorPeriodChargeIds = new Set(priorPeriodRecords.map(record => record.charge_id));
-  const summarizeTrip = async (trip: BusinessTripProto) => {
+  // the excess of a trip, without the part of the charges of earlier years
+  const summarizeTrip = async (
+    trip: BusinessTripProto,
+    priorPeriodChargeIds: ReadonlySet<string>,
+  ) => {
     const summary = await businessTripSummary(injector, trip);
     return {
       name: trip.name ?? trip.id,
@@ -262,6 +267,9 @@ export async function calculateTaxAmounts(
       hasErrors: !!summary.errors?.length,
     };
   };
+  const chargesTakenOut = new Set(
+    priorPeriodRecords.map(record => record.charge_id).filter(id => id !== null),
+  );
   const businessTripsPromise = injector
     .get(BusinessTripsProvider)
     .getBusinessTripsByDates({
@@ -270,7 +278,9 @@ export async function calculateTaxAmounts(
       // row-level security lets the trips of every business in the read scope through
       ownerId,
     })
-    .then(trips => Promise.all(trips.map(trip => summarizeTrip(trip as BusinessTripProto))));
+    .then(trips =>
+      Promise.all(trips.map(trip => summarizeTrip(trip as BusinessTripProto, chargesTakenOut))),
+    );
   // trips with no attendee dates are in no year for the query above: they are only named
   const undatedBusinessTripsPromise = injector
     .get(BusinessTripsProvider)
@@ -279,7 +289,9 @@ export async function calculateTaxAmounts(
       toDate: `${year}-12-31` as TimelessDateString,
       ownerId,
     });
-  // trips that cross the start or the end of the year: the year gets the part of its days
+  // trips that cross the start or the end of the year: the year gets the part of its days. A
+  // charge booked in another year of the trip counts in that part, unless it belongs to a year
+  // before this one. A locked year leaves these trips out, so a mark never changes its amount
   const yearEndBusinessTripsPromise = injector
     .get(BusinessTripsProvider)
     .getBusinessTripsCrossingDates({
@@ -291,7 +303,7 @@ export async function calculateTaxAmounts(
       Promise.all(
         trips.map(async (trip): Promise<YearEndBusinessTrip> => {
           const [summarized, attendees] = await Promise.all([
-            summarizeTrip(trip as BusinessTripProto),
+            summarizeTrip(trip as BusinessTripProto, chargesOfPriorPeriods),
             injector
               .get(BusinessTripAttendeesProvider)
               .getBusinessTripsAttendeesByBusinessTripIdLoader.load(trip.id),

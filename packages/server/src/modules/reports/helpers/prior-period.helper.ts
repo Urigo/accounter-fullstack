@@ -54,6 +54,9 @@ export function splitPriorPeriodRecords(
     profitLossByYearForTax,
     profitLossForTax: (year: number) =>
       profitLossByYearForTax.get(year) ?? getProfitLossReportAmounts([]),
+    /** The charges that belong to a year before `year`, whether or not they book anything in it */
+    chargesOfPriorPeriods: (year: number): ReadonlySet<string> =>
+      new Set([...priorPeriodYears].filter(([, belongsTo]) => belongsTo < year).map(([id]) => id)),
     /** The records of `year` that belong to an earlier year */
     recordsOfPriorPeriods: (year: number) => priorPeriodRecords.get(year) ?? [],
   };

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../../admin-context/types.js';
 import { BusinessTripAttendeesProvider } from '../../../business-trips/providers/business-trips-attendees.provider.js';
+import { BusinessTripExpensesTransactionsMatchProvider } from '../../../business-trips/providers/business-trips-expenses-transactions-match.provider.js';
 import { BusinessTripExpensesProvider } from '../../../business-trips/providers/business-trips-expenses.provider.js';
 import { BusinessTripTaxVariablesProvider } from '../../../business-trips/providers/business-trips-tax-variables.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
@@ -14,6 +15,7 @@ import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.pro
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { STANDARD_SORT_CODE_TAX_TREATMENTS } from '../../../sort-codes/helpers/tax-treatment.helper.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
+import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { getProfitLossReportAmounts } from '../profit-and-loss.helper.js';
 import { calculateTaxAmounts, calculateYearTax, priorPeriodReliefWarnings } from '../tax.helper.js';
@@ -273,7 +275,11 @@ describe('a marked charge of a business trip', () => {
 
   async function computeTrip(
     marks: Record<string, number>,
-    { crossing = false } = {},
+    {
+      crossing = false,
+      year = 2025,
+      meals = [expense('meals', 400), expense('taxi', 100)],
+    } = {},
   ) {
     const injector = mockInjector(marks, [
       [
@@ -310,6 +316,31 @@ describe('a marked charge of a business trip', () => {
           },
         },
       ],
+      // the payments of the shared expense
+      [
+        BusinessTripExpensesTransactionsMatchProvider,
+        {
+          getBusinessTripsExpenseMatchesByExpenseIdLoader: {
+            load: async () => [
+              { transaction_id: 'meals', amount: '-400' },
+              { transaction_id: 'taxi', amount: '-100' },
+            ],
+          },
+        },
+      ],
+      [
+        TransactionsProvider,
+        {
+          transactionByIdLoader: {
+            load: async (id: string) => ({
+              id,
+              charge_id: id,
+              currency: 'ILS',
+              debit_date: '2025-01-20',
+            }),
+          },
+        },
+      ],
       [
         BusinessTripTaxVariablesProvider,
         {
@@ -330,7 +361,7 @@ describe('a marked charge of a business trip', () => {
           getBusinessTripExtendedExpensesByBusinessTripId: vi.fn(async () => ({
             flightExpenses: [expense('flight', 1000, { class: 'ECONOMY' })],
             accommodationsExpenses: [],
-            travelAndSubsistenceExpenses: [expense('meals', 400), expense('taxi', 100)],
+            travelAndSubsistenceExpenses: meals,
             otherExpenses: [],
             carRentalExpenses: [],
           })),
@@ -348,7 +379,7 @@ describe('a marked charge of a business trip', () => {
         ],
       ],
     ]);
-    const result = await calculateYearTax(injector, 2025, books, new Map(), ADMIN_CONTEXT);
+    const result = await calculateYearTax(injector, year, books, new Map(), ADMIN_CONTEXT);
     return {
       excess: result.businessTripsExcessExpensesAmount,
       priorPeriod: result.priorPeriodAdjustments.amount,
@@ -378,6 +409,31 @@ describe('a marked charge of a business trip', () => {
     expect(result.excess).toBeCloseTo(60, 6);
     expect(result.priorPeriod).toBe(400);
     expect(result.taxable).toBeCloseTo(8500 + 400 + 60, 6);
+  });
+
+  it('takes its part of an expense that several charges paid', async () => {
+    const shared = [expense('meals', 500, { charge_ids: ['meals', 'taxi'] })];
+    const result = await computeTrip({ meals: 2024 }, { meals: shared });
+    // it paid 400 of the 500, so 60 of the 300 excess stays
+    expect(result.excess).toBeCloseTo(60, 6);
+    expect(result.priorPeriod).toBe(400);
+  });
+
+  it('does not stop the report over an expense the trip summary could not read', async () => {
+    const unread = [expense('meals', 400, { value_date: null }), expense('taxi', 100)];
+    const result = await computeTrip({ meals: 2024 }, { meals: unread });
+    expect(result.unsummarised).toEqual(['Example trip']);
+    expect(result.priorPeriod).toBe(400);
+  });
+
+  it('counts in no year of a crossing trip that is after the year it belongs to', async () => {
+    const of2024 = (marks: Record<string, number>) =>
+      computeTrip(marks, { crossing: true, year: 2024 });
+    // booked in 2025, with one of the two days of the trip in 2024
+    expect((await of2024({})).excess).toBeCloseTo(150, 6);
+    expect((await of2024({ meals: 2023 })).excess).toBeCloseTo(30, 6);
+    // of 2024 itself: its part of the days stays there
+    expect((await of2024({ meals: 2024 })).excess).toBeCloseTo(150, 6);
   });
 
   it('changes no excess when its category has none', async () => {
