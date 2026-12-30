@@ -64,7 +64,9 @@ export const ChargeMiscExpensesTable = ({ miscExpensesData, onChange }: Props): 
               <div>{expense.debtor?.name}</div>
             </td>
             <td>
-              <div>{expense.amount?.formatted}</div>
+              <div>
+                <bdi dir="ltr">{expense.amount?.formatted}</bdi>
+              </div>
             </td>
             <td>
               <div>{expense.invoiceDate}</div>

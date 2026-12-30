@@ -65,7 +65,9 @@ export const ReportCommentaryRow = ({ commentaryData, dataRow }: Props): ReactEl
                           <TableCell>
                             {record.sortCode.key} - {record.sortCode.name}
                           </TableCell>
-                          <TableCell>{record.amount.formatted}</TableCell>
+                          <TableCell>
+                            <bdi dir="ltr">{record.amount.formatted}</bdi>
+                          </TableCell>
                           <TableCell>{button}</TableCell>
                         </TableRow>
                       )}

@@ -4,10 +4,13 @@ import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import type { IGetSalaryRecordsByChargeIdsResult } from '../../../salaries/types.js';
 import type { LedgerProto } from '../../../../shared/types/index.js';
 import {
+  employeeOpenBalances,
   generateEntriesFromSalaryRecords,
   getMonthlyExpensesEntriesProto,
-  salaryRefundBalances,
+  isSocialSecurityRounding,
   salaryRefundBatchEntries,
+  salaryTransfers,
+  withholdFromCredits,
 } from '../salary-charge-ledger.helper.js';
 
 /* All IDs and amounts below are made up. */
@@ -58,6 +61,7 @@ function record(
     training_fund_employer_amount: null,
     training_fund_id: 'training-fund',
     zkufot: null,
+    voluntary_deductions: null,
     ...overrides,
   } as unknown as IGetSalaryRecordsByChargeIdsResult;
 }
@@ -94,6 +98,15 @@ const secondRecord = record({
   pension_employee_amount: '480.00',
   pension_employer_amount: '520.00',
   compensations_employer_amount: '666.50',
+});
+
+/** A month on unpaid leave whose deposits went on: the employee's share comes to a net of -700. */
+const unpaidRecord = record({
+  employee_id: 'employee-3',
+  base_salary: '0.00',
+  social_security_amount_employee: '30.00',
+  health_payment_amount: '70.00',
+  pension_employee_amount: '600.00',
 });
 
 function amounts(result: ReturnType<typeof generateEntriesFromSalaryRecords>) {
@@ -186,6 +199,17 @@ describe('generateEntriesFromSalaryRecords', () => {
     expect(entries.every(entry => entry.chargeId === CHARGE && entry.ownerId === OWNER)).toBe(true);
   });
 
+  it('books a net below zero as what the employee owes', () => {
+    const { entries } = generateEntriesFromSalaryRecords([unpaidRecord], charge, adminContext);
+
+    const employeeEntry = entries.find(entry => entry.debitAccountID1 === 'employee-3');
+    expect(employeeEntry).toMatchObject({
+      localCurrencyCreditAmount1: 700,
+      localCurrencyDebitAmount1: 700,
+    });
+    expect(employeeEntry?.creditAccountID1).toBeUndefined();
+  });
+
   it('rejects a record without a base salary', () => {
     expect(() =>
       generateEntriesFromSalaryRecords([record({ base_salary: null })], charge, adminContext),
@@ -254,27 +278,177 @@ describe('salaryRefundBatchEntries', () => {
   });
 });
 
-describe('salaryRefundBalances', () => {
-  it('allows an employee to stay open by exactly the refund', () => {
+/** A record of a net salary of `net`, with no deductions of any kind. */
+const netRecord = (employeeId: string, net: number, voluntaryDeductions: string | null = null) =>
+  record({
+    employee_id: employeeId,
+    base_salary: String(net),
+    voluntary_deductions: voluntaryDeductions,
+  });
+
+describe('salaryTransfers', () => {
+  it('transfers a net salary whole', () => {
+    expect(salaryTransfers([netRecord('employee-1', 9000)], new Map())).toEqual(
+      new Map([['employee-1', { withheld: 0, balance: 0 }]]),
+    );
+  });
+
+  it('holds voluntary deductions back, and leaves them to settle what the employee owes', () => {
+    expect(salaryTransfers([netRecord('employee-1', 9000, '1400.00')], new Map())).toEqual(
+      new Map([['employee-1', { withheld: 1400, balance: 1400 }]]),
+    );
+  });
+
+  it('transfers nothing of a net below zero, which the employee owes', () => {
+    expect(salaryTransfers([unpaidRecord], new Map())).toEqual(
+      new Map([['employee-3', { withheld: 700, balance: -700 }]]),
+    );
+  });
+
+  it('transfers refunded expenses on top, also to an employee without a salary record', () => {
     expect(
-      salaryRefundBalances(
-        new Map([['employee-gil', 239]]),
-        new Map([['employee-gil', { amount: -239 }]]),
+      salaryTransfers(
+        [netRecord('employee-1', 9000, '1400.00')],
+        new Map([
+          ['employee-1', 250],
+          ['employee-2', 80],
+        ]),
       ),
-    ).toEqual({ allowed: ['employee-gil'], errors: [] });
+    ).toEqual(
+      new Map([
+        ['employee-1', { withheld: 1400, balance: 1150 }],
+        ['employee-2', { withheld: 0, balance: -80 }],
+      ]),
+    );
+  });
+
+  it('sets a refund off against a net below zero', () => {
+    expect(salaryTransfers([unpaidRecord], new Map([['employee-3', 1000]]))).toEqual(
+      new Map([['employee-3', { withheld: 700, balance: -1000 }]]),
+    );
+    expect(salaryTransfers([unpaidRecord], new Map([['employee-3', 200]]))).toEqual(
+      new Map([['employee-3', { withheld: 700, balance: -700 }]]),
+    );
+  });
+});
+
+describe('withholdFromCredits', () => {
+  const credit = (employeeId: string, amount: number, id = employeeId) =>
+    ({
+      id,
+      creditAccountID1: employeeId,
+      localCurrencyCreditAmount1: amount,
+      localCurrencyDebitAmount1: amount,
+    }) as LedgerProto;
+  const held = (employeeId: string, withheld: number) =>
+    new Map([[employeeId, { withheld, balance: 0 }]]);
+
+  it('leaves the credits of others as they are', () => {
+    const credits = [credit('employee-1', 9000), credit('pension-fund', 2000)];
+    expect(withholdFromCredits(credits, held('employee-2', 500))).toEqual(credits);
+  });
+
+  it('takes what is held back off the salary, and leaves the refund', () => {
+    expect(
+      withholdFromCredits(
+        [credit('employee-1', 9000), credit('employee-1', 250, 'refund')],
+        held('employee-1', 1400),
+      ),
+    ).toEqual([credit('employee-1', 7600), credit('employee-1', 250, 'refund')]);
+  });
+
+  it('goes on to the next credit when the first does not cover it, and drops what is used up', () => {
+    expect(
+      withholdFromCredits(
+        [credit('employee-1', 300), credit('employee-1', 1000, 'refund')],
+        held('employee-1', 700),
+      ),
+    ).toEqual([credit('employee-1', 600, 'refund')]);
+  });
+});
+
+describe('employeeOpenBalances', () => {
+  const refunds = new Map([['employee-1', 250]]);
+  const open = (amount: number, records = [netRecord('employee-1', 9000)]) =>
+    employeeOpenBalances(
+      salaryTransfers(records, refunds),
+      refunds,
+      new Map([['employee-1', { amount }]]),
+    );
+
+  it('allows an employee to stay open by exactly the refund', () => {
+    expect(open(-250)).toEqual({ allowed: ['employee-1'], errors: [] });
   });
 
   it('reports a gap that is not the refund', () => {
-    const result = salaryRefundBalances(
-      new Map([['employee-gil', 239]]),
-      new Map([['employee-gil', { amount: -240.3 }]]),
-    );
+    const result = open(-251.3);
     expect(result.allowed).toEqual([]);
-    expect(result.errors).toEqual([expect.stringContaining('paid 240.3 besides')]);
+    expect(result.errors).toEqual([expect.stringContaining('paid 251.3 besides')]);
   });
 
   it('reports a refund that was not paid', () => {
-    const result = salaryRefundBalances(new Map([['employee-gil', 239]]), new Map());
-    expect(result.errors).toEqual([expect.stringContaining('come to 239')]);
+    const result = employeeOpenBalances(salaryTransfers([], refunds), refunds, new Map());
+    expect(result.errors).toEqual([expect.stringContaining('come to 250')]);
+  });
+
+  it('allows for a deduction next to the refund', () => {
+    const records = [netRecord('employee-1', 9000, '1400.00')];
+    expect(open(1150, records)).toEqual({ allowed: ['employee-1'], errors: [] });
+    // 300 was transferred besides the salary less the deduction
+    expect(open(1100, records).errors).toEqual([expect.stringContaining('paid 300 besides')]);
+  });
+
+  it('allows exactly the deduction or the net below zero, and nothing else', () => {
+    const transfers = salaryTransfers(
+      [netRecord('employee-1', 9000, '1400.00'), netRecord('employee-2', 9000), unpaidRecord],
+      new Map(),
+    );
+    const allowed = (balances: Array<[string, number]>) =>
+      employeeOpenBalances(
+        transfers,
+        new Map(),
+        new Map(balances.map(([id, amount]) => [id, { amount }])),
+      );
+    expect(
+      allowed([
+        ['employee-1', 1400],
+        ['employee-3', -700],
+      ]),
+    ).toEqual({ allowed: ['employee-1', 'employee-2', 'employee-3'], errors: [] });
+    // the ledger reports these as unbalanced businesses
+    expect(
+      allowed([
+        ['employee-1', 1390],
+        ['employee-2', 5],
+        ['employee-3', 700],
+      ]),
+    ).toEqual({ allowed: [], errors: [] });
+  });
+});
+
+describe('isSocialSecurityRounding', () => {
+  const payment = { debitAccountID1: 'social-security' } as LedgerProto;
+  const isRounding = (amount: number, paymentEntries = [payment]) =>
+    isSocialSecurityRounding({
+      socialSecurityBusinessId: 'social-security',
+      ledgerBalance: new Map([['social-security', { amount }]]),
+      salaryRecordsCount: 2,
+      paymentEntries,
+    });
+
+  it('is up to a shekel per salary record, paid over or under', () => {
+    expect([-2, -1, 1, 2, 2.000_000_000_3].map(amount => isRounding(amount))).toEqual(
+      Array.from({ length: 5 }, () => true),
+    );
+  });
+
+  it('is not a balanced account, nor a larger difference', () => {
+    expect([0, 0.000_000_1, 2.01, -3].map(amount => isRounding(amount))).toEqual(
+      Array.from({ length: 4 }, () => false),
+    );
+  });
+
+  it('is not what stays owed when the charge did not pay Bituach Leumi', () => {
+    expect(isRounding(1, [{ debitAccountID1: 'employee-1' } as LedgerProto])).toBe(false);
   });
 });

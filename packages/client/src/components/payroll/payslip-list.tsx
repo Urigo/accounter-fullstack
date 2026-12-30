@@ -66,10 +66,12 @@ export function PayslipList({ workerId, payslips, showEmployerCost = true }: Pro
           <TableRow>
             <TableHead className="w-8" />
             <TableHead>{t('Month')}</TableHead>
-            <TableHead className="text-end">{t('Gross')}</TableHead>
-            <TableHead className="text-end">{t('Income tax')}</TableHead>
-            <TableHead className="text-end">{t('Net')}</TableHead>
-            {showEmployerCost && <TableHead className="text-end">{t('Employer cost')}</TableHead>}
+            <TableHead className="text-end rtl:text-start">{t('Gross')}</TableHead>
+            <TableHead className="text-end rtl:text-start">{t('Income tax')}</TableHead>
+            <TableHead className="text-end rtl:text-start">{t('Net')}</TableHead>
+            {showEmployerCost && (
+              <TableHead className="text-end rtl:text-start">{t('Employer cost')}</TableHead>
+            )}
             <TableHead className="text-end">{t('PDF')}</TableHead>
           </TableRow>
         </TableHeader>
@@ -116,18 +118,18 @@ export function PayslipList({ workerId, payslips, showEmployerCost = true }: Pro
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className="text-end tabular-nums">
-                      {formatIls(payslip.gross)}
+                    <TableCell className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(payslip.gross)}</bdi>
                     </TableCell>
-                    <TableCell className="text-end tabular-nums">
-                      {formatIls(payslip.incomeTax)}
+                    <TableCell className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(payslip.incomeTax)}</bdi>
                     </TableCell>
-                    <TableCell className="text-end font-medium tabular-nums">
-                      {formatIls(payslip.net)}
+                    <TableCell className="text-end rtl:text-start font-medium tabular-nums">
+                      <bdi dir="ltr">{formatIls(payslip.net)}</bdi>
                     </TableCell>
                     {showEmployerCost && (
-                      <TableCell className="text-end tabular-nums">
-                        {formatIls(payslip.employerCost)}
+                      <TableCell className="text-end rtl:text-start tabular-nums">
+                        <bdi dir="ltr">{formatIls(payslip.employerCost)}</bdi>
                       </TableCell>
                     )}
                     <TableCell className="text-end">
@@ -162,18 +164,26 @@ export function PayslipList({ workerId, payslips, showEmployerCost = true }: Pro
             <TableRow>
               <TableCell />
               <TableCell>{t('Total ({count} months)', { count: sorted.length })}</TableCell>
-              <TableCell className="text-end tabular-nums">
-                {formatIls(sorted.reduce((total, payslip) => total + payslip.gross, 0))}
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">
+                  {formatIls(sorted.reduce((total, payslip) => total + payslip.gross, 0))}
+                </bdi>
               </TableCell>
-              <TableCell className="text-end tabular-nums">
-                {formatIls(sorted.reduce((total, payslip) => total + payslip.incomeTax, 0))}
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">
+                  {formatIls(sorted.reduce((total, payslip) => total + payslip.incomeTax, 0))}
+                </bdi>
               </TableCell>
-              <TableCell className="text-end tabular-nums">
-                {formatIls(sorted.reduce((total, payslip) => total + payslip.net, 0))}
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">
+                  {formatIls(sorted.reduce((total, payslip) => total + payslip.net, 0))}
+                </bdi>
               </TableCell>
               {showEmployerCost && (
-                <TableCell className="text-end tabular-nums">
-                  {formatIls(sorted.reduce((total, payslip) => total + payslip.employerCost, 0))}
+                <TableCell className="text-end rtl:text-start tabular-nums">
+                  <bdi dir="ltr">
+                    {formatIls(sorted.reduce((total, payslip) => total + payslip.employerCost, 0))}
+                  </bdi>
                 </TableCell>
               )}
               <TableCell />

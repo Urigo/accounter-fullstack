@@ -161,10 +161,14 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
           {lines.priorYearsResult != null && (
             <TableRow className="bg-gray-100">
               <TableCell colSpan={3}>{t('Retained earnings (prior years)')}</TableCell>
-              <TableCell>{formatStringifyAmount(lines.priorYearsResult)}</TableCell>
+              <TableCell>
+                <bdi dir="ltr">{formatStringifyAmount(lines.priorYearsResult)}</bdi>
+              </TableCell>
               <TableCell />
               <TableCell />
-              <TableCell>{formatStringifyAmount(lines.priorYearsResult)}</TableCell>
+              <TableCell>
+                <bdi dir="ltr">{formatStringifyAmount(lines.priorYearsResult)}</bdi>
+              </TableCell>
               <TableCell />
             </TableRow>
           )}
@@ -173,22 +177,38 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
               <TableCell colSpan={3}>{t('Retained earnings (income transfer)')}</TableCell>
               {withOpeningBalances && <TableCell />}
               <TableCell>
-                {lines.periodResult < 0 && formatStringifyAmount(-lines.periodResult)}
+                <bdi dir="ltr">
+                  {lines.periodResult < 0 && formatStringifyAmount(-lines.periodResult)}
+                </bdi>
               </TableCell>
               <TableCell>
-                {lines.periodResult > 0 && formatStringifyAmount(lines.periodResult)}
+                <bdi dir="ltr">
+                  {lines.periodResult > 0 && formatStringifyAmount(lines.periodResult)}
+                </bdi>
               </TableCell>
-              <TableCell>{formatStringifyAmount(lines.periodResult)}</TableCell>
+              <TableCell>
+                <bdi dir="ltr">{formatStringifyAmount(lines.periodResult)}</bdi>
+              </TableCell>
               <TableCell />
             </TableRow>
           )}
           <TableRow className="bg-gray-100">
             <TableCell colSpan={2}>{t('Report total:')}</TableCell>
             <TableCell />
-            {withOpeningBalances && <TableCell>{formatStringifyAmount(totals.opening)}</TableCell>}
-            <TableCell>({formatStringifyAmount(totals.totalDebit)})</TableCell>
-            <TableCell>({formatStringifyAmount(totals.totalCredit)})</TableCell>
-            <TableCell colSpan={1}>{formatStringifyAmount(totals.sum)}</TableCell>
+            {withOpeningBalances && (
+              <TableCell>
+                <bdi dir="ltr">{formatStringifyAmount(totals.opening)}</bdi>
+              </TableCell>
+            )}
+            <TableCell>
+              (<bdi dir="ltr">{formatStringifyAmount(totals.totalDebit)}</bdi>)
+            </TableCell>
+            <TableCell>
+              (<bdi dir="ltr">{formatStringifyAmount(totals.totalCredit)}</bdi>)
+            </TableCell>
+            <TableCell colSpan={1}>
+              <bdi dir="ltr">{formatStringifyAmount(totals.sum)}</bdi>
+            </TableCell>
           </TableRow>
         </TableBody>
       </Table>

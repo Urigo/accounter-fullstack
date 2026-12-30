@@ -3,7 +3,7 @@ import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, XAxis, YAxis } 
 import { Currency } from '../../gql/graphql.js';
 import { getCurrencyFormatter } from '../../helpers/currency.js';
 import { formatTimelessDateString } from '../../helpers/dates.js';
-import { t } from '../../i18n/index.js';
+import { ltr, t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { UserContext } from '../../providers/user-context.js';
 import { balancePeriodLabel } from '../screens/reports/balance-report/utils.js';
@@ -101,7 +101,7 @@ export function BusinessBalanceChart({
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           {lastBalance !== null && (
             <span className="text-lg font-semibold" data-testid="business-balance-in-words">
-              {balanceInWords(lastBalance, value => amount.format(value))}
+              {balanceInWords(lastBalance, value => ltr(amount.format(value)))}
             </span>
           )}
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -153,7 +153,9 @@ export function BusinessBalanceChart({
                     <SeriesMark series={name as SeriesKey} />
                     <span className="text-muted-foreground">{SERIES[name as SeriesKey].label}</span>
                     <span className="ms-auto ps-4 font-mono font-medium tabular-nums">
-                      {amount.format(name === 'debit' ? Math.abs(Number(value)) : Number(value))}
+                      <bdi dir="ltr">
+                        {amount.format(name === 'debit' ? Math.abs(Number(value)) : Number(value))}
+                      </bdi>
                     </span>
                   </div>
                 )}

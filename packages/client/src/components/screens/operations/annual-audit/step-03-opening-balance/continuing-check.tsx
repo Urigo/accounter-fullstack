@@ -7,7 +7,7 @@ import { getFinancialEntityHref, ROUTES, type FinancialEntityRef } from '@/route
 import type { AnnualAuditStepStatus } from '../../../../../gql/schema-types.js';
 import { formatLongDate, formatTimelessDate } from '../../../../../helpers/dates.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
-import { t } from '../../../../../i18n/index.js';
+import { ltr, t } from '../../../../../i18n/index.js';
 import type { ContinuingCheckQuery } from '../../../../../relay/__generated__/ContinuingCheckQuery.graphql.js';
 import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { AccounterBarSpinner } from '../../../../ui/accounter-spinner.js';
@@ -136,7 +136,7 @@ function DifferenceRow({
         ) : difference.explanation && difference.explainedDifference ? (
           <Badge variant="destructive">
             {t('Explained for a difference of {amount}', {
-              amount: difference.explainedDifference.formatted,
+              amount: ltr(difference.explainedDifference.formatted),
             })}
           </Badge>
         ) : (

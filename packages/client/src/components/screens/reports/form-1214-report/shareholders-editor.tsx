@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Copy, Plus, Trash2, X } from 'lucide-react';
 import { useCopyShareholdersFromYear } from '../../../../hooks/use-copy-shareholders-from-year.js';
 import { useGetBusinesses } from '../../../../hooks/use-get-businesses.js';
 import { useSetShareholders } from '../../../../hooks/use-set-shareholders.js';
-import { t } from '../../../../i18n/index.js';
+import { ltr, t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { ComboBox } from '../../../common/index.js';
 import { Badge } from '../../../ui/badge.js';
@@ -479,13 +479,13 @@ function ShareholderEditorRow({
             size="sm"
             className="mt-1 h-auto w-full justify-end p-0 text-xs"
             aria-label={t('Use the payroll salary of {amount} for {cell}', {
-              amount: amountFormat.format(payroll),
+              amount: ltr(amountFormat.format(payroll)),
               cell: cellLabel,
             })}
             disabled={disabled}
             onClick={() => onChange({ [field]: '' })}
           >
-            {t('Payroll: {amount}', { amount: amountFormat.format(payroll) })}
+            {t('Payroll: {amount}', { amount: ltr(amountFormat.format(payroll)) })}
           </Button>
         )}
       </TableCell>

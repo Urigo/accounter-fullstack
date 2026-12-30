@@ -191,7 +191,9 @@ function ContractCard({
         <div className="space-y-0">
           <p className="text-sm text-muted-foreground">{t('Payment')}</p>
           <p className="text-sm font-medium">
-            {formatAmountWithCurrency(contract.amount.raw, contract.amount.currency)}
+            <bdi dir="ltr">
+              {formatAmountWithCurrency(contract.amount.raw, contract.amount.currency)}
+            </bdi>
           </p>
         </div>
 

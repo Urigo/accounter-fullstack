@@ -164,6 +164,7 @@ export function InsertBusiness({
   const [isNewBusinessOpen, setIsNewBusinessOpen] = useState(false);
   const [client, setClient] = useState<ClientFormValues | null>(null);
 
+  const { userContext } = useContext(UserContext);
   const { insertBusiness, fetching: addingInProcess } = useInsertBusiness();
 
   const form = useForm<BusinessFormValues>({
@@ -174,7 +175,7 @@ export function InsertBusiness({
       defaultTags: [],
       transactionPhrases: description ? [description] : [],
       emailAddresses: [],
-      locality: 'GAB', // TODO: set default based on DB
+      locality: userContext?.context.locality ?? '',
     },
   });
 

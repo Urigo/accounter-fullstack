@@ -71,12 +71,12 @@ export const BusinessLedgerRecordsSingle = ({ businessId }: Props): ReactElement
         },
         {
           title: t('Debit'),
-          value: data => data.debit.formatted,
+          value: data => <bdi dir="ltr">{data.debit.formatted}</bdi>,
           style: { whiteSpace: 'nowrap' },
         },
         {
           title: t('Credit'),
-          value: data => data.credit.formatted,
+          value: data => <bdi dir="ltr">{data.credit.formatted}</bdi>,
           style: { whiteSpace: 'nowrap' },
         },
         {
@@ -84,10 +84,10 @@ export const BusinessLedgerRecordsSingle = ({ businessId }: Props): ReactElement
           value: data =>
             data.total.raw && (data.total.raw < -0.0001 || data.total.raw > 0.0001) ? (
               <mark className={data.total.raw > 0 ? 'bg-green-200' : 'bg-red-200'}>
-                {data.total.formatted}
+                <bdi dir="ltr">{data.total.formatted}</bdi>
               </mark>
             ) : (
-              data.total.formatted
+              <bdi dir="ltr">{data.total.formatted}</bdi>
             ),
           style: { whiteSpace: 'nowrap' },
         },
@@ -118,13 +118,20 @@ function getCurrencyCells(currency: Currency): CellInfo[] {
   return [
     {
       title: t('{currency} Debit', { currency }),
-      value: data => data.foreignCurrenciesSum.find(c => c.currency === currency)?.debit?.formatted,
+      value: data => (
+        <bdi dir="ltr">
+          {data.foreignCurrenciesSum.find(c => c.currency === currency)?.debit?.formatted}
+        </bdi>
+      ),
       style: { whiteSpace: 'nowrap' },
     },
     {
       title: t('{currency} Credit', { currency }),
-      value: data =>
-        data.foreignCurrenciesSum.find(c => c.currency === currency)?.credit?.formatted,
+      value: data => (
+        <bdi dir="ltr">
+          {data.foreignCurrenciesSum.find(c => c.currency === currency)?.credit?.formatted}
+        </bdi>
+      ),
       style: { whiteSpace: 'nowrap' },
     },
     {
@@ -134,10 +141,10 @@ function getCurrencyCells(currency: Currency): CellInfo[] {
         return currencyData?.total?.raw &&
           (currencyData.total.raw < -0.0001 || currencyData.total.raw > 0.0001) ? (
           <mark className={currencyData.total.raw > 0 ? 'bg-green-200' : 'bg-red-200'}>
-            {currencyData.total.formatted}
+            <bdi dir="ltr">{currencyData.total.formatted}</bdi>
           </mark>
         ) : (
-          currencyData?.total?.formatted
+          <bdi dir="ltr">{currencyData?.total?.formatted}</bdi>
         );
       },
       style: { whiteSpace: 'nowrap' },

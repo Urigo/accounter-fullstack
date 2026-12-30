@@ -130,12 +130,20 @@ const columns: ColumnDef<TableFeaturesConfig, SimilarCharge>[] = [
   {
     accessorKey: 'amountRaw',
     header: t('Amount'),
-    cell: ({ row }) => <div>{row.original.amountFormatted}</div>,
+    cell: ({ row }) => (
+      <div>
+        <bdi dir="ltr">{row.original.amountFormatted}</bdi>
+      </div>
+    ),
   },
   {
     accessorKey: 'vatAmountRaw',
     header: t('VAT Amount'),
-    cell: ({ row }) => <div>{row.original.vatAmountFormatted}</div>,
+    cell: ({ row }) => (
+      <div>
+        <bdi dir="ltr">{row.original.vatAmountFormatted}</bdi>
+      </div>
+    ),
   },
   {
     accessorKey: 'description',

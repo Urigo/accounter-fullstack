@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { graphql } from 'react-relay';
 import { Link, useSearchParams } from 'react-router';
 import { formatIls, parsePayrollYear } from '../../../helpers/payroll.js';
-import { t, tc } from '../../../i18n/index.js';
+import { ltr, t, tc } from '../../../i18n/index.js';
 import type { PensionsQuery } from '../../../relay/__generated__/PensionsQuery.graphql.js';
 import { RelayProvider } from '../../../relay/relay-provider.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -204,12 +204,14 @@ function PensionsScreen(): ReactElement {
       ) : overview ? (
         <>
           <div className="grid gap-4 md:grid-cols-4">
-            <Summary label={t('Total deposits')} value={formatIls(overview.totals.total)} />
+            <Summary label={t('Total deposits')} value={ltr(formatIls(overview.totals.total))} />
             <Summary
               label={t('Pension (employee + employer)')}
-              value={formatIls(overview.totals.pensionEmployee + overview.totals.pensionEmployer)}
+              value={ltr(
+                formatIls(overview.totals.pensionEmployee + overview.totals.pensionEmployer),
+              )}
             />
-            <Summary label={t('Severance')} value={formatIls(overview.totals.severance)} />
+            <Summary label={t('Severance')} value={ltr(formatIls(overview.totals.severance))} />
             <Summary
               label={t('Missing months')}
               value={String(missingCount)}
@@ -227,11 +229,11 @@ function PensionsScreen(): ReactElement {
                   <TableRow>
                     <TableHead>{t('Fund')}</TableHead>
                     <TableHead>{t('Kind')}</TableHead>
-                    <TableHead className="text-end">{t('Months')}</TableHead>
-                    <TableHead className="text-end">{t('Employee')}</TableHead>
-                    <TableHead className="text-end">{t('Employer')}</TableHead>
-                    <TableHead className="text-end">{t('Severance')}</TableHead>
-                    <TableHead className="text-end">{t('Total')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Months')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Employee')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Employer')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Severance')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Total')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -248,18 +250,22 @@ function PensionsScreen(): ReactElement {
                         <TableCell>
                           {fund.kind === 'Pension' ? t('Pension') : t('Training fund')}
                         </TableCell>
-                        <TableCell className="text-end tabular-nums">{fund.months.size}</TableCell>
-                        <TableCell className="text-end tabular-nums">
-                          {formatIls(fund.employee)}
+                        <TableCell className="text-end rtl:text-start tabular-nums">
+                          {fund.months.size}
                         </TableCell>
-                        <TableCell className="text-end tabular-nums">
-                          {formatIls(fund.employer)}
+                        <TableCell className="text-end rtl:text-start tabular-nums">
+                          <bdi dir="ltr">{formatIls(fund.employee)}</bdi>
                         </TableCell>
-                        <TableCell className="text-end tabular-nums">
-                          {formatIls(fund.severance)}
+                        <TableCell className="text-end rtl:text-start tabular-nums">
+                          <bdi dir="ltr">{formatIls(fund.employer)}</bdi>
                         </TableCell>
-                        <TableCell className="text-end font-medium tabular-nums">
-                          {formatIls(fund.employee + fund.employer + fund.severance)}
+                        <TableCell className="text-end rtl:text-start tabular-nums">
+                          <bdi dir="ltr">{formatIls(fund.severance)}</bdi>
+                        </TableCell>
+                        <TableCell className="text-end rtl:text-start font-medium tabular-nums">
+                          <bdi dir="ltr">
+                            {formatIls(fund.employee + fund.employer + fund.severance)}
+                          </bdi>
                         </TableCell>
                       </TableRow>
                     ))
@@ -277,10 +283,10 @@ function PensionsScreen(): ReactElement {
                   <TableHead>{t('Employee')}</TableHead>
                   <TableHead>{t('Pension fund')}</TableHead>
                   <TableHead>{t('Training fund')}</TableHead>
-                  <TableHead className="text-end">{t('Pension')}</TableHead>
-                  <TableHead className="text-end">{t('Severance')}</TableHead>
-                  <TableHead className="text-end">{t('Training fund')}</TableHead>
-                  <TableHead className="text-end">{t('Total')}</TableHead>
+                  <TableHead className="text-end rtl:text-start">{t('Pension')}</TableHead>
+                  <TableHead className="text-end rtl:text-start">{t('Severance')}</TableHead>
+                  <TableHead className="text-end rtl:text-start">{t('Training fund')}</TableHead>
+                  <TableHead className="text-end rtl:text-start">{t('Total')}</TableHead>
                   <TableHead>{t('Missing')}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -320,19 +326,23 @@ function PensionsScreen(): ReactElement {
                 <TableRow>
                   <TableCell />
                   <TableCell colSpan={3}>{t('Total')}</TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {formatIls(overview.totals.pensionEmployee + overview.totals.pensionEmployer)}
+                  <TableCell className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">
+                      {formatIls(overview.totals.pensionEmployee + overview.totals.pensionEmployer)}
+                    </bdi>
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {formatIls(overview.totals.severance)}
+                  <TableCell className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(overview.totals.severance)}</bdi>
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {formatIls(
-                      overview.totals.trainingFundEmployee + overview.totals.trainingFundEmployer,
-                    )}
+                  <TableCell className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">
+                      {formatIls(
+                        overview.totals.trainingFundEmployee + overview.totals.trainingFundEmployer,
+                      )}
+                    </bdi>
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {formatIls(overview.totals.total)}
+                  <TableCell className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(overview.totals.total)}</bdi>
                   </TableCell>
                   <TableCell />
                 </TableRow>
@@ -397,15 +407,19 @@ function WorkerRows({
           )}
         </TableCell>
         <TableCell className="text-sm">{trainingFundAccount?.fundName ?? '—'}</TableCell>
-        <TableCell className="text-end tabular-nums">
-          {formatIls(totals.pensionEmployee + totals.pensionEmployer)}
+        <TableCell className="text-end rtl:text-start tabular-nums">
+          <bdi dir="ltr">{formatIls(totals.pensionEmployee + totals.pensionEmployer)}</bdi>
         </TableCell>
-        <TableCell className="text-end tabular-nums">{formatIls(totals.severance)}</TableCell>
-        <TableCell className="text-end tabular-nums">
-          {formatIls(totals.trainingFundEmployee + totals.trainingFundEmployer)}
+        <TableCell className="text-end rtl:text-start tabular-nums">
+          <bdi dir="ltr">{formatIls(totals.severance)}</bdi>
         </TableCell>
-        <TableCell className="text-end font-medium tabular-nums">
-          {formatIls(totals.total)}
+        <TableCell className="text-end rtl:text-start tabular-nums">
+          <bdi dir="ltr">
+            {formatIls(totals.trainingFundEmployee + totals.trainingFundEmployer)}
+          </bdi>
+        </TableCell>
+        <TableCell className="text-end rtl:text-start font-medium tabular-nums">
+          <bdi dir="ltr">{formatIls(totals.total)}</bdi>
         </TableCell>
         <TableCell>
           {missingMonths.length > 0 ? (

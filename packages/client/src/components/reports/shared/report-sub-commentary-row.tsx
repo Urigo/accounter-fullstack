@@ -36,7 +36,9 @@ const SubCommentaryEntityRow = ({ record }: EntityRowProps): ReactElement => {
     <>
       <TableRow>
         <TableCell>{record.financialEntity.name}</TableCell>
-        <TableCell>{record.amount.formatted}</TableCell>
+        <TableCell>
+          <bdi dir="ltr">{record.amount.formatted}</bdi>
+        </TableCell>
         <TableCell>
           {record.ledgerRecords?.length > 0 && (
             <ToggleExpansionButton toggleExpansion={setOpened} isExpanded={opened} />

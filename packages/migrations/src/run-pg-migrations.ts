@@ -309,6 +309,7 @@ import migration_2026_12_29T12_00_00_depreciation_categories_official_rates from
 import migration_2026_12_29T18_00_00_bank_fees_import_and_financial_charge_check from './actions/2026-12-29T18-00-00.bank-fees-import-and-financial-charge-check.js';
 import migration_2026_12_29T18_15_00_tax_profile_credit_point_facts from './actions/2026-12-29T18-15-00.tax-profile-credit-point-facts.js';
 import migration_2026_12_29T20_00_00_create_demo_viewer_role from './actions/2026-12-29T20-00-00.create-demo-viewer-role.js';
+import migration_2026_12_29T22_00_00_report_1344_profiles from './actions/2026-12-29T22-00-00.report-1344-profiles.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -622,6 +623,7 @@ export const MIGRATIONS = [
   migration_2026_12_29T18_00_00_bank_fees_import_and_financial_charge_check,
   migration_2026_12_29T18_15_00_tax_profile_credit_point_facts,
   migration_2026_12_29T20_00_00_create_demo_viewer_role,
+  migration_2026_12_29T22_00_00_report_1344_profiles,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

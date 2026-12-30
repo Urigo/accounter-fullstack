@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { PayrollRunStatus } from '../../../gql/schema-types.js';
 import { behindPreview, formatIls, formatMonth, payrollMonthOf } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import type { PayrollRun_totals$key } from '../../../relay/__generated__/PayrollRun_totals.graphql.js';
 import type { PayrollRunPreviewQuery } from '../../../relay/__generated__/PayrollRunPreviewQuery.graphql.js';
@@ -247,7 +247,10 @@ function PayrollMonthScreen(): ReactElement {
               <p>
                 {t(
                   'Calculated now, the month’s gross is {now}, not {stored}. Recalculate the run before approving it.',
-                  { now: formatIls(preview?.totals.gross), stored: formatIls(run?.totals.gross) },
+                  {
+                    now: ltr(formatIls(preview?.totals.gross)),
+                    stored: ltr(formatIls(run?.totals.gross)),
+                  },
                 )}
               </p>
             )}
@@ -332,19 +335,19 @@ function PayrollMonthScreen(): ReactElement {
         <>
           <div className="grid gap-4 md:grid-cols-4">
             <Stat label={t('Employees')} value={String(totals.workerCount)} />
-            <Stat label={t('Gross')} value={formatIls(totals.gross)} />
+            <Stat label={t('Gross')} value={ltr(formatIls(totals.gross))} />
             <Stat
               label={t('Net to pay')}
-              value={formatIls(totals.netToPay)}
+              value={ltr(formatIls(totals.netToPay))}
               note={
                 Math.abs(totals.netToPay - totals.net) >= 0.01
                   ? t('Net {net}, after reimbursements and voluntary deductions', {
-                      net: formatIls(totals.net),
+                      net: ltr(formatIls(totals.net)),
                     })
                   : undefined
               }
             />
-            <Stat label={t('Employer cost')} value={formatIls(totals.employerCost)} />
+            <Stat label={t('Employer cost')} value={ltr(formatIls(totals.employerCost))} />
           </div>
 
           <PayrollSummaryTable
@@ -363,34 +366,34 @@ function PayrollMonthScreen(): ReactElement {
                 {totals.form102 ? (
                   <dl className="grid grid-cols-2 gap-y-1" data-testid="form-102">
                     <dt className="text-gray-500">{t('Employees')}</dt>
-                    <dd className="text-end tabular-nums">
+                    <dd className="text-end rtl:text-start tabular-nums">
                       {totals.form102.employeeCount}
                       {totals.form102.controllingShareholderCount > 0 &&
                         ` (${t('{count} controlling', { count: totals.form102.controllingShareholderCount })})`}
                     </dd>
                     <dt className="text-gray-500">{t('NI base')}</dt>
-                    <dd className="text-end tabular-nums">
-                      {formatIls(totals.form102.nationalInsuranceBase)}
+                    <dd className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.nationalInsuranceBase)}</bdi>
                     </dd>
                     <dt className="text-gray-500">{t('NI employee')}</dt>
-                    <dd className="text-end tabular-nums">
-                      {formatIls(totals.form102.nationalInsuranceEmployee)}
+                    <dd className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.nationalInsuranceEmployee)}</bdi>
                     </dd>
                     <dt className="text-gray-500">{t('NI employer')}</dt>
-                    <dd className="text-end tabular-nums">
-                      {formatIls(totals.form102.nationalInsuranceEmployer)}
+                    <dd className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.nationalInsuranceEmployer)}</bdi>
                     </dd>
                     <dt className="text-gray-500">{t('Health')}</dt>
-                    <dd className="text-end tabular-nums">
-                      {formatIls(totals.form102.healthInsurance)}
+                    <dd className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.healthInsurance)}</bdi>
                     </dd>
                     <dt className="font-medium">{t('To Bituach Leumi')}</dt>
-                    <dd className="text-end font-medium tabular-nums">
-                      {formatIls(totals.form102.totalContributions)}
+                    <dd className="text-end rtl:text-start font-medium tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.totalContributions)}</bdi>
                     </dd>
                     <dt className="font-medium">{t('Income tax withheld')}</dt>
-                    <dd className="text-end font-medium tabular-nums">
-                      {formatIls(totals.form102.incomeTax)}
+                    <dd className="text-end rtl:text-start font-medium tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.incomeTax)}</bdi>
                     </dd>
                   </dl>
                 ) : (
@@ -405,28 +408,36 @@ function PayrollMonthScreen(): ReactElement {
               <CardContent className="text-sm">
                 <dl className="grid grid-cols-2 gap-y-1">
                   <dt className="text-gray-500">{t('Pension (employee)')}</dt>
-                  <dd className="text-end tabular-nums">{formatIls(totals.pensionEmployee)}</dd>
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.pensionEmployee)}</bdi>
+                  </dd>
                   <dt className="text-gray-500">{t('Pension (employer)')}</dt>
-                  <dd className="text-end tabular-nums">{formatIls(totals.pensionEmployer)}</dd>
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.pensionEmployer)}</bdi>
+                  </dd>
                   <dt className="text-gray-500">{t('Severance')}</dt>
-                  <dd className="text-end tabular-nums">{formatIls(totals.severance)}</dd>
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.severance)}</bdi>
+                  </dd>
                   <dt className="text-gray-500">{t('Training fund (employee)')}</dt>
-                  <dd className="text-end tabular-nums">
-                    {formatIls(totals.trainingFundEmployee)}
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.trainingFundEmployee)}</bdi>
                   </dd>
                   <dt className="text-gray-500">{t('Training fund (employer)')}</dt>
-                  <dd className="text-end tabular-nums">
-                    {formatIls(totals.trainingFundEmployer)}
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.trainingFundEmployer)}</bdi>
                   </dd>
                   <dt className="font-medium">{t('To the funds')}</dt>
-                  <dd className="text-end font-medium tabular-nums">
-                    {formatIls(
-                      totals.pensionEmployee +
-                        totals.pensionEmployer +
-                        totals.severance +
-                        totals.trainingFundEmployee +
-                        totals.trainingFundEmployer,
-                    )}
+                  <dd className="text-end rtl:text-start font-medium tabular-nums">
+                    <bdi dir="ltr">
+                      {formatIls(
+                        totals.pensionEmployee +
+                          totals.pensionEmployer +
+                          totals.severance +
+                          totals.trainingFundEmployee +
+                          totals.trainingFundEmployer,
+                      )}
+                    </bdi>
                   </dd>
                 </dl>
                 <Link

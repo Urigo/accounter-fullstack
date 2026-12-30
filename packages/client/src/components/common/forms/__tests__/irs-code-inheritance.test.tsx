@@ -164,7 +164,8 @@ vi.mock('../../inputs/combo-box.js', () => ({
 
 const userContext = {
   username: 'user',
-  context: { adminBusinessId: 'owner-1' },
+  // The country a new business starts with; an Israeli one would need more fields to be saved
+  context: { adminBusinessId: 'owner-1', locality: 'USA' },
 } as unknown as UserInfo;
 
 const business = fragmentKey<ConfigurationsSection_business$key>({

@@ -9,7 +9,7 @@ import {
 } from '../../../../gql/graphql.js';
 import type { CategorizeIntoExistingBusinessTripExpenseInput } from '../../../../gql/schema-types.js';
 import { useCategorizeIntoExistingBusinessTripExpense } from '../../../../hooks/use-categorize-into-existing-business-trip-expense.js';
-import { t } from '../../../../i18n/index.js';
+import { ltr, t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { LoadingOverlay } from '../../../ui/overlay.js';
 import { ComboBox, PopUpModal, Tooltip } from '../../index.js';
@@ -132,7 +132,7 @@ function ModalContent({
             eventDate: transaction.eventDate,
             rawAmount: transaction.amount.raw,
             value: transaction.id,
-            label: `${transaction.eventDate} | ${transaction.counterparty?.name} | ${transaction.amount.formatted}`,
+            label: `${transaction.eventDate} | ${transaction.counterparty?.name} | ${ltr(transaction.amount.formatted)}`,
             // Mantine's `itemComponent` laid the description and reference out in their own
             // grid rows; ComboBox gives each option a second line, so they are joined into it.
             description: [

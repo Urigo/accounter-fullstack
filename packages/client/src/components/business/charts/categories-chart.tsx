@@ -113,7 +113,7 @@ export function BusinessCategoriesChart({ charged, currency }: Props): ReactElem
             <TableRow>
               <TableHead>{t('Tax category')}</TableHead>
               {years.map(({ year }) => (
-                <TableHead key={year} className="text-end">
+                <TableHead key={year} className="text-end rtl:text-start">
                   {year}
                 </TableHead>
               ))}
@@ -129,7 +129,7 @@ export function BusinessCategoriesChart({ charged, currency }: Props): ReactElem
                   </span>
                 </TableCell>
                 {years.map(({ year, amounts }) => (
-                  <TableCell key={year} className="text-end tabular-nums">
+                  <TableCell key={year} className="text-end rtl:text-start tabular-nums">
                     {amounts[key] ? <bdi>{amount.format(amounts[key])}</bdi> : '—'}
                   </TableCell>
                 ))}
@@ -139,7 +139,7 @@ export function BusinessCategoriesChart({ charged, currency }: Props): ReactElem
               <TableRow className="font-medium">
                 <TableCell>{t('Total')}</TableCell>
                 {years.map(({ year, total }) => (
-                  <TableCell key={year} className="text-end tabular-nums">
+                  <TableCell key={year} className="text-end rtl:text-start tabular-nums">
                     <bdi>{amount.format(total)}</bdi>
                   </TableCell>
                 ))}

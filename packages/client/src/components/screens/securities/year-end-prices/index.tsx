@@ -9,7 +9,7 @@ import {
   confirmDiscardUnsavedChanges,
   useUnsavedChangesGuard,
 } from '../../../../hooks/use-unsaved-changes-guard.js';
-import { t } from '../../../../i18n/index.js';
+import { ltr, t } from '../../../../i18n/index.js';
 import type { YearEndPricesChargeQuery } from '../../../../relay/__generated__/YearEndPricesChargeQuery.graphql.js';
 import type { YearEndPricesQuery } from '../../../../relay/__generated__/YearEndPricesQuery.graphql.js';
 import { RelayProvider } from '../../../../relay/relay-provider.js';
@@ -424,13 +424,15 @@ function YearEndPrices(): ReactElement {
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t('Security')}</TableHead>
-                    <TableHead className="text-end">{t('Units held')}</TableHead>
-                    <TableHead className="text-end">{t('Cost (FIFO)')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Units held')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Cost (FIFO)')}</TableHead>
                     <TableHead className="w-64">
                       {t('Price per unit on 31/12, and its source')}
                     </TableHead>
-                    <TableHead className="text-end">{t('Fair value')}</TableHead>
-                    <TableHead className="text-end">{t('Unrealized gain / loss')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Fair value')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">
+                      {t('Unrealized gain / loss')}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -467,13 +469,13 @@ function YearEndPrices(): ReactElement {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="text-end tabular-nums">
-                        {formatMoney(totals.fairValueLocal, localCurrency)}
+                      <TableCell className="text-end rtl:text-start tabular-nums">
+                        <bdi dir="ltr">{formatMoney(totals.fairValueLocal, localCurrency)}</bdi>
                       </TableCell>
                       <TableCell
-                        className={`text-end tabular-nums ${totals.unrealizedLocal < 0 ? 'text-red-600' : 'text-green-700'}`}
+                        className={`text-end rtl:text-start tabular-nums ${totals.unrealizedLocal < 0 ? 'text-red-600' : 'text-green-700'}`}
                       >
-                        {formatMoney(totals.unrealizedLocal, localCurrency)}
+                        <bdi dir="ltr">{formatMoney(totals.unrealizedLocal, localCurrency)}</bdi>
                       </TableCell>
                     </TableRow>
                   </TableFooter>
@@ -542,10 +544,12 @@ function HoldingRow({
           )}
         </div>
       </TableCell>
-      <TableCell className="text-end tabular-nums">
+      <TableCell className="text-end rtl:text-start tabular-nums">
         {units == null ? '—' : units.toLocaleString()}
       </TableCell>
-      <TableCell className="text-end tabular-nums">{holding.cost?.formatted ?? '—'}</TableCell>
+      <TableCell className="text-end rtl:text-start tabular-nums">
+        <bdi dir="ltr">{holding.cost?.formatted ?? '—'}</bdi>
+      </TableCell>
       <TableCell>
         {currency ? (
           <div className="flex flex-col gap-1">
@@ -558,7 +562,7 @@ function HoldingRow({
                 placeholder={fallbackPrice == null ? t('No price') : String(fallbackPrice)}
                 onChange={event => onDraftChange(event.target.value)}
                 disabled={disabled}
-                className="w-32 text-end tabular-nums"
+                className="w-32 text-end rtl:text-start tabular-nums"
               />
               <span className="text-sm text-muted-foreground">{currency}</span>
               {edited && <Badge variant="secondary">{t('Edited')}</Badge>}
@@ -574,20 +578,26 @@ function HoldingRow({
           <span className="text-sm text-muted-foreground">{t('Currency unknown')}</span>
         )}
       </TableCell>
-      <TableCell className="text-end tabular-nums">
-        {fairValue != null && currency ? formatMoney(fairValue, currency) : '—'}
+      <TableCell className="text-end rtl:text-start tabular-nums">
+        <bdi dir="ltr">
+          {fairValue != null && currency ? formatMoney(fairValue, currency) : '—'}
+        </bdi>
         {showLocal && fairValueLocal != null && (
           <span className="block text-xs text-muted-foreground">
-            {formatMoney(fairValueLocal, localCurrency)}
+            <bdi dir="ltr">{formatMoney(fairValueLocal, localCurrency)}</bdi>
           </span>
         )}
       </TableCell>
       <TableCell
-        className={`text-end tabular-nums ${unrealized == null ? '' : unrealized < 0 ? 'text-red-600' : 'text-green-700'}`}
+        className={`text-end rtl:text-start tabular-nums ${unrealized == null ? '' : unrealized < 0 ? 'text-red-600' : 'text-green-700'}`}
       >
-        {unrealized != null && currency ? formatMoney(unrealized, currency) : '—'}
+        <bdi dir="ltr">
+          {unrealized != null && currency ? formatMoney(unrealized, currency) : '—'}
+        </bdi>
         {showLocal && unrealizedLocal != null && (
-          <span className="block text-xs">{formatMoney(unrealizedLocal, localCurrency)}</span>
+          <span className="block text-xs">
+            <bdi dir="ltr">{formatMoney(unrealizedLocal, localCurrency)}</bdi>
+          </span>
         )}
       </TableCell>
     </TableRow>
@@ -641,7 +651,7 @@ function FallbackPriceNote({
                   'EODHD {symbol} closed at {price} on {date}, {share} away: one of the two is wrong. Check the bank’s year-end statement and enter the price',
                   {
                     symbol: String(holding.eodPriceSymbol),
-                    price: holding.eodPrice.formatted,
+                    price: ltr(holding.eodPrice.formatted),
                     date: String(holding.eodPriceDate),
                     share: formatShare(holding.priceSourcesDeviation),
                   },
@@ -650,7 +660,7 @@ function FallbackPriceNote({
                   'EODHD {symbol} closed at {price} on {date}, {share} away: check it against the bank’s year-end statement',
                   {
                     symbol: String(holding.eodPriceSymbol),
-                    price: holding.eodPrice.formatted,
+                    price: ltr(holding.eodPrice.formatted),
                     date: String(holding.eodPriceDate),
                     share: formatShare(holding.priceSourcesDeviation),
                   },

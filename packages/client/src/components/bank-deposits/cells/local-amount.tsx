@@ -17,7 +17,7 @@ export function LocalAmount({ transaction }: Props): ReactElement {
 
   return (
     <div className="flex flex-col justify-center font-mono text-muted-foreground">
-      {formattedAmount}
+      <bdi dir="ltr">{formattedAmount}</bdi>
     </div>
   );
 }

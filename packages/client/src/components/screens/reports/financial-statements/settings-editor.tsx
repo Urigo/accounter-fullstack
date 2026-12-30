@@ -17,6 +17,7 @@ import { Button } from '../../../ui/button.js';
 import { Spinner } from '../../../ui/spinner.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import { ReservedKeysContext, type ChangeSettings } from './fields.js';
+import { MergedNotice } from './merged-notice.js';
 import { NotesSection } from './notes-section.js';
 import { PriorYearSection } from './prior-year-section.js';
 import { RetainedEarningsSection } from './retained-earnings-section.js';
@@ -29,6 +30,7 @@ import {
   refusalSentences,
   serializeSettings,
 } from './settings-draft.js';
+import { mergeSettings, type MergeConflict } from './settings-merge.js';
 import type { StatementsSettings } from './settings-types.js';
 import { SigningSection } from './signing-section.js';
 import { useStatementTemplates } from './statement-templates.js';
@@ -59,10 +61,14 @@ type Props = {
    */
   updatedAt: string | null;
   /**
-   * Reads the year's settings again and opens the editor on them, dropping the draft: what the
-   * person chooses when a save was refused because the settings changed since they were read.
+   * Reads the year's settings again: what the person chooses when a save was refused because the
+   * settings changed since they were read. With `keepDraft` the answer comes back in `settings`
+   * and `updatedAt` with a new `mergeRound`, to be merged into the draft; without it the editor
+   * opens anew on the answer, and the draft is dropped.
    */
-  onReadStored: () => void;
+  onReadStored: (options: { keepDraft: boolean }) => void;
+  /** Goes up each time the stored settings were read to be merged into the draft */
+  mergeRound?: number;
   /** The settings are being read again */
   readingStored?: boolean;
   /** Why they could not be read again */
@@ -84,6 +90,7 @@ export function SettingsEditor({
   onDirtyChange,
   updatedAt,
   onReadStored,
+  mergeRound = 0,
   readingStored = false,
   readStoredError,
   finalizedAt = null,
@@ -95,9 +102,27 @@ export function SettingsEditor({
   const [conflict, setConflict] = useState<string | null>(null);
   // What the draft is a change of: the read it started from, then each save's own answer
   const [baseUpdatedAt, setBaseUpdatedAt] = useState(updatedAt);
+  // What came in from someone else's save and was merged into the draft, until it is closed
+  const [mergedIn, setMergedIn] = useState<MergeConflict[] | null>(null);
   const { fetching: saving, saveFinancialStatementsSettings } =
     useSaveFinancialStatementsSettings();
   const templates = useStatementTemplates(templateNames);
+
+  // The stored settings were read for a merge: the draft takes what the other person changed, and
+  // is from now on a change of what they saved. Nothing is sent until Save is pressed.
+  const [mergedRound, setMergedRound] = useState(mergeRound);
+  if (mergedRound !== mergeRound) {
+    setMergedRound(mergeRound);
+    const base = parseSettings(baseline);
+    if (base) {
+      const { merged, conflicts } = mergeSettings(base, draft, settings);
+      setDraft(merged);
+      setBaseline(serializeSettings(settings));
+      setBaseUpdatedAt(updatedAt);
+      setConflict(null);
+      setMergedIn(shown => [...(shown ?? []), ...conflicts]);
+    }
+  }
 
   const dirty = useMemo(() => serializeSettings(draft) !== baseline, [draft, baseline]);
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
@@ -152,6 +177,8 @@ export function SettingsEditor({
     }
     setRefusal([]);
     setConflict(null);
+    // A text of the other person's that gave way stays listed until it is closed
+    setMergedIn(shown => (shown?.length ? shown : null));
     setBaseUpdatedAt(result.saved.updatedAt ?? null);
     const stored = parseSettings(result.saved.settings);
     if (stored) {
@@ -173,7 +200,7 @@ export function SettingsEditor({
         ),
       ));
     if (discard) {
-      onReadStored();
+      onReadStored({ keepDraft: false });
     }
   }, [dirty, onReadStored, year]);
 
@@ -241,7 +268,7 @@ export function SettingsEditor({
               <p>{serverText(conflict)}</p>
               <p>
                 {t(
-                  'Someone else, or another window, saved these settings after this page read them. Read the stored settings, which drops your unsaved changes, or keep editing to copy what you need first; saving again here is refused until they are read.',
+                  'Someone else, or another window, saved these settings after this page read them. Your changes are still here. Add the saved changes to yours, check the result and save again.',
                 )}
               </p>
               {readStoredError && (
@@ -252,24 +279,33 @@ export function SettingsEditor({
                   type="button"
                   size="sm"
                   disabled={readingStored}
-                  data-testid="read-stored"
-                  onClick={readStored}
+                  data-testid="merge-stored"
+                  onClick={() => onReadStored({ keepDraft: true })}
                 >
                   {readingStored && <Spinner />}
-                  {t('Read the stored settings')}
+                  {t('Add the saved changes to mine')}
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  data-testid="keep-editing"
-                  onClick={() => setConflict(null)}
+                  disabled={readingStored}
+                  data-testid="read-stored"
+                  onClick={readStored}
                 >
-                  {t('Keep editing')}
+                  {t('Discard my changes')}
                 </Button>
               </div>
             </AlertDescription>
           </Alert>
+        )}
+        {mergedIn && (
+          <MergedNotice
+            conflicts={mergedIn}
+            settings={draft}
+            dirty={dirty}
+            onClose={() => setMergedIn(null)}
+          />
         )}
         {refusal.length > 0 && (
           <Alert variant="destructive" data-testid="save-refusal">

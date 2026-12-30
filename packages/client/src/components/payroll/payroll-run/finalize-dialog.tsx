@@ -13,7 +13,7 @@ import {
   type PayrollMonth,
 } from '../../../helpers/payroll.js';
 import { useFinalizePayrollRun } from '../../../hooks/use-payroll-run-mutations.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import type { FinalizeDialogChargesQuery } from '../../../relay/__generated__/FinalizeDialogChargesQuery.graphql.js';
 import type { FinalizeDialogRunQuery } from '../../../relay/__generated__/FinalizeDialogRunQuery.graphql.js';
@@ -146,7 +146,7 @@ export function FinalizeRunDialog({
                   <span className="text-gray-600">
                     {t('{count} employees, net {net}', {
                       count: run.totals.workerCount,
-                      net: formatIls(run.totals.net),
+                      net: ltr(formatIls(run.totals.net)),
                     })}
                   </span>
                   <Link className="text-blue-700 hover:underline" to={ROUTES.PAYROLL.MONTH(month)}>
@@ -210,7 +210,9 @@ export function FinalizeRunDialog({
                           {charge.userDescription || t('Salary charge')}
                           <span className="ms-2 text-xs text-gray-500">{charge.minEventDate}</span>
                         </span>
-                        <span className="tabular-nums">{charge.totalAmount?.formatted}</span>
+                        <span className="tabular-nums">
+                          <bdi dir="ltr">{charge.totalAmount?.formatted}</bdi>
+                        </span>
                       </button>
                     </li>
                   ))}

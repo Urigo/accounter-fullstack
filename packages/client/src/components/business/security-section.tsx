@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from '@/components/ui/select.js';
 import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
-import { t } from '../../i18n/index.js';
+import { ltr, t } from '../../i18n/index.js';
 import type { SecuritySectionQuery } from '../../relay/__generated__/SecuritySectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
@@ -247,9 +247,9 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* Quantities can be fractional for ETFs and mutual funds. */}
             <Stat label={t('Current hold')} value={formatSecurityDecimal(position.quantity)} />
-            <Stat label={t('Average cost')} value={position.averageCost?.formatted ?? '—'} />
-            <Stat label={t('Total bought')} value={position.totalBought?.formatted ?? '—'} />
-            <Stat label={t('Total sold')} value={position.totalSold?.formatted ?? '—'} />
+            <Stat label={t('Average cost')} value={ltr(position.averageCost?.formatted ?? '—')} />
+            <Stat label={t('Total bought')} value={ltr(position.totalBought?.formatted ?? '—')} />
+            <Stat label={t('Total sold')} value={ltr(position.totalSold?.formatted ?? '—')} />
             <Stat label={t('Cost of holding')} value={formatCostOfHolding(position.costBasis)} />
           </div>
           <div className="text-xs text-gray-400">

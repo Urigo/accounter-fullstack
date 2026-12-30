@@ -15,6 +15,7 @@ const israeliCorporationLookupQuery = graphql`
   query IsraeliCorporationLookupQuery($corporationNumber: String!) {
     israeliCorporation(corporationNumber: $corporationNumber) {
       id
+      kind
       name
       englishName
       status
@@ -39,12 +40,24 @@ const israeliCorporationLookupQuery = graphql`
 `;
 
 const LOOKUP_DEBOUNCE_MS = 500;
-/** The registry's status for an active company */
-const ACTIVE_STATUS = 'פעילה';
+/** What the registries call an active corporation; an active non-profit is "registered" */
+const ACTIVE_STATUSES: ReadonlySet<string | null | undefined> = new Set(['פעילה', 'רשומה']);
 
 type IsraeliCorporation = NonNullable<
   IsraeliCorporationLookupQuery['response']['israeliCorporation']
 >;
+
+const FOUND_IN: Record<IsraeliCorporation['kind'], string> = {
+  COMPANY: t('Found in the Israeli Corporations Registry'),
+  NON_PROFIT: t('Found in the Israeli Non-Profits Registry'),
+  PARTNERSHIP: t('Found in the Israeli Partnerships Registry'),
+};
+
+const KIND_LABELS: Record<IsraeliCorporation['kind'], string> = {
+  COMPANY: t('Company'),
+  NON_PROFIT: t('Non-profit'),
+  PARTNERSHIP: t('Partnership'),
+};
 
 /** Business form fields that can be filled from the registry */
 export const REGISTRY_FORM_FIELDS = ['localName', 'address', 'city', 'zipCode'] as const;
@@ -128,7 +141,7 @@ function CorporationCard({
   corporation: IsraeliCorporation;
   onApply?: (fields: RegistryFormFields) => void;
 }): ReactElement {
-  const isActive = corporation.status === ACTIVE_STATUS;
+  const isActive = ACTIVE_STATUSES.has(corporation.status);
   const kind = [corporation.contactType, corporation.corporationType, corporation.limitType]
     .filter(Boolean)
     .join(' · ');
@@ -136,14 +149,12 @@ function CorporationCard({
 
   return (
     <div className="md:col-span-2 space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 items-start gap-2">
           <BadgeCheck className="mt-0.5 size-4 shrink-0 text-green-600" aria-hidden />
           <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">
-              {t('Found in the Israeli Corporations Registry')}
-            </p>
-            <p className="truncate font-medium">
+            <p className="text-xs text-muted-foreground">{FOUND_IN[corporation.kind]}</p>
+            <p className="font-medium">
               <span dir="rtl">{corporation.name}</span>
             </p>
             {corporation.englishName && (
@@ -151,7 +162,8 @@ function CorporationCard({
             )}
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-1">
+        <div className="flex flex-wrap gap-1">
+          <Badge variant="outline">{KIND_LABELS[corporation.kind]}</Badge>
           {corporation.status && (
             <Badge
               dir="rtl"
@@ -205,8 +217,12 @@ function CorporationCard({
               </p>
             )}
             {corporation.purpose && (
-              <p className="truncate" title={corporation.purpose}>
-                {t('Purpose:')} <span dir="rtl">{corporation.purpose}</span>
+              <p className="flex gap-1" title={corporation.purpose}>
+                <span className="shrink-0">{t('Purpose:')}</span>
+                {/* Cut in its own direction, so that a long text loses its end, not its start */}
+                <span dir="rtl" className="truncate">
+                  {corporation.purpose}
+                </span>
               </p>
             )}
           </div>
@@ -229,7 +245,7 @@ function CorporationCard({
 }
 
 /**
- * Looks an Israeli government ID up in the Corporations Registry and shows what it finds.
+ * Looks an Israeli government ID up in the registry it belongs to and shows what it finds.
  * Informational only: neither a miss nor a failed lookup blocks the form.
  */
 export function IsraeliCorporationLookup({
@@ -289,16 +305,14 @@ export function IsraeliCorporationLookup({
   if (isPending) {
     return (
       <Notice tone="muted" icon={<Spinner className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        {t('Checking the Israeli Corporations Registry…')}
+        {t('Checking the Israeli registries…')}
       </Notice>
     );
   }
   if (error) {
     return (
       <Notice tone="muted" icon={<CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        {t(
-          "Couldn't reach the Israeli Corporations Registry right now. You can still save the business.",
-        )}
+        {t("Couldn't reach the Israeli registry right now. You can still save the business.")}
       </Notice>
     );
   }
@@ -306,7 +320,7 @@ export function IsraeliCorporationLookup({
     return (
       <Notice tone="warning" icon={<SearchX className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
         {t(
-          "No company with this number in the Israeli Corporations Registry. Sole proprietors, partnerships and non-profits aren't listed there — you can still save the business.",
+          "No matching company, partnership or non-profit was found in the Israeli registries. Sole proprietors aren't listed there — you can still save the business.",
         )}
       </Notice>
     );

@@ -13,13 +13,15 @@ import {
 } from '../helpers/charge-payroll.helper.js';
 import { payslipToSalaryRecord } from '../helpers/finalize-mapping.helper.js';
 import {
-  monthsOutsidePayrollRunsWarning,
-  monthsPaidOutsidePayrollRuns,
-} from '../helpers/form-coverage.helper.js';
-import {
   recordedFormMonths,
   type RecordedFormMonth,
 } from '../helpers/form106-salary-records.helper.js';
+import {
+  form126Warnings,
+  leftOutOfForm126Warning,
+  missingForm126Details,
+  type Form126CoverageEntry,
+} from '../helpers/form126-coverage.helper.js';
 import { salaryChargesOfMonth } from '../helpers/month-salary-charges.helper.js';
 import {
   monthRange,
@@ -70,7 +72,7 @@ import {
   salaryRowAsWorkerMonth,
 } from '../helpers/salary-history-audit.helper.js';
 import { monthsLeftOutBy, type SalaryHistoryRow } from '../helpers/ytd-state.helper.js';
-import { EmployeeFactsProvider } from '../providers/employee-facts.provider.js';
+import { EmployeeFactsProvider, type TaxProfileRow } from '../providers/employee-facts.provider.js';
 import { MonthInputsProvider } from '../providers/month-inputs.provider.js';
 import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
 import { PayrollCalculationProvider } from '../providers/payroll-calculation.provider.js';
@@ -170,52 +172,24 @@ async function payrollFunds(injector: Injector): Promise<PayrollFund[]> {
   }));
 }
 
-/**
- * The warnings of a form built from finalized payslips only: for each worker, the months of the
- * year that have salary records but no finalized payroll run. Salary records are read with an
- * explicit owner filter.
- */
-async function coverageWarnings(
-  injector: Injector,
-  ownerId: string,
-  year: number,
-  entries: { worker: WorkerRow; payslipMonths: readonly string[] }[],
-): Promise<string[]> {
-  const runs = injector.get(PayrollRunsProvider);
-  const warnings = await Promise.all(
-    entries.map(async ({ worker, payslipMonths }) => {
-      const salaryMonths = await runs.salaryMonthsByWorkerLoader(ownerId).load(worker.business_id);
-      const months = monthsPaidOutsidePayrollRuns({ year, salaryMonths, payslipMonths });
-      return months.length > 0
-        ? monthsOutsidePayrollRunsWarning({
-            workerName: workerName(worker),
-            year,
-            months,
-            noRunMonths: payslipMonths.length === 0,
-          })
-        : null;
-    }),
-  );
-  return warnings.filter((warning): warning is string => warning !== null);
-}
+/** The salary records of a tax year, of every worker of the owner. */
+const salaryRecordsOfYear = (injector: Injector, ownerId: string, year: number) =>
+  injector
+    .get(SalariesProvider)
+    .getSalaryRecordsByDates({ ownerId, fromDate: `${year}-01`, toDate: `${year}-12` });
 
-/** The months of a worker's Form 106 that were paid outside payroll runs, from their salary records. */
-async function recordedMonthsOfYear(
-  injector: Injector,
-  params: {
-    ownerId: string;
-    worker: WorkerRow;
-    year: number;
-    payslips: readonly PayslipResult[];
-  },
-): Promise<RecordedFormMonth[]> {
-  const { ownerId, worker, year, payslips } = params;
-  const [records, taxProfiles] = await Promise.all([
-    injector
-      .get(SalariesProvider)
-      .getSalaryRecordsByDates({ ownerId, fromDate: `${year}-01`, toDate: `${year}-12` }),
-    injector.get(EmployeeFactsProvider).taxProfilesByWorkerLoader(ownerId).load(worker.business_id),
-  ]);
+/**
+ * The months of a worker's Forms 106 and 126 that were paid outside payroll runs, from the salary
+ * records of the year (other workers' are ignored).
+ */
+function recordedMonthsOfWorker(params: {
+  worker: WorkerRow;
+  year: number;
+  payslips: readonly PayslipResult[];
+  records: Awaited<ReturnType<typeof salaryRecordsOfYear>>;
+  taxProfiles: readonly TaxProfileRow[];
+}): RecordedFormMonth[] {
+  const { worker, year, payslips, records, taxProfiles } = params;
   return recordedFormMonths({
     year,
     rows: records.filter(record => record.employee_id === worker.business_id),
@@ -234,40 +208,68 @@ async function recordedMonthsOfYear(
 }
 
 /**
- * Every worker with finalized payslips in a tax year, and those payslips (oldest first), plus the
- * warnings about months of the year paid outside payroll runs.
+ * The workers of a tax year's Form 126: everyone with a finalized payslip or a salary record in it.
+ * The warnings name the fields that the stored data does not fill, and the workers who have only
+ * salary records and lack a detail the file cannot be written without. Those are left out, so that
+ * one of them does not keep the form of all the others from being produced.
  */
-async function yearWorkers(injector: Injector, ownerId: string, year: number) {
+async function form126Workers(injector: Injector, ownerId: string, year: number) {
   const runs = injector.get(PayrollRunsProvider);
   const facts = injector.get(EmployeeFactsProvider);
-  const all = await injector.get(PayrollWorkersProvider).getWorkersByOwner(ownerId);
+  const [all, records] = await Promise.all([
+    injector.get(PayrollWorkersProvider).getWorkersByOwner(ownerId),
+    salaryRecordsOfYear(injector, ownerId, year),
+  ]);
+  const recordsByWorker = Map.groupBy(records, record => record.employee_id);
   const found = await Promise.all(
-    all.map(async worker => {
-      const [rows, profiles] = await Promise.all([
+    all.map(async (worker): Promise<Form126CoverageEntry> => {
+      const [rows, taxProfiles, funds] = await Promise.all([
         runs.finalizedPayslipsByWorkerLoader(ownerId).load(worker.business_id),
         facts.taxProfilesByWorkerLoader(ownerId).load(worker.business_id),
+        facts.fundAccountsByWorkerLoader(ownerId).load(worker.business_id),
       ]);
-      const profile = profiles.find(candidate => candidate.tax_year === year);
-      const yearRows = rows.filter(row => row.month.startsWith(`${year}-`));
+      const payslips = rows
+        .filter(row => row.month.startsWith(`${year}-`))
+        .map(row => payslipOfRow(row))
+        .reverse();
+      const profile = taxProfileInMonth(taxProfiles, toYearMonth(year, 12));
       return {
-        source: worker,
-        payslipMonths: yearRows.map(row => row.month),
         worker: formWorker(worker, null, profile?.marital_status ?? null),
-        payslips: yearRows.map(row => payslipOfRow(row)).reverse(),
+        payslips,
+        recordedMonths: recordedMonthsOfWorker({
+          worker,
+          year,
+          payslips,
+          records: recordsByWorker.get(worker.business_id) ?? [],
+          taxProfiles,
+        }),
+        taxProfile: toEngineTaxProfile(profile),
+        disabilityRateOfMonth: month =>
+          numberOrNull(fundAccountInMonth(funds, 'PENSION', month)?.disability_rate ?? null),
       };
     }),
   );
-  return {
-    workers: found
-      .filter(entry => entry.payslips.length > 0)
-      .map(({ worker, payslips }) => ({ worker, payslips })),
-    warnings: await coverageWarnings(
-      injector,
-      ownerId,
-      year,
-      found.map(({ source, payslipMonths }) => ({ worker: source, payslipMonths })),
-    ),
-  };
+
+  const workers: Form126CoverageEntry[] = [];
+  const leftOut: string[] = [];
+  for (const entry of found) {
+    const months = entry.recordedMonths.map(({ month }) => month);
+    if (entry.payslips.length === 0 && months.length === 0) {
+      continue;
+    }
+    const missing = entry.payslips.length ? [] : missingForm126Details(entry.worker);
+    if (missing.length) {
+      leftOut.push(leftOutOfForm126Warning({ worker: entry.worker, missing, months }));
+    } else {
+      workers.push(entry);
+    }
+  }
+  if (!workers.length && leftOut.length) {
+    throw new GraphQLError(leftOut.join('\n'), {
+      extensions: { code: 'PAYROLL_FORM_INVALID', issues: leftOut },
+    });
+  }
+  return { workers, warnings: [...leftOut, ...form126Warnings({ year, workers })] };
 }
 
 /**
@@ -610,17 +612,25 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
           const payslips = (await finalizedOfWorker(worker!))
             .map(row => payslipOfRow(row))
             .reverse();
+          const [records, taxProfiles] = await Promise.all([
+            salaryRecordsOfYear(injector, ownerId, year),
+            injector
+              .get(EmployeeFactsProvider)
+              .taxProfilesByWorkerLoader(ownerId)
+              .load(worker!.business_id),
+          ]);
           request = {
             form,
             employer,
             worker: formWorker(worker!),
             year,
             payslips,
-            recordedMonths: await recordedMonthsOfYear(injector, {
-              ownerId,
+            recordedMonths: recordedMonthsOfWorker({
               worker: worker!,
               year,
               payslips,
+              records,
+              taxProfiles,
             }),
           };
           break;
@@ -635,7 +645,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
           break;
         }
         case 'FORM_126': {
-          const found = await yearWorkers(injector, ownerId, year);
+          const found = await form126Workers(injector, ownerId, year);
           warnings = found.warnings;
           request = { form, employer, year, workers: found.workers };
           break;
@@ -662,7 +672,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
     payrollForm126File: async (_, { year }, { injector }) => {
       const { ownerId } = await payrollReaderOnly(injector);
       const employer = await injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId);
-      const found = await yearWorkers(injector, ownerId, year);
+      const found = await form126Workers(injector, ownerId, year);
       const file = await form126File({ employer, year, workers: found.workers });
       return {
         id: `FORM_126_FILE:${ownerId}:${year}`,

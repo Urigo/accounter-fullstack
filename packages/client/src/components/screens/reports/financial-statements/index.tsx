@@ -151,21 +151,27 @@ function FinancialStatementsScreen(): ReactElement {
   const { refetch: refetchDocument } = computed;
   // Reading the stored settings again, asked for after a save was refused because they changed:
   // the copy of the last save is dropped, the year is read, and once the answer is here the editor
-  // opens anew on it. A read that fails leaves the editor and its draft as they are.
-  const [readingStored, setReadingStored] = useState(false);
+  // merges it into the draft, or opens anew on it when the person discards the draft. A read that
+  // fails leaves the editor and its draft as they are.
+  const [readingStored, setReadingStored] = useState<'merge' | 'replace' | null>(null);
   const [editorRound, setEditorRound] = useState(0);
-  const readStored = useCallback(() => {
-    setReadingStored(true);
-    void refetchSettings();
-  }, [refetchSettings]);
+  const [mergeRound, setMergeRound] = useState(0);
+  const readStored = useCallback(
+    ({ keepDraft }: { keepDraft: boolean }) => {
+      setReadingStored(keepDraft ? 'merge' : 'replace');
+      void refetchSettings();
+    },
+    [refetchSettings],
+  );
   useEffect(() => {
     if (!readingStored || fetching) {
       return;
     }
-    setReadingStored(false);
+    setReadingStored(null);
     if (!error) {
       setStored(null);
-      setEditorRound(round => round + 1);
+      const nextRound = readingStored === 'merge' ? setMergeRound : setEditorRound;
+      nextRound(round => round + 1);
       void refetchDocument();
     }
   }, [readingStored, fetching, error, refetchDocument]);
@@ -445,7 +451,8 @@ function FinancialStatementsScreen(): ReactElement {
                 settings={settings}
                 updatedAt={info.updatedAt ?? null}
                 onReadStored={readStored}
-                readingStored={readingStored}
+                mergeRound={mergeRound}
+                readingStored={readingStored !== null}
                 readStoredError={error}
                 templateNames={templateNames}
                 onSaved={onSaved}

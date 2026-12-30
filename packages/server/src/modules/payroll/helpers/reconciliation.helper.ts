@@ -107,6 +107,8 @@ interface Expected {
  *
  * - A salary batch transfer pays the nets of the employees that got no transfer of their own,
  *   and a funds batch the deposits of the funds that got none: each batch is one line.
+ * - A net below zero (a month on unpaid leave whose deposits went on) is not transferred, so it has
+ *   no line and does not lower the batch.
  * - Income tax may be paid every two months: a charge with no tax payment defers the month's tax
  *   to the next charge, and the charge that pays it expects the previous month's as well.
  * - Bank fees are left out.
@@ -164,6 +166,12 @@ export function reconcileSalaryCharge(params: ReconcileSalaryChargeParams): Reco
   const carried = params.carriedIncomeTax ?? 0;
   if (params.taxDeductionsBusinessId) {
     add('INCOME_TAX', params.taxDeductionsBusinessId, carried, 0);
+  }
+  // Nobody is transferred a net below zero: the employee owes it, until a later salary deducts it.
+  for (const [key, entry] of expected) {
+    if (entry.kind === 'NET_SALARY' && entry.amount < 0) {
+      expected.delete(key);
+    }
   }
 
   const paidByCounterparty = new Map<string, number>();

@@ -43,7 +43,7 @@ import type { BenefitedIntangibleAssetKind } from '@/gql/schema-types.js';
 import { useDeleteBenefitedIntangibleAsset } from '@/hooks/use-delete-benefited-intangible-asset.js';
 import { useInsertBenefitedIntangibleAsset } from '@/hooks/use-insert-benefited-intangible-asset.js';
 import { useUpdateBenefitedIntangibleAsset } from '@/hooks/use-update-benefited-intangible-asset.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import type { BenefitedIntangibleAssetsSectionQuery } from '../../../relay/__generated__/BenefitedIntangibleAssetsSectionQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import {
@@ -210,8 +210,8 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
                     {asset.openingAsOfYear == null
                       ? '-'
                       : t('{qualifying} / {total} (as of {year})', {
-                          qualifying: amountFormat.format(asset.openingQualifyingRd),
-                          total: amountFormat.format(asset.openingTotalRd),
+                          qualifying: ltr(amountFormat.format(asset.openingQualifyingRd)),
+                          total: ltr(amountFormat.format(asset.openingTotalRd)),
                           year: asset.openingAsOfYear,
                         })}
                   </TableCell>
