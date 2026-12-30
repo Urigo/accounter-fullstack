@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { cn } from '../../../../lib/utils.js';
 import type { StatementTable_rows$key } from '../../../../relay/__generated__/StatementTable_rows.graphql.js';
 import {
@@ -147,7 +148,7 @@ export function StatementTable({
                 className={cn(rowBreakClasses(index, rows.length, row.kind), classes.row)}
               >
                 <td className={cn('py-0.5 align-bottom', classes.label)}>
-                  {row.label}
+                  <bdi dir={textDirection(row.label, 'rtl')}>{row.label}</bdi>
                   {row.footnote && <sup className="ms-0.5">{row.footnote}</sup>}
                 </td>
                 {withNotes && (
@@ -173,7 +174,7 @@ export function StatementTable({
           {referenced.map(footnote => (
             <li key={footnote.marker} className="break-inside-avoid">
               <sup className="me-1">{footnote.marker}</sup>
-              {footnote.text}
+              <bdi dir={textDirection(footnote.text, 'rtl')}>{footnote.text}</bdi>
             </li>
           ))}
         </ul>

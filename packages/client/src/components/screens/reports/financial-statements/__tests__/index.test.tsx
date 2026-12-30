@@ -967,7 +967,11 @@ describe('FinancialStatements', () => {
     const text = byTestId(el, 'note-text-general-0') as HTMLTextAreaElement;
     expect(text.getAttribute('dir')).toBe('rtl');
     expect(text.parentElement?.textContent).toContain('{{company}} {{year}} {{priorYear}}');
+    // a text all in English reads left to right while it is typed
+    await typeIntoArea(text, 'Example (UK) Ltd. sells software.');
+    expect(text.getAttribute('dir')).toBe('ltr');
     await typeIntoArea(text, '{{company}} עוסקת בפיתוח תוכנה.');
+    expect(text.getAttribute('dir')).toBe('rtl');
     await click(byTestId(el, 'note-reviewed-general'));
     await click(buttonByText(el, 'Add a note'));
     await click(el.querySelector('[aria-label="Move כללי down"]'));

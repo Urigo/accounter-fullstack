@@ -330,6 +330,78 @@ describe('StatementsDocument', () => {
     expect(kept).toEqual([false, true, true, true, false, false]);
   });
 
+  it('prints a text all in English left to right, and one with any Hebrew right to left', async () => {
+    const el = await renderDocument({
+      company: { name: 'Example (UK) Ltd.', registrationNumber: '515000000' },
+      notes: [
+        {
+          key: 'mixed',
+          number: 1,
+          title: 'כללי',
+          blocks: [
+            {
+              __typename: 'FinancialStatementsTextBlock',
+              paragraphs: ['Example (UK) Ltd. sells software.', 'Example Ltd. היא חברה פרטית.'],
+            },
+          ],
+        },
+      ],
+    });
+    const [english, hebrew] = [...byTestId(el, 'note-mixed').querySelectorAll('p')];
+    expect(english!.getAttribute('dir')).toBe('ltr');
+    expect(hebrew!.getAttribute('dir')).toBe('rtl');
+    const name = byTestId(el, 'cover-company').querySelector('bdi')!;
+    expect(name.getAttribute('dir')).toBe('ltr');
+    expect(name.textContent).toBe('Example (UK) Ltd.');
+  });
+
+  it.each([
+    ['Example (UK) Ltd.', 'Property (net)', 'ltr'],
+    ['דוגמה (ישראל) בע"מ', 'רכוש (נטו)', 'rtl'],
+  ])('sets the name and the headings "%s" / "%s" by their own letters', async (name, heading, dir) => {
+    const base = statementsFixture({});
+    const el = await renderDocument({
+      company: { name, registrationNumber: null },
+      titles: { ...base.titles, document: heading, balanceSheet: heading },
+      contents: [{ key: 'balanceSheet', title: heading }],
+      auditorReport: { ...AUDITOR_REPORT, title: heading },
+      retainedEarnings: { ...base.retainedEarnings, title: heading },
+      notes: [{ key: 'property', number: 1, title: heading, blocks: [] }],
+      integralNotesLine: heading,
+    });
+    const isolated = (parent: Element) =>
+      [...parent.querySelectorAll('bdi')].map(bdi => [bdi.textContent, bdi.getAttribute('dir')]);
+
+    const companies = [...el.querySelectorAll('[data-testid="section-company"]')];
+    expect(companies).toHaveLength(5);
+    for (const company of companies) {
+      expect(isolated(company)).toEqual([[name, dir]]);
+    }
+    const headings = [
+      byTestId(el, 'cover-title'),
+      byTestId(el, 'section-contents').querySelector('li')!,
+      byTestId(el, 'section-auditorReport').querySelector('h3')!,
+      byTestId(el, 'section-balanceSheet').querySelector('h3')!,
+      byTestId(el, 'section-profitAndLoss').querySelectorAll('h3')[1]!,
+      byTestId(el, 'note-property').querySelector('h3')!,
+      ...el.querySelectorAll('[data-testid="integral-notes-line"]'),
+    ];
+    for (const element of headings) {
+      expect(isolated(element)).toEqual([[heading, dir]]);
+    }
+    // the caption and the number of the note stay outside the title's own direction
+    expect(byTestId(el, 'note-property').querySelector('h3')!.textContent).toBe(
+      `ביאור 1 - ${heading}`,
+    );
+  });
+
+  it('keeps an English company name left to right in the running header', async () => {
+    await renderDocument({ company: { name: 'Example Ltd', registrationNumber: null } });
+    expect(document.documentElement.style.getPropertyValue(COMPANY_PROPERTY)).toBe(
+      '"\\2066 Example Ltd\\2069 "',
+    );
+  });
+
   it('lets a long note flow over pages, and keeps its heading and its tables together', async () => {
     const el = await renderDocument();
     const notes = byTestId(el, 'section-notes');

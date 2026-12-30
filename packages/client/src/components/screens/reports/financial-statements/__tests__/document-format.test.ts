@@ -108,7 +108,7 @@ describe('figureText', () => {
 
 describe('noteHeading', () => {
   it('joins the caption, the number and the title', () => {
-    expect(noteHeading('ביאור', 3, 'כללי')).toBe('ביאור 3 - כללי');
+    expect(noteHeading('ביאור', 3)).toBe('ביאור 3 - ');
   });
 });
 

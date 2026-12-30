@@ -1,3 +1,4 @@
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { DOCUMENT_CAPTIONS } from './document-captions.js';
 
 /**
@@ -93,9 +94,17 @@ export function figureText(figure: { readonly text: string } | null | undefined)
   return figure?.text ?? '';
 }
 
-/** "ביאור 3 - כללי" */
-export function noteHeading(noteCaption: string, number: number, title: string): string {
-  return `${noteCaption} ${number} - ${title}`;
+/** What comes before a note's title, as in "ביאור 3 - כללי" */
+export function noteHeading(noteCaption: string, number: number): string {
+  return `${noteCaption} ${number} - `;
+}
+
+/**
+ * A company's name for the running header, whose line is right to left: one all in English keeps
+ * its own direction inside it, as `<bdi>` does in the page.
+ */
+export function runningHeaderText(name: string): string {
+  return textDirection(name, 'rtl') === 'ltr' ? `\u2066${name}\u2069` : name;
 }
 
 export type TextRun = { text: string; bold: boolean };

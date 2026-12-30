@@ -1,5 +1,6 @@
 import { createContext, useId, type ReactElement, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { Button } from '../../../ui/button.js';
@@ -22,7 +23,7 @@ type TextFieldProps = {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  /** The statements' own text is Hebrew whatever the interface language is */
+  /** The statements' own text: right to left in either interface language, unless all in English */
   hebrew?: boolean;
   type?: 'text' | 'date';
   placeholder?: string;
@@ -50,7 +51,7 @@ export function TextField({
         type={type}
         value={value}
         placeholder={placeholder}
-        dir={hebrew ? 'rtl' : undefined}
+        dir={hebrew ? textDirection(value, 'rtl') : undefined}
         data-testid={testId}
         onChange={event => onChange(event.target.value)}
       />
@@ -67,7 +68,12 @@ type TextAreaFieldProps = {
   testId?: string;
 };
 
-/** A labelled text of several lines that prints in the statements: Hebrew, right-to-left. */
+/**
+ * A labelled text of several lines that prints in the statements: right to left, as they are,
+ * unless all of it is in English. A text box has one direction, while the document sets each
+ * paragraph by its own letters: an English paragraph between Hebrew ones prints left to right and
+ * shows here right to left.
+ */
 export function TextAreaField({
   label,
   value,
@@ -81,7 +87,7 @@ export function TextAreaField({
       <Label htmlFor={id}>{label}</Label>
       <Textarea
         id={id}
-        dir="rtl"
+        dir={textDirection(value, 'rtl')}
         rows={4}
         value={value}
         data-testid={testId}
