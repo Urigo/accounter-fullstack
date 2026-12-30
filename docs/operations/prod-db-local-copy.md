@@ -24,9 +24,10 @@ server, and delete the temporary server afterwards, since it bills like a full o
 - Docker running. The script brings up the local dev database from `docker/docker-compose.dev.yml`
   itself. `pg_dump`, `psql` and `pg_restore` run in a `postgres:18-alpine` container, pinned by
   digest in the script (`PG_CLIENT_IMAGE`), so no local Postgres client is needed.
-- Unless you use `--az`, which does this for you (see [Sign in with Azure](#sign-in-with-azure)):
-  your public IP allowed through the production server's firewall, under a rule named after you, so
-  a forgotten one is easy to trace:
+- Unless you use `--firewall` or `--az`, which do this for you (see
+  [Let the script handle the firewall](#let-the-script-handle-the-firewall)): your public IP allowed
+  through the production server's firewall, under a rule named after you, so a forgotten one is easy
+  to trace:
 
   ```sh
   az postgres flexible-server firewall-rule create -g "<resource-group>" -s "<server-name>" \
@@ -135,10 +136,32 @@ ALTER ROLE accounter_dump SET default_transaction_read_only = on;
   it is not. If the server refuses a statement, use the admin role until it can be set up; the
   script works with it and warns.
 
+### Let the script handle the firewall
+
+With `--firewall`, the script opens the server to your public IP, under a rule named
+`local-dump-<you>`, and closes it as soon as the dump is written, before the restore. Run `az login`
+once, then:
+
+```sh
+PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
+  PROD_DUMP_DB="<database>" \
+  PROD_DUMP_USER="accounter_dump" \
+  yarn db:fetch-prod --firewall
+```
+
+A run that fails or is stopped with Ctrl-C closes the rule too. If closing fails, the script prints
+the command to run; a killed process or a lost connection can also leave the rule open, so
+[check for open rules](#close-the-firewall) after one.
+
+- Your Azure account must be allowed to list the server and change its firewall rules, and the
+  server must be in the current subscription (`az account set -s <name>`).
+- The script asks `api.ipify.org` for your public IP.
+- Run it only from a network whose public IP is yours alone (see [Prerequisites](#prerequisites)).
+
 ### Sign in with Azure
 
-On a server with Microsoft Entra authentication, `--az` replaces the password with a short-lived
-token from the Azure CLI. Run `az login` once, then:
+`--az` handles the firewall like `--firewall`, and also replaces the password with a short-lived
+token from the Azure CLI:
 
 ```sh
 PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
@@ -147,19 +170,21 @@ PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
 ```
 
 The role is the account `az` is signed in as; set `PROD_DUMP_USER` if its Postgres role has another
-name. The requirements in [Which role](#which-role) still hold: it needs `BYPASSRLS`, and an admin
-gets a warning. The token goes through the same temporary pgpass file as a password.
+name. The token goes through the same temporary pgpass file as a password.
 
-`--az` also handles the firewall. It opens the server to your public IP, under a rule named
-`local-dump-<you>`, and closes it as soon as the dump is written, before the restore. A run that
-fails or is stopped with Ctrl-C closes it too. If closing fails, the script prints the command to
-run; a killed process or a lost connection can also leave the rule open, so
-[check for open rules](#close-the-firewall) after one.
+Access to the server in Azure is not a login on the database: without one, the script stops with
+`password authentication failed`. To set it up once, the server needs a Microsoft Entra admin
+(portal: the server, Authentication). That admin connects to the database named `postgres`, the only
+one with this function, and runs:
 
-- Your Azure account must be allowed to list the server and change its firewall rules, and the
-  server must be in the current subscription (`az account set -s <name>`).
-- The script asks `api.ipify.org` for your public IP.
-- Run it only from a network whose public IP is yours alone (see [Prerequisites](#prerequisites)).
+```sql
+SELECT * FROM pgaadauth_create_principal('<azure-account>', false, false);
+GRANT pg_read_all_data TO "<azure-account>";
+ALTER ROLE "<azure-account>" BYPASSRLS;
+ALTER ROLE "<azure-account>" SET default_transaction_read_only = on;
+```
+
+The server's password admin cannot create such a login.
 
 ## Fetch a new copy
 
@@ -192,8 +217,9 @@ them again later); delete them yourself when done. The script never writes to th
 
 ### Close the firewall
 
-With `--az` the script closes its own rule. Without it, the script reminds you on every exit, failed
-runs included, but cannot close the rule itself. Close it as soon as the dump is done.
+With `--firewall` or `--az` the script closes its own rule. Without them, the script reminds you on
+every exit, failed runs included, but cannot close the rule itself. Close it as soon as the dump is
+done.
 
 The production server has a delete lock, which also stops its firewall rules from being deleted
 (`ScopeLocked`). Leave the lock on, and point the rule at `192.0.2.1` instead, an address reserved
@@ -334,7 +360,8 @@ database or anything else.
 
 | Symptom                                                                              | Cause and fix                                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `could not connect to … (is your IP allowed in the server's firewall?)`              | Your IP is not in the server's firewall rules, or the host or credentials are wrong.                                                                                                                                 |
+| `could not connect to … as …` after a timeout                                        | Your IP is not in the server's firewall rules, or the host is wrong.                                                                                                                                                 |
+| `password authentication failed for user …`                                          | The password is wrong or, with `--az`, your Azure account has no login on the database: see [Sign in with Azure](#sign-in-with-azure), or use `--firewall` with `accounter_dump`.                                    |
 | `… is subject to row-level security`                                                 | The role is tenant-scoped. Use the `accounter_dump` role (see [Which role](#which-role)).                                                                                                                            |
 | `certificate verify failed` or `server certificate for "…" does not match host name` | `PROD_DUMP_HOST` must be the server's own name (`<server>.postgres.database.azure.com`), not an IP or an alias. If it is, the certificate is not what Azure serves: stop and find out why before going on.           |
 | `permission denied for table …` (or schema, or sequence)                             | `accounter_dump` was set up with the per-schema grants and cannot read that object, for example a table created by a role other than the one that ran `ALTER DEFAULT PRIVILEGES`. Grant `SELECT` on it as its owner. |

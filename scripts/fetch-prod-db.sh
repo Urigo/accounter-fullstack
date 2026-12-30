@@ -7,10 +7,11 @@
 #
 # Usage:
 #   scripts/fetch-prod-db.sh                 # dump prod, restore as a new timestamped database
-#   scripts/fetch-prod-db.sh --az            # same, signing in with your `az login` (Microsoft Entra)
-#                                            # instead of a password, and opening the server's
-#                                            # firewall to your public IP only while it dumps
-#   scripts/fetch-prod-db.sh --keep-dump     # keep the dump files afterwards (combines with --az)
+#   scripts/fetch-prod-db.sh --firewall      # same, opening the server's firewall to your public IP
+#                                            # only while it dumps (needs `az login`)
+#   scripts/fetch-prod-db.sh --az            # same as --firewall, and signing in to the database with
+#                                            # your Azure account (Microsoft Entra), not a password
+#   scripts/fetch-prod-db.sh --keep-dump     # keep the dump files afterwards (combines with the above)
 #   scripts/fetch-prod-db.sh list            # list local prod copies
 #   scripts/fetch-prod-db.sh drop <name>     # drop one local prod copy
 #   scripts/fetch-prod-db.sh migrate <name>  # apply the repo's migrations to a copy (as postgres),
@@ -227,7 +228,7 @@ CONTAINER_DUMP=""
 COPY_NAME=""
 SUCCEEDED=0
 REACHED_PROD=0
-# The firewall rule --az opened, while it may exist.
+# The firewall rule open_firewall() opened, while it may exist.
 FIREWALL_RULE=""
 FIREWALL_GROUP=""
 FIREWALL_SERVER=""
@@ -318,19 +319,19 @@ pgpass_escape() {
 
 cmd_fetch() {
   KEEP_DUMP="$1"
-  local use_az="$2"
+  local use_az="$2" manage_firewall="$3"
   trap cleanup EXIT
   trap 'exit 130' INT TERM HUP
 
   : "${PROD_DUMP_HOST:?set PROD_DUMP_HOST (see docs/operations/prod-db-local-copy.md)}"
   : "${PROD_DUMP_DB:?set PROD_DUMP_DB}"
-  if [[ "$use_az" == "1" ]]; then
-    command -v az > /dev/null || die "--az needs the Azure CLI (az), which is not installed"
-    command -v curl > /dev/null || die "--az needs curl, which is not installed"
-    if [[ -z "${PROD_DUMP_USER:-}" ]]; then
-      PROD_DUMP_USER="$(az account show --query user.name --output tsv)" \
-        || die "could not read your Azure account; run: az login"
-    fi
+  if [[ "$manage_firewall" == "1" ]]; then
+    command -v az > /dev/null || die "--firewall and --az need the Azure CLI (az), which is not installed"
+    command -v curl > /dev/null || die "--firewall and --az need curl, which is not installed"
+  fi
+  if [[ "$use_az" == "1" && -z "${PROD_DUMP_USER:-}" ]]; then
+    PROD_DUMP_USER="$(az account show --query user.name --output tsv)" \
+      || die "could not read your Azure account; run: az login"
   fi
   : "${PROD_DUMP_USER:?set PROD_DUMP_USER}"
   local port="${PROD_DUMP_PORT:-5432}"
@@ -395,7 +396,7 @@ cmd_fetch() {
   -v "$SECRETS_DIR/pgpass":/run/pgpass:ro -e PGPASSFILE=/run/pgpass
   -v "$backups_dir":/out "$image")
 
-  if [[ "$use_az" == "1" ]]; then
+  if [[ "$manage_firewall" == "1" ]]; then
     open_firewall
     info "Waiting for the firewall to let this machine through"
     local attempt ready_status reachable=0
@@ -429,7 +430,7 @@ cmd_fetch() {
            rolsuper OR rolcreaterole OR rolcreatedb
              OR coalesce(pg_has_role(current_user, to_regrole('azure_pg_admin'), 'MEMBER'), false)
     FROM pg_roles WHERE rolname = current_user")" \
-    || die "could not connect to $PROD_DUMP_HOST (is your IP allowed in the server's firewall? For a certificate error, see the guide's Troubleshooting)"
+    || die "could not connect to $PROD_DUMP_HOST as $PROD_DUMP_USER; the error above says why (no answer: the firewall; a rejected login or a certificate: the guide's Troubleshooting)"
   IFS='|' read -r can_bypass more_than_read <<< "$role_info"
   [[ "$can_bypass" == "t" ]] \
     || die "$PROD_DUMP_USER is subject to row-level security; tables use FORCE RLS, so the dump would fail. Use the accounter_dump role from the guide"
@@ -510,17 +511,22 @@ case "${1:-}" in
   lockdown) cmd_lockdown "${2:-}" ;;
   migrate) cmd_migrate "${2:-}" ;;
   analyze) cmd_analyze "${2:-}" ;;
-  "" | --az | --keep-dump)
+  "" | --az | --firewall | --keep-dump)
     keep_dump=0
     use_az=0
+    manage_firewall=0
     for arg in "$@"; do
       case "$arg" in
-        --az) use_az=1 ;;
+        --az)
+          use_az=1
+          manage_firewall=1
+          ;;
+        --firewall) manage_firewall=1 ;;
         --keep-dump) keep_dump=1 ;;
         *) die "unknown argument '$arg' (try --help)" ;;
       esac
     done
-    cmd_fetch "$keep_dump" "$use_az"
+    cmd_fetch "$keep_dump" "$use_az" "$manage_firewall"
     ;;
   -h | --help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
   *) die "unknown argument '$1' (try --help)" ;;
