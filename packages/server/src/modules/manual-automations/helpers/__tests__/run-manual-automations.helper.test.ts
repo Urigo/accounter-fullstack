@@ -16,6 +16,7 @@ import { BusinessesProvider } from '../../../financial-entities/providers/busine
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { findChargesWithFrozenRecords } from '../../../ledger/helpers/ledger-lock.js';
 import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
+import { ChargeTagsProvider } from '../../../tags/providers/charge-tags.provider.js';
 import { OwnTransfersProvider } from '../../../transactions/providers/own-transfers.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { TransferOrdersProvider } from '../../../transactions/providers/transfer-orders.provider.js';
@@ -144,7 +145,9 @@ function buildInjector(
     chargesProvider = {},
     transactions = {},
     ownTransfers = [],
+    taggedChargeIds = [],
   }: {
+    taggedChargeIds?: string[];
     /** The pairs that could be transfers between own accounts */
     ownTransfers?: OwnTransfer[];
     deelCredentials?: { apiToken: string } | null;
@@ -202,6 +205,14 @@ function buildInjector(
         getUnassignedLinkedTransferOrders: vi.fn().mockResolvedValue([]),
         getBusinessEnrichmentCandidates: vi.fn().mockResolvedValue([]),
         ...transferOrders,
+      },
+    ],
+    [
+      ChargeTagsProvider,
+      {
+        getTagsByChargeIDLoader: {
+          load: async (id: string) => (taggedChargeIds.includes(id) ? [{ id: 'tag' }] : []),
+        },
       },
     ],
     [OwnTransfersProvider, { getTransfers: async () => ownTransfers }],
@@ -1470,6 +1481,31 @@ describe('runManualAutomations', () => {
       await collect(runManualAutomations(injector, 'owner-1'));
 
       expect(mergeChargesExecutor).toHaveBeenCalledWith(['charge-w1'], 'charge-d1', injector);
+    });
+
+    it.each([
+      ['description', { user_description: 'Savings' }, []],
+      ['tags', {}, ['charge-w1']],
+    ])('reports it when that would lose the %s of the withdrawal', async (_, details, tagged) => {
+      mockFrozenCharges('charge-d1');
+      const injector = buildInjector(
+        noOtherWork,
+        [
+          buildCharge('charge-w1', details),
+          buildCharge('charge-d1', { user_description: 'Transfer' }),
+        ],
+        { ownTransfers: [ownTransfer('w1', 'd1')], taggedChargeIds: tagged },
+      );
+
+      const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+      expect(mergeChargesExecutor).not.toHaveBeenCalled();
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          step: 'MERGE_OWN_ACCOUNT_TRANSFERS',
+          errors: [expect.stringContaining('has a description or tags')],
+        }),
+      );
     });
   });
 

@@ -36,6 +36,7 @@ import {
 import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
 import { findChargesWithFrozenRecords } from '../../ledger/helpers/ledger-lock.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
+import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
 import {
   matchBusinessByBeneficiary,
   withBusiness,
@@ -299,8 +300,8 @@ async function* mergeTransferFeeCharges(
  * Merges the two sides of each transfer between the owner's own accounts into the withdrawal's
  * charge (the deposit's, if only that one has a description), and gives both their counterparty.
  * See `buildOwnTransferPlans` for what is certain enough, and how equal transfers are paired.
- * A charge with a locked ledger record is the one that is kept; transfers between two such charges
- * are left as they are.
+ * A charge with a locked ledger record is the one that is kept, unless that would lose the other
+ * one's description or tags; transfers between two such charges are left as they are.
  */
 async function* mergeOwnAccountTransfers(
   injector: Injector,
@@ -399,7 +400,7 @@ async function* mergeOwnAccountTransfers(
   const outcome = yield* executeMergePlans(
     injector,
     [...plans, ...equalPlans].map(plan =>
-      // a frozen charge is kept whatever the descriptions: it cannot be merged into the other one
+      // a frozen charge is kept: it cannot be merged, and the other one has no description to lose
       frozenIds.has(plan.baseChargeId) ? plan : keepDescribedCharge(plan, chargeById),
     ),
     [...transactions.values()],
@@ -416,15 +417,23 @@ async function loadTransferCharges(
   chargeById: ReadonlyMap<string, IGetChargesByIdsResult>,
 ): Promise<Map<string, TransferCharge>> {
   const { transactionsByChargeIDLoader } = injector.get(TransactionsProvider);
+  const { getTagsByChargeIDLoader } = injector.get(ChargeTagsProvider);
   return new Map(
     await Promise.all(
-      [...chargeById.values()].map(async (charge): Promise<[string, TransferCharge]> => [
-        charge.id,
-        {
-          transactions: await transactionsByChargeIDLoader.load(charge.id),
-          isDescribed: !!charge.user_description?.trim(),
-        },
-      ]),
+      [...chargeById.values()].map(async (charge): Promise<[string, TransferCharge]> => {
+        const [transactions, tags] = await Promise.all([
+          transactionsByChargeIDLoader.load(charge.id),
+          getTagsByChargeIDLoader.load(charge.id),
+        ]);
+        return [
+          charge.id,
+          {
+            transactions,
+            isDescribed: !!charge.user_description?.trim(),
+            isTagged: tags.length > 0,
+          },
+        ];
+      }),
     ),
   );
 }

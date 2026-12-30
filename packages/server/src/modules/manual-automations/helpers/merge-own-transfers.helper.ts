@@ -6,6 +6,7 @@ import type {
 import { toCents } from './merge-deel-payments.helper.js';
 import {
   pairEqualTransfers,
+  type EqualTransferGroup,
   type FeeMove,
   type TransferCharge,
 } from './pair-equal-transfers.helper.js';
@@ -47,7 +48,8 @@ type OwnTransferPlans = {
  * A charge with a frozen ledger record cannot be merged into another one, so it is the one that is
  * kept, and two such charges are not merged. They still count as fits, so that they do not make
  * another transfer look like the only one. No counterparty is set in such a charge on its own, and
- * no fee is moved out of it or into it.
+ * no fee is moved out of it or into it. When the charge that would be merged away has a description
+ * or tags, which the merge deletes with it, the transfer is left for a person.
  */
 export function buildOwnTransferPlans(
   transfers: readonly OwnTransfer[],
@@ -69,61 +71,88 @@ export function buildOwnTransferPlans(
   const isFrozen = (chargeId: string) => frozenChargeIds.has(chargeId);
   const canMerge = (transfer: OwnTransfer) =>
     !isFrozen(transfer.withdrawalChargeId) || !isFrozen(transfer.depositChargeId);
-  // the frozen charge must be kept, so a description on the other one would be lost
-  const losesDescription = ({ withdrawalChargeId, depositChargeId }: OwnTransfer) => {
-    const isDescribed = (chargeId: string) => !!chargeById.get(chargeId)?.isDescribed;
+  // a frozen charge must be kept, so what a person gave the other one would be deleted with it
+  const losesDetails = ({ withdrawalChargeId, depositChargeId }: OwnTransfer) => {
+    const hasDetails = (chargeId: string) => {
+      const charge = chargeById.get(chargeId);
+      return !!charge && (charge.isDescribed || charge.isTagged);
+    };
     return (
-      (isFrozen(withdrawalChargeId) &&
-        !isDescribed(withdrawalChargeId) &&
-        isDescribed(depositChargeId)) ||
-      (isFrozen(depositChargeId) &&
-        !isDescribed(depositChargeId) &&
-        isDescribed(withdrawalChargeId))
+      (isFrozen(withdrawalChargeId) && hasDetails(depositChargeId)) ||
+      (isFrozen(depositChargeId) && hasDetails(withdrawalChargeId))
     );
   };
   const toPlan = (transfer: OwnTransfer) =>
     toMergePlan(transfer, isFrozen(transfer.depositChargeId));
 
   const planned = transactionIdsOf(single);
-  const equalGroups = pairEqualTransfers(
+  const lockReasonOf = ({ pairs, feeMoves }: EqualTransferGroup): string | null => {
+    if (!pairs.every(canMerge)) {
+      return BOTH_LOCKED;
+    }
+    if (pairs.some(losesDetails)) {
+      return LOSES_DETAILS;
+    }
+    return feeMoves.some(move => isFrozen(move.fromChargeId) || isFrozen(move.toChargeId))
+      ? MOVES_LOCKED_FEE
+      : null;
+  };
+  const equalGroups: EqualTransferGroup[] = [];
+  const skippedByLock = new Map<string, string>();
+  for (const group of pairEqualTransfers(
     transfers.filter(transfer => !isMerged(transfer) && !involves(transfer, planned)),
     chargeById,
-  ).filter(
-    ({ pairs, feeMoves }) =>
-      pairs.every(pair => canMerge(pair) && !losesDescription(pair)) &&
-      !feeMoves.some(move => isFrozen(move.fromChargeId) || isFrozen(move.toChargeId)),
-  );
+  )) {
+    const reason = lockReasonOf(group);
+    if (!reason) {
+      equalGroups.push(group);
+    } else if (group.pairs.some(canMerge)) {
+      for (const pair of group.pairs) {
+        skippedByLock.set(pair.withdrawalId, describeSkipped(pair, reason));
+      }
+    }
+  }
   const paired = transactionIdsOf(equalGroups.flatMap(group => group.pairs));
 
   const ambiguous = certain.filter(
     transfer => !fitsOnlyEachOther(transfer) && !involves(transfer, paired),
   );
-  const skippedWithdrawals = new Map(
-    ambiguous.filter(canMerge).map(transfer => {
-      const { withdrawal_date, withdrawal_amount, currency } = transfer.candidate;
-      return [
-        transfer.withdrawalId,
-        `Left the withdrawal "${referenceOf(transfer)}" of ${withdrawal_date} (${withdrawal_amount} ${currency}) for you to merge: more than one transfer of this amount fits`,
-      ];
-    }),
-  );
-
   const mergeable = single.filter(canMerge);
-  const undescribed = mergeable.filter(losesDescription).map(transfer => {
-    const { withdrawal_date, withdrawal_amount, currency } = transfer.candidate;
-    return `Left the withdrawal "${referenceOf(transfer)}" of ${withdrawal_date} (${withdrawal_amount} ${currency}) for you to merge: the charge with locked ledger records must be kept, and only the other one has a description`;
-  });
+  const skipped = new Map([
+    ...ambiguous
+      .filter(canMerge)
+      .map(transfer => [transfer.withdrawalId, describeSkipped(transfer, SEVERAL_FIT)] as const),
+    // the lock is what stopped these, not that several fit
+    ...skippedByLock,
+    ...mergeable
+      .filter(losesDetails)
+      .map(transfer => [transfer.withdrawalId, describeSkipped(transfer, LOSES_DETAILS)] as const),
+  ]);
 
   return {
-    plans: mergeable.filter(transfer => !losesDescription(transfer)).map(toPlan),
+    plans: mergeable.filter(transfer => !losesDetails(transfer)).map(toPlan),
     equalTransfers: equalGroups.map(({ pairs, feeMoves }) => ({
       feeMoves,
       plans: pairs.map(toPlan),
       notes: [describePairing(pairs), ...(feeMoves.length > 0 ? [describeSpreadFees(pairs)] : [])],
     })),
     counterparties: missingCounterparties([...merged, ...ambiguous], isFrozen),
-    skipped: [...skippedWithdrawals.values(), ...undescribed],
+    skipped: [...skipped.values()],
   };
+}
+
+const SEVERAL_FIT = 'more than one transfer of this amount fits';
+const LOSES_DETAILS =
+  'the charge with locked ledger records must be kept, and the other one has a description or tags';
+const BOTH_LOCKED =
+  'an equal transfer is between two charges with locked ledger records, which cannot be merged';
+const MOVES_LOCKED_FEE =
+  'a bank fee would have to be moved into or out of a charge with locked ledger records';
+
+/** The web app translates the sentence and the reason each on its own. */
+function describeSkipped(transfer: OwnTransfer, reason: string): string {
+  const { withdrawal_date, withdrawal_amount, currency } = transfer.candidate;
+  return `Left the withdrawal "${referenceOf(transfer)}" of ${withdrawal_date} (${withdrawal_amount} ${currency}) for you to merge: ${reason}`;
 }
 
 function toMergePlan(transfer: OwnTransfer, intoDeposit: boolean): MergeChargePlan {
