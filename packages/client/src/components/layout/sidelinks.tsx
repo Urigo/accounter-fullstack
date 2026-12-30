@@ -9,6 +9,7 @@ import {
   Briefcase,
   Calculator,
   CalendarCheck,
+  CalendarClock,
   CandlestickChart,
   ChartColumnDecreasing,
   ChartNoAxesCombined,
@@ -89,6 +90,12 @@ export const sidelinks: SideLink[] = [
         label: '',
         href: ROUTES.CHARGES.MISSING_INFO,
         icon: <RectangleEllipsis size={18} />,
+      },
+      {
+        title: t('Missing Recurring Charges'),
+        label: '',
+        href: ROUTES.CHARGES.MISSING_RECURRING,
+        icon: <CalendarClock size={18} />,
       },
       {
         title: t('Charge Matching'),

@@ -26,6 +26,7 @@ import {
   loadAllChargesScreen,
   loadBusinessScreen,
   loadTaxCategoryScreen,
+  missingRecurringChargesLoader,
   myPayrollLoader,
   payrollAuditLoader,
   payrollMonthLoader,
@@ -56,6 +57,11 @@ const AllCharges = lazyScreen(() => loadAllChargesScreen().then(m => ({ default:
 const MissingInfoCharges = lazyScreen(() =>
   import('../components/screens/charges/missing-info-charges.js').then(m => ({
     default: m.MissingInfoCharges,
+  })),
+);
+const MissingRecurringCharges = lazyScreen(() =>
+  import('../components/screens/charges/missing-recurring-charges.js').then(m => ({
+    default: m.MissingRecurringCharges,
   })),
 );
 const Charge = lazyScreen(() =>
@@ -497,6 +503,16 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: t('Missing Info Charges'),
                       breadcrumb: t('Missing Info'),
+                    },
+                  },
+                  {
+                    path: 'missing-recurring',
+                    // Starts the query without waiting for the screen; see the loader.
+                    loader: missingRecurringChargesLoader,
+                    element: withSuspense(MissingRecurringCharges, <TableSkeleton />),
+                    handle: {
+                      title: t('Missing Recurring Charges'),
+                      breadcrumb: t('Missing Recurring'),
                     },
                   },
                   {
