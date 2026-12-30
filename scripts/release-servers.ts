@@ -215,21 +215,24 @@ export async function switchTo(
     await start(slot);
   });
 
-  /** Asks until the answers are good, or returns false when the time is up. */
-  async function keepsAnswering(url: string, limit: number, isGood: (answer: Answer) => boolean) {
+  /** Asks until the answers are good. When the time is up, returns what the last one was. */
+  async function problemAt(url: string, limit: number, isGood: (answer: Answer) => boolean) {
     const end = outside.now() + limit;
+    let last = 'there was no answer';
     for (let good = 0; good < ANSWERS_IN_A_ROW;) {
-      if (outside.now() > end) return false;
-      good = isGood(await outside.ask(url)) ? good + 1 : 0;
+      if (outside.now() > end) return last;
+      const answer = await outside.ask(url);
+      if (answer.status) last = `the last answer was ${answer.status}`;
+      good = isGood(answer) ? good + 1 : 0;
       await outside.sleep(3 * SECOND);
     }
-    return true;
+    return null;
   }
 
   const releases = new Map<State, string | null>();
   await all(changing, async server => {
     const { name, isApi, host, healthPath, second, wanted } = server;
-    const isReady = await keepsAnswering(`https://${host}${healthPath}`, START_LIMIT, answer => {
+    const problem = await problemAt(`https://${host}${healthPath}`, START_LIMIT, answer => {
       if (answer.body.includes('migrations-failed')) {
         throw new Error(
           `The migrations of ${version} failed, so ${before} stays live. The log of the API server's second slot says which one, and why.`,
@@ -243,8 +246,8 @@ export async function switchTo(
       releases.set(server, answer.release);
       return true;
     });
-    if (!isReady) {
-      throw new Error(`${name}: ${version} did not start, so ${before} stays live.`);
+    if (problem) {
+      throw new Error(`${name}: ${version} did not start, so ${before} stays live (${problem}).`);
     }
     log(`${name}: ${version} is ready.`);
   });
@@ -252,17 +255,18 @@ export async function switchTo(
   async function goLive(server: State) {
     const { name, app, publicUrl, healthPath, live, wanted } = server;
     await swap(app);
-    const isLive =
-      (await config(app)).linuxFxVersion === wanted &&
-      (await keepsAnswering(
-        `${publicUrl}${healthPath}`,
-        PUBLIC_LIMIT,
-        ({ status, release }) => status === 200 && release === releases.get(server),
-      ));
-    if (!isLive) {
+    const isSwapped = (await config(app)).linuxFxVersion === wanted;
+    const problem = isSwapped
+      ? await problemAt(
+          `${publicUrl}${healthPath}`,
+          PUBLIC_LIMIT,
+          ({ status, release }) => status === 200 && release === releases.get(server),
+        )
+      : 'Azure did not switch to it';
+    if (problem) {
       await swap(app);
       throw new Error(
-        `${name}: ${version} did not answer its users, so ${versionOf(live)} is live again.`,
+        `${name}: ${version} did not answer its users, so ${versionOf(live)} is live again (${problem}).`,
       );
     }
     log(`${name}: ${version} is live.`);

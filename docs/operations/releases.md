@@ -30,13 +30,13 @@ and after going back it does so for longer. So a migration must not break the ve
 
 GitHub mails whoever moved `prod`. The failed step says how far it got:
 
-| It says                          | What is live       | What to do                                                                                                                   |
-| -------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| The images do not build or start | The version before | Fix it on `main`, move `prod` again                                                                                          |
-| "The migrations of … failed"     | The version before | The log of the API server's second slot names the migration. Those before it stay applied, and the failed one is rolled back |
-| "… did not start"                | The version before | Often a new setting that is missing. The log of that server's second slot says which                                         |
-| "… did not answer its users"     | The version before | That server was swapped back by itself. The ones before it in the log stay on the new version                                |
-| The web app is not published     | The new servers    | Run the failed job again                                                                                                     |
+| It says                          | What is live       | What to do                                                                                                                                            |
+| -------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The images do not build or start | The version before | Fix it on `main`, move `prod` again                                                                                                                   |
+| "The migrations of … failed"     | The version before | The log of the API server's second slot names the migration. Those before it stay applied, and the failed one is rolled back                          |
+| "… did not start"                | The version before | Often a new setting that is missing. The log of that server's second slot says which. A last answer of 403 means that it turned GitHub's machine away |
+| "… did not answer its users"     | The version before | That server was swapped back by itself. The ones before it in the log stay on the new version                                                         |
+| The web app is not published     | The new servers    | Run the failed job again                                                                                                                              |
 
 Running a failed release again is safe: it does only what is missing.
 

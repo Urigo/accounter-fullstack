@@ -177,7 +177,7 @@ describe('a release', () => {
 
   it.each<[string, Behaviour, App, RegExp]>([
     ['its migrations fail', { migrationsFail: true }, 'api', /migrations of abc123456 failed, so 0ld000000 stays live/],
-    ['the API server does not start', { neverStarts: true }, 'api', /API server: abc123456 did not start/],
+    ['the API server does not start', { neverStarts: true }, 'api', /API server: abc123456 did not start, .* \(the last answer was 503\)/],
     ['the email gateway does not start', { neverStarts: true }, 'gateway', /Email gateway: abc123456 did not start/],
   ])('leaves every live server alone when %s', async (_, does, app, message) => {
     const azure = new PretendAzure(only(NEW, app, does));
@@ -188,7 +188,9 @@ describe('a release', () => {
 
   it('switches back when the new version does not reach its users', async () => {
     const azure = new PretendAzure(only(NEW, 'api', { failsInPublic: true }));
-    await expect(switchTo(NEW, settings, azure)).rejects.toThrow(/so 0ld000000 is live again/);
+    await expect(switchTo(NEW, settings, azure)).rejects.toThrow(
+      /so 0ld000000 is live again \(the last answer was 503\)/,
+    );
     expect(azure.live()).toEqual([OLD, OLD, OLD]);
     expect(azure.did.filter(step => step.startsWith('swap'))).toEqual(['swap api', 'swap api']);
   });
