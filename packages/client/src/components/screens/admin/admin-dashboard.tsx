@@ -111,7 +111,7 @@ function TenantRow({ tenant }: { tenant: AdminTenant }): ReactElement {
           : '—'}
       </TableCell>
       <TableCell>{formatDateTime(tenant.createdAt)}</TableCell>
-      <TableCell className="text-end tabular-nums">
+      <TableCell className="text-end rtl:text-start tabular-nums">
         {tenant.memberCount}
         {tenant.pendingInvitationCount > 0 && (
           <span className="ms-1 text-xs text-muted-foreground">
@@ -315,7 +315,7 @@ export function AdminDashboardScreen(): ReactElement {
                     <TableHead>{t('Country')}</TableHead>
                     <TableHead>{t('Registered')}</TableHead>
                     <TableHead>{t('Created')}</TableHead>
-                    <TableHead className="text-end">{t('Members')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Members')}</TableHead>
                     <TableHead>{t('Latest invitation')}</TableHead>
                   </TableRow>
                 </TableHeader>

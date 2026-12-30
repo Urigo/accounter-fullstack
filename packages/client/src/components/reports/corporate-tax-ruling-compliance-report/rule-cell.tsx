@@ -29,7 +29,7 @@ export const RuleCell = ({ originalRuleData, diffRuleData }: Props): ReactElemen
   if (!diffRule || !isDiff) {
     return (
       <TableCell className={originalRule.isCompliant ? 'text-green-500' : 'text-red-500'}>
-        {originalRule.percentage.formatted}
+        <bdi dir="ltr">{originalRule.percentage.formatted}</bdi>
       </TableCell>
     );
   }
@@ -42,7 +42,7 @@ export const RuleCell = ({ originalRuleData, diffRuleData }: Props): ReactElemen
             originalRule.isCompliant ? 'text-green-500' : 'text-red-500',
           )}
         >
-          {originalRule.percentage.formatted}
+          <bdi dir="ltr">{originalRule.percentage.formatted}</bdi>
         </p>
         {diffRule && (
           <div
@@ -50,7 +50,7 @@ export const RuleCell = ({ originalRuleData, diffRuleData }: Props): ReactElemen
               diffRule.isCompliant ? 'text-green-500' : 'text-red-500',
             )}
           >
-            {diffRule.percentage.formatted}
+            <bdi dir="ltr">{diffRule.percentage.formatted}</bdi>
           </div>
         )}
       </div>

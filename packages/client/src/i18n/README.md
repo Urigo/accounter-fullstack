@@ -102,6 +102,10 @@ import { serverText } from '../../i18n/server-text.js'
   "open") gets `rtl:rotate-180` (or `rtl:-scale-x-100`). Icons that do not point stay as they are.
 - Numbers, amounts, dates, ids and code stay left-to-right. Inside Hebrew text, wrap a mixed value
   in `<bdi>` or give its element `dir="ltr"` when it would otherwise be reordered.
+- An amount always needs that: with nothing around it, `$ -468.00` shows as `468.00- $`. Write
+  `<bdi dir="ltr">{amount.formatted}</bdi>`, or `ltr(amount.formatted)` for a value inside `t`.
+- A column of amounts sits on the right in both languages, so the digits line up:
+  `text-end rtl:text-start` on the cell, or `items-end rtl:items-start` when it is a flex column.
 
 ## One English word, two Hebrew words
 

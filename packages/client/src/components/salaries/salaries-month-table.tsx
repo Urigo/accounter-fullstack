@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import { formatIls, formatMonth } from '../../helpers/payroll.js';
-import { t } from '../../i18n/index.js';
+import { ltr, t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import type { SalariesQuery } from '../../relay/__generated__/SalariesQuery.graphql.js';
 import { ROUTES } from '../../router/routes.js';
@@ -107,7 +107,7 @@ export function sumFigures(records: readonly SalaryRecord[]): Figures {
 function Money({ value, muted }: { value: number; muted?: boolean }): ReactElement {
   return (
     <span className={cn('tabular-nums', muted && value === 0 && 'text-gray-300')}>
-      {formatIls(value)}
+      <bdi dir="ltr">{formatIls(value)}</bdi>
     </span>
   );
 }
@@ -185,7 +185,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
             [t('Travel'), row.travelAndSubsistence],
           ];
           return parts
-            .flatMap(([label, amount]) => (amount?.raw ? `${label}: ${amount.formatted}` : []))
+            .flatMap(([label, amount]) => (amount?.raw ? `${label}: ${ltr(amount.formatted)}` : []))
             .join('\n');
         },
       }),
@@ -210,7 +210,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
         title: row =>
           row.voluntaryDeductions?.raw
             ? t('Transferred less voluntary deductions of {amount}', {
-                amount: row.voluntaryDeductions.formatted,
+                amount: ltr(row.voluntaryDeductions.formatted),
               })
             : '',
       }),
@@ -288,7 +288,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
                   <TableHead
                     key={header.id}
                     className={cn(
-                      header.column.id !== 'employee' && 'text-end',
+                      header.column.id !== 'employee' && 'text-end rtl:text-start',
                       header.column.getCanSort() && 'cursor-pointer select-none',
                     )}
                     onClick={header.column.getToggleSortingHandler()}
@@ -306,7 +306,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
                 {row.getVisibleCells().map(cell => (
                   <TableCell
                     key={cell.id}
-                    className={cn(cell.column.id !== 'employee' && 'text-end')}
+                    className={cn(cell.column.id !== 'employee' && 'text-end rtl:text-start')}
                   >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
@@ -318,7 +318,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
             <TableRow data-testid="salaries-month-total">
               <TableCell>{t('Total')}</TableCell>
               {SUMMED.map(key => (
-                <TableCell key={key} className="text-end">
+                <TableCell key={key} className="text-end rtl:text-start">
                   <Money value={totals[key]} />
                 </TableCell>
               ))}

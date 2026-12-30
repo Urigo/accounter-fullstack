@@ -96,6 +96,17 @@ function fill(text: string, values?: Record<string, string | number>): string {
   );
 }
 
+/**
+ * Keeps an amount left-to-right inside a Hebrew sentence, for a value that goes into `t`:
+ * `t('VAT {amount}', { amount: ltr(formatted) })`. Without it the minus sign and the currency
+ * symbol move to the other side of the digits. In JSX, use `<bdi dir="ltr">` instead: it leaves no
+ * invisible characters in copied text.
+ */
+export function ltr(text: string): string {
+  // Unicode's left-to-right isolate, and the end of it.
+  return language === 'he' ? `\u2066${text}\u2069` : text;
+}
+
 /** Keeps the choice in this browser and reloads, since the language is read once per page. */
 export function setLanguage(next: Language): void {
   if (next === language) {

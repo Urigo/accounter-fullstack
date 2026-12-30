@@ -53,10 +53,10 @@ export const AnnualRevenueUnattributed = ({
 
         <div className="text-end flex-shrink-0">
           <p className="font-semibold text-foreground">
-            {formatCurrency(revenueIls, Currency.Ils)}
+            <bdi dir="ltr">{formatCurrency(revenueIls, Currency.Ils)}</bdi>
           </p>
           <p className="text-xs text-muted-foreground">
-            {formatCurrency(revenueUsd, Currency.Usd)}
+            <bdi dir="ltr">{formatCurrency(revenueUsd, Currency.Usd)}</bdi>
           </p>
         </div>
       </button>

@@ -23,7 +23,7 @@ export const CurrencyAmountCell = ({ row, currency }: Props): ReactElement => {
         foreignAmount.raw > 0 ? 'text-green-700' : 'text-red-600',
       )}
     >
-      {foreignAmount.formatted}
+      <bdi dir="ltr">{foreignAmount.formatted}</bdi>
     </span>
   );
 };

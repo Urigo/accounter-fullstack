@@ -102,22 +102,22 @@ export const AnnualRevenueClient = ({
         <div className="hidden md:grid grid-cols-2 gap-4 text-end flex-shrink-0">
           <div>
             <p className="text-xs text-muted-foreground">
-              {formatCurrency(client.revenueILS, Currency.Ils)}
+              <bdi dir="ltr">{formatCurrency(client.revenueILS, Currency.Ils)}</bdi>
             </p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">
-              {formatCurrency(client.revenueUSD, Currency.Usd)}
+              <bdi dir="ltr">{formatCurrency(client.revenueUSD, Currency.Usd)}</bdi>
             </p>
           </div>
         </div>
 
         <div className="md:hidden ms-4 text-end">
           <p className="text-xs font-medium text-foreground">
-            {formatCurrency(client.revenueILS, Currency.Ils)}
+            <bdi dir="ltr">{formatCurrency(client.revenueILS, Currency.Ils)}</bdi>
           </p>
           <p className="text-xs text-muted-foreground">
-            {formatCurrency(client.revenueUSD, Currency.Usd)}
+            <bdi dir="ltr">{formatCurrency(client.revenueUSD, Currency.Usd)}</bdi>
           </p>
         </div>
       </button>

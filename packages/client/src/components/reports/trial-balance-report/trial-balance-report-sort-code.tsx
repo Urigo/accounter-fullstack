@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { TableCell, TableRow } from '../../ui/table.js';
 import {
   TrialBalanceReportBusiness,
@@ -61,15 +61,22 @@ export const TrialBalanceReportSortCode = ({
             <TableCell colSpan={1}>{sortCode.key}</TableCell>
             {withOpeningBalances && (
               <TableCell colSpan={1}>
-                {!!sortCode.opening && formatAmountWithCurrency(sortCode.opening, Currency.Ils)}
+                <bdi dir="ltr">
+                  {!!sortCode.opening && formatAmountWithCurrency(sortCode.opening, Currency.Ils)}
+                </bdi>
               </TableCell>
             )}
             <TableCell colSpan={1}>
-              {!!sortCode.totalDebit && formatAmountWithCurrency(sortCode.totalDebit, Currency.Ils)}
+              <bdi dir="ltr">
+                {!!sortCode.totalDebit &&
+                  formatAmountWithCurrency(sortCode.totalDebit, Currency.Ils)}
+              </bdi>
             </TableCell>
             <TableCell colSpan={1}>
-              {!!sortCode.totalCredit &&
-                formatAmountWithCurrency(sortCode.totalCredit, Currency.Ils)}
+              <bdi dir="ltr">
+                {!!sortCode.totalCredit &&
+                  formatAmountWithCurrency(sortCode.totalCredit, Currency.Ils)}
+              </bdi>
             </TableCell>
             <TableCell colSpan={1}>
               <div
@@ -81,13 +88,13 @@ export const TrialBalanceReportSortCode = ({
                       : undefined
                 }
               >
-                {formatAmountWithCurrency(sortCode.sum, Currency.Ils)}
+                <bdi dir="ltr">{formatAmountWithCurrency(sortCode.sum, Currency.Ils)}</bdi>
               </div>
               {!!sortCode.debit && (
                 <>
                   <br />
                   {t('Total Debit Balances: {amount}', {
-                    amount: formatAmountWithCurrency(sortCode.debit, Currency.Ils),
+                    amount: ltr(formatAmountWithCurrency(sortCode.debit, Currency.Ils)),
                   })}
                 </>
               )}
@@ -95,7 +102,7 @@ export const TrialBalanceReportSortCode = ({
                 <>
                   <br />
                   {t('Total Credit Balances: {amount}', {
-                    amount: formatAmountWithCurrency(sortCode.credit, Currency.Ils),
+                    amount: ltr(formatAmountWithCurrency(sortCode.credit, Currency.Ils)),
                   })}
                 </>
               )}

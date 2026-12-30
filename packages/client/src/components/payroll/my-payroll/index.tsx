@@ -266,9 +266,9 @@ function MyPayrollContent({
               <TableRow>
                 <TableHead>{t('Month')}</TableHead>
                 <TableHead>{t('Status')}</TableHead>
-                <TableHead className="text-end">{t('Vacation')}</TableHead>
-                <TableHead className="text-end">{t('Sick')}</TableHead>
-                <TableHead className="text-end">{t('Reserve duty')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Vacation')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Sick')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Reserve duty')}</TableHead>
                 <TableHead>{t('Note')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -286,13 +286,13 @@ function MyPayrollContent({
                     <TableCell>
                       <InputsStatusBadge status={input.status} />
                     </TableCell>
-                    <TableCell className="text-end tabular-nums">
+                    <TableCell className="text-end rtl:text-start tabular-nums">
                       {formatNumber(input.vacationDays)}
                     </TableCell>
-                    <TableCell className="text-end tabular-nums">
+                    <TableCell className="text-end rtl:text-start tabular-nums">
                       {formatNumber(input.sickDays)}
                     </TableCell>
-                    <TableCell className="text-end tabular-nums">
+                    <TableCell className="text-end rtl:text-start tabular-nums">
                       {formatNumber(input.reserveDays)}
                     </TableCell>
                     <TableCell className="text-sm text-gray-600">{input.employeeNote}</TableCell>

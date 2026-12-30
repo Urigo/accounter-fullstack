@@ -10,7 +10,7 @@ import {
   type DiscussionsPageQuery,
 } from '../../../gql/graphql.js';
 import type { ReplyToDiscussionInput } from '../../../gql/schema-types.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import type { DiscussionActions } from './discussion-actions.js';
 import { DiscussionReplyBox } from './discussion-reply-box.js';
@@ -74,7 +74,11 @@ type ChargeOfResult = NonNullable<Node['charge']>;
 export function chargeStripParts(charge: ChargeOfResult): { name: string; details: string } {
   return {
     name: charge.counterparty?.name ?? t('No counterparty'),
-    details: [charge.userDescription, charge.minEventDate, charge.totalAmount?.formatted]
+    details: [
+      charge.userDescription,
+      charge.minEventDate,
+      charge.totalAmount && ltr(charge.totalAmount.formatted),
+    ]
       .filter(Boolean)
       .join(' · '),
   };

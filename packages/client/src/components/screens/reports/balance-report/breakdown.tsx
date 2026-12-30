@@ -321,7 +321,7 @@ function ShareRow({
           </Button>
         </span>
       )}
-      <span className="relative text-end tabular-nums" title={count}>
+      <span className="relative text-end rtl:text-start tabular-nums" title={count}>
         <span dir="ltr">{wholeUsd.format(amount)}</span>
         {before !== null && (
           <span className="block text-xs text-muted-foreground">

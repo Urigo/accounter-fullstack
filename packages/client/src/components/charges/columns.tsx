@@ -93,13 +93,18 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
   },
   {
     accessorKey: 'amount.value',
-    // Right-aligned like the amounts under it; the negative margin cancels the button's padding.
+    // On the right in both languages, so the digits line up: that is the end of the cell in English
+    // and its start in Hebrew. The negative margin cancels the button's padding.
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title={t('Amount')} className="-me-3 justify-end" />
+      <DataTableColumnHeader
+        column={column}
+        title={t('Amount')}
+        className="-me-3 justify-end rtl:me-0 rtl:justify-start"
+      />
     ),
     // The VAT is a line under the amount, not a column of its own.
     cell: ({ row }) => (
-      <div className="flex flex-col items-end gap-1">
+      <div className="flex flex-col items-end gap-1 rtl:items-start">
         <Amount amount={row.original.amount} />
         {row.original.vat && <Vat {...row.original.vat} />}
       </div>
