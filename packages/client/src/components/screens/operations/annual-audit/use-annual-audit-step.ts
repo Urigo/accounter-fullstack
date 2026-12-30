@@ -31,11 +31,14 @@ export function useAnnualAuditStep({
 
   const save = useCallback(
     async (status: AnnualAuditStepStatus) => {
-      if (adminBusinessId) {
-        await setStepStatus({ input: { ownerId: adminBusinessId, year, stepId, status } });
+      // The server erases a note that is not sent, so nothing is saved while the note is not known.
+      // The page shows no step then.
+      if (adminBusinessId && savedSteps) {
+        const notes = savedStep(savedSteps, stepId).approval.initialNotes;
+        await setStepStatus({ input: { ownerId: adminBusinessId, year, stepId, status, notes } });
       }
     },
-    [adminBusinessId, year, stepId, setStepStatus],
+    [adminBusinessId, year, stepId, savedSteps, setStepStatus],
   );
   const handleMarkDone = useCallback(() => save(AnnualAuditStepStatus.Completed), [save]);
   const handleUnmark = useCallback(() => save(AnnualAuditStepStatus.Pending), [save]);

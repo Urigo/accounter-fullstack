@@ -41,6 +41,7 @@ import { CardContent } from '../../../../ui/card.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../../ui/collapsible.js';
 import { ApprovalControl } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 import { savedStep } from '../step-statuses.js';
 
 const financialChargesQuery = graphql`
@@ -599,7 +600,7 @@ export function Step04FinancialCharges(props: Step04Props): ReactElement {
     >
       {adminBusinessId && (
         <Collapsible open={isExpanded}>
-          <CollapsibleContent>
+          <StepDetails open={isExpanded}>
             <CardContent className="pt-0 border-t">
               <p className="mt-3 text-xs text-muted-foreground">
                 {t(
@@ -830,7 +831,7 @@ export function Step04FinancialCharges(props: Step04Props): ReactElement {
                 />
               </div>
             )}
-          </CollapsibleContent>
+          </StepDetails>
         </Collapsible>
       )}
     </BaseStepCard>

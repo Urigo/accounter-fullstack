@@ -20,10 +20,11 @@ import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { CardContent } from '../../../../ui/card.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { Spinner } from '../../../../ui/spinner.js';
 import { ApprovalControl } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 import { savedStep } from '../step-statuses.js';
 
 const sortCodeChecksQuery = graphql`
@@ -269,7 +270,7 @@ export function Step05aValidateCodes({
     >
       {adminBusinessId && (
         <Collapsible open={isExpanded}>
-          <CollapsibleContent>
+          <StepDetails open={isExpanded}>
             <CardContent className="pt-0 border-t space-y-4">
               <p className="mt-3 text-xs text-muted-foreground">
                 {t(
@@ -468,7 +469,7 @@ export function Step05aValidateCodes({
             <div className="px-6 pb-4 pt-2 border-t">
               <ApprovalControl ownerId={adminBusinessId} year={year} stepId={id} {...approval} />
             </div>
-          </CollapsibleContent>
+          </StepDetails>
         </Collapsible>
       )}
     </BaseStepCard>

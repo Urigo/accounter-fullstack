@@ -26,14 +26,19 @@ vi.mock('../../../../../relay/environment.js', async importOriginal => ({
 const OWNER = 'owner-1';
 const YEAR = 2025;
 
-const row = (stepId: string, status: string, year = YEAR) => ({
+const row = (
+  stepId: string,
+  status: string,
+  year = YEAR,
+  notes: string | null = null,
+) => ({
   __typename: 'AnnualAuditStepStatusRecord',
   id: `${OWNER}:${year}:${stepId}`,
   ownerId: OWNER,
   year,
   stepId,
   status,
-  notes: null,
+  notes,
   evidence: null,
 });
 
@@ -44,11 +49,13 @@ const server: TestServer = (name, variables) => {
   if (name === 'AnnualAuditQuery') {
     return { data: answers };
   }
-  const { input } = variables as { input: { stepId: string; status: string } };
+  const { input } = variables as {
+    input: { stepId: string; status: string; notes?: string | null };
+  };
   if (input.stepId === 'refused') {
     return { data: null, errors: [{ message: 'Refused' }] };
   }
-  return { data: { setAnnualAuditStepStatus: row(input.stepId, input.status) } };
+  return { data: { setAnnualAuditStepStatus: row(input.stepId, input.status, YEAR, input.notes ?? null) } };
 };
 
 function Steps(): ReactElement {
@@ -107,6 +114,15 @@ async function press(stepId: string, button: 'done' | 'unmark'): Promise<void> {
   await settle();
 }
 
+/** Opens the steps anew, over an empty store */
+async function open(answer: TestServer): Promise<void> {
+  act(() => root.unmount());
+  current.environment = createTestEnvironment(answer);
+  root = createRoot(container);
+  act(() => root.render(<Steps />));
+  await settle();
+}
+
 beforeEach(async () => {
   sent = [];
   answers = {
@@ -147,6 +163,30 @@ describe('the saved steps of the annual audit', () => {
     await press('10', 'done');
     await press('11', 'done');
     expect(sent.filter(([name]) => name === 'AnnualAuditQuery')).toHaveLength(1);
+  });
+
+  // The server stores the note it is sent with every save, and nothing when it is sent none
+  it('keep the note of a step that is marked as done, and unmarked', async () => {
+    answers = { ...answers, annualAuditStepStatuses: [row('10', 'PENDING', YEAR, 'a note')] };
+    await open(server);
+
+    await press('10', 'done');
+    await press('10', 'unmark');
+    const saves = sent.filter(([name]) => name === 'UseSetAnnualAuditStepStatusMutation');
+    expect(saves.map(([, variables]) => (variables as { input: object }).input)).toEqual([
+      expect.objectContaining({ stepId: '10', status: 'COMPLETED', notes: 'a note' }),
+      expect.objectContaining({ stepId: '10', status: 'PENDING', notes: 'a note' }),
+    ]);
+  });
+
+  it('save nothing while they are not read: the note is not known', async () => {
+    await open((name, variables) => {
+      sent.push([name, variables]);
+      return { data: null, errors: [{ message: 'Not read' }] };
+    });
+
+    await press('10', 'done');
+    expect(sent.map(([name]) => name)).not.toContain('UseSetAnnualAuditStepStatusMutation');
   });
 
   it('stay as they are when a save is refused', async () => {

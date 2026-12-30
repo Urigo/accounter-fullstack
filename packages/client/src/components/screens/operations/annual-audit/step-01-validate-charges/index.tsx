@@ -10,7 +10,7 @@ import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { CardContent } from '../../../../ui/card.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { ApprovalControl } from '../approval-control.js';
 import {
   BaseStepCard,
@@ -18,6 +18,7 @@ import {
   type StepAction,
   type StepStatus,
 } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 import { savedStep } from '../step-statuses.js';
 
 const approvalStatusQuery = graphql`
@@ -165,7 +166,7 @@ export function Step01ValidateCharges(props: Step01Props): ReactElement {
       onToggleExpanded={() => setIsDetailsExpanded(prev => !prev)}
     >
       <Collapsible open={isDetailsExpanded}>
-        <CollapsibleContent>
+        <StepDetails open={isDetailsExpanded}>
           <CardContent className="pt-0">
             <div className="space-y-4">
               <div className="space-y-3">
@@ -285,7 +286,7 @@ export function Step01ValidateCharges(props: Step01Props): ReactElement {
               <ApprovalControl ownerId={adminBusinessId} year={year} stepId={id} {...approval} />
             </div>
           )}
-        </CollapsibleContent>
+        </StepDetails>
       </Collapsible>
     </BaseStepCard>
   );

@@ -11,9 +11,10 @@ import { serverText } from '../../../../../i18n/server-text.js';
 import type { Step03OpeningBalanceQuery } from '../../../../../relay/__generated__/Step03OpeningBalanceQuery.graphql.js';
 import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { ApprovalControl } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 import { gqlStatusToStepStatus, savedStep } from '../step-statuses.js';
 import { ContinuingOpeningBalanceCheck } from './continuing-check.js';
 import { MigratingSubsteps } from './migrating-substep.js';
@@ -78,7 +79,7 @@ export function Step03OpeningBalance(props: Step03Props): ReactElement {
 
       {adminBusinessId && (
         <Collapsible open={isExpanded}>
-          <CollapsibleContent className="space-y-2 pt-2">
+          <StepDetails open={isExpanded} className="space-y-2 pt-2">
             {/* ── ERROR ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.Error && (
               <Alert variant="destructive" className="ms-8">
@@ -139,9 +140,10 @@ export function Step03OpeningBalance(props: Step03Props): ReactElement {
                 year={year}
                 stepId={id}
                 {...approval}
+                isOpen={isExpanded}
               />
             )}
-          </CollapsibleContent>
+          </StepDetails>
         </Collapsible>
       )}
     </>

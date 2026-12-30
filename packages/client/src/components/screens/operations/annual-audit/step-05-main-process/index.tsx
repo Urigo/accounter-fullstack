@@ -6,10 +6,11 @@ import { useSetAnnualAuditWorkingTemplate } from '@/hooks/use-set-annual-audit-w
 import { ROUTES } from '@/router/routes.js';
 import { t, tc } from '../../../../../i18n/index.js';
 import type { AnnualAuditQuery } from '../../../../../relay/__generated__/AnnualAuditQuery.graphql.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { ApprovalControl } from '../approval-control.js';
 import { balanceSheetHref, profitAndLossHref } from '../report-links.js';
 import { BaseStepCard, type BaseStepProps, type StepAction } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 import { savedStep } from '../step-statuses.js';
 import { selectableTemplateOptions, TemplateSelect } from '../template-select.js';
 import { findStepEvidence, parseFinalTemplates, parseWorkingTemplates } from '../template-slots.js';
@@ -229,11 +230,11 @@ export function Step05MainProcess(props: Step05Props): ReactElement {
             />
           </div>
           <Collapsible open={isExpanded}>
-            <CollapsibleContent>
+            <StepDetails open={isExpanded}>
               <div className="px-6 pb-4 pt-2 border-t">
                 <ApprovalControl ownerId={adminBusinessId} year={year} stepId={id} {...approval} />
               </div>
-            </CollapsibleContent>
+            </StepDetails>
           </Collapsible>
         </>
       )}

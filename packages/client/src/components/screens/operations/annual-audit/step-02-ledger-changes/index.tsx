@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { AlertTriangle, Loader2, Settings } from 'lucide-react';
 import { graphql } from 'react-relay';
-import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible.js';
+import { Collapsible } from '@/components/ui/collapsible.js';
 import { ChargeSortByField } from '../../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../../helpers/index.js';
 import { t } from '../../../../../i18n/index.js';
@@ -17,6 +17,7 @@ import {
   type StepAction,
   type StepStatus,
 } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 import { savedStep } from '../step-statuses.js';
 
 const ledgerChangesQuery = graphql`
@@ -157,13 +158,13 @@ export function Step02LedgerChanges(props: Step02Props): ReactElement {
         </CardContent>
       )}
       <Collapsible open={isDetailsExpanded}>
-        <CollapsibleContent>
+        <StepDetails open={isDetailsExpanded}>
           {adminBusinessId && (
             <div className="px-6 pb-4 pt-2 border-t">
               <ApprovalControl ownerId={adminBusinessId} year={year} stepId={id} {...approval} />
             </div>
           )}
-        </CollapsibleContent>
+        </StepDetails>
       </Collapsible>
     </BaseStepCard>
   );
