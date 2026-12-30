@@ -18,13 +18,14 @@ import type {
 type Side = StatementItemRow['side'];
 
 /**
- * The captions the preset's rows had before they were renamed, for linking a row to a template
- * heading that still has the earlier one (`linkRowsToTemplate`). Only items and note rows are
+ * Other captions a template heading of the preset's rows may have, for linking a row to it
+ * (`linkRowsToTemplate`): the one the row had before it was renamed, or another spelling. Only items and note rows are
  * linked, so a renamed subtotal or total needs none. Not part of the settings: nothing is stored.
  */
 export const STARTER_LINK_NAMES: LinkNames = {
   profitAndLoss: {
     financeIncome: ['הכנסות מימון, נטו', 'הוצאות מימון, נטו'],
+    deferredTaxes: ['מסים נדחים'],
   },
 };
 
@@ -192,6 +193,24 @@ function profitAndLossRows(): StatementRow[] {
       noteKey: 'incomeTax',
       labelWhenNegative: 'הטבת מס',
     }),
+    // one caption for both signs: deferred tax income prints in brackets
+    item('deferredTaxes', 'מיסים נדחים', 'debit', { noteKey: 'incomeTax' }),
+    // under one tax line it would repeat it, so it prints only when both have a figure
+    {
+      ...sum(
+        'subtotal',
+        'totalTaxes',
+        'סה"כ מיסים על הכנסה',
+        'debit',
+        [
+          ['incomeTax', 1],
+          ['deferredTaxes', 1],
+        ],
+        'סה"כ הטבת מס',
+      ),
+      kind: 'subtotal',
+      onlyWithSeveralRows: true,
+    },
     sum(
       'total',
       'netProfit',
@@ -199,7 +218,7 @@ function profitAndLossRows(): StatementRow[] {
       'credit',
       [
         ['profitBeforeTax', 1],
-        ['incomeTax', -1],
+        ['totalTaxes', -1],
       ],
       'הפסד השנה',
     ),

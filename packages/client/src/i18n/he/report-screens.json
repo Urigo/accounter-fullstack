@@ -798,6 +798,7 @@
   "More options": "אפשרויות נוספות",
   "Template rows it adds up": "שורות התבנית שהיא מסכמת",
   "Label when the amount is negative": "תווית כשהסכום שלילי",
+  "Print only when more than one of its rows prints": "הדפסה רק כשמודפסת יותר משורה אחת מהשורות שהוא מסכם",
   "Print the row even when it is zero in both years": "הדפסת השורה גם כשהיא אפס בשתי השנים",
   "Add a note row": "הוספת שורת ביאור",
   "Adds up": "מסכמת את",

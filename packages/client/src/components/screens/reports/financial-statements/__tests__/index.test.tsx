@@ -597,7 +597,7 @@ describe('FinancialStatements', () => {
     const subtotal = rowOf(el, 'currentAssets');
     expect(subtotal.textContent).toContain('+ מזומנים ושווי מזומנים');
     // the caption is the only thing to type in it
-    expect(subtotal.querySelectorAll('input')).toHaveLength(1);
+    expect(subtotal.querySelectorAll('input:not([type="checkbox"])')).toHaveLength(1);
     const label = byTestId(el, 'label-currentAssets') as HTMLInputElement;
     expect(label.value).toBe('סה"כ נכסים שוטפים');
     expect(label.placeholder).toBe('No caption: the figure prints alone');
@@ -612,6 +612,20 @@ describe('FinancialStatements', () => {
     expect(
       byTestId(el, 'prior-year').querySelector('[data-prior-key="currentAssets"]')?.textContent,
     ).toContain('Subtotal with no caption');
+  });
+
+  it('sets a subtotal to print only over several rows, and offers it on no total', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    const checkbox = rowOf(el, 'currentAssets').querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+    await click(checkbox);
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      sentSettings().statements.balanceSheet.find(row => row.key === 'currentAssets'),
+    ).toMatchObject({ kind: 'subtotal', onlyWithSeveralRows: true });
+    await openTab(el, 'Profit and loss');
+    expect(rowOf(el, 'netProfit').querySelector('[role="checkbox"]')).toBeNull();
   });
 
   it('says that a total needs a caption', async () => {

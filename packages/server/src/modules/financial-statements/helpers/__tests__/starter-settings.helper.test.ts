@@ -73,6 +73,7 @@ describe('starterStatementsSettings', () => {
       ['researchAndDevelopment', 'researchAndDevelopment'],
       ['generalAndAdministrative', 'generalAndAdministrative'],
       ['incomeTax', 'incomeTax'],
+      ['deferredTaxes', 'incomeTax'],
     ]);
   });
 
@@ -132,6 +133,31 @@ describe('starterStatementsSettings', () => {
     );
     expect(incomeTax?.noteKey).toBe('incomeTax');
     expect(settings.notes.map(note => note.key)).toContain('incomeTax');
+  });
+
+  it('counts the income tax and the deferred taxes in one subtotal, and the result takes it', () => {
+    const { profitAndLoss } = starterStatementsSettings().statements;
+    expect(profitAndLoss.slice(-4).map(row => row.key)).toEqual([
+      'incomeTax',
+      'deferredTaxes',
+      'totalTaxes',
+      'netProfit',
+    ]);
+    expect(profitAndLoss.at(-2)).toMatchObject({
+      kind: 'subtotal',
+      side: 'debit',
+      terms: [
+        { key: 'incomeTax', sign: 1 },
+        { key: 'deferredTaxes', sign: 1 },
+      ],
+      onlyWithSeveralRows: true,
+    });
+    expect(profitAndLoss.at(-1)).toMatchObject({
+      terms: [
+        { key: 'profitBeforeTax', sign: 1 },
+        { key: 'totalTaxes', sign: -1 },
+      ],
+    });
   });
 
   it('ties the retained earnings movement to the balance sheet item and the result of the year', () => {
