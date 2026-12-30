@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { graphql } from 'react-relay';
 import { Link, useSearchParams } from 'react-router';
 import { formatIls, parsePayrollYear } from '../../../helpers/payroll.js';
+import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
 import { ltr, t, tc } from '../../../i18n/index.js';
 import type { PensionsQuery } from '../../../relay/__generated__/PensionsQuery.graphql.js';
 import { RelayProvider } from '../../../relay/relay-provider.js';
@@ -25,6 +26,7 @@ import {
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { YearStepper } from '../period-pickers.js';
 import { DepositsTable } from './deposits-table.js';
+import { FundRegistrationsCard } from './fund-registrations-card.js';
 
 const pensionsQuery = graphql`
   query PensionsQuery($year: Int!) {
@@ -72,6 +74,12 @@ const pensionsQuery = graphql`
         trainingFundEmployer
         total
       }
+    }
+    allPensionFunds {
+      ...FundRegistrationsCard_funds
+    }
+    allTrainingFunds {
+      ...FundRegistrationsCard_funds
     }
   }
 `;
@@ -168,10 +176,15 @@ function PensionsScreen(): ReactElement {
     { year },
     { quiet: true },
   );
+  const { isOwner } = usePayrollRole();
   const [open, setOpen] = useState<Set<string>>(new Set());
   const overview = data?.pensionOverview;
   const workers = useMemo(() => overview?.workers ?? [], [overview?.workers]);
   const funds = useMemo(() => totalsPerFund(workers), [workers]);
+  const allFunds = useMemo(
+    () => [...(data?.allPensionFunds ?? []), ...(data?.allTrainingFunds ?? [])],
+    [data?.allPensionFunds, data?.allTrainingFunds],
+  );
   const missingCount = workers.reduce((count, worker) => count + worker.missingMonths.length, 0);
 
   return (
@@ -349,6 +362,8 @@ function PensionsScreen(): ReactElement {
               </TableFooter>
             </Table>
           </div>
+
+          <FundRegistrationsCard funds={allFunds} canEdit={isOwner} />
         </>
       ) : null}
     </PageLayout>

@@ -7,6 +7,8 @@ import type {
   IGetAllPensionFundsQuery,
   IGetAllTrainingFundsQuery,
   IGetAllTrainingFundsResult,
+  IUpdateFundRegistrationParams,
+  IUpdateFundRegistrationQuery,
 } from '../types.js';
 
 const getAllPensionFunds = sql<IGetAllPensionFundsQuery>`
@@ -21,6 +23,12 @@ const getAllTrainingFunds = sql<IGetAllTrainingFundsQuery>`
 
 const getAllFunds = sql<IGetAllFundsQuery>`
   SELECT * FROM accounter_schema.pension_funds;`;
+
+const updateFundRegistration = sql<IUpdateFundRegistrationQuery>`
+  UPDATE accounter_schema.pension_funds
+  SET otsar_id = $authorityCode!, managing_company_id = $managingCompanyNumber!
+  WHERE id = $fundId! AND owner_id = $ownerId!
+  RETURNING *;`;
 
 @Injectable({
   scope: Scope.Operation,
@@ -54,5 +62,18 @@ export class FundsProvider {
     }
     this.allFundsCache = getAllFunds.run(params, this.db);
     return this.allFundsCache;
+  }
+
+  /** The changed fund; null when the business has no such fund. */
+  public async updateFundRegistration(params: IUpdateFundRegistrationParams) {
+    const [fund] = await updateFundRegistration.run(params, this.db);
+    this.clearCache();
+    return fund ?? null;
+  }
+
+  public clearCache() {
+    this.pensionFundsCache = null;
+    this.trainingFundsCache = null;
+    this.allFundsCache = null;
   }
 }

@@ -45,6 +45,7 @@ import {
   type MasavCreditFileInput,
   type MasavPayment,
 } from '@accounter/masav-generator';
+import { instantToLocalDateTime } from '../../../shared/helpers/index.js';
 import type { RecordedFormMonth } from './form106-salary-records.helper.js';
 import { monthNumberOf, nextMonth, yearOf, type YearMonth } from './month.helper.js';
 import type { PayrollFormKind } from './payroll-access.helper.js';
@@ -1183,15 +1184,27 @@ export function pensionFundCode(fund: PayrollFund): string | null {
   return `${company.padStart(9, '0')}${otsar.padStart(15, '0')}000000`;
 }
 
-function dateTime(now: Date): string {
-  return now.toISOString().slice(0, 19);
-}
-
 const guid = () => randomUUID().toUpperCase();
 
-/** The value date of the deposits: the 15th of the next month (the legal deadline). */
+/** How a fund was paid its deposits of a month, as far as it is known. */
+export interface FundPayment {
+  date?: string | null;
+  /** the bank's reference of the transfer (Hebrew: אסמכתא) */
+  reference?: string | null;
+}
+
+/** The value date of deposits not paid yet: the 15th of the next month (the legal deadline). */
 function depositValueDate(month: YearMonth): string {
   return `${nextMonth(month)}-15`;
+}
+
+/**
+ * The reference of a transfer whose bank reference is not known, one for each fund and date: the
+ * employer, the last four digits of the fund's approval number and the date, as payroll software
+ * makes it.
+ */
+function transferReference(companyId: string, fundCode: string, date: string): string {
+  return `0${companyId.padStart(9, '0')}${fundCode.slice(20, 24)}${date.replaceAll('-', '').slice(2)}`;
 }
 
 function pensionEmployee(
@@ -1253,6 +1266,44 @@ function pensionEmployee(
   };
 }
 
+/**
+ * Refuses a pension file that misses details which the owner has to fill in, and says where. The
+ * file's own validation names the fields of the file instead.
+ */
+function assertPensionFileDetails(employer: PayrollEmployer, entries: readonly RunWorker[]) {
+  const { contact, bank } = employer.settings ?? { contact: null, bank: null };
+  const settings = [
+    contact?.firstName,
+    contact?.lastName,
+    contact?.phone ?? employer.phone,
+    contact?.mobile,
+    contact?.email ?? employer.email,
+    bank?.bankNumber,
+    bank?.branchNumber,
+    bank?.accountNumber,
+  ];
+  if (settings.some(value => value == null || value === '')) {
+    throw invalid(
+      'The pension files need the contact person (name, phone, mobile and email) and the bank account of the payroll settings',
+    );
+  }
+  const incomplete = entries
+    .map(({ worker }) => worker)
+    .filter(
+      worker =>
+        !worker.nationalId ||
+        !worker.birthDate ||
+        !worker.email ||
+        !worker.phone ||
+        !formGender(worker),
+    );
+  if (incomplete.length) {
+    throw invalid(
+      `The pension files need the ID number, birth date, gender, email and mobile number of each employee: fill in what is missing on the worker page of ${incomplete.map(worker => worker.name).join(', ')}`,
+    );
+  }
+}
+
 /** The uniform pension file (ממשק אחיד) of one fund for a month. */
 export function pensionFileData(params: {
   employer: PayrollEmployer;
@@ -1260,6 +1311,9 @@ export function pensionFileData(params: {
   fund: PayrollFund;
   fundCode: string;
   entries: readonly RunWorker[];
+  payment?: FundPayment | null;
+  /** tells apart the files of one day, from 1 */
+  fileSequence: number;
   now: Date;
 }): PensionDepositFileData {
   const { employer, month, fund } = params;
@@ -1276,23 +1330,27 @@ export function pensionFileData(params: {
   };
   const kind = fund.type === 'training_fund' ? 'training-fund' : 'pension';
   const companyId = details.companyId ?? '';
+  const valueDate = params.payment?.date ?? depositValueDate(month);
   const deposit: PensionDeposit = {
     fundCode: params.fundCode,
     productType: kind,
     ...(kind === 'pension' ? { pensionKind: 'comprehensive' } : {}),
     action: 'regular',
-    paymentMethod: 'masav',
-    valueDate: depositValueDate(month),
-    transferReference: `payroll-${month}`,
+    // an employer without MASAV codes transfers the money at its bank
+    paymentMethod:
+      settings.masavInstitutionCode && settings.masavSenderCode ? 'masav' : 'bank-transfer',
+    valueDate,
+    transferReference:
+      params.payment?.reference ?? transferReference(companyId, params.fundCode, valueDate),
     recordId: guid(),
     fundNameAtEmployer: fund.name.slice(0, 50),
     employees: params.entries.map(entry => pensionEmployee(entry, kind, month)),
   };
   return {
     salaryMonth: month,
-    createdAt: dateTime(params.now),
+    createdAt: instantToLocalDateTime(params.now),
     environment: 'production',
-    fileSequence: 1,
+    fileSequence: params.fileSequence,
     sender: { kind: 'employer', idType: 'company', id: companyId, name: details.name, contact },
     employer: {
       idType: 'company',
@@ -1438,6 +1496,8 @@ export async function buildRunFiles(params: {
   entries: readonly RunWorker[];
   funds: readonly PayrollFund[];
   paymentDate?: string | null;
+  /** how each fund was paid; without it the file has the last day to pay */
+  fundPayment?: (fundId: string) => FundPayment | null;
   now?: Date;
 }): Promise<RunFilesResult> {
   const { employer, month, entries } = params;
@@ -1459,7 +1519,7 @@ export async function buildRunFiles(params: {
       byFund.set(payslip.trainingFundId, [...(byFund.get(payslip.trainingFundId) ?? []), entry]);
     }
   }
-  for (const [fundId, fundEntries] of byFund) {
+  for (const [index, [fundId, fundEntries]] of [...byFund].entries()) {
     await attempt(result, 'PENSION_UNIFORM_FILE', fundId, () => {
       const fund = params.funds.find(candidate => candidate.id === fundId);
       if (!fund) {
@@ -1468,9 +1528,12 @@ export async function buildRunFiles(params: {
       const fundCode = pensionFundCode(fund);
       if (!fundCode) {
         throw invalid(
-          `Fund ${fund.name} has no fund code: it needs its Capital Market Authority code and managing company number`,
+          `The pension file of ${fund.name} needs the approval number and the managing company number of the fund: enter them on the page of the pension and training funds`,
         );
       }
+      // the first thing every file needs, with a message of its own
+      employerDetails(employer, 'The pension file');
+      assertPensionFileDetails(employer, fundEntries);
       return withFormErrors(`The pension file of ${fund.name}`, () => {
         const data = pensionFileData({
           employer,
@@ -1478,6 +1541,8 @@ export async function buildRunFiles(params: {
           fund,
           fundCode,
           entries: fundEntries,
+          payment: params.fundPayment?.(fundId),
+          fileSequence: index + 1,
           now,
         });
         return {

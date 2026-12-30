@@ -645,6 +645,7 @@ describe('run files', () => {
       fund: funds[0],
       fundCode: pensionFundCode(funds[0])!,
       entries,
+      fileSequence: 1,
       now,
     });
     expect(() => validatePensionDepositFile(pension)).not.toThrow();
@@ -654,6 +655,101 @@ describe('run files', () => {
     ]);
     const bl = bituachLeumiFileData({ employer: employer(), month: '2026-01', entries });
     expect(() => validateBituachLeumiMonthly(bl)).not.toThrow();
+  });
+
+  it('states how a fund was paid in its pension file', () => {
+    const fileOf = (
+      params: Partial<Parameters<typeof pensionFileData>[0]> = {},
+    ): ReturnType<typeof pensionFileData> => {
+      const data = pensionFileData({
+        employer: employer(),
+        month: '2026-01',
+        fund: funds[0],
+        fundCode: pensionFundCode(funds[0])!,
+        entries,
+        fileSequence: 2,
+        now,
+        ...params,
+      });
+      expect(() => validatePensionDepositFile(data)).not.toThrow();
+      return data;
+    };
+    const paid = fileOf({ payment: { date: '2026-02-08', reference: '700100200' } });
+    expect(paid.deposits[0]).toMatchObject({
+      paymentMethod: 'masav',
+      valueDate: '2026-02-08',
+      transferReference: '700100200',
+    });
+    expect(paid.fileSequence).toBe(2);
+
+    // not paid yet: the last day to pay, and a reference of the employer, the fund and that day
+    const notPaid = fileOf().deposits[0];
+    expect(notPaid.valueDate).toBe('2026-02-15');
+    expect(notPaid.transferReference).toBe(
+      `0${employer().companyId}${pensionFundCode(funds[0])!.slice(20, 24)}260215`,
+    );
+    expect(fileOf({ payment: { date: '2026-02-08' } }).deposits[0].transferReference).toMatch(
+      /260208$/,
+    );
+
+    const { settings } = employer();
+    const withoutMasav = employer({ settings: { ...settings!, masavInstitutionCode: null } });
+    expect(fileOf({ employer: withoutMasav }).deposits[0].paymentMethod).toBe('bank-transfer');
+
+    // the clock of the employer, two hours ahead of UTC in winter
+    expect(fileOf({ now: new Date('2026-02-08T22:30:15Z') }).createdAt).toBe('2026-02-09T00:30:15');
+  });
+
+  it('gives the pension files of a run different names, and each the payment of its fund', async () => {
+    const { files } = await buildRunFiles({
+      employer: employer(),
+      month: '2026-01',
+      entries,
+      funds,
+      fundPayment: fundId => ({ reference: fundId === funds[0].id ? '111111' : '222222' }),
+      now,
+    });
+    const pensionFiles = files.filter(file => file.kind === 'PENSION_UNIFORM_FILE');
+    expect(new Set(pensionFiles.map(file => file.fileName)).size).toBe(2);
+    const [first, second] = pensionFiles.map(file => Buffer.from(file.content).toString());
+    expect(first).toContain('111111');
+    expect(first).not.toContain('222222');
+    expect(second).toContain('222222');
+  });
+
+  it('says what to fill in before a pension file can be produced', async () => {
+    const reasonFor = async (
+      params: Partial<Parameters<typeof buildRunFiles>[0]>,
+    ): Promise<string | undefined> => {
+      const { skipped } = await buildRunFiles({
+        employer: employer(),
+        month: '2026-01',
+        entries,
+        funds,
+        now,
+        ...params,
+      });
+      return skipped.find(({ kind }) => kind === 'PENSION_UNIFORM_FILE')?.reason;
+    };
+    expect(await reasonFor({})).toBeUndefined();
+
+    const settings = employer().settings!;
+    expect(
+      await reasonFor({
+        employer: employer({
+          settings: { ...settings, contact: { ...settings.contact, mobile: null } },
+        }),
+      }),
+    ).toBe(
+      'The pension files need the contact person (name, phone, mobile and email) and the bank account of the payroll settings',
+    );
+    expect(
+      await reasonFor({
+        entries: entries.map((entry, index) =>
+          index === 0 ? { ...entry, worker: { ...entry.worker, email: null } } : entry,
+        ),
+      }),
+    ).toMatch(new RegExp(`on the worker page of ${entries[0].worker.name}$`));
   });
 
   it('produces every file it has the data for and says why it skipped the rest', async () => {

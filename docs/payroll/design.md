@@ -228,7 +228,17 @@ cancellation tax category. More than that stays open as an error.
 ## Reports to authorities and funds
 
 - **Uniform pension file** (ממשק אחיד, mandatory for every employer since 1 February 2025): the
-  monthly deposit file per fund, generated from the finalized run.
+  monthly deposit file per fund, generated from the approved or finalized run. Accounter does not
+  send it: the employer uploads it to the fund's employer site or to a clearing house.
+  - The file names the fund by its approval number and its managing company number, which the owner
+    enters on the page of the pension and training funds. A fund without them gets no file.
+  - It states the transfer that paid the fund: the date and bank reference entered when the files
+    are generated, or else those of the transfer on the run's salary charge (to the fund itself, or
+    to all the funds together). Before either is known it has the last day to pay, the 15th, and a
+    reference made of the employer, the fund and that day.
+  - The employer's contact person, with a mobile number, and bank account come from the payroll
+    settings; the email, mobile number and birth date of each employee from their worker page. The
+    file is not produced without them.
 - **Bituach Leumi online report** (section 355): the monthly Form 102 plus the per-employee file,
   controlling shareholders listed in their own column.
 - **MASAV salary file** (`@accounter/masav-generator`) for the net salaries.
