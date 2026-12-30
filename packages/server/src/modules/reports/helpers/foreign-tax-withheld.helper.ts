@@ -364,7 +364,8 @@ export function foreignTaxCreditWarnings(
   const shownDates = (dates: readonly string[]) => [...new Set(dates)].toSorted().join(', ');
   const some = (amount: number) => Math.abs(amount) >= MIN_AMOUNT;
   const warnings: string[] = [];
-  const notes: string[] = [];
+  // the name ends in "Warnings" for the check of the Hebrew texts, which finds messages by it
+  const noteWarnings: string[] = [];
   const { israeliTax, disposalForeignTax } = withheld;
 
   if (locked) {
@@ -380,7 +381,7 @@ export function foreignTaxCreditWarnings(
     }
   } else {
     if (some(israeliTax)) {
-      notes.push(
+      noteWarnings.push(
         `The bank withheld ${shown(israeliTax)} of Israeli tax on foreign securities in ${year}. It is a payment on account of the year's tax (code 010 of form 1214), so it is not part of the foreign tax credit`,
       );
     }
@@ -418,5 +419,5 @@ export function foreignTaxCreditWarnings(
     );
   }
 
-  return { warnings, notes };
+  return { warnings, notes: noteWarnings };
 }
