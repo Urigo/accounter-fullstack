@@ -26,9 +26,9 @@
 #   PROD_DUMP_USER   a read-only role that bypasses RLS (the guide's accounter_dump role) -- a
 #                    tenant role fails, and an admin role works but gets a warning. With --az it
 #                    defaults to the account `az` is signed in as
-# The password is prompted for, or with --az is a short-lived token from `az`. It reaches the Postgres client containers only through a
-# private, temporary pgpass file -- never a command line, a container's environment or a file
-# that outlives the run.
+# The password is prompted for, or with --az is a short-lived token from `az`. It reaches the
+# Postgres client containers only through a private, temporary pgpass file -- never a command line,
+# a container's environment or a file that outlives the run.
 # Optional:
 #   PROD_DUMP_PORT        default 5432
 #   PROD_DUMP_SSLMODE     default verify-full (checks the server certificate against the image's
@@ -398,12 +398,19 @@ cmd_fetch() {
   if [[ "$use_az" == "1" ]]; then
     open_firewall
     info "Waiting for the firewall to let this machine through"
-    local attempt reachable=0
+    local attempt ready_status reachable=0
     for attempt in {1..12}; do
-      if "${remote[@]}" pg_isready -q -h "$PROD_DUMP_HOST" -p "$port" -t 5; then
+      ready_status=0
+      # -U is needed: the container has no name for our uid, and without one pg_isready never connects.
+      "${remote[@]}" pg_isready -q -h "$PROD_DUMP_HOST" -p "$port" -U "$PROD_DUMP_USER" -d "$PROD_DUMP_DB" -t 5 \
+        || ready_status=$?
+      if [[ "$ready_status" == "0" ]]; then
         reachable=1
         break
       fi
+      # 1: refusing connections for now, 2: no answer. Anything else is not about the firewall.
+      [[ "$ready_status" == "1" || "$ready_status" == "2" ]] \
+        || die "could not check whether $PROD_DUMP_HOST answers (pg_isready exit $ready_status)"
       sleep 5
     done
     [[ "$reachable" == "1" ]] \
