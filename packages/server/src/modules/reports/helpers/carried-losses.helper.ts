@@ -80,8 +80,8 @@ export type CarriedLoss = {
 };
 
 /**
- * Why the losses carried into a year may be wrong. It concerns `baskets`, and is settled once an
- * opening is typed for all of them in a later year.
+ * Why the losses carried into a year may be wrong. It concerns `baskets`, and is settled once the
+ * openings typed for a later year settle all of them (`TypedOpening.settled`).
  */
 export type LossDoubt = {
   /** The year the doubt comes from */
@@ -222,6 +222,11 @@ export type TypedOpening = {
   typed: Set<TaxBasketKey>;
   /** The baskets that carry nothing computed any more */
   pinned: Set<TaxBasketKey>;
+  /**
+   * The baskets no earlier doubt is about any more: the pinned ones, and once the business loss is
+   * typed also a basket that no column of the form is for, unless it carries a computed loss
+   */
+  settled: Set<TaxBasketKey>;
   doubts: LossDoubt[];
 };
 
@@ -256,10 +261,12 @@ export function typedOpeningLosses(
   const opening: LossesByBasket = { ...carried };
   const typed = new Set<TaxBasketKey>();
   const pinned = new Set<TaxBasketKey>();
+  const settled = new Set<TaxBasketKey>();
   const doubts: LossDoubt[] = [];
   const pin = (basket: TaxBasketKey, amount: number) => {
     opening[basket] = amount;
     pinned.add(basket);
+    settled.add(basket);
     typed.add(basket);
   };
   /** The basket is of a typed column, whose amount is in another basket */
@@ -269,6 +276,7 @@ export function typedOpeningLosses(
     }
     opening[basket] = 0;
     pinned.add(basket);
+    settled.add(basket);
   };
 
   if (capital !== undefined) {
@@ -317,6 +325,9 @@ export function typedOpeningLosses(
       pin(technologyEnterprise ? 'REGULAR_RATE' : 'PREFERRED_RATE', business);
       // the loss of the years with one rate was a business loss
       empty('ALL');
+      if (!technologyEnterprise && !(carried.REGULAR_RATE ?? 0)) {
+        settled.add('REGULAR_RATE');
+      }
     } else {
       pin('ALL', business + (technologyEnterprise ? 0 : (technology ?? 0)));
       empty('REGULAR_RATE');
@@ -337,7 +348,7 @@ export function typedOpeningLosses(
       });
     }
   }
-  return { opening, typed, pinned, doubts };
+  return { opening, typed, pinned, settled, doubts };
 }
 
 export type CarriedLossesYear = {
@@ -366,16 +377,17 @@ export function rollCarriedLosses(
   /** The last year each basket made or used a computed loss */
   const movedIn = new Map<TaxBasketKey, number>();
   for (const { year, taxBaskets, form1344 } of years) {
-    const { opening, typed, pinned, ...typedOpening } = form1344
+    const { opening, typed, pinned, settled, ...typedOpening } = form1344
       ? typedOpeningLosses(form1344.amounts, { year, ...form1344 }, carried)
       : {
           opening: carried,
           typed: new Set<TaxBasketKey>(),
           pinned: new Set<TaxBasketKey>(),
+          settled: new Set<TaxBasketKey>(),
           doubts: [],
         };
     doubts = [
-      ...doubts.filter(({ baskets }) => !baskets.every(basket => pinned.has(basket))),
+      ...doubts.filter(({ baskets }) => !baskets.every(basket => settled.has(basket))),
       ...typedOpening.doubts,
     ];
     for (const basket of pinned) {
@@ -655,10 +667,10 @@ export function carriedLossesWarnings(
   );
   // whole shekels, as typed losses are
   if (Math.abs(savedInLedger - taxSaved) >= 1) {
-    // without an asset to use, the missing charges are the cause whatever the rates are
+    // without an asset to use, the charges are missing whatever the rates are
     if (usedAtAnotherRate && savedInLedger > 0) {
       warnings.push(
-        `Losses of earlier years save ${Math.round(taxSaved)} of the tax of ${year} here, and ${Math.round(savedInLedger)} by the deferred tax asset in the ledger, which the year-end tax charge uses: the tax rate of ${year} is not the rate of the year the loss was made in. This report offsets the loss against the income, and the ledger keeps the tax the loss was worth in its own year, so ask the accountant which of them is right. Only the tax of ${year} is compared, not the losses left after it`,
+        `Losses of earlier years save ${Math.round(taxSaved)} of the tax of ${year} here, and ${Math.round(savedInLedger)} by the deferred tax asset in the ledger, which the year-end tax charge uses: one cause can be that the tax rate of ${year} is not the rate of the year the loss was made in. This report offsets the loss against the income, and the ledger keeps the tax the loss was worth in its own year, so ask the accountant which of them is right. Check also that the tax charges of the earlier years were generated in their order, and the losses typed on form 1344. Only the tax of ${year} is compared, not the losses left after it`,
       );
       return warnings;
     }

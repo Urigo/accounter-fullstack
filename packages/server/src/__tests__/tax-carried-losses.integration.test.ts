@@ -541,7 +541,7 @@ describe('losses carried to the next year', () => {
     expect(await booked(2024, TAX_EXPENSES)).toBe(20_000);
     expect(year.warnings).toEqual([
       expect.stringMatching(
-        /^Losses of earlier years save 16000 of the tax of 2024 here, and 12000 by .*: the tax rate of 2024 is not the rate of the year the loss was made in\./,
+        /^Losses of earlier years save 16000 of the tax of 2024 here, and 12000 by .*: one cause can be that the tax rate of 2024 is not the rate of the year the loss was made in\./,
       ),
     ]);
   });
