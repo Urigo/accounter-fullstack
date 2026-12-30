@@ -24,7 +24,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Saves the settings of a business's annual financial statements (דוחות כספיים) for one year, in place of what the year had; the year's row is created when it has none. Send the whole settings: rows, notes and texts left out are removed. Refused, with one sentence per problem, when the settings are not shaped as documented on the settings argument, when a key is used twice, or when a key points at a row or a note that does not exist or is of the wrong kind. A finalized copy of the statements is not changed. The save replaces everything, so the last one wins: pass expectedUpdatedAt to have a save refused when someone else saved in between. An AI agent may change the rows, their links, the notes' texts and tables and the rest of the settings, and may not change three things a person stands behind, which it sends back as they are stored: whether a note is reviewed (notes.reviewed), the approval (approval: the date and the signatories) and the auditor's report (auditorReport: title, body, signerName, signerTitle, date, signatureLine). A save by an agent that changes one of them is refused with a sentence that names it. A note an agent adds must have reviewed false, and a note whose title or blocks an agent changes is stored with reviewed false, since the review was of the text as it was "
+    " Saves the settings of a business's annual financial statements (דוחות כספיים) for one year, in place of what the year had; the year's row is created when it has none. Send the whole settings: rows, notes and texts left out are removed. Refused, with one sentence per problem, when the settings are not shaped as documented on the settings argument, when a key is used twice, or when a key points at a row or a note that does not exist or is of the wrong kind. A finalized copy of the statements is not changed. The save replaces everything, so when the year already has settings expectedUpdatedAt is required, and the save is refused when someone else saved in between. An AI agent may change the rows, their links, the notes' texts and tables and the rest of the settings, and may not change three things a person stands behind, which it sends back as they are stored: whether a note is reviewed (notes.reviewed), the approval (approval: the date and the signatories) and the auditor's report (auditorReport: title, body, signerName, signerTitle, date, signatureLine). A save by an agent that changes one of them is refused with a sentence that names it. A note an agent adds must have reviewed false, and a note whose title or blocks an agent changes is stored with reviewed false, since the review was of the text as it was "
     saveFinancialStatementsSettings(
       " the year of the statements, such as 2025 "
       year: Int!
@@ -32,7 +32,7 @@ export default gql`
       ownerId: UUID
       " the whole settings as a JSON string, shaped like FinancialStatementsSettings.settings (read it first and change what you need). Unknown keys are rejected "
       settings: String!
-      " the updatedAt of the settings as you read them (FinancialStatementsSettings.updatedAt). When given, the save is refused if the stored settings were changed since, or if the year has none: read them again and repeat your change. Omitted, the save replaces whatever is stored. Each save returns the new updatedAt, to pass to the next one "
+      " the updatedAt of the settings as you read them (FinancialStatementsSettings.updatedAt). Required when the year already has settings: a save without it is refused. The save is also refused if the stored settings were changed since, or if the year has none: read them again and repeat your change. Omit it only for a year that has no settings yet. Each save returns the new updatedAt, to pass to the next one "
       expectedUpdatedAt: DateTime
     ): FinancialStatementsSettings!
       @requiresAuth
@@ -84,7 +84,7 @@ export default gql`
     profitAndLossTemplateName: String
     " when the year's statements were finalized, which stores the document as it was computed then; null while they are a draft "
     finalizedAt: DateTime
-    " when the year's settings or finalized copy last changed; null when nothing is saved for the year. Pass it as expectedUpdatedAt to saveFinancialStatementsSettings so that a save does not overwrite a change made since "
+    " when the year's settings or finalized copy last changed; null when nothing is saved for the year. Pass it as expectedUpdatedAt to saveFinancialStatementsSettings which requires it when the year has settings, so that a save does not overwrite a change made since "
     updatedAt: DateTime
   }
 

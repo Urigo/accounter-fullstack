@@ -37,7 +37,7 @@ describe('t', () => {
 });
 
 describe('parseReportLang', () => {
-  it('accepts he and defaults everything else to en', () => {
+  it('accepts he and en, and falls back to the interface language (English here)', () => {
     expect(parseReportLang('he')).toBe('he');
     expect(parseReportLang('en')).toBe('en');
     expect(parseReportLang(null)).toBe('en');

@@ -230,10 +230,13 @@ test.describe('Balance report', () => {
     await expect(view).toBeHidden();
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(page.getByText('The view "With transfers" was saved')).toBeVisible();
-    if (!(await view.isVisible())) {
-      await menu.click();
-    }
-    await expect(view).toBeVisible();
+    // The menu may still be open with the view about to appear: a click then closes it, so look again
+    await expect(async () => {
+      if (!(await view.isVisible())) {
+        await menu.click();
+      }
+      await expect(view).toBeVisible({ timeout: 1000 });
+    }).toPass();
   });
 
   test('every filter can be reached on a phone', async ({ page }) => {

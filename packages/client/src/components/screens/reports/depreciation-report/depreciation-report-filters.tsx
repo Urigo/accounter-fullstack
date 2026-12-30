@@ -165,11 +165,7 @@ export function DepreciationReportFilters({
           <Filter size={20} />
         </Button>
       </DialogTrigger>
-      <DialogContent
-        className="sm:max-w-[425px]"
-        dir={lang === 'he' ? 'rtl' : undefined}
-        lang={lang === 'he' ? 'he' : undefined}
-      >
+      <DialogContent className="sm:max-w-[425px]" dir={lang === 'he' ? 'rtl' : 'ltr'} lang={lang}>
         <DepreciationReportFiltersForm
           filter={filter}
           setFilter={onSetFilter}

@@ -127,7 +127,12 @@ function SetupCheckRow({
 interface Step00Props extends BaseStepProps {
   year: number;
   adminBusinessId?: string;
+  /** Told what the checks say when form 901א is not required, for the form's own step to show */
+  onForm901aNote?: (note: string | null) => void;
 }
+
+/** Not a fact to fix: the step where form 901א is produced shows it instead (`onForm901aNote`). */
+const FORM_901A_NOT_REQUIRED = 'form901a.notRequired';
 
 /**
  * Step 0: the company and year facts the annual forms (1214, 1342, 6111, 901א, 973) share. Lists
@@ -135,7 +140,12 @@ interface Step00Props extends BaseStepProps {
  * `annualAuditSetupChecks`), grouped by area, each with a link to where it is edited. The step is
  * completed when no check is an error; warnings and notes do not hold it back.
  */
-export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Props): ReactElement {
+export function Step00CompanySetup({
+  year,
+  adminBusinessId,
+  onForm901aNote,
+  ...props
+}: Step00Props): ReactElement {
   const { id, onStatusChange } = props;
   // `quiet`: the step shows a failure itself
   const [{ data, fetching, error }, recheck] = useSectionQuery<Step00CompanySetupQuery>(
@@ -156,7 +166,19 @@ export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Pr
     onStatusChange?.(id, status);
   }, [id, status, onStatusChange]);
 
-  const groups = useMemo(() => groupSetupChecks(result?.items ?? []), [result]);
+  const form901aNote =
+    result?.items.find(item => item.checkId === FORM_901A_NOT_REQUIRED)?.message ?? null;
+  useEffect(() => {
+    onForm901aNote?.(form901aNote);
+  }, [form901aNote, onForm901aNote]);
+
+  const groups = useMemo(
+    () =>
+      groupSetupChecks(
+        (result?.items ?? []).filter(item => item.checkId !== FORM_901A_NOT_REQUIRED),
+      ),
+    [result],
+  );
   const counts = useMemo(() => {
     const items = result?.items ?? [];
     return {

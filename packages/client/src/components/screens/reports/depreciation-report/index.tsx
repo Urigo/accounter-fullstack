@@ -141,7 +141,7 @@ const DepreciationReportScreen = (): ReactElement => {
     >
       {/* Printed instead of the screen content: form 1342, always in Hebrew */}
       {report && <Form1342 data={report.form1342} />}
-      <div className="print:hidden" {...(lang === 'he' ? { dir: 'rtl', lang: 'he' } : {})}>
+      <div className="print:hidden" dir={lang === 'he' ? 'rtl' : 'ltr'} lang={lang}>
         {fetching ? (
           <AccounterLoader />
         ) : (

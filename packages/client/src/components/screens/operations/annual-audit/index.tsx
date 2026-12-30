@@ -15,6 +15,7 @@ import { useNavigate, useParams } from 'react-router';
 import { ROUTES } from '@/router/routes.js';
 import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { UserContext } from '../../../../providers/user-context.js';
 import type { AnnualAuditQuery } from '../../../../relay/__generated__/AnnualAuditQuery.graphql.js';
@@ -118,6 +119,8 @@ function AnnualAudit(): ReactElement | null {
   // steps 0 to 21, and 5a
   const totalSteps = 23;
 
+  const [form901aNote, setForm901aNote] = useState<string | null>(null);
+
   // What each step last reported. The rest follows from it: the count, and step 7, which is
   // complete with steps 1 and 2.
   const [statuses, setStatuses] = useState<Readonly<Record<string, StepStatus>>>({});
@@ -208,6 +211,7 @@ function AnnualAudit(): ReactElement | null {
               )}
               onStatusChange={handleStatusChange}
               savedSteps={savedSteps}
+              onForm901aNote={setForm901aNote}
             />
 
             {/* Step 1 - Charges Validation */}
@@ -413,6 +417,7 @@ function AnnualAudit(): ReactElement | null {
             <SimpleStep
               id="15"
               title={t('Generate Tax Compliance Report')}
+              description={form901aNote ? serverText(form901aNote) : undefined}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               savedSteps={savedSteps}
