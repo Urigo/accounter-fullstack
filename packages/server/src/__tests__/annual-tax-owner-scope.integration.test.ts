@@ -113,6 +113,15 @@ const TRIP_RATES_DATE = `${TRIP_YEAR}-05-31`;
 const TRIP_EXCESS = 3200;
 
 /**
+ * BETA's second trip, the year after: two nights of accommodation for 600 USD, of which 200 USD (100
+ * a night) are allowed, and an economy flight for 500 USD, which is allowed in full. At 4 ILS per
+ * USD, 1,600 ILS are in excess.
+ */
+const SECOND_TRIP_YEAR = 2025;
+const SECOND_TRIP_ID = makeUUID('business-trip', 'annual-tax-scope-second-trip');
+const SECOND_TRIP_EXCESS = 1600;
+
+/**
  * BETA's asset: 1,000 USD, activated in 2024 at 4 ILS per USD (4,000 ILS) with no local cost set.
  * 1,500 ILS of its cost was sold on the last day of 2024, so 2,500 ILS depreciate at 10% in 2025.
  * The sold cost is more than 1,000: compared without a conversion, the asset would look closed.
@@ -384,6 +393,8 @@ async function removeOwners() {
         'depreciation_disposals',
         'depreciation',
         'business_trips_employee_payments',
+        'business_trips_transactions_flights',
+        'business_trips_transactions_accommodations',
         'business_trips_transactions_tns',
         'business_trips_transactions',
         'business_trips_attendees',
@@ -607,6 +618,48 @@ async function createAsset() {
   });
 }
 
+async function createSecondTrip() {
+  const flightId = makeUUID('business-trip', 'annual-tax-scope-flight');
+  const accommodationId = makeUUID('business-trip', 'annual-tax-scope-accommodation');
+  await withOwnerClient(BETA, async client => {
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips')} (id, name, owner_id, destination)
+       VALUES ($1, 'Annual tax scope second trip', $2, 'USA')`,
+      [SECOND_TRIP_ID, BETA],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_attendees')}
+         (business_trip_id, attendee_business_id, arrival, departure, owner_id)
+       VALUES ($1, $2, $3, $4, $2)`,
+      [SECOND_TRIP_ID, BETA, `${SECOND_TRIP_YEAR}-06-01`, `${SECOND_TRIP_YEAR}-06-03`],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_transactions')}
+         (id, business_trip_id, category, owner_id)
+       VALUES ($1, $3, 'FLIGHT', $4), ($2, $3, 'ACCOMMODATION', $4)`,
+      [flightId, accommodationId, SECOND_TRIP_ID, BETA],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_transactions_flights')}
+         (id, class, attendees, owner_id)
+       VALUES ($1, 'ECONOMY', ARRAY[$2::uuid], $2)`,
+      [flightId, BETA],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_transactions_accommodations')}
+         (id, country, nights_count, attendees_stay, owner_id)
+       VALUES ($1, 'USA', 2, ARRAY[$2::jsonb], $3)`,
+      [accommodationId, JSON.stringify({ attendeeId: BETA, nightsCount: 2 }), BETA],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_employee_payments')}
+         (id, charge_id, date, value_date, amount, currency, employee_business_id, owner_id)
+       VALUES ($1, $3, $4, $4, 500, 'USD', $5, $5), ($2, $3, $4, $4, 600, 'USD', $5, $5)`,
+      [flightId, accommodationId, chargeId(BETA), `${SECOND_TRIP_YEAR}-06-03`, BETA],
+    );
+  });
+}
+
 const setLocalCurrency = (owner: Owner, currency: string) =>
   withOwnerClient(owner, client =>
     client.query(
@@ -753,6 +806,7 @@ describe('the annual tax computation for a business other than the active one', 
 
     beforeAll(async () => {
       await createTripYear();
+      await createSecondTrip();
       await setLocalCurrency(ALPHA, 'USD');
     });
 
@@ -776,6 +830,17 @@ describe('the annual tax computation for a business other than the active one', 
       expect(amountOf(taxAdjustment, 100)).toBe(TRIP_YEAR_REVENUE);
       expect(amountOf(taxAdjustment, 110)).toBe(TRIP_EXCESS);
       expect(amountOf(taxAdjustment, 500)).toBe(TAXABLE_INCOME);
+      expect(whileAlphaIsActive).toEqual(whileBetaIsActive);
+    });
+
+    it('does the same for accommodation and a flight, in another year', async () => {
+      const [whileAlphaIsActive, whileBetaIsActive, betaTaxReport] = await Promise.all([
+        shaam6111(yoga, BETA, SECOND_TRIP_YEAR),
+        shaam6111(betaYoga, null, SECOND_TRIP_YEAR),
+        taxReport(betaYoga, SECOND_TRIP_YEAR),
+      ]);
+      expect(betaTaxReport.businessTripsExcessExpensesAmount.raw).toBe(SECOND_TRIP_EXCESS);
+      expect(amountOf(whileAlphaIsActive.data.taxAdjustment, 110)).toBe(SECOND_TRIP_EXCESS);
       expect(whileAlphaIsActive).toEqual(whileBetaIsActive);
     });
 
