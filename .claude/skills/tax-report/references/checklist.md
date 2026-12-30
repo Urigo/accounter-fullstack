@@ -39,7 +39,9 @@ this was written; see [existing-reports.md](existing-reports.md).
   nobody can tell later that the books moved under it. Copy `TypedCell` and `TypedCells` in
   `server/reports/helpers/typed-cells.helper.ts` (**branch**).
 - Clearing an override returns the cell to the computed value. An override equal to the computed
-  value is still an override, and an override of 0 or of an empty text is not "no override".
+  value is still an override: typing a value pins it, and it stays when the books move (the owner's
+  decision). Never decide "overridden" by comparing the two values. And an override of 0 or of an
+  empty text is not "no override".
 - Totals: either they are computed from the values shown, overrides included, or they can be typed
   too and a check says when they no longer add up. Decide which, and say so on the form.
 - Save per cell, inside a transaction that locks the row, so two people editing different cells both
@@ -99,15 +101,16 @@ this was written; see [existing-reports.md](existing-reports.md).
   - when there is a transmission file, the values drawn are read from **the file's bytes**, not from
     the model that produced them, and both are handed out together: a file generated again for a
     separate download can differ;
-  - the filled PDF is read back and compared with the values, field by field. Today that runs in the
-    tests; running it when the version is locked is planned;
+  - the filled PDF is read back and compared with the values, field by field. Copy
+    `findOfficial1214Mismatches` (**branch**). The tests run it; running it when the version is
+    locked is planned;
   - a value with no box, or too long for its box, goes to a continuation page that the form points
     to. A character that cannot be drawn is an error. Nothing is left out silently.
-- Where the blanks come from is being decided by the owner. In both layouts the file is
-  `packages/<x>-generator/templates/<form>-<year>.pdf`, and its SHA-256 is checked when it is
-  loaded, because the boxes were measured on those exact bytes. Either the blanks are **committed**,
-  or they are ignored by git and **downloaded** from the authority's URL by a script that verifies
-  the hash. Ask before committing a blank form to this public repo.
+- **The blanks are committed** (the owner's decision), unchanged, one per form and year, in
+  `packages/<x>-generator/templates/<form>-<year>.pdf`. Their source URL and SHA-256 are in the
+  code, and the hash is checked on load, because the boxes were measured on those exact bytes. A
+  `README.md` beside them gives the source and links to the terms of use of gov.il. They stay out of
+  the npm package.
 - Hebrew in `pdf-lib` needs an embedded font and bidi order. `packages/tax-form-pdf` has both; until
   it is on `main`, see `packages/israeli-payroll-forms` (`src/bidi.ts`, `src/fonts/`) for the
   technique. Its layouts are our own renderings, not official forms.
@@ -147,6 +150,7 @@ this was written; see [existing-reports.md](existing-reports.md).
 - **One final version per business, form and year**, enforced by a unique constraint in the
   database, not only by code. No replace, no "finalize again", no correction version. The final row
   has no update or delete path.
+- This is the only lock on a form: a locked ledger does not stop typing or saving (R2).
 - Once it exists the server refuses every write to the year's draft and overrides, and the screen
   shows the stored copy, never a recomputed one. If the books moved afterwards, say so beside it.
 - Finalizing, copied from `finalizeReport1322` (**branch**): compute, open the transaction, lock the
@@ -171,11 +175,13 @@ this was written; see [existing-reports.md](existing-reports.md).
   roles. A write targets the active business only. The table has row-level security with separate
   UPDATE and DELETE policies. Tested: another tenant, a role that may read but not write, no
   business.
-- **R2.** **Locked year on the server.** A write is refused with code `LOCKED_PERIOD`, with the lock
-  date read inside the write's transaction: `getLedgerLockForWrite` and `isYearLocked`. Copy
-  `changeSettings` in `report-1322.provider.ts` (**branch**). Hiding the button is not a check.
-  Which writes stay open after the ledger lock is a question for the owner (see build.md); an
-  existing report that never asks it is a fail.
+- **R2.** **The ledger lock does not lock a form.** The two are separate (the owner's decision): in
+  a year whose ledger is locked, a person can still type values and save a form. Only the form's own
+  final version stops it (requirement 10). A form that refuses typed values because the ledger is
+  locked is a **finding**. The ledger lock still covers a write that changes the books themselves,
+  or a setting that locked years are computed from: that one is refused with `LOCKED_PERIOD`, with
+  the lock date read inside the write's transaction. Either way the server decides, not a hidden
+  button.
 - **R3.** **Agents.** A mutation is closed to AI agents until its field has `@agent`. Leave a new
   one closed and say so. Opening one is the owner's decision; finalizing would be
   `@agent(destructive: true)`. Every query and mutation has a description in English.

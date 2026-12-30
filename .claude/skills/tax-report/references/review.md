@@ -38,10 +38,11 @@ Each of these is an input. Follow it through the code, or run it when a stack is
 
 - a first year, a year with no activity, a loss year, a year before the form's first supported year,
   a year whose official version is missing;
-- an override of `0`, an override equal to the computed value, clearing an override that does not
-  exist;
+- an override of `0`, an override equal to the computed value (it must stay when the books then
+  change), clearing an override that does not exist;
 - two people saving different cells, and the same cell, at once;
-- a write in a year whose ledger is locked, and after the final version exists;
+- a typed value in a year whose ledger is locked (it must be saved), and after the final version
+  exists (it must be refused);
 - another tenant's business id, a role that may only read, a request with `X-Agent-Client`;
 - an amount above the limit of the file's field; amounts whose rounded lines do not add up;
 - a company with an English name, a missing file number, a very long address;
@@ -113,10 +114,10 @@ parts:
    to fix.
 2. **The table**: ten rows for the requirements, then R1 to R12.
 
-   | #   | Requirement           | Verdict | Evidence                                                          |
-   | --- | --------------------- | ------- | ----------------------------------------------------------------- |
-   | 1   | Filled from the books | partial | rows 2, 3 computed (`x.ts:40`); row 1 typed (`y.ts:12`)           |
-   | R2  | Locked year           | fail    | no `isYearLocked` on the path `resolver.ts:80` → `provider.ts:90` |
+   | #   | Requirement           | Verdict | Evidence                                                                            |
+   | --- | --------------------- | ------- | ----------------------------------------------------------------------------------- |
+   | 1   | Filled from the books | partial | rows 2, 3 computed (`x.ts:40`); row 1 typed (`y.ts:12`)                             |
+   | R2  | Ledger lock           | fail    | typing is refused with `LOCKED_PERIOD` once the ledger is locked (`provider.ts:90`) |
 
 3. **Findings**, most severe first. Each has a title, `file:line`, **a concrete input and the wrong
    result it gives**, and a suggested fix. A missing requirement is a finding once, not again for

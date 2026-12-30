@@ -29,10 +29,10 @@ not answer them yourself from memory: tax rules change by year.
 **The process**
 
 - What marks the form as filed: transmission, signing, or a person saying so?
-- The annual audit locks the ledger (step 8) before most forms are prepared. May the form's own
-  typed values still change after that, until its final version is stored? On form 1214's profile
-  they may; on forms 1322 and 1325 the server refuses. Ask, then enforce the answer on the server.
-- May blank official PDFs be committed to this public repo? See requirement 7.
+
+Already decided by the owner, so do not ask again: a typed value is an override even when it equals
+the computed one; a locked ledger does not lock a form, only its own final version does; the blank
+official PDFs are committed, one per form and year.
 
 Record the answers in `docs/form-NNNN/knowledge.md`, as `docs/form-973/knowledge.md` does: the
 sources, then the form box by box. An open question gets a line there, and a warning on the form
@@ -43,14 +43,14 @@ that a person sees before they file. Not a `TODO` in the code: nobody who files 
 Small PRs, each on its own branch and each leaving `main` working. A PR is opened when the owner
 says so. Stack them when one needs the other.
 
-| PR  | What                                                                                                                                                                                                             | Done when                                                                                                           |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Library package**, when there is a file: the model, `generate`, `parse`, `validate`, a layout per year, golden files. No Accounter imports                                                                     | Generate → parse gives the same model for every year; every rule of the specification has a test                    |
-| 2   | **Server module** (`/new-module`): a pure `domain/` that computes the form from plain data, a loader that reads the books, the query, the overrides with their mutation, the migration, the `taxes:replay` entry | The integration test covers access, tenants, locked year, overrides, an empty year and a loss year                  |
-| 3   | **Screen**: `form-layout.ts` in the order of the official PDF, sheets from the print kit, editing on the cell, both marks, checks, the Hebrew texts, the route, the side menu, `e2e/screens.e2e.ts`              | It was compared with the official PDF box by box, in both interface languages                                       |
-| 4   | **Official PDF**: the boxes and the blank of each year in the generator package, drawn with `packages/tax-form-pdf`, and the export button                                                                       | The values read back from the file equal those drawn; the pages of every year were looked at                        |
-| 5   | **Draft and final version**: on the shared mechanism. Snapshot, comparison, one final version per year                                                                                                           | After finalizing, saving an override, finalizing again and changing the books all leave the final version unchanged |
-| 6   | **Annual audit**: the link, the date of the last draft, the link to the locked version                                                                                                                           | `audit-links.test.ts` passes and the step was opened in a running stack                                             |
+| PR  | What                                                                                                                                                                                                             | Done when                                                                                                                      |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | **Library package**, when there is a file: the model, `generate`, `parse`, `validate`, a layout per year, golden files. No Accounter imports                                                                     | Generate → parse gives the same model for every year; every rule of the specification has a test                               |
+| 2   | **Server module** (`/new-module`): a pure `domain/` that computes the form from plain data, a loader that reads the books, the query, the overrides with their mutation, the migration, the `taxes:replay` entry | The integration test covers access, tenants, saving in a year whose ledger is locked, overrides, an empty year and a loss year |
+| 3   | **Screen**: `form-layout.ts` in the order of the official PDF, sheets from the print kit, editing on the cell, both marks, checks, the Hebrew texts, the route, the side menu, `e2e/screens.e2e.ts`              | It was compared with the official PDF box by box, in both interface languages                                                  |
+| 4   | **Official PDF**: the boxes and the blank of each year in the generator package, drawn with `packages/tax-form-pdf`, and the export button                                                                       | The values read back from the file equal those drawn; the pages of every year were looked at                                   |
+| 5   | **Draft and final version**: on the shared mechanism. Snapshot, comparison, one final version per year                                                                                                           | After finalizing, saving an override, finalizing again and changing the books all leave the final version unchanged            |
+| 6   | **Annual audit**: the link, the date of the last draft, the link to the locked version                                                                                                                           | `audit-links.test.ts` passes and the step was opened in a running stack                                                        |
 
 With no digital file, PR 1 holds only the PDF mapping and moves next to PR 4. Design the model of PR
 2 with PRs 4 and 5 in mind: every cell needs a stable id, a computed value and a shown value from
