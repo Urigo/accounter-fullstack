@@ -34,6 +34,7 @@ import {
 } from '../../ui/dropdown-menu.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
+import { PartialForm106Note } from '../partial-form-106-note.js';
 
 const workerFragment = graphql`
   fragment WorkerActions_worker on Worker {
@@ -79,7 +80,7 @@ export function WorkerActions({
   } | null>(null);
   // somebody who was removed signs in with the address, and we ask whether this is the same person
   const [isQuestioned, setIsQuestioned] = useState(false);
-  const [formYear, setFormYear] = useState(new Date().getFullYear() - 1);
+  const [formYear, setFormYear] = useState(new Date().getFullYear());
   const { fetching: inviting, execute: invite } = useInviteEmployee();
   const { fetching: recording, execute: recordConsent } = useRecordPayslipConsent();
   const { downloading, downloadForm } = useDownloadPayrollForm();
@@ -201,11 +202,13 @@ export function WorkerActions({
             {t('Form 101 (pre-filled, to sign)')}
           </DropdownMenuItem>
           <DropdownMenuItem
+            className="flex-col items-start gap-0.5"
             onSelect={() =>
               downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_106, year: formYear })
             }
           >
             {t('Form 106 (annual statement)')}
+            <PartialForm106Note year={formYear} />
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

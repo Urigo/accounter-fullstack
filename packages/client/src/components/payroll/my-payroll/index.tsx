@@ -28,6 +28,7 @@ import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { Textarea } from '../../ui/textarea.js';
+import { PartialForm106Note } from '../partial-form-106-note.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { PayslipList } from '../payslip-list.js';
 import { YearStepper } from '../period-pickers.js';
@@ -152,7 +153,8 @@ function MyPayrollContent({
   onChange: () => void;
 }): ReactElement {
   const { worker } = mine;
-  const [formYear, setFormYear] = useState(new Date().getFullYear() - 1);
+  // This year's Form 101 is the one to sign; last year's Form 106 is one step back.
+  const [formYear, setFormYear] = useState(new Date().getFullYear());
   const { downloading, downloadForm } = useDownloadPayrollForm();
   const { fetching: consenting, giveMyPayslipConsent } = useGiveMyPayslipConsent();
   const openInputs = mine.monthInputs.find(input => input.month === mine.openMonth);
@@ -241,6 +243,7 @@ function MyPayrollContent({
               <FileDown className="size-4" />
               {t('Form 106 for {year}', { year: formYear })}
             </Button>
+            <PartialForm106Note year={formYear} />
           </CardContent>
         </Card>
       </div>

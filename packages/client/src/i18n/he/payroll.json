@@ -70,6 +70,7 @@
   "Form 101 to sign each year, Form 106 after the year ends.": "טופס 101 לחתימה בכל שנה, טופס 106 בתום השנה.",
   "Form 101 for {year}": "טופס 101 לשנת {year}",
   "Form 106 for {year}": "טופס 106 לשנת {year}",
+  "{year} has not ended yet, so Form 106 covers only the months paid so far.": "שנת {year} עוד לא הסתיימה, ולכן טופס 106 כולל רק את החודשים ששולמו עד כה.",
   "Payslips": "תלושי שכר",
   "Days you reported": "ימים שדיווחתם",
   "Status": "סטטוס",
