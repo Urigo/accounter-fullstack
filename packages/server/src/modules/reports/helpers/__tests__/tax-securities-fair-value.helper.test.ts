@@ -47,6 +47,7 @@ function mockInjector(
         getVerifiedAdminContext: async () => ({
           ownerId: 'owner',
           general: { taxCategories: {} },
+          authorities: { taxBusinessId: 'tax-authority' },
           foreignSecurities: {
             taxCategories: {
               FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: ADJUSTMENT,

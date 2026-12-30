@@ -1,5 +1,5 @@
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from '../../../../__tests__/helpers/rls-role.js';
@@ -84,6 +84,7 @@ type StubTransaction = {
   debit_date?: TimelessDateString | null;
   debit_date_override?: TimelessDateString | null;
   account_id?: string;
+  charge_id?: string;
   is_fee?: boolean;
   /** Whose books the transaction is in; a transaction without one is in every owner's. */
   owner_id?: string;
@@ -101,7 +102,12 @@ const VALUE_DATE: TimelessDateString = '2024-03-12';
 function createStubTransactionsProvider(transactions: StubTransaction[]): TransactionsProvider {
   return {
     transactionsByChargeIDLoader: {
-      load: (chargeId: string) => Promise.resolve(transactions.map(row => withDefaults(chargeId, row))),
+      load: (chargeId: string) =>
+        Promise.resolve(
+          transactions
+            .filter(row => !row.charge_id || row.charge_id === chargeId)
+            .map(row => withDefaults(chargeId, row)),
+        ),
     },
     // The reverse direction, used by `getSecurityBusinessHistory`: the candidate cash
     // movements are the security business's own transactions, in the books it asks for.
@@ -674,6 +680,66 @@ describe('getChargeExecutionsByTransactionId', () => {
     const executions = await provider.getChargeExecutionsByTransactionId(CHARGE_ID, TEST_OWNER_ID);
 
     expect(executions.size).toBe(0);
+  });
+
+  it('pairs each charge as if it were asked for alone, with one query for all of them', async () => {
+    const payments = [
+      { security: '4900001', valueDate: '2024-01-15' },
+      // the same security and amount months later: within the dates of the two charges together,
+      // and outside those of the third, which names no execution of its own
+      { security: '4900001', valueDate: '2024-06-15' },
+      { security: '4900002', valueDate: '2024-01-15' },
+    ];
+    for (const { security, valueDate } of payments) {
+      await insertExecution({
+        security,
+        tradeType: DIVIDEND,
+        transactionType: CORPORATE_ACTIONS,
+        tradeDate: valueDate,
+        valueDate,
+        netValueTradeCurrency: '50.00',
+        nv: '0',
+      });
+    }
+    const transaction = (id: string, security: string, debitDate: TimelessDateString) => ({
+      id,
+      charge_id: `charge-of-${id}`,
+      source_description: `ניע"ז תשלומים 000${security}`,
+      amount: '50.00',
+      debit_date: debitDate,
+    });
+    const transactions = [
+      transaction('t1', '4900001', '2024-01-15'),
+      transaction('t2', '4900001', '2024-06-15'),
+      transaction('t3', '4900001', '2024-03-20'),
+      transaction('t4', '4900002', '2024-01-15'),
+      { id: 't5', charge_id: 'charge-of-t5', source_description: 'no key here', amount: '50.00' },
+    ];
+    const execute = (provider: ForeignSecuritiesProvider, id: string) =>
+      provider.getChargeExecutionsByTransactionId(`charge-of-${id}`, TEST_OWNER_ID);
+    const pairs = (results: Awaited<ReturnType<typeof execute>>[]) =>
+      results.map(result =>
+        [...result].map(([id, { security, value_date }]) => [id, security, value_date]),
+      );
+
+    const alone = await Promise.all(
+      transactions.map(({ id }) => execute(createProvider(transactions), id)),
+    );
+    const query = vi.spyOn(TenantAwareDBClient.prototype, 'query');
+    const provider = createProvider(transactions);
+    const together = await Promise.all(transactions.map(({ id }) => execute(provider, id)));
+    const queries = query.mock.calls.length;
+    query.mockRestore();
+
+    expect(pairs(together)).toEqual([
+      [['t1', '4900001', '2024-01-15']],
+      [['t2', '4900001', '2024-06-15']],
+      [],
+      [['t4', '4900002', '2024-01-15']],
+      [],
+    ]);
+    expect(pairs(alone)).toEqual(pairs(together));
+    expect(queries).toBe(1);
   });
 
   it('is empty when no description carries a security key', async () => {

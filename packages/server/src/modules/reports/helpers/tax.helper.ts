@@ -20,7 +20,7 @@ import type { CommentaryProto } from '../types.js';
 import {
   collectForeignTaxWithheld,
   foreignTaxCreditWarnings,
-  type ForeignTaxWithheld,
+  type ForeignTaxOnIncome,
   type LockedForeignTaxCredit,
 } from './foreign-tax-withheld.helper.js';
 import {
@@ -213,6 +213,7 @@ export async function calculateTaxAmounts(
       },
     },
     foreignSecurities: { taxCategories: securitiesTaxCategories },
+    authorities: { taxBusinessId },
   } = ownerAdminContext;
 
   // the rates of the reported business: a business under a tax incentive regime has its own, and
@@ -483,6 +484,7 @@ export async function calculateTaxAmounts(
   // refund of withheld tax: it is left out, so that booking the credit does not undo it
   const foreignTaxWithheld = await collectForeignTaxWithheld(injector, {
     ownerId,
+    taxBusinessId,
     taxCategories: securitiesTaxCategories,
     records: decoratedLedgerRecords.filter(
       record => record.reference1 !== FOREIGN_TAX_CREDIT_REFERENCE,
@@ -490,7 +492,7 @@ export async function calculateTaxAmounts(
   });
   const securitiesIncomeAmounts = amountByFinancialEntityIdAndSortCodeValidations(
     decoratedLedgerRecords,
-    foreignTaxWithheld.map(({ incomeTaxCategoryId }) => ({
+    foreignTaxWithheld.income.map(({ incomeTaxCategoryId }) => ({
       rule: (taxCategoryId: string, sortCode: number) =>
         taxCategoryId === incomeTaxCategoryId && regularRateIncomeSortCodes.has(sortCode),
       negate: false,
@@ -523,7 +525,7 @@ export async function calculateTaxAmounts(
   // client already use for the rate of that "special" income)
   const regularTaxRate = Number(taxRateVariables.original_tax_rate) / 100;
 
-  const currentTaxWith = (foreignTaxOf: (kind: ForeignTaxWithheld) => number) =>
+  const currentTaxWith = (foreignTaxOf: (kind: ForeignTaxOnIncome) => number) =>
     computeCurrentTax({
       taxableIncomeAmount,
       taxRate,
@@ -531,7 +533,7 @@ export async function calculateTaxAmounts(
       specialTaxRate: regularTaxRate,
       capitalResultAmount: securitiesCapitalResult.amount,
       capitalLossOffsetRoom: securitiesIncome.amount,
-      securitiesIncomeForeignTax: foreignTaxWithheld.map((kind, index) => ({
+      securitiesIncomeForeignTax: foreignTaxWithheld.income.map((kind, index) => ({
         income: securitiesIncomeAmounts[index],
         foreignTax: foreignTaxOf(kind),
         withholdingTaxCategoryId: kind.withholdingTaxCategoryId,
@@ -542,12 +544,7 @@ export async function calculateTaxAmounts(
   // tax, and stays so: what it would be is only named
   const currentTax = yearLocked ? currentTaxWith(kind => kind.balance) : correctTax;
   const lockedForeignTaxCredit: LockedForeignTaxCredit | null = yearLocked
-    ? {
-        foreignTaxCredit: correctTax.foreignTaxCredit,
-        currentTaxExpense: correctTax.currentTaxExpense,
-        reportedForeignTaxCredit: currentTax.foreignTaxCredit,
-        reportedCurrentTaxExpense: currentTax.currentTaxExpense,
-      }
+    ? { reported: currentTax, corrected: correctTax }
     : null;
 
   const donationsTaxCredit = computeDonationsTaxCredit({
@@ -564,6 +561,12 @@ export async function calculateTaxAmounts(
     // section 126(a), whatever rate the income is taxed at
     corporateTaxRate: regularTaxRate,
   });
+
+  const foreignTaxCreditMessages = foreignTaxCreditWarnings(
+    year,
+    foreignTaxWithheld,
+    lockedForeignTaxCredit,
+  );
 
   return {
     researchAndDevelopmentExpensesForTax,
@@ -586,11 +589,9 @@ export async function calculateTaxAmounts(
     /** The year's tax after the credit for donations; before the foreign tax credit */
     currentTaxExpense: currentTax.currentTaxExpense - donationsTaxCredit.credit,
     donationsTaxCredit,
-    foreignTaxCreditWarnings: foreignTaxCreditWarnings(
-      year,
-      foreignTaxWithheld,
-      lockedForeignTaxCredit,
-    ),
+    foreignTaxCreditWarnings: foreignTaxCreditMessages.warnings,
+    /** What is not credited and where it goes, with nothing wrong in the figures */
+    foreignTaxCreditNotes: foreignTaxCreditMessages.notes,
   };
 }
 

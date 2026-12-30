@@ -99,6 +99,7 @@ export const taxReport: ResolverFn<
       capitalLoss,
       foreignTaxCredit,
       foreignTaxCreditWarnings,
+      foreignTaxCreditNotes,
       mixedRateLoss,
       donationsTaxCredit,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
@@ -128,6 +129,7 @@ export const taxReport: ResolverFn<
         }),
         ...donationsTaxCredit.warnings,
         ...foreignTaxCreditWarnings,
+        ...foreignTaxCreditNotes,
       ],
       salaryExcessExpensesAmount,
       reserves,

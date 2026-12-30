@@ -550,7 +550,11 @@ export async function findRecordExecution(
     const transactions = await injector
       .get(TransactionsProvider)
       .transactionsByChargeIDLoader.load(record.charge_id);
-    const transaction = transactions.find(candidate => candidate.origin_key === record.reference1);
+    const transaction = transactions.find(
+      candidate =>
+        // a fee is never the cash leg of an execution
+        candidate.origin_key === record.reference1 && !candidate.is_fee,
+    );
     if (transaction) {
       const executions = await securities.getChargeExecutionsByTransactionId(
         record.charge_id,
