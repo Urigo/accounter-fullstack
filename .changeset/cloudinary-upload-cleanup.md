@@ -9,8 +9,17 @@ email turns out to be a duplicate or its grant is rejected. This covers app uplo
 batch, from files, URLs and Google Drive), email ingestion (legacy and v2 gateway), Green Invoice
 (sync and issuing) and Deel. Green Invoice previously wrote the charge, the document and its
 issued-document record as separate commits; they now commit together, with the closing of linked
-documents when a document is issued. A file that cannot be deleted is logged as orphaned. When v2
-email ingestion loses its connection while committing, so the documents may have been stored, their
-files are kept and logged as possibly orphaned instead of being deleted. A file an agent uploaded to
-storage itself and then attaches by its URL is never deleted when the attach fails: it is the
-agent's, and can be attached again.
+documents when a document is issued. A file that cannot be deleted is logged as orphaned.
+
+When the database connection is lost while a transaction is committing, the transaction may have been
+saved. The database client now says so with its own error, `TRANSACTION_OUTCOME_UNKNOWN` ("The
+connection to the database was lost while the transaction was being committed, so it may or may not
+have been saved."), instead of `TRANSACTION_NOT_COMMITTED`, which still means that nothing was saved.
+In that case, in every upload path, the files are kept and logged as possibly orphaned rather than
+deleted. A file an agent uploaded to storage itself and then attaches by its URL is never deleted when
+the attach fails: it is the agent's, and can be attached again.
+
+When a document is issued in Green Invoice but cannot be saved in Accounter, the error now says so,
+and asks the user to sync the documents from Green Invoice rather than issue the document again. A
+document added from Green Invoice (synced or issued) now sends an approved charge back for review, in
+the same transaction.
