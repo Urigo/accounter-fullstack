@@ -519,6 +519,20 @@ describe('a year that was finalized when the result took the difference', () => 
     expect(differsFromFinalByRounding(live, moved)).toBe(false);
   });
 
+  it('is not said to differ by rounding when an amount moved without moving its shekel', () => {
+    // a booking of 0.65 after the copy was finalized: the rows it is in print as they did
+    const live = buildStatements(
+      input({ sums: sumsOf([...ENTRIES, extra(2025, 'supplierA', 'bank', 0.65)]) }),
+    );
+    const final = finalizedBefore();
+    for (const key of ['cash', 'debtors']) {
+      expect(figureOfRow(live, key).exact, key).not.toBe(figureOfRow(final, key).exact);
+      expect(shownOf(live, key), key).toBe(shownOf(final, key));
+    }
+    expect(shownOf(live, 'netProfit')).not.toBe(shownOf(final, 'netProfit'));
+    expect(differsFromFinalByRounding(live, final)).toBe(false);
+  });
+
   it('is not said to differ by rounding when only the way zero is written changed', () => {
     const live = buildStatements(input());
     const final = structuredClone(live);
@@ -570,7 +584,9 @@ describe('a year that was finalized when the result took the difference', () => 
       expect(without.profitAndLoss.rows).toHaveLength(live.profitAndLoss.rows.length - 1);
       expect(differsFromFinal(live, without)).toBe(false);
       expect(differsFromFinal(without, live)).toBe(false);
-      expect(differsFromFinalByRounding(live, without)).toBe(true);
+      // the copy without the row does not hold its amount, so it is not said to be the same
+      expect(differsFromFinalByRounding(live, without)).toBe(false);
+      expect(differsFromFinalByRounding(without, live)).toBe(false);
     });
 
     it('still reports a row of a shekel or more that came or went', () => {
