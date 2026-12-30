@@ -1,20 +1,17 @@
 import { GraphQLError } from 'graphql';
 
 /**
- * Guarded reading of the active owner's books, for the annual reports that still ask for it
- * (forms 973 and 901א).
+ * Guarded reading of the active owner's books, for form 973 (the taxable income of Part F).
  *
- * Why the guard was added: the tax computation and everything built on it (`loadAnnualTaxData`,
- * `getShaam6111Data`) used to read settings of the *session*: the admin context (tax categories),
- * the active business's corporate tax rates, the business trips of the whole read scope. Since
- * #5207 those are read for the requested owner (see `loadAnnualTaxData`), and forms 1214 and 6111
- * no longer go through this guard. Forms 973 and 901א still do: their guard is conservative, no
- * longer needed for the tax computation, and can be dropped once each form's other reads have been
- * checked for the same problem.
+ * Why the guard is still needed: the tax computation (`loadAnnualTaxData`) reads the ledger, tax
+ * categories, tax rates and business trips of the requested owner (#5207), but the summary of a
+ * trip (`businessTripSummary`) still converts its expenses with the currencies of the session's
+ * admin context. When the active business keeps its books in another currency than the owner, the
+ * owner's excess trip expenses are silently missing from its taxable income. The guard can go once
+ * the summary reads the trip owner's currencies.
  *
- * Each report has its own issue shape (1214 mapping issues with a rule ID, 901א issues with a code
- * and a severity, 6111 issues with a path), so the helper does not build issues. It returns a
- * neutral {@link ActiveOwnerBooksOutcome} and each caller maps it to its own issue.
+ * The helper does not build issues. It returns a neutral {@link ActiveOwnerBooksOutcome} and the
+ * caller maps it to its own issue.
  */
 
 /** Why the books were not read. */

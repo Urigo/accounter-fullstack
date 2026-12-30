@@ -330,7 +330,6 @@
   "openingAsOfYear is required when an opening amount is above 0": "openingAsOfYear הוא שדה חובה כשסכום פתיחה גדול מ-0",
   "A benefited intangible asset value is out of range": "ערך בנתוני הנכס הבלתי מוחשי המוטב חורג מהטווח המותר",
   "Not authorized to change the tax incentives of business {0}": "אין הרשאה לשנות את הטבות המס של העסק {0}",
-  "The Israel row was not compared with form 6111: the report is for a business other than the active one, and the 6111 figures can only be computed for the active business.": "שורת ישראל לא הושוותה לטופס 6111: הדו\"ח הוא של עסק שאינו העסק הפעיל, ואת נתוני 6111 אפשר לחשב רק עבור העסק הפעיל.",
   "Form 901a has no market population threshold for {0}: it starts in {1}": "לטופס 901א אין סף אוכלוסייה לשוק עבור שנת {0}: הוא מתחיל בשנת {1}",
   "No revenue is booked in {0}: every share is 0%.": "לא נרשמו הכנסות בשנת {0}: כל השיעורים הם 0%.",
   "The revenue booked in {0} is negative: the shares are not meaningful.": "ההכנסות שנרשמו בשנת {0} שליליות: לשיעורים אין משמעות.",

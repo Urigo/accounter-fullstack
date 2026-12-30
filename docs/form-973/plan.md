@@ -110,7 +110,9 @@ These were proposed in plan v3 and were not part of the stack.
    issue shapes and different severities: 1214 skips with a WARNING (its amounts then come from the
    profile), 901א reports a skip and a failure as INFO (the cross-check is optional), and 6111 skips
    with an INFO note and lets load failures propagate. `noActiveBusiness` (`'THROW' | 'SKIP'`) and
-   `loadFailure` (`'THROW' | 'CAPTURE'`) keep each caller's semantics.
+   `loadFailure` (`'THROW' | 'CAPTURE'`) keep each caller's semantics. _Since then the computation
+   reads the requested owner (#5207), so 1214, 6111 and 901א no longer use the guard; only 973 does,
+   for the reason given in the helper's file comment._
 4. **Shared official-form print kit.** Extract it from `form-901a-report/form-sheet.tsx` when the
    973 print view is built: A4 RTL page, checkbox (☐/☑), right-aligned number cell, declaration and
    signature block. Do not extract it earlier.
