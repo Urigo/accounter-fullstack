@@ -45,7 +45,7 @@ export const Amount = ({ amount }: AmountProps): ReactElement | null => {
           (value ?? 0) > 0 ? 'whitespace-nowrap text-green-700' : 'whitespace-nowrap text-red-500'
         }
       >
-        {formatAmountWithCurrency(value, currency)}
+        <bdi dir="ltr">{formatAmountWithCurrency(value, currency)}</bdi>
       </p>
     </Indicator>
   );

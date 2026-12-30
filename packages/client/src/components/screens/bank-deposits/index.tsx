@@ -176,7 +176,9 @@ export function DepositsScreen(): ReactElement {
         header: t('Total Deposit'),
         accessorFn: row => row.totalDepositRaw,
         cell: info => (
-          <span className="tabular-nums">{info.row.original.totalDepositFormatted}</span>
+          <span className="tabular-nums">
+            <bdi dir="ltr">{info.row.original.totalDepositFormatted}</bdi>
+          </span>
         ),
         sortFn: (a, b) => a.original.totalDepositRaw - b.original.totalDepositRaw,
       },
@@ -185,7 +187,9 @@ export function DepositsScreen(): ReactElement {
         header: t('Current Balance'),
         accessorFn: row => row.currentBalanceRaw,
         cell: info => (
-          <span className="tabular-nums">{info.row.original.currentBalanceFormatted}</span>
+          <span className="tabular-nums">
+            <bdi dir="ltr">{info.row.original.currentBalanceFormatted}</bdi>
+          </span>
         ),
         sortFn: (a, b) => a.original.currentBalanceRaw - b.original.currentBalanceRaw,
       },
@@ -194,7 +198,9 @@ export function DepositsScreen(): ReactElement {
         header: t('Total Interest'),
         accessorFn: row => row.totalInterestRaw,
         cell: info => (
-          <span className="tabular-nums">{info.row.original.totalInterestFormatted}</span>
+          <span className="tabular-nums">
+            <bdi dir="ltr">{info.row.original.totalInterestFormatted}</bdi>
+          </span>
         ),
         sortFn: (a, b) => a.original.totalInterestRaw - b.original.totalInterestRaw,
       },

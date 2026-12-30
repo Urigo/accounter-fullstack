@@ -57,7 +57,11 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title={t('Amount')} />,
     cell: ({ row }) => {
       const amount = row.original.amountFormatted;
-      return <p className="text-sm font-medium">{amount}</p>;
+      return (
+        <p className="text-sm font-medium">
+          <bdi dir="ltr">{amount}</bdi>
+        </p>
+      );
     },
   },
   {
@@ -65,7 +69,11 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title={t('VAT')} />,
     cell: ({ row }) => {
       const vatAmount = row.original.vatAmountFormatted;
-      return <p className="text-sm font-medium">{vatAmount}</p>;
+      return (
+        <p className="text-sm font-medium">
+          <bdi dir="ltr">{vatAmount}</bdi>
+        </p>
+      );
     },
   },
   {

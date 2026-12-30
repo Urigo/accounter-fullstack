@@ -69,7 +69,7 @@ export function DepositsTable({ year, worker: workerKey }: Props): ReactElement 
           <TableRow>
             <TableHead>{t('Month')}</TableHead>
             {AMOUNT_COLUMNS.map(([key, label]) => (
-              <TableHead key={key} className="text-end">
+              <TableHead key={key} className="text-end rtl:text-start">
                 {label}
               </TableHead>
             ))}
@@ -104,9 +104,12 @@ export function DepositsTable({ year, worker: workerKey }: Props): ReactElement 
                   {AMOUNT_COLUMNS.map(([key]) => (
                     <TableCell
                       key={key}
-                      className={cn('text-end tabular-nums', key === 'total' && 'font-medium')}
+                      className={cn(
+                        'text-end rtl:text-start tabular-nums',
+                        key === 'total' && 'font-medium',
+                      )}
                     >
-                      {deposit ? formatIls(deposit[key]) : '—'}
+                      <bdi dir="ltr">{deposit ? formatIls(deposit[key]) : '—'}</bdi>
                     </TableCell>
                   ))}
                   <TableCell className="text-xs text-gray-500">
@@ -125,8 +128,8 @@ export function DepositsTable({ year, worker: workerKey }: Props): ReactElement 
           <TableRow>
             <TableCell>{t('Total')}</TableCell>
             {AMOUNT_COLUMNS.map(([key]) => (
-              <TableCell key={key} className="text-end tabular-nums">
-                {formatIls(worker.totals[key])}
+              <TableCell key={key} className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">{formatIls(worker.totals[key])}</bdi>
               </TableCell>
             ))}
             <TableCell />

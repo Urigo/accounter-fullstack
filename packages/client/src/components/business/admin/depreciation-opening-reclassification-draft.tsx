@@ -4,7 +4,7 @@ import { graphql } from 'react-relay';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import type { DepreciationOpeningReclassificationDraftQuery } from '../../../relay/__generated__/DepreciationOpeningReclassificationDraftQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import { depreciationCategoryLabel } from '../../common/depreciation/depreciation-category-label.js';
@@ -174,9 +174,11 @@ export function DepreciationOpeningReclassificationDraft({ year }: Props): React
             <tr className="text-muted-foreground">
               <th className="py-1 text-start font-medium">{t('Debit')}</th>
               <th className="py-1 text-start font-medium">{t('Credit')}</th>
-              <th className="py-1 text-end font-medium">{t('By the asset records')}</th>
-              <th className="py-1 text-end font-medium">{t('Already moved')}</th>
-              <th className="py-1 text-end font-medium">{t('Still to post')}</th>
+              <th className="py-1 text-end rtl:text-start font-medium">
+                {t('By the asset records')}
+              </th>
+              <th className="py-1 text-end rtl:text-start font-medium">{t('Already moved')}</th>
+              <th className="py-1 text-end rtl:text-start font-medium">{t('Still to post')}</th>
             </tr>
           </thead>
           <tbody>
@@ -184,9 +186,15 @@ export function DepreciationOpeningReclassificationDraft({ year }: Props): React
               <tr key={`${line.debitAccount.id}:${line.creditAccount.id}`} className="border-t">
                 <td className="py-1">{line.debitAccount.name}</td>
                 <td className="py-1">{line.creditAccount.name}</td>
-                <td className="py-1 text-end">{line.openingAccumulatedDepreciation.formatted}</td>
-                <td className="py-1 text-end">{line.alreadyTransferred.formatted}</td>
-                <td className="py-1 text-end font-medium">{line.amount.formatted}</td>
+                <td className="py-1 text-end rtl:text-start">
+                  <bdi dir="ltr">{line.openingAccumulatedDepreciation.formatted}</bdi>
+                </td>
+                <td className="py-1 text-end rtl:text-start">
+                  <bdi dir="ltr">{line.alreadyTransferred.formatted}</bdi>
+                </td>
+                <td className="py-1 text-end rtl:text-start font-medium">
+                  <bdi dir="ltr">{line.amount.formatted}</bdi>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -209,7 +217,7 @@ export function DepreciationOpeningReclassificationDraft({ year }: Props): React
                 <li key={transfer.id}>
                   {t('{date}: {amount} from {debit} to {credit}', {
                     date: transfer.date,
-                    amount: transfer.amount.formatted,
+                    amount: ltr(transfer.amount.formatted),
                     debit: transfer.debitAccount.name,
                     credit: transfer.creditAccount.name,
                   })}
@@ -228,7 +236,7 @@ export function DepreciationOpeningReclassificationDraft({ year }: Props): React
               <th className="py-1 text-start font-medium">{t('Depreciation category')}</th>
               <th className="py-1 text-start font-medium">{t('Account until now')}</th>
               <th className="py-1 text-start font-medium">{t('Account from this year')}</th>
-              <th className="py-1 text-end font-medium">
+              <th className="py-1 text-end rtl:text-start font-medium">
                 {t('Accumulated depreciation at 1 January')}
               </th>
             </tr>
@@ -239,7 +247,9 @@ export function DepreciationOpeningReclassificationDraft({ year }: Props): React
                 <td className="py-1">{depreciationCategoryLabel(group.category)}</td>
                 <td className="py-1">{group.accountBefore.name}</td>
                 <td className="py-1">{group.accountFrom.name}</td>
-                <td className="py-1 text-end">{group.openingAccumulatedDepreciation.formatted}</td>
+                <td className="py-1 text-end rtl:text-start">
+                  <bdi dir="ltr">{group.openingAccumulatedDepreciation.formatted}</bdi>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -262,9 +272,9 @@ export function DepreciationOpeningReclassificationDraft({ year }: Props): React
                     '{account}: ledger {ledger}, asset records {records}, difference {difference}',
                     {
                       account: balance.account.name,
-                      ledger: balance.ledgerBalance.formatted,
-                      records: balance.assetBasedBalance.formatted,
-                      difference: balance.difference.formatted,
+                      ledger: ltr(balance.ledgerBalance.formatted),
+                      records: ltr(balance.assetBasedBalance.formatted),
+                      difference: ltr(balance.difference.formatted),
                     },
                   )}
                 </li>

@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 import type { ChargeMatchCardFieldsFragment } from '../../gql/graphql.js';
-import { t } from '../../i18n/index.js';
+import { ltr, t } from '../../i18n/index.js';
 import { MatchReasons } from '../charge-matches/match-reasons.js';
 import { Score } from '../common/index.js';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion.js';
@@ -65,7 +65,10 @@ export const ChargeDetailCard = ({
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('Date')} value={chargeDate(charge)} />
           {/* Exact server-formatted amount with its currency symbol, no conversion */}
-          <Field label={t('Amount')} value={charge.totalAmount?.formatted} />
+          <Field
+            label={t('Amount')}
+            value={charge.totalAmount && ltr(charge.totalAmount.formatted)}
+          />
           <Field label={t('Counterparty')} value={charge.counterparty?.name} />
           <Field label={t('Document type')} value={documentTypes} />
         </div>
@@ -102,7 +105,7 @@ export const ChargeDetailCard = ({
                             {transaction.eventDate} · {transaction.sourceDescription}
                           </span>
                           <span className="shrink-0 font-medium">
-                            {transaction.amount.formatted}
+                            <bdi dir="ltr">{transaction.amount.formatted}</bdi>
                           </span>
                         </li>
                       ))}
@@ -120,7 +123,9 @@ export const ChargeDetailCard = ({
                           <span className="truncate">
                             {expense.description ?? t('Misc expense')}
                           </span>
-                          <span className="shrink-0 font-medium">{expense.amount.formatted}</span>
+                          <span className="shrink-0 font-medium">
+                            <bdi dir="ltr">{expense.amount.formatted}</bdi>
+                          </span>
                         </li>
                       ))}
                     </ul>

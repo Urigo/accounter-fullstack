@@ -224,9 +224,11 @@ export function PeriodTransactions({
                 <TableHead>{t('Counterparty')}</TableHead>
                 <TableHead className={WIDE_ONLY}>{t('Description')}</TableHead>
                 <TableHead className={WIDE_ONLY}>{t('Account')}</TableHead>
-                <TableHead className="text-end">{t('Amount')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Amount')}</TableHead>
                 {inOtherCurrencies && (
-                  <TableHead className={cn('text-end', WIDE_ONLY)}>{t('In USD')}</TableHead>
+                  <TableHead className={cn('text-end rtl:text-start', WIDE_ONLY)}>
+                    {t('In USD')}
+                  </TableHead>
                 )}
               </TableRow>
             </TableHeader>
@@ -346,14 +348,18 @@ function TransactionRow({
         <TableCell className={cn('py-1 text-muted-foreground', WIDE_ONLY)}>
           {account.name}
         </TableCell>
-        <TableCell className="py-1 text-end tabular-nums">
+        <TableCell className="py-1 text-end rtl:text-start tabular-nums">
           <span dir="ltr">
             {getCurrencyFormatter(amount.currency as Currency).format(amount.raw)}
           </span>
         </TableCell>
         {withUsd && (
           <TableCell
-            className={cn('py-1 text-end tabular-nums', WIDE_ONLY, !amountUsd && 'text-hc-honey')}
+            className={cn(
+              'py-1 text-end rtl:text-start tabular-nums',
+              WIDE_ONLY,
+              !amountUsd && 'text-hc-honey',
+            )}
             title={amountUsd ? undefined : t('No exchange rate was found.')}
           >
             {amountUsd ? <span dir="ltr">{usd.format(amountUsd.raw)}</span> : '–'}

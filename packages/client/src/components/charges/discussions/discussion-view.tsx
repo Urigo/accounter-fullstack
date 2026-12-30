@@ -10,7 +10,7 @@ import {
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { getDocumentNameFromType } from '../../../helpers/documents.js';
-import { dateLocale, t, tc } from '../../../i18n/index.js';
+import { dateLocale, ltr, t, tc } from '../../../i18n/index.js';
 import {
   DiscussionActionsBar,
   MessageActions,
@@ -124,7 +124,7 @@ export function transactionItemLabel(transaction: {
   return [
     t('Transaction'),
     transaction.eventDate,
-    transaction.amountFormatted,
+    transaction.amountFormatted && ltr(transaction.amountFormatted),
     transaction.sourceDescription,
   ]
     .filter(Boolean)

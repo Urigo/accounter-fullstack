@@ -93,14 +93,16 @@ export function IndexTrendChart({ values, endpoints, fetching }: Props): ReactEl
                           <div className="flex justify-between gap-4">
                             <span className="text-muted-foreground">{t('Index')}</span>
                             <span className="font-mono font-medium tabular-nums">
-                              {formatStringifyAmount(Number(value), 2)}
+                              <bdi dir="ltr">{formatStringifyAmount(Number(value), 2)}</bdi>
                             </span>
                           </div>
                           {row.monthlyChangePercent != null && (
                             <div className="flex justify-between gap-4">
                               <span className="text-muted-foreground">{t('Monthly')}</span>
                               <span className="font-mono tabular-nums">
-                                {formatSignedPercent(row.monthlyChangePercent, 1)}
+                                <bdi dir="ltr">
+                                  {formatSignedPercent(row.monthlyChangePercent, 1)}
+                                </bdi>
                               </span>
                             </div>
                           )}
@@ -108,7 +110,9 @@ export function IndexTrendChart({ values, endpoints, fetching }: Props): ReactEl
                             <div className="flex justify-between gap-4">
                               <span className="text-muted-foreground">{t('Yearly')}</span>
                               <span className="font-mono tabular-nums">
-                                {formatSignedPercent(row.yearlyChangePercent, 1)}
+                                <bdi dir="ltr">
+                                  {formatSignedPercent(row.yearlyChangePercent, 1)}
+                                </bdi>
                               </span>
                             </div>
                           )}

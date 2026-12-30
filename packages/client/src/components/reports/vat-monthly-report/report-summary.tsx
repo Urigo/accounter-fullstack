@@ -244,7 +244,9 @@ export const ReportSummary = ({ data }: Props): ReactElement => {
         {figures.map(({ label, value, hint }) => (
           <div key={label} className="space-y-1">
             <p className="text-sm text-muted-foreground">{label}</p>
-            <p className="text-2xl font-bold">{value}</p>
+            <p className="text-2xl font-bold">
+              <bdi dir="ltr">{value}</bdi>
+            </p>
             {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
           </div>
         ))}

@@ -11,7 +11,7 @@ export function Amount({ transaction }: Props): ReactElement {
 
   return (
     <div className={`flex flex-col justify-center font-mono ${colorClass}`}>
-      {transaction.amount.formatted}
+      <bdi dir="ltr">{transaction.amount.formatted}</bdi>
     </div>
   );
 }

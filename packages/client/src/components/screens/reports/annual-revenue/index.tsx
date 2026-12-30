@@ -248,13 +248,13 @@ const AnnualRevenueReportScreen = (): ReactElement => {
                     <div>
                       <p className="text-sm text-muted-foreground mb-1">ILS</p>
                       <p className="font-semibold text-foreground">
-                        {formatCurrency(totalRevenueIls, Currency.Ils)}
+                        <bdi dir="ltr">{formatCurrency(totalRevenueIls, Currency.Ils)}</bdi>
                       </p>
                     </div>
                     <div>
                       <p className="text-sm text-muted-foreground mb-1">USD</p>
                       <p className="font-semibold text-foreground">
-                        {formatCurrency(totalRevenueUsd, Currency.Usd)}
+                        <bdi dir="ltr">{formatCurrency(totalRevenueUsd, Currency.Usd)}</bdi>
                       </p>
                     </div>
                   </div>
@@ -265,13 +265,13 @@ const AnnualRevenueReportScreen = (): ReactElement => {
                   <div>
                     <p className="text-xs text-muted-foreground mb-1">ILS</p>
                     <p className="font-semibold text-foreground">
-                      {formatCurrency(totalRevenueIls, Currency.Ils)}
+                      <bdi dir="ltr">{formatCurrency(totalRevenueIls, Currency.Ils)}</bdi>
                     </p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground mb-1">USD</p>
                     <p className="font-semibold text-foreground">
-                      {formatCurrency(totalRevenueUsd, Currency.Usd)}
+                      <bdi dir="ltr">{formatCurrency(totalRevenueUsd, Currency.Usd)}</bdi>
                     </p>
                   </div>
                 </div>

@@ -8,7 +8,7 @@ import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-featu
 import { UserContext } from '@/providers/user-context.js';
 import { ROUTES } from '@/router/routes.js';
 import { Currency } from '../../gql/graphql.js';
-import { t } from '../../i18n/index.js';
+import { ltr, t } from '../../i18n/index.js';
 import { serverText } from '../../i18n/server-text.js';
 import type { DepositsTransactionsTableQuery } from '../../relay/__generated__/DepositsTransactionsTableQuery.graphql.js';
 import { useSectionQuery } from '../../relay/section-query.js';
@@ -300,7 +300,7 @@ export function DepositsTransactionsTable({
                 { count: unmatchedTaxEvents.length },
               )}{' '}
               {unmatchedTaxEvents
-                .map(e => `${e.date} ${e.actionTypeDescription} ${e.taxableAmount.formatted}`)
+                .map(e => `${e.date} ${e.actionTypeDescription} ${ltr(e.taxableAmount.formatted)}`)
                 .join(', ')}
             </div>
           )}
