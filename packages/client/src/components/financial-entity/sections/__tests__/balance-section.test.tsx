@@ -142,6 +142,16 @@ describe('BalanceSection', () => {
     expect(container.querySelector('button a')).toBeNull();
   });
 
+  it('explains the full-screen button in a tooltip', () => {
+    render('/tax-categories/entity-1', 2026);
+
+    act(() => container.querySelector('a')!.focus());
+
+    expect(document.body.querySelector('[data-slot="tooltip-content"]')?.textContent).toContain(
+      'Open full-screen ledger',
+    );
+  });
+
   it('links the full-screen button without a filter for all years', () => {
     render('/tax-categories/entity-1?year=all', 2026);
 

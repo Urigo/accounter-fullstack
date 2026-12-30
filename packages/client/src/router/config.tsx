@@ -5,7 +5,11 @@ import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layou
 import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';
 import { parseYearSearchParam } from '../helpers/search-params.js';
 import { t } from '../i18n/index.js';
-import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
+import {
+  businessLedgerBreadcrumb,
+  businessTabBreadcrumb,
+  taxCategoryTabBreadcrumb,
+} from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
 import { RootLayout } from './layouts/root-layout.js';
@@ -13,6 +17,7 @@ import { lazyScreen, ScreenFallbackContext } from './lazy-screen.js';
 import {
   allChargesLoader,
   balanceReportLoader,
+  businessLedgerLoader,
   businessLoader,
   chargeLoader,
   chartsRedirectLoader,
@@ -564,10 +569,13 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: ':businessId/ledger',
+                    loader: businessLedgerLoader,
+                    // The name depends on the path alone; a filter change must not re-fetch it.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     element: withSuspense(BusinessLedgerRecordsSingle, <TableSkeleton />),
                     handle: {
                       title: t('Business Ledger'),
-                      breadcrumb: t('Ledger'),
+                      breadcrumb: businessLedgerBreadcrumb,
                     },
                   },
                   {

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { LoaderFunctionArgs, Params } from 'react-router';
 
 /**
@@ -80,8 +81,15 @@ export interface BreadcrumbContext {
   searchParams: URLSearchParams;
 }
 
+export interface BreadcrumbItem {
+  title: ReactNode;
+  /** Where the crumb leads, unless it is the last one. The route's own path when left out. */
+  path?: string;
+}
+
 export interface RouteHandle {
-  breadcrumb?: string | ((params: Params, context: BreadcrumbContext) => string);
+  /** A function may return several crumbs, for a level of the path that has no route of its own. */
+  breadcrumb?: string | ((params: Params, context: BreadcrumbContext) => string | BreadcrumbItem[]);
   title?: string | ((data?: unknown) => string);
   /** The screen sets `document.title` itself: `DocumentTitle` leaves it alone. */
   ownsDocumentTitle?: boolean;
