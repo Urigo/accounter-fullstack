@@ -1,16 +1,21 @@
 // @vitest-environment happy-dom
 
 import { act, type ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { PayrollLeaveKind, PayrollMonthInputsStatus } from '../../../gql/schema-types.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  PayrollFormKind,
+  PayrollLeaveKind,
+  PayrollMonthInputsStatus,
+} from '../../../gql/schema-types.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { employeeSidelinks, sidelinks, sidelinksFor } from '../../layout/sidelinks.js';
 import { MyPayroll } from '../my-payroll/index.js';
 import { payslipFixture } from './fixtures.js';
 
-const { useQueryMock, consentMock, logMock, removeMock } = vi.hoisted(() => ({
+const { useQueryMock, consentMock, downloadMock, logMock, removeMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   consentMock: vi.fn(async () => true),
+  downloadMock: vi.fn(async () => []),
   logMock: vi.fn(async () => 1),
   removeMock: vi.fn(async () => true),
 }));
@@ -27,7 +32,7 @@ vi.mock('../../../relay/relay-provider.js', () => ({
   RelayProvider: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('../../../hooks/use-download-payroll-form.js', () => ({
-  useDownloadPayrollForm: () => ({ downloading: false, downloadForm: vi.fn() }),
+  useDownloadPayrollForm: () => ({ downloading: false, downloadForm: downloadMock }),
 }));
 vi.mock('../../../hooks/use-payroll-self-service.js', () => ({
   useGiveMyPayslipConsent: () => ({ fetching: false, giveMyPayslipConsent: consentMock }),
@@ -114,6 +119,39 @@ function buttonWith(container: HTMLElement, text: string): HTMLButtonElement {
   expect(button, text).toBeDefined();
   return button!;
 }
+
+describe('the tax forms', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 30) });
+    downloadMock.mockClear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('are of this year at first: the Form 101 to sign now', async () => {
+    mockMyPayroll(myPayroll(true));
+    const { container } = renderWithRouter(<MyPayroll />);
+    await act(async () => buttonWith(container, 'Form 101 for').click());
+    expect(downloadMock).toHaveBeenCalledWith({
+      workerId: 'w1',
+      form: PayrollFormKind.Form_101,
+      year: 2026,
+    });
+  });
+
+  it('say that the Form 106 of a year that has not ended is partial', async () => {
+    mockMyPayroll(myPayroll(true));
+    const { container } = renderWithRouter(<MyPayroll />);
+    const note = () => container.querySelector('[data-testid="partial-form-106"]')?.textContent;
+    expect(note()).toBe('2026 has not ended yet, so Form 106 covers only the months paid so far.');
+
+    const previousYear = container.querySelector<HTMLElement>('[aria-label="Previous year"]')!;
+    await act(async () => previousYear.click());
+    expect(buttonWith(container, 'Form 106 for 2025')).toBeDefined();
+    expect(note()).toBeUndefined();
+  });
+});
 
 describe('logging days off', () => {
   it('logs today as a sick day by default, and a half day when asked', async () => {

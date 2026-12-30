@@ -1,16 +1,17 @@
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { WorkerEmploymentType } from '../../../gql/schema-types.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PayrollFormKind, WorkerEmploymentType } from '../../../gql/schema-types.js';
 import { resetMutationDedupe } from '../../../helpers/mutation-dedupe.js';
 import type { WorkerActions_worker$data } from '../../../relay/__generated__/WorkerActions_worker.graphql.js';
 import { createTestEnvironment, type TestPayload } from '../../../relay/testing-environment.js';
 import { fragmentKey } from '../../../relay/testing.js';
-import { clickOn, fillIn } from '../../../test-utils/forms.js';
+import { clickOn, control, fillIn } from '../../../test-utils/forms.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { WorkerActions } from '../worker/worker-actions.js';
 
-const { current, toast } = vi.hoisted(() => ({
+const { current, downloadForm, toast } = vi.hoisted(() => ({
   current: { environment: null as unknown },
+  downloadForm: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
 }));
 
@@ -22,6 +23,9 @@ vi.mock('../../../relay/environment.js', async importOriginal => ({
   ...(await importOriginal<object>()),
   getRelayEnvironment: () => current.environment,
   useCurrentRelayEnvironment: () => current.environment,
+}));
+vi.mock('../../../hooks/use-download-payroll-form.js', () => ({
+  useDownloadPayrollForm: () => ({ downloading: false, downloadForm }),
 }));
 vi.mock('sonner', () => ({ toast }));
 
@@ -98,5 +102,57 @@ describe('inviting a worker to self-service', () => {
     );
     expect(dialog().textContent).toContain('We emailed the invitation to noa@example.com.');
     expect(onChange).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the forms menu', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 30) });
+    current.environment = createTestEnvironment(() => ({ data: {} }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Radix opens the menu on a primary-button pointerdown, and renders it in a portal. */
+  async function openForms(): Promise<HTMLElement> {
+    const { container } = renderWithRouter(
+      <WorkerActions worker={fragmentKey(WORKER)} isOwner onChange={onChange} />,
+    );
+    await act(async () =>
+      control(container, 'Forms')!.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }),
+      ),
+    );
+    return document.querySelector<HTMLElement>('[role="menu"]')!;
+  }
+  const item = (menu: HTMLElement, name: string): HTMLElement =>
+    [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(element =>
+      element.textContent.startsWith(name),
+    )!;
+
+  it('is of this year at first, as the employee’s own page is', async () => {
+    const menu = await openForms();
+    expect(menu.querySelector<HTMLInputElement>('#worker-form-year')!.value).toBe('2026');
+    await act(async () => item(menu, 'Form 101').click());
+    expect(downloadForm).toHaveBeenCalledWith({
+      workerId: 'worker-1',
+      form: PayrollFormKind.Form_101,
+      year: 2026,
+    });
+  });
+
+  it('says that the Form 106 of a year that has not ended is partial', async () => {
+    const menu = await openForms();
+    expect(item(menu, 'Form 106').textContent).toContain(
+      '2026 has not ended yet, so Form 106 covers only the months paid so far.',
+    );
+
+    const year = menu.querySelector<HTMLInputElement>('#worker-form-year')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(year, '2025');
+      year.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(item(menu, 'Form 106').textContent).toBe('Form 106 (annual statement)');
   });
 });
