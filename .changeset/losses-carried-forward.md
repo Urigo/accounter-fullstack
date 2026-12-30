@@ -1,0 +1,18 @@
+---
+'@accounter/server': minor
+'@accounter/client': minor
+---
+
+The tax report uses the tax losses of earlier years. Under the annual tax it shows, for each kind of
+loss, what the year opens with, what it offsets and what it carries to the next year, and then the
+tax after the losses of earlier years. The kinds are kept apart: a loss at one tax rate is not
+offset against income at the other, and a capital loss only against capital gains.
+
+The balances are computed year by year from the start of the books, so a loss is carried also before
+its year is locked or its tax charge generated. An opening typed on form 1344 (losses from before
+the books) replaces the computed one from that year on. The report warns when the year before is not
+locked, when a year has no corporate tax rate, and when the ledger's deferred tax asset, which the
+year-end tax charge uses, would save another amount.
+
+The annual tax line itself and the booked tax charges do not change. New on `TaxReportYear`:
+`carriedLosses` and `taxAfterCarriedLosses`.

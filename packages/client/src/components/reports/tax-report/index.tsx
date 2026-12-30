@@ -22,6 +22,7 @@ import { Button } from '../../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportCommentaryRow } from '../shared/report-commentary-row.js';
 import { TaxReportXlsxButton } from '../shared/report-xlsx-button.js';
+import { CarriedLossesRows } from './carried-losses-rows.js';
 import { TaxReportFilter } from './tax-report-filters.js';
 
 const taxReportQuery = graphql`
@@ -139,6 +140,25 @@ const taxReportQuery = graphql`
           formatted
         }
         mixedRateLoss
+        carriedLosses {
+          id
+          kind
+          opening {
+            raw
+            formatted
+          }
+          used {
+            raw
+            formatted
+          }
+          closing {
+            raw
+            formatted
+          }
+        }
+        taxAfterCarriedLosses {
+          formatted
+        }
       }
       reference {
         id
@@ -243,6 +263,25 @@ const taxReportQuery = graphql`
           formatted
         }
         mixedRateLoss
+        carriedLosses {
+          id
+          kind
+          opening {
+            raw
+            formatted
+          }
+          used {
+            raw
+            formatted
+          }
+          closing {
+            raw
+            formatted
+          }
+        }
+        taxAfterCarriedLosses {
+          formatted
+        }
       }
     }
   }
@@ -748,6 +787,7 @@ const TaxReportScreen = (): ReactElement => {
                     <TableCell />
                   </TableRow>
                 )}
+                <CarriedLossesRows years={[report, ...referenceYearsData]} />
               </tfoot>
             </Table>
           )}

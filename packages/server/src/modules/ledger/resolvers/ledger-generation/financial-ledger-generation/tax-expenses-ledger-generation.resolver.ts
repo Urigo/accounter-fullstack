@@ -58,7 +58,7 @@ const DEFERRED_TAX_BASKET_BY_REFERENCE = new Map<string, TaxBasketKey>(
   ]),
 );
 
-const deferredTaxBasketOf = (reference: string | null | undefined): TaxBasketKey =>
+export const deferredTaxBasketOf = (reference: string | null | undefined): TaxBasketKey =>
   (reference && DEFERRED_TAX_BASKET_BY_REFERENCE.get(reference)) || 'ALL';
 
 const deferredTaxEntries = (amounts: DeferredTaxByBasket) =>

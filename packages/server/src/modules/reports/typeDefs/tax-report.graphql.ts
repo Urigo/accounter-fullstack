@@ -81,6 +81,38 @@ export default gql`
     foreignTaxCredit: FinancialAmount!
     " the two rates differ and one income is in a loss while the other has a profit: the year has both a tax to pay and a loss to carry forward, because a loss is never offset against income of the other rate "
     mixedRateLoss: Boolean!
+    " losses carried forward (הפסדים מועברים): what the year opens with from earlier years, uses, adds and carries to the next year, a row per kind of loss. Empty when the year has no loss, of its own or carried. Computed year by year from the start of the books, whether or not the earlier years are locked or their tax charges booked; an opening typed on form 1344 of a year (losses from before the books) replaces the computed one from that year on. warnings says when the figures can still change, or when the ledger's deferred tax asset disagrees "
+    carriedLosses: [TaxReportCarriedLoss!]!
+    " the year's tax after the losses of earlier years are offset: annualTaxExpense less the tax they save, with donationsTaxCredit computed again on what is left. The same as annualTaxExpense when no loss is used. Before foreignTaxCredit, which can cover no more than this "
+    taxAfterCarriedLosses: FinancialAmount!
+  }
+
+  " the kinds of tax loss that are carried apart, as each may offset only certain income "
+  enum TaxLossKind {
+    " business loss of a year with one tax rate: offsets any income of a later year "
+    ALL
+    " loss of the income taxed at taxRate, when it differs from specialTaxRate: offsets only that income, or any income of a year with one rate "
+    PREFERRED_RATE
+    " loss of the income taxed at specialTaxRate, when the two rates differ: offsets only that income, or any income of a year with one rate "
+    REGULAR_RATE
+    " capital loss of securities sales: offsets capital gains only "
+    CAPITAL
+  }
+
+  " one kind of tax loss over a year, in local currency, as positive amounts: closing is opening less used plus added "
+  type TaxReportCarriedLoss {
+    id: ID!
+    kind: TaxLossKind!
+    " losses of earlier years at the start of the year "
+    opening: FinancialAmount!
+    " the opening was typed on form 1344 of the year (row 1); false when it is computed from the books "
+    openingTyped: Boolean!
+    " the part of the opening offset against the year's income "
+    used: FinancialAmount!
+    " the year's own loss of this kind "
+    added: FinancialAmount!
+    " losses carried to the next year "
+    closing: FinancialAmount!
   }
 
   " a report line with its breakdown: the total, then by sort code, by account and by ledger record "
