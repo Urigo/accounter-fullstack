@@ -435,7 +435,7 @@ describe('TaxCategoryForm', () => {
       expect(note()).toBeNull();
     });
 
-    it("drops a copy of the previous sort code's default when the new sort code has none", async () => {
+    it("leaves a stored copy of the previous sort code's default for the user to clear", async () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
       render({ irsCode: 2400 });
 
@@ -448,7 +448,7 @@ describe('TaxCategoryForm', () => {
       await submit();
       expect(updateTaxCategoryMock).toHaveBeenCalledWith({
         taxCategoryId: 'tax-category-1',
-        fields: expect.objectContaining({ sortCode: 950, irsCode: null }),
+        fields: expect.objectContaining({ sortCode: 950, irsCode: 2400 }),
       });
     });
 

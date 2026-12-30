@@ -333,14 +333,13 @@ describe.each(FORMS)('IRS code in the form: $name', ({ element, openWith, tab })
     expect(await save()).toMatchObject({ sortCode: 900, irsCode: 2500 });
   });
 
-  it('follows the new sort code when the picked code was the default of the old one', async () => {
+  it('keeps a picked code that was the default of the old sort code', async () => {
     pick('sort-code', '880');
     pick('irs-code', '2400');
     pick('sort-code', '900');
 
-    expect(field('irs-code').value).toBe('');
-    expect(field('irs-code').placeholder).toContain('2500');
-    expect((await save()).irsCode ?? null).toBeNull();
+    expect(field('irs-code').value).toBe('2400');
+    expect(await save()).toMatchObject({ sortCode: 900, irsCode: 2400 });
   });
 
   it('goes back to the inherited code when a picked one is cleared', async () => {

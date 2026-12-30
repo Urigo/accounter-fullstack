@@ -322,9 +322,9 @@ function planClassificationChange(
  * default, or the sort code, changes. Null when the update stores its code, or keeps the stored one.
  *
  * It leaves out no more than the update's own code: `clearFromYear` is the first year from which
- * the entity has none of its own, null for every year. When the update sends the current code
- * again with another sort code, that is the year after the last past code, so the codes of earlier
- * years stay. The reports of every year resolve the code they would have if it was stored.
+ * the entity has none of its own, null for every year. When the update names no year and sends the
+ * code the entity has now, its own or the one it follows its sort code to, that is the year after
+ * the last past code, so the codes of earlier years stay.
  *
  * Only a real change counts. Sending the values an entity already has again leaves them as they
  * are, a copy that was stored in the past included.
@@ -350,10 +350,13 @@ function repeatsSortCodeDefault(
   if (!movesSortCode && !changesIrsCode) {
     return null;
   }
+  // An entity with no code of its own that stays under its sort code already has the code sent, or
+  // the code does not repeat the default and is stored.
+  const hasCodeNow = !changesIrsCode || (entity.irs_code == null && !movesSortCode);
   const clearFromYear =
-    changesIrsCode || fromYear != null || pastIrsCodes.length === 0
-      ? fromYear
-      : Math.max(...pastIrsCodes.map(past => past.untilYear)) + 1;
+    hasCodeNow && fromYear == null && pastIrsCodes.length > 0
+      ? Math.max(...pastIrsCodes.map(past => past.untilYear)) + 1
+      : fromYear;
 
   const keys = new Set(
     (movesSortCode
@@ -704,43 +707,55 @@ export class FinancialEntitiesProvider {
   }
 
   /**
-   * The entity to insert, without an IRS code that only repeats the default of its sort code in
-   * every year: it follows the sort code instead (see `repeatsSortCodeDefault`).
+   * The entities to insert, each without an IRS code that only repeats the default of its sort
+   * code in every year: it follows the sort code instead (see `repeatsSortCodeDefault`).
    */
-  private async withoutRepeatedIrsCode(
-    params: NewFinancialEntity,
+  private async withoutRepeatedIrsCodes(
+    entities: readonly NewFinancialEntity[],
     client?: PoolClient,
-  ): Promise<NewFinancialEntity> {
-    const { ownerId, sortCode, irsCode } = params;
-    if (irsCode == null || sortCode == null || !ownerId) {
-      return params;
+  ): Promise<NewFinancialEntity[]> {
+    const ownerIds = new Set<string>();
+    const keys = new Set<number>();
+    for (const { ownerId, sortCode, irsCode } of entities) {
+      if (irsCode != null && sortCode != null && ownerId) {
+        ownerIds.add(ownerId);
+        keys.add(sortCode);
+      }
     }
-    const [stored] = await getDefaultIrsCodes.run(
-      { ownerIds: [ownerId], keys: [sortCode] },
-      client ?? this.db,
+    if (keys.size === 0) {
+      return [...entities];
+    }
+    const [sortCodes, timeline] = await Promise.all([
+      getDefaultIrsCodes.run({ ownerIds: [...ownerIds], keys: [...keys] }, client ?? this.db),
+      this.classificationHistoryProvider.getTimeline(client),
+    ]);
+    const defaultIrsCodes = new Map(
+      sortCodes.map(sortCode => [
+        sortCodeOf(sortCode.owner_id, sortCode.key),
+        sortCode.default_irs_code,
+      ]),
     );
-    if (stored?.default_irs_code !== irsCode) {
-      return params;
-    }
-    const timeline = await this.classificationHistoryProvider.getTimeline(client);
-    return timeline.pastDefaultIrsCodes(ownerId, sortCode).every(past => past.value === irsCode)
-      ? { ...params, irsCode: null }
-      : params;
+    return entities.map(entity => {
+      const { ownerId, sortCode, irsCode } = entity;
+      const repeats =
+        irsCode != null &&
+        sortCode != null &&
+        !!ownerId &&
+        defaultIrsCodes.get(sortCodeOf(ownerId, sortCode)) === irsCode &&
+        timeline.pastDefaultIrsCodes(ownerId, sortCode).every(past => past.value === irsCode);
+      return repeats ? { ...entity, irsCode: null } : entity;
+    });
   }
 
   public async insertFinancialEntity(params: NewFinancialEntity, client?: PoolClient) {
-    const entity = await this.withoutRepeatedIrsCode(params, client);
+    const financialEntities = await this.withoutRepeatedIrsCodes([params], client);
     this.allFinancialEntitiesCache = null;
-    return insertFinancialEntities.run({ financialEntities: [entity] }, client ?? this.db);
+    return insertFinancialEntities.run({ financialEntities }, client ?? this.db);
   }
 
   private async batchInsertFinancialEntities(newFinancialEntities: readonly NewFinancialEntity[]) {
     const financialEntities = await insertFinancialEntities.run(
-      {
-        financialEntities: await Promise.all(
-          newFinancialEntities.map(entity => this.withoutRepeatedIrsCode(entity)),
-        ),
-      },
+      { financialEntities: await this.withoutRepeatedIrsCodes(newFinancialEntities) },
       this.db,
     );
     return newFinancialEntities.map(fe => financialEntities.find(f => f.name === fe.name) ?? null);

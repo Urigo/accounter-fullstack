@@ -196,7 +196,7 @@ describe('ConfigurationsSection IRS code', () => {
     expect(fields.irsCode).toBeUndefined();
   });
 
-  it("drops a copy of the previous sort code's default when the new sort code has none", async () => {
+  it("leaves a stored copy of the previous sort code's default for the user to clear", async () => {
     render(2400);
 
     act(() =>
@@ -206,11 +206,9 @@ describe('ConfigurationsSection IRS code', () => {
     );
 
     await submit();
-    expect(updateBusinessMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fields: expect.objectContaining({ sortCode: 950, irsCode: null }),
-      }),
-    );
+    const { fields } = updateBusinessMock.mock.calls[0]![0];
+    expect(fields).toMatchObject({ sortCode: 950 });
+    expect(fields.irsCode).toBeUndefined();
   });
 
   it('keeps a deliberate override when the new sort code has no default', async () => {

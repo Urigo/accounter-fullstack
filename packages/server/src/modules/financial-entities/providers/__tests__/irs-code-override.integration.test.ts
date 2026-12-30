@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
@@ -277,6 +277,18 @@ describe("an IRS code that repeats the sort code's default", () => {
       expect(await past()).toEqual([[2021, 2300]]);
     });
 
+    it('keeps them when the entity already follows its sort code to the code sent', async () => {
+      await store(SUPPLIES, null);
+      await pastCode(2023, 2300);
+
+      expect((await update({ irsCode: 2400 }))?.irs_code).toBeNull();
+      expect(await past()).toEqual([[2023, 2300]]);
+
+      // a year named in the update is a change of the years from it on
+      expect((await update({ irsCode: 2400, fromYear: 2022 }))?.irs_code).toBeNull();
+      expect(await past()).toEqual([[2021, 2300]]);
+    });
+
     it('replaces them, as any other code does, when a new code is sent for every year', async () => {
       await store(SUPPLIES, 2350);
       await pastCode(2023, 2300);
@@ -304,5 +316,41 @@ describe("an IRS code that repeats the sort code's default", () => {
       isActive: true,
     });
     expect(inserted?.irs_code).toBeNull();
+  });
+
+  it('is judged for each entity of a batch, with one read of the defaults', async () => {
+    const query = vi.spyOn(TenantAwareDBClient.prototype, 'query');
+    const { insertFinancialEntitiesLoader: loader } = createProvider();
+    const inserted = await Promise.all(
+      [
+        [SUPPLIES, 2400],
+        [TRAVEL, 2400],
+        [TRAVEL, 2500],
+        [DATED, 2600],
+        [null, 2400],
+      ].map(([sortCode, irsCode]) =>
+        loader.load({
+          ownerId: OWNER,
+          name: `New ${randomUUID()}`,
+          type: 'business',
+          sortCode: sortCode ?? null,
+          irsCode: irsCode ?? null,
+          isActive: true,
+        }),
+      ),
+    );
+    const reads = query.mock.calls.filter(([text]) =>
+      /^\s*SELECT[^;]*default_irs_code[^;]*FROM\s+accounter_schema\.sort_codes/i.test(String(text)),
+    );
+    query.mockRestore();
+
+    expect(inserted.map(entity => (entity as { irs_code: number | null }).irs_code)).toEqual([
+      null,
+      2400,
+      null,
+      2600,
+      2400,
+    ]);
+    expect(reads).toHaveLength(1);
   });
 });

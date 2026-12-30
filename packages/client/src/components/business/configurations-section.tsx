@@ -40,7 +40,7 @@ import {
   relevantDataPicker,
   type MakeBoolean,
 } from '@/helpers/index.js';
-import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '@/helpers/irs-codes.js';
+import { formatIrsCode } from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   duplicateExactError,
@@ -491,20 +491,6 @@ function DefaultSettingsSubSection({
     ? sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey))
     : undefined;
 
-  // Picking a sort code may drop the business's own IRS code, so it follows the new sort code's
-  // default (see `shouldClearIrsCodeOnSortCodeChange`). Called before the sort code changes, while
-  // `selectedSortCode` is still the one being replaced.
-  const onSortCodeChangeUpdateIrsCode = (): void => {
-    if (
-      shouldClearIrsCodeOnSortCodeChange({
-        irsCode,
-        previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
-      })
-    ) {
-      form.setValue('irsCode', null, { shouldDirty: true });
-    }
-  };
-
   return (
     <div className="space-y-4">
       <h3 className="text-sm font-semibold text-foreground">{t('Default Settings')}</h3>
@@ -519,10 +505,7 @@ function DefaultSettingsSubSection({
                 <SortCodeSelect
                   ownerId={business.ownerId}
                   value={field.value}
-                  onChange={sortCode => {
-                    onSortCodeChangeUpdateIrsCode();
-                    field.onChange(sortCode?.toString() ?? '');
-                  }}
+                  onChange={sortCode => field.onChange(sortCode?.toString() ?? '')}
                   formPart
                   triggerClassName={dirtyFieldMarker(fieldState)}
                 />

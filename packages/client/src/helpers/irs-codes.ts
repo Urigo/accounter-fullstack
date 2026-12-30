@@ -88,23 +88,3 @@ export function getIrsCodeSource(
   }
   return defaultIrsCode != null && own === defaultIrsCode ? 'redundant' : 'override';
 }
-
-/**
- * Whether picking a new sort code should drop the entity's own IRS code, so it follows the new
- * sort code's default: when the code is the default of the sort code being replaced, which makes it
- * a copy of a default, not an override. Any other code is one the user chose, and a new sort code
- * does not overwrite it, not even one with that code as its default: the default may have been
- * another code in earlier years, so the server decides whether the entity needs its own.
- */
-export function shouldClearIrsCodeOnSortCodeChange({
-  irsCode,
-  previousDefaultIrsCode,
-}: {
-  irsCode: number | string | null | undefined;
-  previousDefaultIrsCode: number | null | undefined;
-}): boolean {
-  if (irsCode === null || irsCode === undefined || irsCode === '') {
-    return false;
-  }
-  return previousDefaultIrsCode != null && Number(irsCode) === previousDefaultIrsCode;
-}
