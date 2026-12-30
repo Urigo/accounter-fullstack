@@ -68,12 +68,8 @@ function IrsCodeValue({
       );
     case 'redundant':
       return (
-        <span
-          title={t(
-            'The category sets the IRS code its sort code already defaults to: the override is redundant',
-          )}
-        >
-          {irsCode} <span className="text-amber-700">{t('(redundant override)')}</span>
+        <span title={t('Duplicate: its own IRS code repeats the default of its sort code')}>
+          {irsCode} <span className="text-amber-700">{t('(duplicate)')}</span>
         </span>
       );
     case 'override':

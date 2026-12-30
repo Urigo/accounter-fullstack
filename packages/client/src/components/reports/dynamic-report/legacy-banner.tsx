@@ -12,7 +12,9 @@ export function LegacyBanner({ onDismiss }: LegacyBannerProps) {
       <div className="flex items-center gap-3">
         <AlertTriangle className="size-5 text-amber-600" />
         <p className="text-sm text-amber-800">
-          {t('This template was saved in a legacy format. Please review and resave to upgrade.')}
+          {t(
+            'This template was saved in a legacy format. To upgrade it, review it and choose “Update this template”.',
+          )}
         </p>
       </div>
       <Button
