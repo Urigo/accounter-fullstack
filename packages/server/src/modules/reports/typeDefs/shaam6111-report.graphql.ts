@@ -74,6 +74,8 @@ export default gql`
     validation: Shaam6111Validation!
     " The year's manual tax-adjustment amounts "
     taxAdjustmentOverrides: [Shaam6111LineOverride!]!
+    " Who signs the printed form for the company: the signatories of the year's tax adjustment document, else those who approve the year's financial statements; empty when neither names anyone "
+    signatories: [TaxFormSignatory!]!
   }
 
   " A manual amount for a 6111 line "
@@ -93,6 +95,42 @@ export default gql`
     fileName: String!
     " The full file (record + CR LF + EOF marker), Windows-1255 encoded, as base64 "
     encodedContent: String!
+    " SHA-256 of the file's bytes, in hex. The file holds no date, so the same figures always have the same hash "
+    contentHash: String!
+    " When the file was generated: this request "
+    generatedAt: DateTime!
+    " What the file holds, read back from its bytes. The form for signature prints these values "
+    content: Shaam6111FileContent!
+  }
+
+  " The fields and lines of a form 6111 file, as the file holds them "
+  type Shaam6111FileContent {
+    " every header field, in the file's order "
+    header: [Shaam6111FileField!]!
+    " the profit and loss lines the file carries (part A of the form), without its empty filler lines "
+    profitAndLoss: [Shaam6111FileEntry!]!
+    " the tax adjustment lines the file carries (part B of the form), without its empty filler lines "
+    taxAdjustment: [Shaam6111FileEntry!]!
+    " the balance sheet lines the file carries (part C of the form), without its empty filler lines "
+    balanceSheet: [Shaam6111FileEntry!]!
+  }
+
+  " A header field of a form 6111 file "
+  type Shaam6111FileField {
+    " the field's name, as in Shaam6111Header "
+    key: String!
+    " what the tax authority's specification calls the field, in Hebrew "
+    label: String!
+    " The value in the file; a choice is its number in the file, and nines (9999, 999999) are how the file says there is none. Null when the file leaves the field empty "
+    value: String
+  }
+
+  " A line of a form 6111 file "
+  type Shaam6111FileEntry {
+    " the line's code in form 6111 "
+    code: Int!
+    " the amount in the file, a whole number that may be negative "
+    amount: Float!
   }
 
   " Result of validating a Shaam6111 report "

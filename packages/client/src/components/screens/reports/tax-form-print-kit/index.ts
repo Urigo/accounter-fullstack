@@ -11,3 +11,4 @@ export * from './issues.js';
 export * from './printable-report-page.js';
 export * from './report-controls.js';
 export * from './sheet.js';
+export * from './signature-line.js';

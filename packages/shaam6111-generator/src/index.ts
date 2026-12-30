@@ -18,7 +18,8 @@ export {
 } from './generators/index.js';
 
 // Export parsers
-export { parseReport } from './parsers/index.js';
+export { parseReport, readReportFile } from './parsers/index.js';
+export type { ReportFileContent, ReportFileField } from './parsers/index.js';
 
 // Export validators
 export { isValidIsraeliID, validateData, validateReport } from './validation/index.js';

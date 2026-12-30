@@ -4,8 +4,10 @@ import { graphql, useFragment } from 'react-relay';
 import { serverText } from '../../../../i18n/server-text.js';
 import type { Shaam6111ReportContent_data$key } from '../../../../relay/__generated__/Shaam6111ReportContent_data.graphql.js';
 import type { ValidationIssues_validation$key } from '../../../../relay/__generated__/ValidationIssues_validation.graphql.js';
+import { ROUTES } from '../../../../router/routes.js';
 import { Button } from '../../../ui/button.js';
 import { Tabs, TabsList, TabsTrigger } from '../../../ui/tabs.js';
+import { FormForSignatureButton } from '../tax-form-print-kit/index.js';
 import { BalanceSheetTab } from './balance-sheet-tab.js';
 import { Shaam6111DownloadButton } from './download-button.js';
 import { HeaderTab } from './header-tab.js';
@@ -78,6 +80,10 @@ export function Shaam6111ReportContent({
           </div>
         </div>
         <div className="flex gap-2">
+          <FormForSignatureButton
+            href={ROUTES.REPORTS.SHAAM_6111_SIGNATURE(year, selectedBusiness)}
+            disabled={!isValid}
+          />
           <Shaam6111DownloadButton year={year} businessId={selectedBusiness} disabled={!isValid} />
         </div>
       </div>

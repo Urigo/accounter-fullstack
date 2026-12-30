@@ -1007,5 +1007,8 @@
   "There is no form to sign yet": "אין עדיין טופס לחתימה",
   "The report has errors that block its file, so there is nothing to print. Resolve them in the report, then open this page again.": "בדוח יש שגיאות שחוסמות את הפקת הקובץ, ולכן אין מה להדפיס. יש לתקן אותן בדוח ולפתוח שוב את הדף.",
   "Download the file of this form": "הורדת הקובץ של טופס זה",
-  "Transmit this file: the form below was printed from it, and they carry the same identifier. A file generated later has another one.": "יש לשדר את הקובץ הזה: הטופס שלהלן הופק ממנו, ולשניהם אותו מזהה. לקובץ שיופק מאוחר יותר יהיה מזהה אחר."
+  "Transmit this file: the form below was printed from it, and they carry the same identifier. A file generated later has another one.": "יש לשדר את הקובץ הזה: הטופס שלהלן הופק ממנו, ולשניהם אותו מזהה. לקובץ שיופק מאוחר יותר יהיה מזהה אחר.",
+  "Form 6111 for signature": "טופס 6111 לחתימה",
+  "The coded financial statements as they are transmitted, to print and sign. Every figure is read from the file for the tax authority.": "הדוחות הכספיים המקודדים כפי שהם משודרים, להדפסה ולחתימה. כל הנתונים נקראים מתוך הקובץ לרשות המסים.",
+  "Back to the form 6111 report of {year}": "חזרה לדוח 6111 לשנת {year}"
 }

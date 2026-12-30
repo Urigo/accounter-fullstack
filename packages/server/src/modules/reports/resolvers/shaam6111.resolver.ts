@@ -1,5 +1,11 @@
 import { GraphQLError } from 'graphql';
-import { encodeReportFile, generateReport, ValidationError } from '@accounter/shaam6111-generator';
+import {
+  encodeReportFile,
+  generateReport,
+  readReportFile,
+  ValidationError,
+} from '@accounter/shaam6111-generator';
+import { errorSimplifier } from '../../../shared/errors.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
@@ -10,6 +16,7 @@ import {
   SHAAM_6111_FILE_NAME,
   validateShaam6111Report,
 } from '../helpers/shaam6111.helper.js';
+import { fileContentHash, getTaxFormSignatories } from '../helpers/tax-form-signature.helper.js';
 import {
   Shaam6111SettingsProvider,
   type Shaam6111HeaderSettings,
@@ -127,13 +134,31 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
         }
         throw error;
       }
+      const bytes = encodeReportFile(reportContent);
+      const contentHash = fileContentHash(bytes);
       return {
-        id: `shaam6111-${reportData.header.idNumber}-${reportData.header.taxYear}-file`,
+        // the content is part of the id: a client that caches by id never pairs the hash or the
+        // values of one file with the bytes of another
+        id: `shaam6111-${reportData.header.idNumber}-${reportData.header.taxYear}-file-${contentHash}`,
         reportContent,
         diffContent: '', // TODO: implement diff content
         fileName: SHAAM_6111_FILE_NAME,
-        encodedContent: Buffer.from(encodeReportFile(reportContent)).toString('base64'),
+        encodedContent: Buffer.from(bytes).toString('base64'),
+        contentHash,
+        generatedAt: new Date(),
+        content: readReportFile(bytes),
       };
+    },
+    signatories: async ({ businessId, reportData }, _, { injector }) => {
+      const { taxYear } = reportData.header;
+      try {
+        return await getTaxFormSignatories(injector, businessId, Number(taxYear));
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to load the signatories of the form 6111 report of ${taxYear}`,
+          error,
+        );
+      }
     },
     validation: ({ reportData, issues }) => validateShaam6111Report(reportData, issues),
     year: ({ reportData }) => parseInt(reportData.header.taxYear, 10),

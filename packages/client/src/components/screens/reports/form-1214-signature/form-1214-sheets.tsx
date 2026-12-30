@@ -13,12 +13,12 @@ import {
   type Form1214Part,
 } from '../form-1214-report/form-layout.js';
 import {
-  Blank,
   checkbox,
   FileIdentityLine,
   FORM_BORDER,
   formatFileNumber,
   FormSheet,
+  SignatureLine,
   type TransmissionFile,
 } from '../tax-form-print-kit/index.js';
 import {
@@ -667,22 +667,6 @@ function DirectorsDeclaration({
         </div>
       ))}
     </section>
-  );
-}
-
-/** A line to write on, or one already filled in, with its caption under it */
-function SignatureLine({ label, children }: { label: string; children?: ReactNode }): ReactElement {
-  return (
-    <div>
-      {children ? (
-        <span className="block border-b border-gray-900 font-semibold">
-          <bdi>{children}</bdi>
-        </span>
-      ) : (
-        <Blank className="w-full" />
-      )}
-      <div className="text-[7.5px]">{label}</div>
-    </div>
   );
 }
 

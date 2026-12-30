@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
@@ -130,6 +131,30 @@ const SHAAM_6111_FILE_QUERY = /* GraphQL */ `
         fileName
         reportContent
         encodedContent
+        contentHash
+        generatedAt
+        content {
+          header {
+            key
+            value
+          }
+          profitAndLoss {
+            code
+            amount
+          }
+          taxAdjustment {
+            code
+            amount
+          }
+          balanceSheet {
+            code
+            amount
+          }
+        }
+      }
+      signatories {
+        name
+        title
       }
     }
   }
@@ -595,6 +620,40 @@ describe('SHAAM 6111 report', () => {
     expect(new TextDecoder('windows-1255').decode(bytes.subarray(0, 8612))).toBe(reportContent);
     expect(reportContent.slice(0, 9)).toBe(COMPANY_NUMBER);
     expect(reportContent.slice(9, 13)).toBe('2025');
+  });
+
+  it('returns what the file holds and its hash, for the form for signature', async () => {
+    type File = {
+      encodedContent: string;
+      contentHash: string;
+      generatedAt: string;
+      content: {
+        header: Array<{ key: string; value: string | null }>;
+        profitAndLoss: Entry[];
+        taxAdjustment: Entry[];
+        balanceSheet: Entry[];
+      };
+    };
+    const { shaam6111 } = await execute<{ shaam6111: { file: File; signatories: unknown[] } }>(
+      SHAAM_6111_FILE_QUERY,
+      { year: 2025, businessId: ADMIN_ID },
+    );
+    const { encodedContent, contentHash, generatedAt, content } = shaam6111.file;
+    const bytes = Buffer.from(encodedContent, 'base64');
+    expect(contentHash).toBe(createHash('sha256').update(bytes).digest('hex'));
+    expect(Number.isNaN(Date.parse(generatedAt))).toBe(false);
+    expect(Object.fromEntries(content.header.map(({ key, value }) => [key, value]))).toMatchObject({
+      taxFileNumber: COMPANY_NUMBER,
+      withholdingTaxFileNumber: WITHHOLDING_FILE_NUMBER,
+      businessDescription: BUSINESS_DESCRIPTION,
+      businessType: '3',
+      profitLossEntryCount: String(content.profitAndLoss.length),
+      balanceSheetEntryCount: String(content.balanceSheet.length),
+    });
+    expect(amountOf(content.profitAndLoss, 6666)).toBe(38_000);
+    expect(amountOf(content.taxAdjustment, 500)).toBe(40_000);
+    expect(amountOf(content.balanceSheet, 9999)).toBe(148_000);
+    expect(Array.isArray(shaam6111.signatories)).toBe(true);
   });
 
   it('flags entities without an IRS code and blocks the file', async () => {

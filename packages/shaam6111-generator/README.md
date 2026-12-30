@@ -219,6 +219,8 @@ console.log(decoded) // 'חברת תוכנה בע"מ'
 
 ### Parsers
 
+- `readReportFile(bytes: Uint8Array): ReportFileContent` - Read a file's bytes back field by field,
+  to show what is transmitted; checks the length only, not the filing rules
 - `parseReport(content: string, validate?: boolean): ReportData` - Parse a complete report, with
   optional validation
 - `parseHeaderRecord(headerLine: string): HeaderRecord` - Parse just the header section
