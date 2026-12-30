@@ -54,6 +54,8 @@
   "Failed to set annual audit step 09 status for owner {0}, year {1}": "עדכון הסטטוס של שלב 09 בביקורת השנתית נכשל עבור הבעלים {0}, שנת {1}",
   "Failed to set annual audit step {0} status for owner {1}, year {2}": "עדכון הסטטוס של שלב {0} בביקורת השנתית נכשל עבור הבעלים {1}, שנת {2}",
   "Failed to set annual audit working template for owner {0}, year {1}": "עדכון תבנית העבודה של הביקורת השנתית נכשל עבור הבעלים {0}, שנת {1}",
+  "Failed to record the trial balance export": "רישום ייצוא מאזן הבוחן נכשל",
+  "Failed to record the trial balance export for owner {0}, year {1}": "רישום ייצוא מאזן הבוחן נכשל עבור הבעלים {0}, שנת {1}",
   "The computed amount of code {0} ({1}) is not a number and was left out: set it in the 1214 profile": "הסכום המחושב של קוד {0} ({1}) אינו מספר ולכן הושמט: הגדירו אותו בפרופיל 1214",
   "The business has no company number: set it (government ID / VAT number) on the business": "לעסק אין מספר חברה: הגדירו אותו (ח\"פ / מספר עוסק) בעסק",
   "No mailing address: set the business address, or set it in the 1214 profile": "אין כתובת למשלוח דואר: הגדירו את כתובת העסק, או הגדירו אותה בפרופיל 1214",

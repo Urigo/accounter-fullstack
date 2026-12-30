@@ -112,6 +112,7 @@ function business(irsCode: number | null): ConfigurationsSection_business$key {
 }
 
 describe('ConfigurationsSection IRS code', () => {
+  const refetchBusiness = vi.fn();
   let container: HTMLDivElement;
   let root: Root;
 
@@ -121,6 +122,7 @@ describe('ConfigurationsSection IRS code', () => {
     root = createRoot(container);
     updateBusinessMock.mockReset().mockResolvedValue({ id: 'business-1' });
     sortCodesMock.current = sortCodes;
+    refetchBusiness.mockReset();
   });
 
   afterEach(() => {
@@ -132,7 +134,7 @@ describe('ConfigurationsSection IRS code', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <ConfigurationsSection business={business(irsCode)} />
+          <ConfigurationsSection business={business(irsCode)} refetchBusiness={refetchBusiness} />
         </UserContext.Provider>,
       ),
     );
@@ -209,6 +211,32 @@ describe('ConfigurationsSection IRS code', () => {
     const { fields } = updateBusinessMock.mock.calls[0]![0];
     expect(fields).toMatchObject({ sortCode: 950 });
     expect(fields.irsCode).toBeUndefined();
+  });
+
+  it('reads the business again after a save of its description, with no similar charges to show', async () => {
+    render(null);
+    const description = container.querySelector<HTMLInputElement>(
+      'input[name="description"], textarea[name="description"]',
+    )!;
+    await act(async () => {
+      const prototype = Object.getPrototypeOf(description) as object;
+      Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(description, 'Office rent');
+      description.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await submit();
+    expect(updateBusinessMock.mock.calls[0]![0].fields).toMatchObject({
+      suggestions: { description: 'Office rent' },
+    });
+    expect(refetchBusiness).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read it again when the save failed', async () => {
+    updateBusinessMock.mockResolvedValue(undefined);
+    render(2400);
+    act(() => note()!.querySelector('button')!.click());
+    await submit();
+    expect(updateBusinessMock).toHaveBeenCalled();
+    expect(refetchBusiness).not.toHaveBeenCalled();
   });
 
   it('keeps a deliberate override when the new sort code has no default', async () => {

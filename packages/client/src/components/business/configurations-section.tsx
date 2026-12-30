@@ -253,6 +253,11 @@ export function ConfigurationsSection({ business: businessKey, refetchBusiness }
       ownerId: userContext.context.adminBusinessId,
       fields: updateBusinessInput,
     });
+    if (!updated) return;
+
+    // Before the similar charges are looked for: with none, their modal never opens, so it never
+    // closes either, and the other tabs would keep the old values.
+    refetchBusiness?.();
 
     if (values.irsCode != null && updated?.irsCode === null) {
       // The server does not store a code that repeats the sort code's default: show it as inherited
@@ -266,9 +271,6 @@ export function ConfigurationsSection({ business: businessKey, refetchBusiness }
         description: normalizedDataToUpdate.description,
       });
       setSimilarChargesOpen(true);
-    } else {
-      // Otherwise, just refetch business data
-      refetchBusiness?.();
     }
   };
 
