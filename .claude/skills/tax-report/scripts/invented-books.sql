@@ -32,6 +32,9 @@ BEGIN
   INSERT INTO financial_entities (id, name, type, owner_id, sort_code, irs_code)
   VALUES (revenue, 'Invented revenue', 'tax_category', biz, 810, 1010),
          (customer, 'Invented customer', 'tax_category', biz, NULL, NULL);
+  -- A tax category is a row in both tables: without this one the tax adjustment, profit and loss and
+  -- trial balance reports fail.
+  INSERT INTO tax_categories (id, owner_id) VALUES (revenue, biz), (customer, biz);
   INSERT INTO ledger_records (owner_id, charge_id, currency, invoice_date, value_date,
     debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1)
   VALUES (biz, charge, 'ILS', '2023-04-10', '2023-04-10', revenue, 100000.5, customer, 100000.5),
