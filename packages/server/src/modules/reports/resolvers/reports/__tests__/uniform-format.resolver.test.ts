@@ -95,11 +95,18 @@ function contextOf(books: Books) {
     [
       LedgerProvider,
       {
-        getLedgerRecordsByEntities: async (dates: { fromDate?: string; toDate?: string }) =>
+        getLedgerRecordsByEntities: async (filters: {
+          fromDate?: string;
+          toDate?: string;
+          entityIds?: string[];
+        }) =>
           books.records.filter(
-            ({ invoice_date }) =>
-              (!dates.fromDate || invoice_date >= dates.fromDate) &&
-              (!dates.toDate || invoice_date <= dates.toDate),
+            ({ invoice_date, credit_entity1, debit_entity1 }) =>
+              (!filters.fromDate || invoice_date >= filters.fromDate) &&
+              (!filters.toDate || invoice_date <= filters.toDate) &&
+              (!filters.entityIds ||
+                filters.entityIds.includes(credit_entity1) ||
+                filters.entityIds.includes(debit_entity1)),
           ),
         getLedgerRecordsByChargesIdLoader: {
           loadMany: async (ids: string[]) =>
@@ -167,13 +174,48 @@ const taxNumberIn = ({ bkmvdata }: Files, account: string) =>
 
 describe('uniformFormat: books it accepts', () => {
   it('writes the files it always wrote', async () => {
-    const files = await exportOf(goodBooks());
+    const books = goodBooks();
+    books.owner!.name = 'חברה לדוגמה בע"מ';
+    books.accounts.supplier.name = 'ספק לדוגמה';
+    books.accounts.vat = { name: 'מע"מ', sort_code: 400 };
+    books.sortCodes[400] = 'מוסדות';
+    const foreign = {
+      currency: 'USD',
+      credit_foreign_amount1: '30' as never,
+      debit_foreign_amount1: '30' as never,
+    };
+    const split = {
+      description: 'חשבונית לדוגמה',
+      debit_entity2: 'vat' as never,
+      debit_local_amount2: '17' as never,
+    };
+    books.records.push(
+      { ...record('2024-07-01', 'supplier', 'expense', 100), ...foreign },
+      { ...record('2025-07-01', 'supplier', 'expense', 110), ...foreign },
+      { ...record('2025-08-01', 'supplier', 'expense', 117, 100), ...split },
+    );
+    const files = await exportOf(books);
     // the random id of the files and the time they were made
     const id = files.ini.slice(33, 48);
     const ini = `${files.ini.slice(0, 382)}${'#'.repeat(12)}${files.ini.slice(394)}`;
     const text = `${ini}${files.bkmvdata}`.replaceAll(id, '#'.repeat(15));
     expect(text.split('\r\n').map(line => line.replaceAll('  ', '_'))).toMatchSnapshot();
     expect(files.warnings).toEqual([]);
+  });
+});
+
+describe('uniformFormat: the tax number of the business', () => {
+  it.each([
+    ['00-000001-8', '000000018'],
+    ['000 000 018', '000000018'],
+    // shorter ones are padded, as they always were
+    ['18', '000000018'],
+  ])('writes %s as %s', async (stored, written) => {
+    const books = goodBooks();
+    books.owner!.vat_number = stored;
+    const { bkmvdata, ini } = await exportOf(books);
+    expect(bkmvdata.slice(13, 22)).toBe(written);
+    expect(ini.slice(24, 33)).toBe(written);
   });
 });
 
@@ -205,8 +247,8 @@ describe('uniformFormat: what is missing refuses the export by name', () => {
     const books = goodBooks();
     delete books.accounts.supplier;
     expect((await refusalOf(books)).problems).toEqual([
-      expect.stringContaining(
-        'Account supplier is in the ledger and is not one of the accounts of the business',
+      expect.stringMatching(
+        /^Account supplier is in the ledger and is not one of the accounts of the business.* Charges that use it: 2, the first is \/charges\/charge-2$/,
       ),
     ]);
   });
@@ -230,6 +272,17 @@ describe('uniformFormat: what is missing refuses the export by name', () => {
       'The business has no tax number. Set it on the page of the business',
     ]);
   });
+
+  it.each(['ABC', '00-000001', '0000000182', '00000001.8'])(
+    'a tax number of the business that is not nine digits (%s)',
+    async vatNumber => {
+      const books = goodBooks();
+      books.owner!.vat_number = vatNumber;
+      expect((await refusalOf(books)).problems).toEqual([
+        `The tax number of the business is "${vatNumber}", and a tax number is 9 digits. Correct it on the page of the business`,
+      ]);
+    },
+  );
 
   it('the name of the business', async () => {
     const books = goodBooks();
@@ -284,7 +337,16 @@ describe('uniformFormat: the tax number of a customer or supplier', () => {
     expect(files.warnings).toEqual([]);
   });
 
-  it.each(['ABC123', '00-0000002-66'])('refuses %s for an Israeli business', async number => {
+  it('warns about a number the files cut to nine digits', async () => {
+    const files = await exportOf(withNumber('0000000261', 'GBR'));
+    expect(taxNumberIn(files, 'supplier')).toBe('000000026');
+    expect(files.warnings).toEqual([
+      'The tax number of account "Example supplier" (supplier) is "0000000261", and the files hold only its first 9 digits',
+    ]);
+  });
+
+  // no mark but a dash or a space is dropped: the first would become another number
+  it.each(['00000002.6', '00-000,0*026', 'ABC123', '00-0000002-66', '00-26', '-'])('refuses %s for an Israeli business', async number => {
     const { problems } = await refusalOf(withNumber(number, 'ISR'));
     expect(problems).toEqual([
       expect.stringContaining(

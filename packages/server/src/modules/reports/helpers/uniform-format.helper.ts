@@ -27,6 +27,15 @@ import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 
 /**
+ * The nine digits of an Israeli tax number that may be stored with spaces or dashes between them,
+ * or null when it is anything else. No other mark is dropped: `12345678.0` is not `123456780`.
+ */
+function nineDigitTaxNumber(stored: string): string | null {
+  const digits = stored.replace(/[\s\p{Pd}]/gu, '');
+  return /^\d{9}$/.test(digits) ? digits : null;
+}
+
+/**
  * The business the files are of. What is missing of its details is listed in `problems`, and stands
  * as an empty text in `business`: a file is not to be produced from it then.
  */
@@ -46,8 +55,15 @@ export async function businessForUniformFormat(
   }
 
   const problems: string[] = [];
-  if (!adminBusiness.vat_number) {
+  const stored = adminBusiness.vat_number;
+  // up to nine digits go as they are: the files pad them with zeros
+  const taxId = stored && !/^\d{1,9}$/.test(stored) ? nineDigitTaxNumber(stored) : stored;
+  if (!stored) {
     problems.push('The business has no tax number. Set it on the page of the business');
+  } else if (!taxId) {
+    problems.push(
+      `The tax number of the business is "${stored}", and a tax number is 9 digits. Correct it on the page of the business`,
+    );
   }
   if (!adminBusiness.name) {
     problems.push('The business has no name. Set it on the page of the business');
@@ -57,7 +73,7 @@ export async function businessForUniformFormat(
     business: {
       businessId: adminBusiness.id,
       name: adminBusiness.name,
-      taxId: adminBusiness.vat_number ?? '',
+      taxId: taxId ?? '',
       reportingPeriod: {
         startDate: fromDate,
         endDate: toDate,
@@ -410,30 +426,31 @@ export function toDebitPositiveBalance(creditMinusDebit: number): number {
 
 /**
  * What goes in the tax number of an account (field 1419): the Israeli dealer number of a customer
- * or a supplier, up to nine digits.
+ * or a supplier.
  *
- * - A number of digits and spaces goes as it is.
- * - The number of an Israeli business may be stored with dashes, dots or slashes: they are dropped.
- *   With anything else in it, it is not a number the field can hold (`invalid`).
+ * - A number of digits and spaces goes as it is. The field holds nine digits, so a longer one is
+ *   `cut` to its first nine.
+ * - The number of an Israeli business may be stored with dashes, which are dropped. With anything
+ *   else in it, it is not a number the field can hold (`invalid`).
  * - A foreign business has no Israeli number, and the letters or dashes of its own number do not
  *   fit a numeric field: it is left out (`foreign`). Its digits alone would read as the number of
  *   an Israeli dealer.
  */
 function taxNumberOfAccount(
   business: Pick<IGetBusinessesByIdsResult, 'vat_number' | 'country'> | undefined,
-): { vatId?: string; issue?: 'invalid' | 'foreign' } {
+): { vatId?: string; issue?: 'invalid' | 'foreign' | 'cut' } {
   const stored = business?.vat_number;
-  if (!stored || /^[\d\s]*$/.test(stored)) {
-    return { vatId: stored ?? undefined };
-  }
-  const withoutSeparators = stored.replace(/[^\p{L}\p{N}]/gu, '');
-  if (!withoutSeparators) {
+  if (!stored) {
     return {};
+  }
+  if (/^[\d\s]*$/.test(stored)) {
+    return { vatId: stored, issue: stored.replace(/\s/g, '').length > 9 ? 'cut' : undefined };
   }
   if (business.country !== 'ISR') {
     return { issue: 'foreign' };
   }
-  return /^\d{1,9}$/.test(withoutSeparators) ? { vatId: withoutSeparators } : { issue: 'invalid' };
+  const vatId = nineDigitTaxNumber(stored);
+  return vatId ? { vatId } : { issue: 'invalid' };
 }
 
 /**
@@ -480,8 +497,7 @@ export async function accountsForUniformFormat(
       info,
     );
     if (!('businessTransactionsSum' in result)) {
-      // the message is the resolver's own, with no detail of the cause in it
-      throw new GraphQLError(`Failed to fetch opening balances: ${result.message}`);
+      throw new Error(`Failed to fetch opening balances: ${result.message}`);
     }
     return Promise.all(result.businessTransactionsSum);
   };
@@ -599,8 +615,13 @@ export async function accountsForUniformFormat(
     const sortCode = financialEntity?.sort_code;
     const sortCodeName = sortCode ? sortCodesMap.get(sortCode) : undefined;
     if (!financialEntity) {
+      // there is no name to show for it, so say where it is used
+      const records = await injector
+        .get(LedgerProvider)
+        .getLedgerRecordsByEntities({ ownerIds: [ownerId], entityIds: [businessId], toDate });
+      const chargeIds = [...new Set(records.map(record => record.charge_id))];
       problems.push(
-        `Account ${businessId} is in the ledger and is not one of the accounts of the business. If it belongs to another business, move its ledger records to an account of this one`,
+        `Account ${businessId} is in the ledger and is not one of the accounts of the business. If it belongs to another business, move its ledger records to an account of this one. Charges that use it: ${chargeIds.length}, the first is /charges/${chargeIds[0]}`,
       );
     } else if (!sortCode) {
       problems.push(
@@ -617,11 +638,15 @@ export async function accountsForUniformFormat(
     const { vatId, issue } = taxNumberOfAccount(business);
     if (issue === 'invalid') {
       problems.push(
-        `The tax number of account "${financialEntity?.name}" (${businessId}) is "${business?.vat_number}", and the tax number of an Israeli business is up to 9 digits. Correct it, or set the country of the business if it is a foreign one`,
+        `The tax number of account "${financialEntity?.name}" (${businessId}) is "${business?.vat_number}", and the tax number of an Israeli business is 9 digits. Correct it, or set the country of the business if it is a foreign one`,
       );
     } else if (issue === 'foreign') {
       warnings.push(
         `The tax number of account "${financialEntity?.name}" (${businessId}) is left empty in the files: "${business?.vat_number}" is a foreign number, and the field holds an Israeli one`,
+      );
+    } else if (issue === 'cut') {
+      warnings.push(
+        `The tax number of account "${financialEntity?.name}" (${businessId}) is "${business?.vat_number}", and the files hold only its first 9 digits`,
       );
     }
 
