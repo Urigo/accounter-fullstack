@@ -4,16 +4,19 @@ import { Moon, Sun } from 'lucide-react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/utils.js';
 import { useLogin } from '../../hooks/use-login.js';
+import { LANDING_ACCESS_ANCHOR } from './landing-anchors.js';
 import { useLandingContent } from './landing-i18n.js';
-import { LANDING_PATHS, type LandingLang } from './landing-seo.js';
+import { LANDING_PATHS, publicPath, type LandingLang } from './landing-seo.js';
 import { buttonClass, ButtonLink } from './landing-ui.js';
 
 const OTHER_LANG: Record<LandingLang, LandingLang> = { he: 'en', en: 'he' };
 
 export function LandingNav(): ReactElement {
   const login = useLogin();
-  const { lang, content } = useLandingContent();
+  const { lang, topic, content } = useLandingContent();
   const otherLang = OTHER_LANG[lang];
+  // The sections are on the landing page: from a topic page, a link to one is a link to there.
+  const home = topic ? LANDING_PATHS[lang] : '';
 
   return (
     <header className="sticky top-0 z-30 border-b border-hc-line bg-hc-canvas/85 backdrop-blur-sm">
@@ -21,7 +24,7 @@ export function LandingNav(): ReactElement {
         aria-label="Main"
         className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6"
       >
-        <a href="#top" className="hc-focus flex items-center gap-2 rounded-hc-sm">
+        <a href={home || '#top'} className="hc-focus flex items-center gap-2 rounded-hc-sm">
           <img src="/icons/accounter-logo.svg" alt="" className="size-6 dark:invert" />
           <span className="font-hc-serif text-xl text-hc-fg">Accounter</span>
         </a>
@@ -30,7 +33,7 @@ export function LandingNav(): ReactElement {
           {content.nav.sections.map(section => (
             <li key={section.id}>
               <a
-                href={`#${section.id}`}
+                href={`${home}#${section.id}`}
                 className="hc-control hc-focus rounded-hc-sm text-hc-fg-2 transition-colors hover:text-hc-fg"
               >
                 {section.label}
@@ -42,7 +45,7 @@ export function LandingNav(): ReactElement {
         <div className="flex items-center gap-1">
           {/* A link, not a switch: each language is a page of its own, with its own address. */}
           <Link
-            to={LANDING_PATHS[otherLang]}
+            to={publicPath({ lang: otherLang, topic })}
             lang={otherLang}
             hrefLang={otherLang}
             className={buttonClass('ghost')}
@@ -58,7 +61,7 @@ export function LandingNav(): ReactElement {
           >
             {content.nav.login}
           </button>
-          <ButtonLink href="#get-started" className="ms-1">
+          <ButtonLink href={`${home}#${LANDING_ACCESS_ANCHOR}`} className="ms-1">
             {content.nav.requestAccess}
           </ButtonLink>
         </div>

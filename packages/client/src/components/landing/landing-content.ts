@@ -1,5 +1,5 @@
 import type { ScreenName } from './landing-screens.js';
-import type { LandingLang } from './landing-seo.js';
+import type { LandingLang, TopicId } from './landing-seo.js';
 
 /**
  * Copy for the public landing page, kept out of the JSX so wording can be edited
@@ -45,6 +45,8 @@ export type ComplianceRow = {
   code: string;
   title: string;
   description: string;
+  /** The page about it, when it has one. */
+  topic?: TopicId;
 };
 
 export type LedgerRow = { side: 'debit' | 'credit'; account: string; amount: string };
@@ -286,21 +288,25 @@ const EN: LandingContent = {
         code: 'PCN874',
         title: 'Periodic VAT file',
         description: 'Built from the month as it stands, validated, then locked.',
+        topic: 'pcn874',
       },
       {
         code: '6111',
         title: 'Annual financial report codes',
         description: 'Generated, parsed and validated, with correct Hebrew encoding.',
+        topic: 'form-1214',
       },
       {
         code: 'קובץ אחיד',
         title: 'Uniform format',
         description: 'INI.TXT and BKMVDATA.TXT to SHAAM specification 1.31.',
+        topic: 'uniform-file',
       },
       {
         code: '1214',
         title: 'Annual corporate tax return',
         description: 'An editor for the form, and the file the authority takes.',
+        topic: 'form-1214',
       },
       {
         code: '973 · 901א',
@@ -772,21 +778,25 @@ const HE: LandingContent = {
         code: 'PCN874',
         title: 'קובץ הדיווח התקופתי למע״מ',
         description: 'נבנה מהחודש כפי שהוא, מאומת, ואז ננעל.',
+        topic: 'pcn874',
       },
       {
         code: '6111',
         title: 'קידוד הדוחות הכספיים',
         description: 'נוצר, מפוענח ומאומת, עם קידוד עברית תקין.',
+        topic: 'form-1214',
       },
       {
         code: 'קובץ אחיד',
         title: 'מבנה אחיד',
         description: 'INI.TXT ו־BKMVDATA.TXT לפי מפרט שע״ם 1.31.',
+        topic: 'uniform-file',
       },
       {
         code: '1214',
         title: 'הדוח השנתי לחברה',
         description: 'עורך לטופס, והקובץ שהרשות מקבלת.',
+        topic: 'form-1214',
       },
       {
         code: '973 · 901א',

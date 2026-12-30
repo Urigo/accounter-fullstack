@@ -1,5 +1,5 @@
 /**
- * The first segment of every address the app's router answers, apart from the landing page's own.
+ * The first segment of every address the app's router answers, apart from the public pages' own.
  * The host needs the list: it serves the app at these and answers 404 at anything else (see
  * `landing-head.ts`). `app-paths.test.ts` fails when a route is missing from it.
  */

@@ -1,15 +1,15 @@
 import path from 'node:path';
 import { runnerImport, type Plugin } from 'vite';
-import type { LandingLang } from './src/components/landing/landing-seo.js';
+import { PUBLIC_PAGES, publicPath } from './src/components/landing/landing-seo.js';
 
 /**
- * The landing page's body as HTML, rendered while the client is built.
+ * The body of every public page as HTML, by address, rendered while the client is built.
  *
  * A crawler that does not run scripts sees only the HTML that is served, and a visitor sees nothing
  * else until the app has loaded. The page is the same component the app shows, so the two cannot
  * say different things.
  */
-export async function renderLanding(): Promise<Record<LandingLang, string>> {
+export async function renderLanding(): Promise<Record<string, string>> {
   const { module } = await runnerImport<typeof import('./src/components/landing/prerender.js')>(
     path.resolve(import.meta.dirname, './src/components/landing/prerender.tsx'),
     {
@@ -20,7 +20,9 @@ export async function renderLanding(): Promise<Record<LandingLang, string>> {
       plugins: [withoutTheBrowser()],
     },
   );
-  return { he: module.renderLandingPage('he'), en: module.renderLandingPage('en') };
+  return Object.fromEntries(
+    PUBLIC_PAGES.map(page => [publicPath(page), module.renderPublicPage(page)]),
+  );
 }
 
 const LOGIN_STUB = '\0landing-login-stub';

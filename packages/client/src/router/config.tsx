@@ -1,6 +1,7 @@
 import { Suspense, type ComponentType, type ReactElement } from 'react';
 import { Navigate, type Params, type RouteObject } from 'react-router';
 import { ErrorBoundary } from '../components/error-boundary.js';
+import { PUBLIC_PAGES, publicPath } from '../components/landing/public-pages.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
 import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';
 import { parseYearSearchParam } from '../helpers/search-params.js';
@@ -376,6 +377,11 @@ export const LandingPage = lazyScreen(() =>
   import('../components/landing/index.js').then(m => ({ default: m.LandingPage })),
 );
 
+/** Exported for `index.tsx`, as the landing page is. */
+export const TopicPage = lazyScreen(() =>
+  import('../components/landing/topic-page.js').then(m => ({ default: m.TopicPage })),
+);
+
 /**
  * Renders a lazy screen with what it shows while its chunk loads, which a Suspense boundary also
  * shows for anything inside that suspends.
@@ -420,6 +426,13 @@ export const routes: RouteObject[] = [
         ),
         handle: { ownsDocumentTitle: true },
       },
+
+      // One page per tax filing, in each language, for anyone: a signed-in person reads it too.
+      ...PUBLIC_PAGES.filter(page => page.topic).map(page => ({
+        path: publicPath(page),
+        element: withSuspense(TopicPage, <div className="min-h-screen" />),
+        handle: { ownsDocumentTitle: true },
+      })),
 
       // Public routes (login, error pages)
       {

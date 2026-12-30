@@ -1,6 +1,7 @@
 import type { RouteObject } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { APP_PATHS, isAppPath, redirectsFile } from '../../app-paths.js';
+import { TOPIC_IDS } from '../components/landing/public-pages.js';
 import { routes } from '../router/config.js';
 
 /** The first segment of every address in the route table. */
@@ -21,9 +22,11 @@ function firstSegments(table: RouteObject[], parent = ''): Set<string> {
 }
 
 describe('the addresses the host serves the app at', () => {
-  it('are those of the route table, without the landing page', () => {
+  it('are those of the route table, without the public pages', () => {
     const routed = firstSegments(routes);
-    expect(routed.delete('en')).toBe(true);
+    for (const segment of ['en', ...TOPIC_IDS]) {
+      expect(routed.delete(segment), segment).toBe(true);
+    }
     expect([...APP_PATHS]).toEqual([...routed].sort());
   });
 

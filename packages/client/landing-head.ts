@@ -2,12 +2,18 @@ import type { Plugin } from 'vite';
 import { isAppPath, redirectsFile } from './app-paths.js';
 import { renderLanding } from './prerender-landing.js';
 import {
-  LANDING_PATHS,
   LANDING_SEO,
-  landingLangOfPath,
+  PUBLIC_PAGES,
+  publicPageOfPath,
+  publicPath,
   SITE_URL,
+  TOPIC_SEO,
+  type FaqEntry,
   type LandingLang,
+  type PublicPage,
+  type TopicId,
 } from './src/components/landing/landing-seo.js';
+import { TOPIC_CONTENT } from './src/components/landing/topic-content.js';
 
 /**
  * What a search engine and a link preview learn about Accounter, written into the HTML itself.
@@ -16,10 +22,12 @@ import {
  * runs them, and a crawler may not, so the title, the description, the address of each language, the
  * structured data and the page's own text have to be in the file as it is served.
  *
- * A build writes four pages, all loading the same app:
+ * A build writes these pages, all loading the same app:
  *
  * - `index.html`, the landing page in Hebrew, at `/`.
  * - `en.html`, the landing page in English, at `/en`.
+ * - A page per tax filing in each language, `pcn874.html` at `/pcn874` and `en/pcn874.html` at
+ *   `/en/pcn874` (`PUBLIC_PAGES` has them all).
  * - `app.html`, an empty page that asks not to be indexed, at every address of the app
  *   (`_redirects`, from `app-paths.ts`).
  * - `404.html`, the same empty page. Cloudflare Pages answers any other address with it, and with
@@ -39,8 +47,16 @@ const REPOSITORY_URL = 'https://github.com/Urigo/accounter-fullstack';
 /** The comment in `index.html` that the head replaces. */
 export const LANDING_HEAD_SLOT = '<!-- landing-head -->';
 
-function pageUrl(lang: LandingLang): string {
-  return SITE_URL + LANDING_PATHS[lang];
+/** The page at `/`, which Vite builds as `index.html` and the others are made from. */
+const ROOT_PAGE: PublicPage = { lang: 'he', topic: null };
+
+function pageUrl(page: PublicPage): string {
+  return SITE_URL + publicPath(page);
+}
+
+/** What the page is called and how it is described, in a search result and in a link preview. */
+function seoOf({ lang, topic }: PublicPage): { title: string; description: string } {
+  return topic ? TOPIC_SEO[lang][topic] : LANDING_SEO[lang];
 }
 
 function attribute(value: string): string {
@@ -51,53 +67,102 @@ function attribute(value: string): string {
     .replaceAll('>', '&gt;');
 }
 
+function publisher(): Record<string, unknown> {
+  return { '@type': 'Organization', name: 'The Guild', url: 'https://the-guild.dev' };
+}
+
+function websiteData(): Record<string, unknown> {
+  return {
+    '@type': 'WebSite',
+    '@id': `${SITE_URL}/#website`,
+    url: `${SITE_URL}/`,
+    name: 'Accounter',
+    inLanguage: LANGS,
+    publisher: publisher(),
+  };
+}
+
+function questionsData(page: PublicPage, faq: FaqEntry[]): Record<string, unknown> {
+  return {
+    '@type': 'FAQPage',
+    '@id': `${pageUrl(page)}#faq`,
+    inLanguage: page.lang,
+    mainEntity: faq.map(entry => ({
+      '@type': 'Question',
+      name: entry.question,
+      acceptedAnswer: { '@type': 'Answer', text: entry.answer },
+    })),
+  };
+}
+
 /**
- * The structured data of one language's page (schema.org, as JSON-LD): the product, the site, and
- * the questions the page answers. The questions come from `LANDING_SEO`, which the page renders
- * too, so what a search engine is told is what a visitor reads.
+ * The structured data of a page (schema.org, as JSON-LD): the site, the product or the topic, and
+ * the questions the page answers. The questions are the ones the page renders, so what a search
+ * engine is told is what a visitor reads.
  */
-export function landingStructuredData(lang: LandingLang): Record<string, unknown> {
-  const seo = LANDING_SEO[lang];
-  const url = pageUrl(lang);
-  const publisher = { '@type': 'Organization', name: 'The Guild', url: 'https://the-guild.dev' };
+export function structuredData(page: PublicPage): Record<string, unknown> {
+  const { lang, topic } = page;
   return {
     '@context': 'https://schema.org',
     '@graph': [
-      {
-        '@type': 'WebSite',
-        '@id': `${SITE_URL}/#website`,
-        url: `${SITE_URL}/`,
-        name: 'Accounter',
-        inLanguage: LANGS,
-        publisher,
-      },
-      {
-        '@type': 'SoftwareApplication',
-        '@id': `${SITE_URL}/#software`,
-        name: 'Accounter',
-        url,
-        description: seo.description,
-        inLanguage: lang,
-        applicationCategory: 'BusinessApplication',
-        applicationSubCategory: 'Accounting software',
-        operatingSystem: 'Web',
-        image: SITE_URL + seo.image,
-        license: 'https://opensource.org/license/mit',
-        sameAs: [REPOSITORY_URL],
-        publisher,
-      },
-      {
-        '@type': 'FAQPage',
-        '@id': `${url}#faq`,
-        inLanguage: lang,
-        mainEntity: seo.faq.map(entry => ({
-          '@type': 'Question',
-          name: entry.question,
-          acceptedAnswer: { '@type': 'Answer', text: entry.answer },
-        })),
-      },
+      websiteData(),
+      ...(topic
+        ? topicData(page, topic)
+        : [softwareData(page), questionsData(page, LANDING_SEO[lang].faq)]),
     ],
   };
+}
+
+function softwareData(page: PublicPage): Record<string, unknown> {
+  const seo = LANDING_SEO[page.lang];
+  return {
+    '@type': 'SoftwareApplication',
+    '@id': `${SITE_URL}/#software`,
+    name: 'Accounter',
+    url: pageUrl(page),
+    description: seo.description,
+    inLanguage: page.lang,
+    applicationCategory: 'BusinessApplication',
+    applicationSubCategory: 'Accounting software',
+    operatingSystem: 'Web',
+    image: SITE_URL + seo.image,
+    license: 'https://opensource.org/license/mit',
+    sameAs: [REPOSITORY_URL],
+    publisher: publisher(),
+  };
+}
+
+function topicData(page: PublicPage, topic: TopicId): Record<string, unknown>[] {
+  const { lang } = page;
+  const url = pageUrl(page);
+  const seo = TOPIC_SEO[lang][topic];
+  const content = TOPIC_CONTENT[lang][topic];
+  return [
+    {
+      '@type': 'WebPage',
+      '@id': url,
+      url,
+      name: content.heading,
+      description: seo.description,
+      inLanguage: lang,
+      isPartOf: { '@id': `${SITE_URL}/#website` },
+      citation: content.sources.map(source => source.url),
+      publisher: publisher(),
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: 'Accounter',
+          item: pageUrl({ lang, topic: null }),
+        },
+        { '@type': 'ListItem', position: 2, name: seo.label, item: url },
+      ],
+    },
+    questionsData(page, content.faq),
+  ];
 }
 
 /**
@@ -115,13 +180,15 @@ const SESSION_SCRIPT = `try {
     }`;
 
 /** The tags of a link preview, which the app's pages carry too: a shared link shows Accounter. */
-function previewTags(lang: LandingLang): string[] {
+function previewTags(page: PublicPage): string[] {
+  const { lang } = page;
+  const { title, description } = seoOf(page);
   const seo = LANDING_SEO[lang];
   return [
     '<meta property="og:type" content="website" />',
     '<meta property="og:site_name" content="Accounter" />',
-    `<meta property="og:title" content="${attribute(seo.title)}" />`,
-    `<meta property="og:description" content="${attribute(seo.description)}" />`,
+    `<meta property="og:title" content="${attribute(title)}" />`,
+    `<meta property="og:description" content="${attribute(description)}" />`,
     `<meta property="og:locale" content="${seo.locale}" />`,
     ...LANGS.filter(other => other !== lang).map(
       other => `<meta property="og:locale:alternate" content="${LANDING_SEO[other].locale}" />`,
@@ -139,27 +206,37 @@ export function appHead(): string {
   return [
     '<title>Accounter</title>',
     '<meta name="robots" content="noindex" />',
-    ...previewTags('he'),
+    ...previewTags(ROOT_PAGE),
   ].join('\n    ');
 }
 
-/** The head tags of one language's landing page. `indexable` is false outside production. */
-export function landingHead(lang: LandingLang, indexable: boolean): string {
-  const seo = LANDING_SEO[lang];
-  const url = pageUrl(lang);
+/** The tags that name a page's two languages as each other's translation. */
+function alternates(topic: TopicId | null): { hreflang: string; href: string }[] {
+  return [
+    ...LANGS.map(lang => ({ hreflang: lang as string, href: pageUrl({ lang, topic }) })),
+    { hreflang: 'x-default', href: pageUrl({ lang: DEFAULT_LANG, topic }) },
+  ];
+}
+
+/** The head tags of a public page. `indexable` is false outside production. */
+export function publicHead(page: PublicPage, indexable: boolean): string {
+  const seo = seoOf(page);
+  const url = pageUrl(page);
   // `<` cannot end the script early inside JSON when it is written as an escape.
-  const structuredData = JSON.stringify(landingStructuredData(lang)).replaceAll('<', '\\u003c');
+  const data = JSON.stringify(structuredData(page)).replaceAll('<', '\\u003c');
   const tags = [
     `<title>${attribute(seo.title)}</title>`,
     `<meta name="description" content="${attribute(seo.description)}" />`,
     ...(indexable ? [] : ['<meta name="robots" content="noindex, nofollow" />']),
     `<link rel="canonical" href="${url}" />`,
-    ...LANGS.map(other => `<link rel="alternate" hreflang="${other}" href="${pageUrl(other)}" />`),
-    `<link rel="alternate" hreflang="x-default" href="${pageUrl(DEFAULT_LANG)}" />`,
+    ...alternates(page.topic).map(
+      ({ hreflang, href }) => `<link rel="alternate" hreflang="${hreflang}" href="${href}" />`,
+    ),
     `<meta property="og:url" content="${url}" />`,
-    ...previewTags(lang),
-    `<script type="application/ld+json">${structuredData}</script>`,
-    `<script>${SESSION_SCRIPT}</script>`,
+    ...previewTags(page),
+    `<script type="application/ld+json">${data}</script>`,
+    // A topic page is for everyone, so nothing hides it.
+    ...(page.topic ? [] : [`<script>${SESSION_SCRIPT}</script>`]),
   ];
   return tags.join('\n    ');
 }
@@ -182,9 +259,9 @@ function withHead(html: string, htmlOpening: string, head: string): string {
   return html.replace(opening, () => htmlOpening).replace(LANDING_HEAD_SLOT, () => head);
 }
 
-/** `index.html` with the head of one language's page in its slot, and `<html>` in that language. */
-export function withLandingHead(html: string, lang: LandingLang, indexable: boolean): string {
-  return withHead(html, htmlTag(lang), landingHead(lang, indexable));
+/** `index.html` with the head of a public page in its slot, and `<html>` in its language. */
+export function withPublicHead(html: string, page: PublicPage, indexable: boolean): string {
+  return withHead(html, htmlTag(page.lang), publicHead(page, indexable));
 }
 
 /** `index.html` as a page of the app. */
@@ -192,37 +269,39 @@ export function withAppHead(html: string): string {
   return withHead(html, APP_HTML_TAG, appHead());
 }
 
-/** Exchanges the head and the `<html>` tag of a built landing page. */
+/** Exchanges the head and the `<html>` tag of a built public page. */
 function exchangeHead(
   html: string,
-  from: LandingLang,
+  from: PublicPage,
   htmlOpening: string,
   head: string,
   indexable: boolean,
 ): string {
-  const current = landingHead(from, indexable);
-  if (!html.includes(current) || !html.includes(htmlTag(from))) {
-    throw new Error(`The built index.html does not carry the ${from} landing head as written`);
+  const current = publicHead(from, indexable);
+  if (!html.includes(current) || !html.includes(htmlTag(from.lang))) {
+    throw new Error(
+      `The built index.html does not carry the head of ${publicPath(from)} as written`,
+    );
   }
-  return html.replace(htmlTag(from), () => htmlOpening).replace(current, () => head);
+  return html.replace(htmlTag(from.lang), () => htmlOpening).replace(current, () => head);
 }
 
 /**
- * The built page of one language, made from the built page of another: the same scripts and
+ * A built public page, made from another: the same scripts and
  * styles, with the head and the `<html>` tag exchanged. It fails when either is not found as
- * written, which would otherwise ship the wrong language's head without a word.
+ * written, which would otherwise ship the wrong page's head without a word.
  */
-export function inLanguage(
+export function asPublicPage(
   html: string,
-  from: LandingLang,
-  to: LandingLang,
+  from: PublicPage,
+  to: PublicPage,
   indexable: boolean,
 ): string {
-  return exchangeHead(html, from, htmlTag(to), landingHead(to, indexable), indexable);
+  return exchangeHead(html, from, htmlTag(to.lang), publicHead(to, indexable), indexable);
 }
 
-/** The app's page, made from a built landing page. */
-export function asAppPage(html: string, from: LandingLang, indexable: boolean): string {
+/** The app's page, made from a built public page. */
+export function asAppPage(html: string, from: PublicPage, indexable: boolean): string {
   return exchangeHead(html, from, APP_HTML_TAG, appHead(), indexable);
 }
 
@@ -231,10 +310,10 @@ const EMPTY_ROOT = '<div id="root"></div>';
 // Beside the page and not in the head, where Vite would rewrite it: see `exchangeHead`.
 const HIDE_WITH_A_SESSION = '<style>[data-session] [data-prerendered]{display:none}</style>';
 
-/** A page with the landing page's HTML where the app will draw it. */
-export function withLandingBody(html: string, body: string): string {
+/** A page with its text as HTML where the app will draw it. */
+export function withPublicBody(html: string, body: string): string {
   if (!html.includes(EMPTY_ROOT)) {
-    throw new Error(`index.html has no ${EMPTY_ROOT} for the landing page's text`);
+    throw new Error(`index.html has no ${EMPTY_ROOT} for the page's text`);
   }
   return html.replace(
     EMPTY_ROOT,
@@ -249,19 +328,18 @@ export function robotsTxt(indexable: boolean): string {
     : 'User-agent: *\nDisallow: /\n';
 }
 
-/** The two landing pages, each naming the other as its translation. */
+/** Every public page, each naming its translation. */
 export function sitemapXml(): string {
-  const alternates = [
-    ...LANGS.map(lang => ({ hreflang: lang as string, href: pageUrl(lang) })),
-    { hreflang: 'x-default', href: pageUrl(DEFAULT_LANG) },
-  ]
-    .map(
-      ({ hreflang, href }) =>
-        `    <xhtml:link rel="alternate" hreflang="${hreflang}" href="${href}" />`,
-    )
-    .join('\n');
-  const urls = LANGS.map(
-    lang => `  <url>\n    <loc>${pageUrl(lang)}</loc>\n${alternates}\n  </url>`,
+  const urls = PUBLIC_PAGES.map(page =>
+    [
+      '  <url>',
+      `    <loc>${pageUrl(page)}</loc>`,
+      ...alternates(page.topic).map(
+        ({ hreflang, href }) =>
+          `    <xhtml:link rel="alternate" hreflang="${hreflang}" href="${href}" />`,
+      ),
+      '  </url>',
+    ].join('\n'),
   );
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -272,9 +350,9 @@ export function sitemapXml(): string {
   ].join('\n');
 }
 
-/** The file a language's page is built as. Pages serves `en.html` at `/en`, with no redirect. */
-function fileOf(lang: LandingLang): string | null {
-  const path = LANDING_PATHS[lang];
+/** The file a page is built as. Pages serves `en.html` at `/en`, with no redirect. */
+function fileOf(page: PublicPage): string | null {
+  const path = publicPath(page);
   return path === '/' ? null : `${path.slice(1)}.html`;
 }
 
@@ -288,11 +366,9 @@ type BundleAsset = { type: string; source?: string | Uint8Array };
  * after the hooks of ordinary plugins have run.
  */
 export function landingHeadPlugin(
-  render: () => Promise<Record<LandingLang, string>> = renderLanding,
+  render: () => Promise<Record<string, string>> = renderLanding,
 ): Plugin {
   let indexable = false;
-  // The language of the file at `/`: the one whose path is the root.
-  const rootLang = LANGS.find(lang => fileOf(lang) === null) ?? 'he';
   return {
     name: 'accounter:landing-head',
     enforce: 'post',
@@ -305,10 +381,10 @@ export function landingHeadPlugin(
         // The dev server answers every address from this one file. A build makes the root's page
         // here, and the others from it below.
         if (!context.originalUrl) {
-          return withLandingHead(html, rootLang, indexable);
+          return withPublicHead(html, ROOT_PAGE, indexable);
         }
-        const lang = landingLangOfPath(new URL(context.originalUrl, 'http://localhost').pathname);
-        return lang ? withLandingHead(html, lang, indexable) : withAppHead(html);
+        const page = publicPageOfPath(new URL(context.originalUrl, 'http://localhost').pathname);
+        return page ? withPublicHead(html, page, indexable) : withAppHead(html);
       },
     },
     configurePreviewServer(server) {
@@ -331,20 +407,21 @@ export function landingHeadPlugin(
         throw new Error('index.html is not in the bundle yet: the other pages need it');
       }
       const bodies = await render();
-      for (const lang of LANGS) {
-        const fileName = fileOf(lang);
+      for (const page of PUBLIC_PAGES) {
+        const fileName = fileOf(page);
         if (fileName) {
-          const page = inLanguage(html, rootLang, lang, indexable);
-          this.emitFile({ type: 'asset', fileName, source: withLandingBody(page, bodies[lang]) });
+          const source = asPublicPage(html, ROOT_PAGE, page, indexable);
+          const body = bodies[publicPath(page)];
+          this.emitFile({ type: 'asset', fileName, source: withPublicBody(source, body) });
         }
       }
-      const appPage = asAppPage(html, rootLang, indexable);
+      const appPage = asAppPage(html, ROOT_PAGE, indexable);
       this.emitFile({ type: 'asset', fileName: 'app.html', source: appPage });
       this.emitFile({ type: 'asset', fileName: '404.html', source: appPage });
       this.emitFile({ type: 'asset', fileName: '_redirects', source: redirectsFile() });
       this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robotsTxt(indexable) });
       this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemapXml() });
-      index.source = withLandingBody(html, bodies[rootLang]);
+      index.source = withPublicBody(html, bodies[publicPath(ROOT_PAGE)]);
     },
   };
 }
