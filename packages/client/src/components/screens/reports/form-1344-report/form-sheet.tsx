@@ -151,7 +151,8 @@ export function Form1344Sheet({ data, editing, invalid = false }: Props): ReactE
     });
 
   return (
-    <FormSheet testId="form-1344-sheet" className="form-1344">
+    // a hair of side padding in print: at the very edge of the page the right border is cut off
+    <FormSheet testId="form-1344-sheet" className="form-1344 print:px-px">
       <div className="mb-2 text-end text-[10px] leading-tight text-gray-700">
         <div>דוח שנתי {year}</div>
         <div className="font-semibold">1344</div>
