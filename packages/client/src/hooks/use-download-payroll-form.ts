@@ -19,9 +19,13 @@ const payrollFormQuery = graphql`
       fileName
       mimeType
       encodedContent
+      warnings
     }
   }
 `;
+
+/** What the file leaves out or could not fill, as the server wrote it; null when it did not download. */
+type DownloadWarnings = readonly string[] | null;
 
 /**
  * Downloads a payroll form (Form 101, 106, 102, 126 or a payslip) as a PDF. The form is generated
@@ -29,12 +33,12 @@ const payrollFormQuery = graphql`
  */
 export function useDownloadPayrollForm(): {
   downloading: boolean;
-  downloadForm: (variables: UseDownloadPayrollFormQuery['variables']) => Promise<boolean>;
+  downloadForm: (variables: UseDownloadPayrollFormQuery['variables']) => Promise<DownloadWarnings>;
 } {
   const [downloading, setDownloading] = useState(false);
 
   const downloadForm = useCallback(
-    async (variables: UseDownloadPayrollFormQuery['variables']): Promise<boolean> => {
+    async (variables: UseDownloadPayrollFormQuery['variables']): Promise<DownloadWarnings> => {
       const id = `payrollForm-${variables.form}-${variables.workerId ?? ''}-${variables.year}-${variables.month ?? ''}`;
       setDownloading(true);
       toast.loading(t('Preparing the form'), { id });
@@ -45,7 +49,7 @@ export function useDownloadPayrollForm(): {
         );
         downloadEncodedFile(payrollForm);
         toast.success(t('Downloaded'), { id, description: payrollForm.fileName });
-        return true;
+        return payrollForm.warnings;
       } catch (error) {
         toast.error(t('Could not download the form'), {
           id,
@@ -53,7 +57,7 @@ export function useDownloadPayrollForm(): {
           duration: 100_000,
           closeButton: true,
         });
-        return false;
+        return null;
       } finally {
         setDownloading(false);
       }
@@ -71,21 +75,22 @@ const payrollForm126FileQuery = graphql`
       fileName
       mimeType
       encodedContent
+      warnings
     }
   }
 `;
 
 /**
  * Downloads the annual Form 126 file of a tax year: the fixed-width text file the Tax Authority
- * takes, built from the year's finalized payslips.
+ * takes, built from the year's finalized payslips and salary records.
  */
 export function useDownloadForm126File(): {
   downloading: boolean;
-  downloadForm126File: (year: number) => Promise<boolean>;
+  downloadForm126File: (year: number) => Promise<DownloadWarnings>;
 } {
   const [downloading, setDownloading] = useState(false);
 
-  const downloadForm126File = useCallback(async (year: number): Promise<boolean> => {
+  const downloadForm126File = useCallback(async (year: number): Promise<DownloadWarnings> => {
     const id = `payrollForm126File-${year}`;
     setDownloading(true);
     toast.loading(t('Preparing the Form 126 file'), { id });
@@ -96,7 +101,7 @@ export function useDownloadForm126File(): {
       );
       downloadEncodedFile(payrollForm126File);
       toast.success(t('Downloaded'), { id, description: payrollForm126File.fileName });
-      return true;
+      return payrollForm126File.warnings;
     } catch (error) {
       toast.error(t('Could not download the Form 126 file'), {
         id,
@@ -104,7 +109,7 @@ export function useDownloadForm126File(): {
         duration: 100_000,
         closeButton: true,
       });
-      return false;
+      return null;
     } finally {
       setDownloading(false);
     }

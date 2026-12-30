@@ -244,8 +244,33 @@ employee), Form 126 (employer annual report: data file and summary PDF), Form 10
 payslip itself. Rendering is in `@accounter/israeli-payroll-forms` with pdf-lib and an embedded
 Hebrew font.
 
-Form 106 covers months that were not paid through a payroll run from their salary records, as
-recorded. Form 126 still covers finalized payroll runs only, and says which months it leaves out.
+Forms 106 and 126 cover months that were not paid through a payroll run from their salary records,
+as recorded, so a year gives the same form whether it was paid by payroll runs, outside them, or
+both. Form 126 follows the Tax Authority's layout for tax year 2025, the latest published.
+
+A salary record holds less than a payslip, so in those months Form 126 cannot tell apart or does not
+know some fields. It does not guess them: the file comes with a warning per field, naming the
+workers and months to check, and the screen shows the warnings under the download buttons.
+
+| Field of the employee record                | From a salary record                                 | Otherwise                                                       |
+| ------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------- |
+| 24, 25 months worked                        | the months with a record                             |                                                                 |
+| 26 regular pay                              | gross pay and the imputed income, less 32, 33, 40א   |                                                                 |
+| 27 car use value                            |                                                      | unknown: part of the one total of imputed income, so in 26      |
+| 32, 33, 40א taxed deposits                  | worked out from the deposits and the yearly ceilings |                                                                 |
+| 85, 86, 89 to 93, 99א deposits, their wages | the deposits, and their rates for the wages          |                                                                 |
+| 95 disability insurance                     |                                                      | unknown: part of the pension deposit, so in 86                  |
+| 116 income tax, 124 and 125 deductions      | as recorded                                          |                                                                 |
+| 117 surtax                                  |                                                      | unknown when the pay passes the threshold                       |
+| 126, 127 pay up to and above the ceiling    | gross pay and the imputed income, month by month     | a bonus counts in its own month, not where it was spread        |
+| 133א the employer's Bituach Leumi           | as recorded                                          |                                                                 |
+| 5 to 18, 23 and 131 personal details        |                                                      | the worker; without them a worker with only records is left out |
+| 22 job type, 115 coordination, 122ה         |                                                      | the tax profile                                                 |
+| 77, 78 credit points                        |                                                      | what the tax profile entitles to, not what was given            |
+| 50, 51ב convalescence reduction             |                                                      | stored nowhere                                                  |
+
+The records of the months (type 50) come from the same sources: gross pay, income tax, and Bituach
+Leumi and health with the employer's share.
 
 ## Market comparison
 

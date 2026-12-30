@@ -76,8 +76,8 @@ follow the forms' codes and labels, which is also what the calculator's builders
   (columns 1–3) and `incomeTax`. The calculator gives NI and health as one `contributions` figure
   per column; this form prints them separately.
 - `buildForm126(...)` → `Form126Data`: `months[]` maps one to one (`totalSalaries` → `totalWages`,
-  `nationalInsuranceAndHealth`), and each employee's 106 values go into `employees[].amounts` keyed
-  by the 126 field they are written to (table below).
+  `nationalInsuranceAndHealth`, employer's share included), and each employee's 106 values go into
+  `employees[].amounts` keyed by the 126 field they are written to (table below).
 
 ## Form 101
 

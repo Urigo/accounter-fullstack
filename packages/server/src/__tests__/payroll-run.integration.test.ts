@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FORM_126_LAYOUTS } from '@accounter/israeli-payroll-forms';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { generateEntriesFromSalaryRecords } from '../modules/ledger/helpers/salary-charge-ledger.helper.js';
@@ -653,6 +654,91 @@ describe('a payroll month end to end', () => {
           f.salaryCharge?.id === CHARGE_ID,
       ),
     ).toBe(true);
+  });
+
+  describe('Form 126 of months paid outside payroll runs', () => {
+    /** The file of a year, as its records by type, and its warnings. */
+    async function form126(year: number) {
+      const { payrollForm126File: file } = await execute<{
+        payrollForm126File: { encodedContent: string; warnings: string[] };
+      }>(
+        ACCOUNTANT_USER,
+        `query { payrollForm126File(year: ${year}) { encodedContent warnings } }`,
+      );
+      const records = Buffer.from(file.encodedContent, 'base64')
+        .toString()
+        .split('\r\n')
+        .filter(Boolean);
+      const ofType = (type: 20 | 50) =>
+        records.filter(record => record.slice(11, 13) === String(type));
+      return { employees: ofType(20), months: ofType(50), warnings: file.warnings };
+    }
+    const field = (record: string, type: 20 | 50, name: string) => {
+      const { start, length } = FORM_126_LAYOUTS[type].find(spec => spec.field === name)!;
+      return record.slice(start - 1, start - 1 + length).trim();
+    };
+
+    it('adds them to the months of the payroll runs', async () => {
+      // January is a finalized run and February has only salary records
+      const { employees, months, warnings } = await form126(2026);
+      expect(employees).toHaveLength(2);
+      for (const employee of employees) {
+        expect(field(employee, 20, '24')).toBe('0102');
+      }
+      expect(months.map(month => Number(field(month, 50, '7')))).toEqual([
+        2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ]);
+      expect(field(months[1], 50, '8')).toBe(field(months[0], 50, '8'));
+      expect(warnings).toEqual([]);
+
+      const summary = await execute<{ payrollForm: { warnings: string[] } }>(
+        ACCOUNTANT_USER,
+        'query { payrollForm(form: FORM_126, year: 2026) { warnings } }',
+      );
+      expect(summary.payrollForm.warnings).toEqual(warnings);
+    });
+
+    it('covers a year with no payroll run, and names what is missing', async () => {
+      const setMaritalStatus = (status: string | null) =>
+        withSuperuserClient(client =>
+          client.query(
+            `UPDATE ${qualifyTable('employees')} SET family_status = $1 WHERE business_id = $2`,
+            [status, WORKER_A],
+          ),
+        );
+      await importMonthLike(
+        { chargeId: CHARGE_ID, month: MONTH },
+        { chargeId: CHARGE_ID, month: '2025-11' },
+      );
+      try {
+        // 2025 has no tax profile, which is where the marital status of both workers is
+        const response = await apps.get(ACCOUNTANT_USER)!.fetch('http://localhost/graphql', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ query: 'query { payrollForm126File(year: 2025) { id } }' }),
+        });
+        const { errors } = (await response.json()) as GraphQLResponse<unknown>;
+        expect(errors?.[0].extensions?.code).toBe('PAYROLL_FORM_INVALID');
+        expect(errors?.[0].message).toContain('Alpha Example is not in Form 126');
+        expect(errors?.[0].message).toContain('marital status');
+
+        await setMaritalStatus('married');
+        const { employees, months, warnings } = await form126(2025);
+        expect(employees).toHaveLength(1);
+        expect(field(employees[0], 20, '24')).toBe('11');
+        expect(Number(field(months[10], 50, '7'))).toBe(1);
+        expect(warnings[0]).toContain('Bravo Example is not in Form 126');
+        expect(warnings.some(warning => warning.startsWith('Field 122ה'))).toBe(true);
+      } finally {
+        await setMaritalStatus(null);
+        await withSuperuserClient(client =>
+          client.query(
+            `DELETE FROM ${qualifyTable('salaries')} WHERE charge_id = $1 AND month = '2025-11'`,
+            [CHARGE_ID],
+          ),
+        );
+      }
+    });
   });
 });
 

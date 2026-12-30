@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getRules } from '@accounter/israeli-payroll';
 import { recordedFormMonths } from '../form106-salary-records.helper.js';
 import type { SalaryHistoryRow } from '../ytd-state.helper.js';
 
@@ -78,6 +79,23 @@ describe('recordedFormMonths', () => {
     expect(untaxed.excess).toEqual({ employerPension: 0, trainingFund: 0, severance: 0 });
     const [taxed] = monthsOf([record({ ...deposits, zkufot: 400 })]);
     expect(taxed.excess.trainingFund).toBeCloseTo(1500 - 0.075 * 15_712, 0);
+  });
+
+  it('takes what only Form 126 asks for', () => {
+    const [month] = monthsOf([
+      record({ bonus: 200, recovery: 300, training_fund_employee_amount: '309', zkufot: '20' }),
+    ]);
+    expect(month).toMatchObject({
+      gross: 12_845,
+      nationalInsuranceEmployer: 500,
+      trainingFundEmployee: 309,
+      // no deposit passes its ceiling, so the imputed income is benefits in kind
+      otherImputed: 20,
+      oneOffPay: 500,
+    });
+    expect(month.creditPointsValue).toBe(
+      2.25 * getRules('2025-01').incomeTax.creditPointValue,
+    );
   });
 
   it('keeps to the year, oldest month first', () => {

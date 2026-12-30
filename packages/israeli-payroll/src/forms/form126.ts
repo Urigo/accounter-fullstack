@@ -25,6 +25,7 @@ export interface Form126 {
     employeeCount: number;
     totalSalaries: number;
     taxWithheld: number;
+    /** What the month's Form 102 pays: the employees' deductions and the employer's share. */
     nationalInsuranceAndHealth: number;
   }>;
   /** Record 30. */
@@ -79,7 +80,11 @@ export function buildForm126(input: {
         2,
       ),
       nationalInsuranceAndHealth: roundTo(
-        slips.reduce((a, s) => a + s.bituachLeumi.nationalInsurance + s.bituachLeumi.health, 0),
+        slips.reduce(
+          (a, s) =>
+            a + s.bituachLeumi.nationalInsurance + s.bituachLeumi.health + s.bituachLeumi.employer,
+          0,
+        ),
         2,
       ),
     });

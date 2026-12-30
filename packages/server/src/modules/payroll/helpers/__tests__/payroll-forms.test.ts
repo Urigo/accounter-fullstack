@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { getRules } from '@accounter/israeli-payroll';
 import {
+  form126EmployeeTotal,
+  generateForm126File,
   validateBituachLeumiMonthly,
   validateForm101,
   validateForm102,
@@ -24,6 +27,7 @@ import {
   pensionFundCode,
   phoneDigits,
   renderPayrollForm,
+  type Form126Worker,
   type RunWorker,
 } from '../payroll-forms.js';
 import type { SalaryHistoryRow } from '../ytd-state.helper.js';
@@ -51,6 +55,44 @@ function yearOfPayslips(last: number, overrides: Parameters<typeof workerMonth>[
   }
   return payslips;
 }
+
+/** The salary record of a month another payroll system paid as `payslip` does. */
+const rowOf = (payslip: PayslipResult): SalaryHistoryRow => ({
+  month: payslip.month,
+  base_salary: payslip.components.base,
+  global_additional_hours: null,
+  bonus: null,
+  gift: null,
+  recovery: null,
+  vacation_takeout: null,
+  travel_and_subsistence: null,
+  tax_amount: payslip.incomeTax,
+  social_security_amount_employee: payslip.nationalInsuranceEmployee,
+  social_security_amount_employer: payslip.nationalInsuranceEmployer,
+  health_payment_amount: payslip.healthInsurance,
+  pension_employee_amount: payslip.pensionEmployee,
+  pension_employee_percentage: 6,
+  pension_employer_amount: payslip.pensionEmployer,
+  pension_employer_percentage: 6.5,
+  compensations_employer_amount: payslip.severance,
+  training_fund_employee_amount: payslip.trainingFundEmployee,
+  training_fund_employee_percentage: 2.5,
+  training_fund_employer_amount: payslip.trainingFundEmployer,
+  training_fund_employer_percentage: 7.5,
+  zkufot: payslip.imputedIncome,
+  vacation_days_balance: null,
+  sickness_days_balance: null,
+});
+
+/** The recorded months of `year` that `byRun` leaves out. */
+const recordedFrom = (year: readonly PayslipResult[], byRun: readonly PayslipResult[]) =>
+  recordedFormMonths({
+    year: 2026,
+    rows: year.map(rowOf),
+    payslips: byRun,
+    startDate: '2024-01-01',
+    creditPointsOfMonth: month => year.find(p => p.month === month)!.creditPoints,
+  });
 
 const january = calculateWorkerMonth(
   workerMonth({
@@ -277,32 +319,6 @@ describe('form106FormData and form126FormData', () => {
   });
 
   it('gives the same Form 106 when some months come from salary records', () => {
-    const rowOf = (payslip: PayslipResult): SalaryHistoryRow => ({
-      month: payslip.month,
-      base_salary: payslip.components.base,
-      global_additional_hours: null,
-      bonus: null,
-      gift: null,
-      recovery: null,
-      vacation_takeout: null,
-      travel_and_subsistence: null,
-      tax_amount: payslip.incomeTax,
-      social_security_amount_employee: payslip.nationalInsuranceEmployee,
-      social_security_amount_employer: payslip.nationalInsuranceEmployer,
-      health_payment_amount: payslip.healthInsurance,
-      pension_employee_amount: payslip.pensionEmployee,
-      pension_employee_percentage: 6,
-      pension_employer_amount: payslip.pensionEmployer,
-      pension_employer_percentage: 6.5,
-      compensations_employer_amount: payslip.severance,
-      training_fund_employee_amount: payslip.trainingFundEmployee,
-      training_fund_employee_percentage: 2.5,
-      training_fund_employer_amount: payslip.trainingFundEmployer,
-      training_fund_employer_percentage: 7.5,
-      zkufot: payslip.imputedIncome,
-      vacation_days_balance: null,
-      sickness_days_balance: null,
-    });
     // a wage above the training fund ceiling, so part of the deposit is taxed
     const year = yearOfPayslips(12, { terms: { baseSalary: 20_000 } });
     const formOf = (byRun: readonly PayslipResult[]) =>
@@ -311,13 +327,7 @@ describe('form106FormData and form126FormData', () => {
         worker: formWorker(),
         year: 2026,
         payslips: byRun,
-        recordedMonths: recordedFormMonths({
-          year: 2026,
-          rows: year.map(rowOf),
-          payslips: byRun,
-          startDate: '2024-01-01',
-          creditPointsOfMonth: month => year.find(p => p.month === month)!.creditPoints,
-        }),
+        recordedMonths: recordedFrom(year, byRun),
       });
 
     const fromRuns = formOf(year);
@@ -340,10 +350,12 @@ describe('form106FormData and form126FormData', () => {
       employer: employer(),
       year: 2026,
       workers: [
-        { worker: formWorker(), payslips },
+        { worker: formWorker(), payslips, recordedMonths: [], taxProfile: taxProfile() },
         {
           worker: formWorker({ id: SECOND_WORKER_ID, nationalId: validIsraeliId('23456789') }),
           payslips: partYear,
+          recordedMonths: [],
+          taxProfile: taxProfile(),
         },
       ],
     });
@@ -352,6 +364,186 @@ describe('form106FormData and form126FormData', () => {
     expect(data.months[0].employees).toBe(2);
     expect(data.months[11].employees).toBe(1);
     expect(data.employees[1].monthsWorked).toEqual([1, 2, 3]);
+  });
+
+  /** Form 126 of one worker, whose months in `byRun` were paid by payroll runs and the rest not. */
+  const form126Of = (
+    year: readonly PayslipResult[],
+    byRun: readonly PayslipResult[],
+    overrides: Partial<Form126Worker> = {},
+  ) =>
+    form126FormData({
+      employer: employer(),
+      year: 2026,
+      workers: [
+        {
+          worker: formWorker(),
+          payslips: byRun,
+          recordedMonths: recordedFrom(year, byRun),
+          taxProfile: taxProfile(),
+          ...overrides,
+        },
+      ],
+    });
+
+  it.each([
+    ['below every ceiling', { terms: { baseSalary: 12_000 } }],
+    ['with a taxed training fund deposit', { terms: { baseSalary: 20_000 } }],
+    // above the Bituach Leumi ceiling too, with every kind of taxed deposit
+    ['above the ceilings', { terms: { baseSalary: 50_000 } }],
+    ['of a controlling shareholder', { controllingShareholder: true }],
+    ['with a phone', { inputs: { benefitValues: [{ code: 'PHONE', value: 100, label: null }] } }],
+  ])('is the same from payroll runs, salary records and a mix: %s', (_, overrides) => {
+    const year = yearOfPayslips(12, overrides as Parameters<typeof workerMonth>[0]);
+    const worker = formWorker({
+      controllingShareholder: 'controllingShareholder' in overrides,
+    });
+    const fromRuns = form126Of(year, year, { worker });
+    expect(fromRuns.months.every(month => month.employees === 1)).toBe(true);
+    const file = generateForm126File(fromRuns);
+    for (const byRun of [[], year.slice(0, 6), year.slice(6), year.slice(3, 8)]) {
+      const form = form126Of(year, byRun, { worker });
+      expect(form).toEqual(fromRuns);
+      expect(generateForm126File(form)).toBe(file);
+    }
+  });
+
+  it('includes a worker who has only salary records, next to one paid by payroll runs', () => {
+    const second = yearOfPayslips(3, { workerId: SECOND_WORKER_ID });
+    const data = form126FormData({
+      employer: employer(),
+      year: 2026,
+      workers: [
+        { worker: formWorker(), payslips, recordedMonths: [], taxProfile: taxProfile() },
+        {
+          worker: formWorker({ id: SECOND_WORKER_ID, nationalId: validIsraeliId('23456789') }),
+          payslips: [],
+          recordedMonths: recordedFrom(second, []),
+          taxProfile: taxProfile(),
+        },
+      ],
+    });
+    expect(() => validateForm126(data)).not.toThrow();
+    expect(data.employees[1].monthsWorked).toEqual([1, 2, 3]);
+    expect(data.employees[1].amounts.incomeTaxWithheld).toBe(
+      second.reduce((sum, p) => sum + p.incomeTax, 0),
+    );
+    expect(data.months.map(month => month.employees)).toEqual([
+      2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    ]);
+    expect(data.months[0].totalWages).toBe(payslips[0].gross + second[0].gross);
+  });
+
+  it('puts each amount in the field the specification gives it', () => {
+    const year = yearOfPayslips(12, { terms: { baseSalary: 50_000 } });
+    const { employees, months } = form126Of(year, year);
+    const { amounts } = employees[0];
+    const sum = (pick: (payslip: PayslipResult) => number) =>
+      year.reduce((total, payslip) => total + pick(payslip), 0);
+
+    // 32 is the pension deposit alone; the taxed severance has a field of its own, 40א
+    expect(amounts.pensionExcess).toBe(sum(p => p.engine.imputed.employerPension));
+    expect(amounts.taxedSeveranceContribution).toBe(sum(p => p.engine.imputed.severance));
+    expect(amounts.taxedSeveranceContribution).toBeGreaterThan(0);
+    expect(form126EmployeeTotal(amounts)).toBe(sum(p => p.taxableIncome));
+
+    // 126 stops at the Bituach Leumi ceiling, and 127 is what is above it
+    const ceiling = getRules('2026-01').bituachLeumi.maxInsurable;
+    expect(year[11].insurableIncome).toBeGreaterThan(ceiling);
+    expect(amounts.nationalInsuranceIncome).toBe(
+      sum(p => Math.min(p.insurableIncome, ceiling)),
+    );
+    expect(amounts.nationalInsuranceIncome! + amounts.aboveCeilingExemptPayments!).toBe(
+      sum(p => p.insurableIncome),
+    );
+
+    // record 50, field 14: the employee's deductions and the employer's share
+    expect(months[0].nationalInsuranceAndHealth).toBe(
+      year[0].nationalInsuranceEmployee + year[0].healthInsurance + year[0].nationalInsuranceEmployer,
+    );
+  });
+
+  it('counts a one-off payment in the months Bituach Leumi spreads it to', () => {
+    const year = yearOfPayslips(11, { terms: { baseSalary: 45_000 } });
+    year.push(
+      calculateWorkerMonth(
+        workerMonth({
+          month: '2026-12' as never,
+          terms: { baseSalary: 45_000 },
+          inputs: {
+            payItems: [{ code: 'BONUS', amount: 12_000, pensionable: false, taxable: true }],
+          },
+        }),
+        year[10].ytd,
+      ),
+    );
+    const bonusMonth = year[11].engine.bituachLeumi;
+    expect(bonusMonth.attributions).toHaveLength(11);
+    const { amounts } = form126Of(year, year).employees[0];
+    // the bonus passes the ceiling in no month it is spread to
+    expect(amounts.aboveCeilingExemptPayments).toBeUndefined();
+    expect(amounts.nationalInsuranceIncome).toBeCloseTo(
+      year.reduce((sum, p) => sum + p.insurableIncome, 0),
+      1,
+    );
+  });
+
+  it('gives the car a field of its own and leaves the other benefits in the regular payments', () => {
+    const year = yearOfPayslips(1, {
+      inputs: {
+        benefitValues: [
+          { code: 'CAR', value: 2000, label: null },
+          { code: 'PHONE', value: 100, label: null },
+        ],
+      },
+    });
+    const fromRuns = form126Of(year, year).employees[0].amounts;
+    expect(fromRuns.carBenefit).toBe(2000);
+    expect(fromRuns.regularPayments).toBe(12_100);
+    // a salary record keeps one total, so the car stays in field 26 and the total is the same
+    const fromRecords = form126Of(year, []).employees[0].amounts;
+    expect(fromRecords.carBenefit).toBeUndefined();
+    expect(fromRecords.regularPayments).toBe(14_100);
+    expect(form126EmployeeTotal(fromRecords)).toBe(form126EmployeeTotal(fromRuns));
+  });
+
+  it('takes the job type and the tax coordination from the tax profile', () => {
+    const year = yearOfPayslips(2);
+    const employeeOf = (profile: Form126Worker['taxProfile']) =>
+      form126Of(year, [], { taxProfile: profile }).employees[0];
+    expect(employeeOf(taxProfile())).toMatchObject({
+      jobType: '01',
+      taxCoordination: 'no',
+      form101: 'electronic',
+    });
+    expect(
+      employeeOf(
+        taxProfile({
+          mainEmployer: false,
+          coordinationCertificates: [
+            {
+              validFrom: '2026-02-01',
+              validTo: '2026-12-31',
+              taxRate: 20,
+              ceilingAmount: null,
+              creditPointsHere: null,
+            } as never,
+          ],
+        }),
+      ),
+    ).toMatchObject({ jobType: '02', taxCoordination: 'assessing-officer' });
+    // nothing on file: the status of Form 101 is left empty
+    expect(employeeOf(null)).not.toHaveProperty('form101');
+  });
+
+  it('leaves the surtax empty only when the year ends with a record that may include it', () => {
+    const year = yearOfPayslips(12, { terms: { baseSalary: 80_000 } });
+    const surtaxOf = (byRun: readonly PayslipResult[]) =>
+      form126Of(year, byRun).employees[0].amounts.surtax;
+    expect(surtaxOf(year)).toBeGreaterThan(0);
+    expect(surtaxOf(year.slice(6))).toBe(surtaxOf(year));
+    expect(surtaxOf([])).toBeUndefined();
+    expect(surtaxOf(year.slice(0, 6))).toBeUndefined();
   });
 });
 

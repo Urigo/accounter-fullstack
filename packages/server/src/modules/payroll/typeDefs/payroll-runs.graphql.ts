@@ -36,7 +36,7 @@ export default gql`
     ): PayrollFormFile!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant", "employee"])
-    " The annual Form 126 file of a tax year (the fixed-width text file the Tax Authority takes), from the year's finalized payslips. The summary PDF is payrollForm with FORM_126 "
+    " The annual Form 126 file of a tax year (the fixed-width text file the Tax Authority takes), from the year's finalized payslips and, for months that were not paid through a payroll run, their salary records. Its warnings name the fields to check. The summary PDF is payrollForm with FORM_126 "
     payrollForm126File(year: Int!): PayrollFormFile!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -472,7 +472,7 @@ export default gql`
     mimeType: String!
     " the file as base64 "
     encodedContent: String!
-    " what the file leaves out or could not cover, e.g. Form 126 omits months with salary records but no finalized payroll run; empty when nothing is missing "
+    " what the file leaves out or could not fill, by field, worker and month, e.g. Form 126 fields that salary records do not hold; empty when nothing is missing "
     warnings: [String!]!
   }
 
