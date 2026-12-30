@@ -36,6 +36,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@accounter-helper/migrations@workspace:packages/migrations"
   dependencies:
+    esbuild: "npm:0.28.2"
     pg-promise: "npm:12.9.0"
     slonik: "npm:49.15.0"
     tslib: "npm:2.9.1"

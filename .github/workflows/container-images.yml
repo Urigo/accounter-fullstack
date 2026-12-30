@@ -7,10 +7,13 @@ on:
       # What decides whether the images build and start. Source changes are covered by the other
       # workflows, which compile the same code.
       - 'docker/**'
+      - 'packages/email-ingestion-gateway/Dockerfile'
       - '.dockerignore'
       - '.node-version'
       - 'yarn.lock'
       - 'packages/*/package.json'
+      # The server image carries the migrations, and a release starts with them.
+      - 'packages/migrations/**'
       - '.github/workflows/container-images.yml'
 
 permissions:
@@ -34,12 +37,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # One after the other: they share the install layer, and nothing is pushed anywhere.
-      - name: Build the MCP server image
-        run: docker build -f docker/Dockerfile --target mcp-server -t accounter-mcp-server .
+      # The way release.yml builds them. Nothing is pushed anywhere.
+      - name: Build the images
+        run: RELEASE=check docker buildx bake -f docker/release.hcl
 
-      - name: Build the server image
-        run: docker build -f docker/Dockerfile --target server -t accounter-server .
-
-      - name: Start both and check them
-        run: sh docker/smoke-test.sh accounter-server accounter-mcp-server
+      - name: Start the servers and check them
+        run: sh docker/smoke-test.sh local/accounter-server:check local/accounter-mcp-server:check

@@ -1,15 +1,23 @@
 name: 'Client Publish'
 on:
+  # Staging
   push:
     paths:
       - 'packages/client/**'
     branches:
       - main
-      - prod
+  # Production: release.yml calls this once the servers are live.
+  workflow_call:
+    inputs:
+      commit:
+        description: 'The commit to publish'
+        type: string
+        required: true
 
 jobs:
   lint:
     name: Lint
+    if: ${{ !inputs.commit }}
     uses: ./.github/workflows/lint.yml
 
   search-token:
@@ -36,6 +44,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
 
       - name: Install Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

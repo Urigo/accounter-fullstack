@@ -10,3 +10,6 @@ paths:
 - Always include both up and down migrations.
 - Never modify an existing migration that has been deployed.
 - Test migrations locally with `yarn local:setup` before committing.
+- Production applies them while the version before still serves users, so a migration must not break
+  that version: stop using a column in one release and drop it in a later one, and give a new column
+  a default or allow `NULL`. See `docs/operations/releases.md`.

@@ -391,12 +391,15 @@ async function main() {
         usage: !!env.hive,
       }),
       useReadinessCheck({
-        check: async () => {
+        check: async ({ fetchAPI }) => {
           const isHealthy = await dbProvider.healthCheck();
           if (!isHealthy) {
             throw new Error('Database health check failed');
           }
-          return isHealthy;
+          // Which version answers: a release switches over only once its own does.
+          return new fetchAPI.Response(null, {
+            headers: { 'x-release': env.logging.release ?? 'unknown' },
+          });
         },
       }),
     ],
