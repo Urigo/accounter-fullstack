@@ -70,6 +70,9 @@ export const FORM_1344_COLUMN_LABELS: Record<
   OTHER: { label: 'הפסד אחר המוגבל בקיזוז', note: 2 },
 };
 
+/** Printed on top of a form that has errors, screen and paper: such a form is not to be filed */
+export const FORM_1344_INVALID_MARK = 'לא תקין – לא להגשה';
+
 /** The rows' texts, by their number on the form */
 export const FORM_1344_ROW_LABELS = {
   opening: 'הפסדים מועברים משנים קודמות',
@@ -80,9 +83,10 @@ export const FORM_1344_ROW_LABELS = {
 
 /**
  * What a person typed into a cell, as whole shekels: thousands separators are fine, a sign is not
- * (the form shows losses as positive amounts). `null` when it is not an amount.
+ * (the form shows losses as positive amounts). Half a shekel goes down, as the server and form 6111
+ * round a loss. `null` when it is not an amount.
  */
 export function parseLossAmount(text: string): number | null {
   const plain = text.replaceAll(/[\s,]/g, '');
-  return /^\d{1,15}(\.\d+)?$/.test(plain) ? Math.round(Number(plain)) : null;
+  return /^\d{1,15}(\.\d+)?$/.test(plain) ? Math.ceil(Number(plain) - 0.5) || 0 : null;
 }

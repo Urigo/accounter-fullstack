@@ -8,7 +8,9 @@ vi.mock('@accounter/green-invoice-graphql', () => ({}));
 const facts = {
   technologyEnterprise: true,
   deferredTaxAssetCarriedIn: false,
+  lastYearCarried: {},
   lastYear1214Amounts: {},
+  form1214Amounts: {},
 };
 
 /** The books of the form from the tax report's own computation */

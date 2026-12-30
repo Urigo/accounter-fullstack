@@ -86,6 +86,7 @@ const emptyCell = {
   amount: null,
   computedAmount: null,
   suggestedAmount: null,
+  suggestedFrom: null,
   source: 'EMPTY',
 };
 const emptyColumn = {
@@ -102,6 +103,7 @@ function report(overrides: Record<string, unknown> = {}) {
     id: 'owner:2024',
     year: 2024,
     required: true,
+    isYearLocked: false,
     companyName: 'חברה לדוגמה',
     fileNumber: '514000009',
     otherLossDetails: null,
@@ -112,7 +114,7 @@ function report(overrides: Record<string, unknown> = {}) {
       field1214,
       ...emptyColumn,
       ...(column === 'BUSINESS' && {
-        opening: { ...emptyCell, amount: 2000, suggestedAmount: 3000, source: 'MANUAL' },
+        opening: { ...emptyCell, amount: 2000, suggestedAmount: 3000, suggestedFrom: 'FORM_1344', source: 'MANUAL' },
         currentYear: { ...emptyCell, amount: 1500, computedAmount: 1500, source: 'COMPUTED' },
         total: 3500,
         utilized: { ...emptyCell, amount: 0, computedAmount: 0, source: 'COMPUTED' },
@@ -282,11 +284,36 @@ describe('Form1344Report', () => {
     expect(byTestId(el, 'form-1344-issues')!.textContent).toContain('A loss');
   });
 
-  it("clears a typed amount, and offers last year's form 1214", async () => {
+  it('is read-only in a locked year, and says why', async () => {
+    const el = await render(report({ isYearLocked: true }));
+    expect(byTestId(el, 'cell-edit')).toBeNull();
+    expect(byTestId(el, 'form-1344-note')!.textContent).toContain('locked');
+    expect(cell(el, 1, 'BUSINESS').textContent).toBe('2,000');
+  });
+
+  it('marks the paper of a form with errors, and no other', async () => {
+    const issue = { id: 'i', code: 'UTILIZED_ABOVE_TOTAL', severity: 'ERROR', message: 'Too much' };
+    const marked = await render(report({ issues: [issue] }));
+    const mark = byTestId(byTestId(marked, 'form-1344-sheet')!, 'invalid-mark')!;
+    expect(mark.closest('.print\\:hidden')).toBeNull();
+    act(() => root!.unmount());
+    container!.remove();
+
+    const warned = await render(report({ issues: [{ ...issue, severity: 'WARNING' }] }));
+    expect(byTestId(warned, 'invalid-mark')).toBeNull();
+  });
+
+  it('prints an English company name left to right', async () => {
+    const el = await render(report({ companyName: 'Example (UK) Ltd.' }));
+    const name = [...el.querySelectorAll('[dir="ltr"]')].map(({ textContent }) => textContent);
+    expect(name).toContain('Example (UK) Ltd.');
+  });
+
+  it("clears a typed amount, and offers what last year's form carried", async () => {
     const el = await render(report());
     const target = cell(el, 1, 'BUSINESS');
     await click(byTestId(target, 'cell-edit')!);
-    expect(target.textContent).toContain('3,000');
+    expect(target.textContent).toContain('form 1344 carries 3,000');
     await click(button(target, 'Use this amount')!);
     expect(target.querySelector('input')!.value).toBe('3000');
     await click(button(target, 'Clear typed amount')!);

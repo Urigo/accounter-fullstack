@@ -11,6 +11,7 @@ const mutation: MutationNode<UseUpdateReport1344Mutation> = graphql`
     updateReport1344(year: $year, input: $input) {
       id
       required
+      isYearLocked
       issues {
         id
         code

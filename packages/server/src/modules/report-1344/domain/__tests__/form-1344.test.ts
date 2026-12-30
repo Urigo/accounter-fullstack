@@ -14,7 +14,9 @@ const books = (over: Partial<Form1344Books> = {}): Form1344Books => ({
   capitalResult: 0,
   capitalLossOffset: 0,
   deferredTaxAssetCarriedIn: false,
+  lastYearCarried: {},
   lastYear1214Amounts: {},
+  form1214Amounts: {},
   ...over,
 });
 
@@ -72,6 +74,16 @@ describe('computeForm1344', () => {
       expect(rows(result, 'BUSINESS')).toEqual([300, 1000, 1300, 0, 1300]);
       expect(result.required).toBe(true);
       expect(result.issues).toEqual([]);
+    });
+
+    it('rounds a half shekel of loss as form 6111 does, down', () => {
+      // form 6111 prints the same loss as -100,000
+      expect(rows(form({ income: { all: -100_000.5 } }), 'BUSINESS')[1]).toBe(100_000);
+      expect(rows(form({ income: { all: -100_000.51 } }), 'BUSINESS')[1]).toBe(100_001);
+      const capital = form({ capitalResult: -500.5, capitalLossOffset: 120.5 });
+      expect(rows(capital, 'CAPITAL')).toEqual([null, 500, 500, 120, 380]);
+      const regular = form({ income: { preferredRate: 0, regularRate: -70.5 } });
+      expect(regular.issues[0].message).toContain('70 shekels');
     });
 
     it('puts the loss of a technology enterprise in its own column', () => {
@@ -172,6 +184,7 @@ describe('computeForm1344', () => {
         amount: 900,
         computedAmount: 1000,
         suggestedAmount: null,
+        suggestedFrom: null,
         source: 'MANUAL',
       });
     });
@@ -187,16 +200,34 @@ describe('computeForm1344', () => {
       expect(rows(result, 'REAL_SECURITIES')).toEqual([70, null, 70, 20, 50]);
     });
 
-    it('offer what last year form 1214 carried, without filling it in', () => {
+    it("offer what last year's form 1214 carried, without filling it in", () => {
       const result = form({ lastYear1214Amounts: { '086': 800, '225': 0 } });
       expect(result.columns[0].opening).toEqual({
         amount: null,
         computedAmount: null,
         suggestedAmount: 800,
+        suggestedFrom: 'FORM_1214',
         source: 'EMPTY',
       });
       expect(result.columns[1].opening.suggestedAmount).toBeNull();
+      expect(result.columns[1].opening.suggestedFrom).toBeNull();
       expect(result.required).toBe(false);
+    });
+
+    it("offer what last year's form 1344 carried before what its form 1214 says", () => {
+      const result = form({
+        lastYearCarried: { BUSINESS: 100_001, CAPITAL: 0 },
+        lastYear1214Amounts: { '086': 55_555, '225': 70, '126': 5 },
+      });
+      const suggested = (column: Form1344Column) => {
+        const { opening } = result.columns.find(candidate => candidate.column === column)!;
+        return [opening.suggestedAmount, opening.suggestedFrom];
+      };
+      expect(suggested('BUSINESS')).toEqual([100_001, 'FORM_1344']);
+      // form 1344 used the loss up: the figure on form 1214 is not offered
+      expect(suggested('CAPITAL')).toEqual([null, null]);
+      // form 1344 says nothing about this one
+      expect(suggested('BUILDING_RENTAL')).toEqual([5, 'FORM_1214']);
     });
   });
 
@@ -207,8 +238,26 @@ describe('computeForm1344', () => {
         { code: 'UTILIZED_ABOVE_TOTAL', severity: 'ERROR', column: 'BUILDING_RENTAL' },
       ]);
       expect(result.issues[0].message).toContain('126');
+      // there is no negative loss to carry, on this form or on form 1214
+      expect(rows(result, 'BUILDING_RENTAL')).toEqual([10, null, 10, 11, null]);
       // and with no loss at all in the column
       expect(codes(form({}, { 'OTHER.UTILIZED': 1 }))).toEqual(['UTILIZED_ABOVE_TOTAL']);
+    });
+
+    it('warns when form 1214 has another figure typed, and names both', () => {
+      const result = form({ income: { all: -7655 }, form1214Amounts: { '086': 777 } });
+      expect(result.issues).toMatchObject([
+        { code: 'FORM_1214_DIFFERS', severity: 'WARNING', column: 'BUSINESS' },
+      ]);
+      expect(result.issues[0].message).toContain('777');
+      expect(result.issues[0].message).toContain('7655');
+      // a loss typed on form 1214 that this form does not have at all
+      expect(codes(form({ form1214Amounts: { '225': 9 } }))).toEqual(['FORM_1214_DIFFERS']);
+    });
+
+    it('does not warn when form 1214 has the same figure, or a zero for no loss', () => {
+      const same = { '086': 7655, '225': 0, '299': 4 };
+      expect(codes(form({ income: { all: -7655 }, form1214Amounts: same }))).toEqual([]);
     });
 
     it('asks what the other loss is', () => {

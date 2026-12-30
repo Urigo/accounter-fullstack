@@ -482,6 +482,52 @@ export const REPORTS: ReportDefinition[] = [
     },
   },
   {
+    key: 'form-1344',
+    title: 'Form 1344',
+    frequency: 'yearly',
+    query: /* GraphQL */ `
+      query ReplayReport1344($year: Int!, $ownerId: UUID) {
+        report1344(year: $year, ownerId: $ownerId) {
+          required
+          companyName
+          fileNumber
+          columns {
+            column
+            field1214
+            opening {
+              amount
+              suggestedAmount
+              suggestedFrom
+            }
+            currentYear {
+              amount
+              computedAmount
+              source
+            }
+            total
+            utilized {
+              amount
+              computedAmount
+              source
+            }
+            carriedForward
+          }
+          issues {
+            code
+            severity
+            message
+            column
+          }
+        }
+      }
+    `,
+    variables: ({ ownerId, year }) => ({ ownerId, year }),
+    rowKeys: {
+      'report1344.columns': ['column'],
+      'report1344.issues': ['code', 'column'],
+    },
+  },
+  {
     key: 'depreciation',
     title: 'Depreciation report and form 1342',
     frequency: 'yearly',

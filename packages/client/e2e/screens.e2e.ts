@@ -70,6 +70,7 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     `/reports/1214?year=${year}`,
     `/reports/1322?year=${year}`,
     `/reports/1323?year=${year}`,
+    `/reports/1344?year=${year}`,
     `/reports/901a?year=${year}`,
     `/reports/973?year=${year}`,
     `/reports/financial-statements?year=${year}`,

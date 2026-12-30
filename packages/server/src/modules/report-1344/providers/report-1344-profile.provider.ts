@@ -1,8 +1,12 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { endOfTimelessYear } from '../../../shared/helpers/timeless-date.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { isYearLocked } from '../../ledger/helpers/ledger-lock-date.helper.js';
 import {
+  lockedYearError,
   translateReport1344ProfileWriteError,
   type Report1344ProfilePatch,
 } from '../helpers/report-1344-profile.helper.js';
@@ -39,7 +43,10 @@ type OwnerYearKey = { ownerId: string; year: number };
   global: true,
 })
 export class Report1344ProfileProvider {
-  constructor(private db: TenantAwareDBClient) {}
+  constructor(
+    private db: TenantAwareDBClient,
+    private adminContextProvider: AdminContextProvider,
+  ) {}
 
   private async batchProfilesByOwnerAndYears(keys: readonly OwnerYearKey[]) {
     const rows = await getReport1344ProfilesByOwnerAndYears.run(
@@ -61,7 +68,8 @@ export class Report1344ProfileProvider {
 
   /**
    * Saves typed cells of the owner's form. The patch must already be validated
-   * (`normalizeReport1344Input`): cells it does not name are kept.
+   * (`normalizeReport1344Input`): cells it does not name are kept. Refused in a year whose ledger is
+   * locked: the lock date is read in the same transaction, and cannot move until it ends.
    */
   public async upsertProfile(
     ownerId: string,
@@ -69,18 +77,24 @@ export class Report1344ProfileProvider {
     patch: Report1344ProfilePatch,
   ): Promise<IGetReport1344ProfilesByOwnerAndYearsResult> {
     try {
-      const [row] = await upsertReport1344Profile.run(
-        {
-          ownerId,
-          year,
-          setAmounts: JSON.stringify(patch.setAmounts),
-          clearAmounts: patch.clearAmounts,
-          keepOtherLossDetails: patch.otherLossDetails === undefined,
-          otherLossDetails: patch.otherLossDetails ?? null,
-        },
-        this.db,
-      );
-      return row;
+      return await this.db.transaction(async client => {
+        const lockDate = await this.adminContextProvider.getLedgerLockForWrite(client, ownerId);
+        if (isYearLocked(endOfTimelessYear(year), lockDate)) {
+          throw lockedYearError(year);
+        }
+        const [row] = await upsertReport1344Profile.run(
+          {
+            ownerId,
+            year,
+            setAmounts: JSON.stringify(patch.setAmounts),
+            clearAmounts: patch.clearAmounts,
+            keepOtherLossDetails: patch.otherLossDetails === undefined,
+            otherLossDetails: patch.otherLossDetails ?? null,
+          },
+          client,
+        );
+        return row;
+      });
     } catch (error) {
       throw translateReport1344ProfileWriteError(error, year);
     } finally {

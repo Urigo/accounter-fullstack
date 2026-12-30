@@ -26,6 +26,7 @@ const form1344ReportQuery = graphql`
       id
       year
       required
+      isYearLocked
       issues {
         id
         code
@@ -120,12 +121,18 @@ function Form1344ReportScreen(): ReactElement {
           )}
           <FormIssues issues={report.issues} testId="form-1344-issues" />
           <p className="text-xs text-gray-500 print:hidden" data-testid="form-1344-note">
-            {t(
-              'Click a cell in rows 1, 2 or 4 to type an amount. Capital losses on the sale of fixed assets are not kept apart in the books: add them to the capital loss column by hand.',
-            )}
+            {report.isYearLocked
+              ? t('The ledger of the year is locked, so the amounts of the form cannot be changed.')
+              : t(
+                  'Click a cell in rows 1, 2 or 4 to type an amount. Capital losses on the sale of fixed assets are not kept apart in the books: add them to the capital loss column by hand.',
+                )}
           </p>
           <ReloadingFade fetching={fetching || saving}>
-            <Form1344Sheet data={report} editing={editing} />
+            <Form1344Sheet
+              data={report}
+              editing={report.isYearLocked ? undefined : editing}
+              invalid={countErrors(report.issues) > 0}
+            />
           </ReloadingFade>
         </>
       )}
