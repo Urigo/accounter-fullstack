@@ -999,5 +999,13 @@
   "Error saving the tax adjustment document settings": "שגיאה בשמירת ההגדרות של מסמך דוח ההתאמה למס",
   "Tax adjustment document settings saved": "ההגדרות של מסמך דוח ההתאמה למס נשמרו",
   "Tax Adjustment Report": "דוח התאמה למס",
-  "Signed document": "מסמך חתום"
+  "Signed document": "מסמך חתום",
+  "Form for signature": "טופס לחתימה",
+  "Form 1214 for signature": "טופס 1214 לחתימה",
+  "The annual company report as it is transmitted, to print and sign. Every figure is read from the file for the tax authority.": "הדוח השנתי לחברה כפי שהוא משודר, להדפסה ולחתימה. כל הנתונים נקראים מתוך הקובץ לרשות המסים.",
+  "Back to the form 1214 report of {year}": "חזרה לדוח 1214 לשנת {year}",
+  "There is no form to sign yet": "אין עדיין טופס לחתימה",
+  "The report has errors that block its file, so there is nothing to print. Resolve them in the report, then open this page again.": "בדוח יש שגיאות שחוסמות את הפקת הקובץ, ולכן אין מה להדפיס. יש לתקן אותן בדוח ולפתוח שוב את הדף.",
+  "Download the file of this form": "הורדת הקובץ של טופס זה",
+  "Transmit this file: the form below was printed from it, and they carry the same identifier. A file generated later has another one.": "יש לשדר את הקובץ הזה: הטופס שלהלן הופק ממנו, ולשניהם אותו מזהה. לקובץ שיופק מאוחר יותר יהיה מזהה אחר."
 }

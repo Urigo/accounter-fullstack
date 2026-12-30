@@ -28,6 +28,8 @@ vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
   useSearchParams: () => [new URLSearchParams(location.search)],
   useBlocker: () => ({ state: 'unblocked' }),
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) =>
+    React.createElement('a', { href: to }, children),
 }));
 
 vi.mock('../../../../../hooks/use-business-year-range.js', async importOriginal => ({
