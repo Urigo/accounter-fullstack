@@ -242,7 +242,7 @@ describe('Payroll screen', () => {
     expect(settingsButton()).toBeUndefined();
   });
 
-  it('lets only the owner generate the files of a finalized run', async () => {
+  it('lets only the owner generate the files, once the run is approved', async () => {
     const generateButton = (): HTMLButtonElement | undefined =>
       [...container.querySelectorAll('button')].find(
         button => button.textContent?.trim() === 'Generate files',
@@ -252,9 +252,12 @@ describe('Payroll screen', () => {
     await render();
     expect(generateButton()).toBeUndefined();
 
-    mockQueries(runFixture(PayrollRunStatus.Finalized));
-    await render();
-    expect(generateButton()).toBeDefined();
+    // the pension files and the salary transfer are needed before the run is finalized
+    for (const status of [PayrollRunStatus.Approved, PayrollRunStatus.Finalized]) {
+      mockQueries(runFixture(status));
+      await render();
+      expect(generateButton()).toBeDefined();
+    }
 
     roleState.current = ACCOUNTANT;
     await render();

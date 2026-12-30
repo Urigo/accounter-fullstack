@@ -81,11 +81,15 @@ export default gql`
     finalizePayrollRun(month: String!, chargeId: UUID!): PayrollRun!
       @requiresAuth
       @requiresRole(role: "business_owner")
-    " Produce the files of a finalized run (YYYY-MM): a uniform pension file per fund, the Bituach Leumi monthly report, the Form 102 PDF and the MASAV salary transfer. Replaces the run's earlier generated files; a file whose data is missing is skipped with the reason. Finalizing produces them too "
+    " Produce the files of an approved or finalized run (YYYY-MM): a uniform pension file per fund, the Bituach Leumi monthly report, the Form 102 PDF and the MASAV salary transfer. Replaces the run's earlier generated files; a file whose data is missing is skipped with the reason. Finalizing produces them too, and calculating the run again removes them "
     generatePayrollRunFiles(
       month: String!
       " the salary payment date of the MASAV file; defaults to the 9th of the next month "
       paymentDate: TimelessDate
+      " the day the pension and training funds were paid, for their uniform files; defaults to the payment of the fund on the run's salary charge, or to the 15th of the next month "
+      fundsPaymentDate: TimelessDate
+      " the bank's reference (Hebrew: אסמכתא) of that payment; defaults to the one on the run's salary charge, or to one made of the employer, the fund and the date "
+      fundsPaymentReference: String
     ): PayrollRunFilesResult! @requiresAuth @requiresRole(role: "business_owner")
     " Set the employer's payroll registrations "
     updatePayrollEmployerSettings(input: PayrollEmployerSettingsInput!): PayrollEmployerSettings!

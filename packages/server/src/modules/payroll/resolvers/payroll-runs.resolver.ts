@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { FundsProvider } from '../../salaries/providers/funds.provider.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
+import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
   calculateChargePayroll,
   finalizeContexts,
@@ -22,6 +24,7 @@ import {
   missingForm126Details,
   type Form126CoverageEntry,
 } from '../helpers/form126-coverage.helper.js';
+import { fundPaymentsOf } from '../helpers/fund-payments.helper.js';
 import { salaryChargesOfMonth } from '../helpers/month-salary-charges.helper.js';
 import {
   monthRange,
@@ -61,6 +64,7 @@ import {
   formFileName,
   renderPayrollForm,
   type FormWorker,
+  type FundPayment,
   type PayrollFormRequest,
   type PayrollFund,
   type RunWorker,
@@ -283,6 +287,18 @@ async function form126Workers(
   return { workers, warnings: [...leftOut, ...form126Warnings({ year, workers })] };
 }
 
+/** How the salary charge of a run paid each fund; of none before the run has its charge. */
+async function fundPaymentsOfRun(injector: Injector, run: PayrollRunRow) {
+  if (!run.charge_id) {
+    return () => null;
+  }
+  const [transactions, { salaries }] = await Promise.all([
+    injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(run.charge_id),
+    injector.get(AdminContextProvider).getVerifiedAdminContext(),
+  ]);
+  return fundPaymentsOf(transactions, salaries.batchedFundsBusinessId);
+}
+
 /**
  * Produces the files of a run (pension file per fund, Bituach Leumi report, Form 102, MASAV) and
  * stores them in place of its earlier generated files.
@@ -294,6 +310,8 @@ export async function generateRunFiles(
     run: PayrollRunRow;
     userId: string | null;
     paymentDate?: string | null;
+    /** what the owner entered, in place of what the salary charge says */
+    fundsPayment?: FundPayment;
   },
 ): Promise<PayrollRunFilesResultProto> {
   const { ownerId, run } = params;
@@ -319,9 +337,10 @@ export async function generateRunFiles(
       trainingFundSection14: fundAccountInMonth(funds, 'TRAINING_FUND', month)?.section_14 ?? false,
     });
   }
-  const [employer, funds] = await Promise.all([
+  const [employer, funds, paymentOnCharge] = await Promise.all([
     injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId),
     payrollFunds(injector),
+    fundPaymentsOfRun(injector, run),
   ]);
   const built = await buildRunFiles({
     employer,
@@ -329,6 +348,13 @@ export async function generateRunFiles(
     entries,
     funds,
     paymentDate: params.paymentDate ?? null,
+    fundPayment: fundId => {
+      const paid = paymentOnCharge(fundId);
+      return {
+        date: params.fundsPayment?.date ?? paid?.date,
+        reference: params.fundsPayment?.reference ?? paid?.reference,
+      };
+    },
   });
   const files = await injector.get(PayrollRunsProvider).replaceRunFiles({
     ownerId,
@@ -848,7 +874,11 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       }
       return finalized;
     },
-    generatePayrollRunFiles: async (_, { month, paymentDate }, { injector }) => {
+    generatePayrollRunFiles: async (
+      _,
+      { month, paymentDate, fundsPaymentDate, fundsPaymentReference },
+      { injector },
+    ) => {
       const { ownerId, caller } = await ownerOnly(injector);
       const target = parseYearMonth(month);
       const run = await requireRun(injector, ownerId, target);
@@ -865,6 +895,10 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         run,
         userId: caller.userId,
         paymentDate: paymentDate ?? null,
+        fundsPayment: {
+          date: fundsPaymentDate,
+          reference: fundsPaymentReference?.trim() || null,
+        },
       });
     },
     updatePayrollEmployerSettings: async (_, { input }, { injector }) => {

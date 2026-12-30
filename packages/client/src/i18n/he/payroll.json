@@ -186,7 +186,7 @@
   "Files": "קבצים",
   "Files are generated once a run is created.": "הקבצים נוצרים לאחר יצירת הרצה.",
   "No files generated for this run yet.": "עדיין לא נוצרו קבצים עבור ההרצה הזו.",
-  "Files are generated when the run is finalized.": "הקבצים נוצרים עם הסגירה הסופית של ההרצה.",
+  "Files can be generated once the run is approved.": "אפשר ליצור את הקבצים אחרי שההרצה מאושרת.",
   "Form 102 (PDF)": "טופס 102 (PDF)",
   "New": "חדש",
   "Previous month: {amount}": "החודש הקודם: {amount}",
@@ -558,5 +558,17 @@
   "The balances at the end of the month, after its accrual and use. Replaces an entry of the same month. An entry in a closed year changes that year's vacation reserve when its ledger is regenerated.": "היתרות בסוף החודש, אחרי הצבירה והניצול שלו. מחליף רישום קיים של אותו חודש. רישום בשנה סגורה משנה את עתודת החופשה של אותה שנה כשהנהלת החשבונות שלה נוצרת מחדש.",
   "Where the figure came from": "מהיכן הגיע הנתון",
   "They will sign in with the employee role and see only their own payslips, forms and month inputs. They get an email with a link, which you can also copy and send yourself; if this email already signs in to this business, the worker is linked to that login instead.": "הם יתחברו עם תפקיד עובד ויראו רק את תלושי השכר, הטפסים ונתוני החודש שלהם. יישלח אליהם אימייל עם קישור, ואפשר גם להעתיק אותו ולשלוח בעצמכם; אם האימייל הזה כבר מתחבר לעסק, העובד יקושר להתחברות הקיימת.",
-  "{name} was invited": "ההזמנה עבור {name} נוצרה"
+  "{name} was invited": "ההזמנה עבור {name} נוצרה",
+  "Fund numbers": "מספרי הקרנות",
+  "The monthly pension file names each fund by these numbers, and a fund without them gets no file. A payroll provider’s pension report lists them, and so do the fund’s own reports.": "קובץ הפנסיה החודשי מזהה כל קרן לפי המספרים האלה, ולקרן שאין לה מספרים לא נוצר קובץ. הם מופיעים בדוח הפנסיה של ספק השכר ובדוחות של הקרן עצמה.",
+  "Approval number (מספר אישור)": "מספר אישור",
+  "Managing company number (ח.פ.)": "ח.פ. של החברה המנהלת",
+  "No funds yet": "אין עדיין קרנות",
+  "Numbers of {fund}": "המספרים של {fund}",
+  "Enter them as the fund’s report or the payroll provider’s pension report has them.": "הזינו אותם כפי שהם מופיעים בדוח של הקרן או בדוח הפנסיה של ספק השכר.",
+  "up to 15 digits": "עד 15 ספרות",
+  "Transfer to the pension and training funds": "העברה לקרנות הפנסיה וההשתלמות",
+  "Date of the transfer": "תאריך ההעברה",
+  "Bank reference (אסמכתא)": "אסמכתא בבנק",
+  "The pension files state it. Leave a field empty to take it from the month’s salary charge; before the charge has the transfer, the date is the 15th.": "קובצי הפנסיה מציינים את ההעברה. שדה שיישאר ריק יילקח מחיוב המשכורות של החודש; כל עוד ההעברה לא מופיעה בחיוב, התאריך הוא ה-15 בחודש."
 }

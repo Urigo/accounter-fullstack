@@ -243,7 +243,8 @@ export class PayrollRunsProvider {
 
   /**
    * Stores a calculated month as a draft run, replacing the payslips of a run of the month that
-   * is not finalized. One transaction: a failure leaves the previous draft as it was.
+   * is not finalized. The files generated from the earlier payslips go with them, so that nobody
+   * sends their amounts. One transaction: a failure leaves the previous draft as it was.
    */
   public async storeDraftRun(params: {
     ownerId: string;
@@ -271,6 +272,7 @@ export class PayrollRunsProvider {
         });
       }
       await deleteRunPayslips.run({ runId: stored.id, ownerId }, client);
+      await deleteGeneratedRunFiles.run({ runId: stored.id, ownerId }, client);
       if (params.payslips.length) {
         await insertRunPayslips.run(
           {
