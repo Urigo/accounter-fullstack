@@ -80,8 +80,14 @@ const SAVE = /* GraphQL */ `
     $year: Int!
     $ownerId: UUID
     $settings: String!
+    $expectedUpdatedAt: DateTime
   ) {
-    saveFinancialStatementsSettings(year: $year, ownerId: $ownerId, settings: $settings) {
+    saveFinancialStatementsSettings(
+      year: $year
+      ownerId: $ownerId
+      settings: $settings
+      expectedUpdatedAt: $expectedUpdatedAt
+    ) {
       ${FIELDS}
     }
   }
@@ -169,10 +175,20 @@ async function execute<T>(query: string, variables: Record<string, unknown>): Pr
 const read = (year: number, app: Yoga = yoga, ownerId: string | null = OWNER_ID) =>
   executeRaw<{ financialStatementsSettings: SettingsInfo }>(QUERY, { year, ownerId }, app);
 
-const save = (year: number, settings: unknown, app: Yoga = yoga) =>
+/** When the year's settings were last changed; null for a year with none, or one it cannot read. */
+const updatedAtOf = async (year: number, app?: Yoga): Promise<string | null> =>
+  (await read(year, app)).data?.financialStatementsSettings?.updatedAt ?? null;
+
+/** A save of what is stored now, as the screen sends it. */
+const save = async (year: number, settings: unknown, app: Yoga = yoga) =>
   executeRaw<{ saveFinancialStatementsSettings: SettingsInfo }>(
     SAVE,
-    { year, ownerId: OWNER_ID, settings: JSON.stringify(settings) },
+    {
+      year,
+      ownerId: OWNER_ID,
+      settings: JSON.stringify(settings),
+      expectedUpdatedAt: await updatedAtOf(year, app),
+    },
     app,
   );
 
@@ -190,27 +206,9 @@ const initialize = (
     headers,
   );
 
-const SAVE_EXPECTING = /* GraphQL */ `
-  mutation SaveFinancialStatementsSettingsExpecting(
-    $year: Int!
-    $ownerId: UUID
-    $settings: String!
-    $expectedUpdatedAt: DateTime
-  ) {
-    saveFinancialStatementsSettings(
-      year: $year
-      ownerId: $ownerId
-      settings: $settings
-      expectedUpdatedAt: $expectedUpdatedAt
-    ) {
-      ${FIELDS}
-    }
-  }
-`;
-
 /** A save that says when the settings it started from were last changed. */
 const saveExpecting = (year: number, settings: unknown, expectedUpdatedAt: string | null) =>
-  executeRaw<{ saveFinancialStatementsSettings: SettingsInfo }>(SAVE_EXPECTING, {
+  executeRaw<{ saveFinancialStatementsSettings: SettingsInfo }>(SAVE, {
     year,
     ownerId: OWNER_ID,
     settings: JSON.stringify(settings),
@@ -218,10 +216,15 @@ const saveExpecting = (year: number, settings: unknown, expectedUpdatedAt: strin
   });
 
 /** A save as an AI agent sends it. */
-const agentSave = (year: number, settings: unknown) =>
+const agentSave = async (year: number, settings: unknown) =>
   executeRaw<{ saveFinancialStatementsSettings: SettingsInfo }>(
     SAVE,
-    { year, ownerId: OWNER_ID, settings: JSON.stringify(settings) },
+    {
+      year,
+      ownerId: OWNER_ID,
+      settings: JSON.stringify(settings),
+      expectedUpdatedAt: await updatedAtOf(year),
+    },
     agentYoga,
     AGENT_HEADERS,
   );
@@ -712,9 +715,46 @@ describe('saving over settings that someone else changed', () => {
     company: { nameOverride: name },
   });
 
+  it('refuses a first save when another one comes in while it runs', async () => {
+    expect((await read(year)).data?.financialStatementsSettings.settings).toBeNull();
+    // Another first save has written its row and not committed: the year still looks empty
+    const other = await db.getPool().connect();
+    try {
+      await other.query('BEGIN');
+      await other.query("SELECT set_config('app.current_business_id', $1, true)", [OWNER_ID]);
+      await other.query(
+        `INSERT INTO ${qualifyTable('financial_statements')} (owner_id, year, settings)
+         VALUES ($1, $2, $3)`,
+        [OWNER_ID, year, JSON.stringify(named('Example One Ltd'))],
+      );
+      const { rows } = await other.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      const late = saveExpecting(year, named('Example Zero Ltd'), null);
+      await vi.waitFor(
+        async () => {
+          const waiting = await db
+            .getPool()
+            .query('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [
+              rows[0]!.pid,
+            ]);
+          expect(waiting.rowCount).toBe(1);
+        },
+        { timeout: 5000 },
+      );
+      await other.query('COMMIT');
+      const { errors } = await late;
+      expect(errors?.[0]?.message).toContain(
+        `The financial statements of ${year} already have settings`,
+      );
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+    const stored = (await read(year)).data!.financialStatementsSettings;
+    expect(settingsOf(stored).company.nameOverride).toBe('Example One Ltd');
+  });
+
   it('refuses the second of two saves that start from the same settings', async () => {
-    const started = (await save(year, named('Example One Ltd'))).data!
-      .saveFinancialStatementsSettings;
+    const started = (await read(year)).data!.financialStatementsSettings;
     expect(started.updatedAt).not.toBeNull();
 
     const first = await saveExpecting(year, named('Example Two Ltd'), started.updatedAt);
@@ -759,10 +799,15 @@ describe('saving over settings that someone else changed', () => {
     expect((await read(empty)).data?.financialStatementsSettings.settings).toBeNull();
   });
 
-  it('replaces whatever is stored when the save expects nothing, as before', async () => {
-    const { errors } = await saveExpecting(year, named('Example Seven Ltd'), null);
-    expect(errors).toBeUndefined();
-    expect((await save(year, named('Example Eight Ltd'))).errors).toBeUndefined();
+  it('refuses a save over stored settings that does not say which ones it changes', async () => {
+    const before = (await read(year)).data!.financialStatementsSettings;
+    const { data, errors } = await saveExpecting(year, named('Example Seven Ltd'), null);
+    expect(data ?? null).toBeNull();
+    expect(errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    expect(errors?.[0]?.message).toContain(
+      `The financial statements of ${year} already have settings`,
+    );
+    expect((await read(year)).data!.financialStatementsSettings).toEqual(before);
   });
 });
 
