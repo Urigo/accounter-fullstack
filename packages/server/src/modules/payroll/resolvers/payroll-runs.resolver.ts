@@ -14,6 +14,7 @@ import {
   reconcileChargePayroll,
 } from '../helpers/charge-payroll.helper.js';
 import { payslipToSalaryRecord } from '../helpers/finalize-mapping.helper.js';
+import { taxProfileForForm101 } from '../helpers/form101-tax-profile.helper.js';
 import { form106Warnings } from '../helpers/form106-coverage.helper.js';
 import {
   recordedFormMonths,
@@ -636,13 +637,12 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
             .get(EmployeeFactsProvider)
             .taxProfilesByWorkerLoader(ownerId)
             .load(worker!.business_id);
-          const profile = profiles.find(p => p.tax_year === year) ?? null;
           request = {
             form,
             employer,
             worker: formWorker(worker!),
             year,
-            taxProfile: toEngineTaxProfile(profile),
+            ...taxProfileForForm101(profiles, year),
           };
           break;
         }

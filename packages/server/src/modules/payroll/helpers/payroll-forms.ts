@@ -30,6 +30,7 @@ import {
   type EmployerDetails,
   type Form101ChildCounts,
   type Form101Data,
+  type Form101IncomeType,
   type Form102Data,
   type Form102NationalInsuranceColumn,
   type Form106Data,
@@ -526,6 +527,33 @@ function childrenBySection(
   };
 }
 
+/** Section ד asks for the start of work in the tax year: 1 January for who started before it. */
+function startOfWorkInYear(startDate: string, year: number): string {
+  const newYear = `${year}-01-01`;
+  return startDate < newYear ? newYear : startDate;
+}
+
+/** The kinds of other income that Form 101 lists under the same name. The employee ticks others. */
+const FORM_101_OTHER_INCOME: Record<string, Form101IncomeType | undefined> = {
+  PARTIAL_JOB: 'partial',
+  SCHOLARSHIP: 'scholarship',
+  PENSION: 'pension',
+  ALLOWANCE: 'pension',
+};
+
+/** Section ה. Without a profile it is not known whether there is other income. */
+function otherIncomeOf(profile: EngineTaxProfile | null): Form101Data['otherIncome'] {
+  if (!profile?.hasOtherIncome) {
+    return profile ? { hasOtherIncome: false } : {};
+  }
+  const type = FORM_101_OTHER_INCOME[profile.otherIncomeKind ?? ''];
+  return {
+    hasOtherIncome: true,
+    ...(type ? { types: [type] } : {}),
+    creditPointsAgainst: profile.mainEmployer ? 'this-employer' : 'other-income',
+  };
+}
+
 function serviceStart(release: string, months: number): string {
   const date = new Date(`${release}T00:00:00Z`);
   date.setUTCMonth(date.getUTCMonth() - months);
@@ -545,6 +573,8 @@ export function form101FormData(params: {
   worker: FormWorker;
   year: number;
   taxProfile: EngineTaxProfile | null;
+  /** the tax year of the profile, when it is before `year` (`taxProfileForForm101`) */
+  factsFromYear?: number;
 }): Form101Data {
   const { worker, year, taxProfile: profile } = params;
   const gender = formGender(worker);
@@ -614,6 +644,7 @@ export function form101FormData(params: {
 
   return {
     taxYear: year,
+    ...(params.factsFromYear ? { factsFromYear: params.factsFromYear } : {}),
     employer: employerDetails(params.employer, 'Form 101'),
     employee: {
       id: worker.nationalId ?? '',
@@ -637,13 +668,11 @@ export function form101FormData(params: {
           })),
         }
       : {}),
-    incomeFromThisEmployer: { type: 'monthly', startDate: worker.startDate },
-    otherIncome: {
-      hasOtherIncome: profile?.hasOtherIncome ?? false,
-      ...(profile?.hasOtherIncome
-        ? { creditPointsAgainst: profile.mainEmployer ? 'this-employer' : 'other-income' }
-        : {}),
+    incomeFromThisEmployer: {
+      type: 'monthly',
+      startDate: startOfWorkInYear(worker.startDate, year),
     },
+    otherIncome: otherIncomeOf(profile),
     exemptions,
     ...(certificate ? { taxCoordination: { kind: 'assessing-officer-approval' } } : {}),
   };
@@ -1295,6 +1324,7 @@ export type PayrollFormRequest =
       worker: FormWorker;
       year: number;
       taxProfile: EngineTaxProfile | null;
+      factsFromYear?: number;
     }
   | {
       form: 'FORM_106';

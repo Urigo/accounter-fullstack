@@ -107,6 +107,11 @@ export type Form101TaxCoordination =
 
 export interface Form101Data {
   taxYear: number;
+  /**
+   * The tax year the family details, other income and requests for credit were given for, when it is
+   * before `taxYear`. The form says so, and asks the employee to check them.
+   */
+  factsFromYear?: number;
   /** Section א. */
   employer: EmployerDetails;
   /** Section ב. */
@@ -139,11 +144,17 @@ export interface Form101Data {
     inCustody: boolean;
     receivesChildAllowance: boolean;
   }[];
-  /** Section ד. */
+  /**
+   * Section ד. `startDate` is the start of work in the tax year: 1 January for an employee who
+   * started in an earlier year.
+   */
   incomeFromThisEmployer: { type: Form101IncomeType; startDate?: IsoDate };
-  /** Section ה. */
+  /**
+   * Section ה. What is left out is not known: its boxes stay empty, for the employee to tick. All
+   * the fields after `hasOtherIncome` are only for an employee who has other income.
+   */
   otherIncome: {
-    hasOtherIncome: boolean;
+    hasOtherIncome?: boolean;
     types?: Form101IncomeType[];
     /** Where credit points and tax brackets are claimed. */
     creditPointsAgainst?: 'this-employer' | 'other-income';
@@ -183,6 +194,11 @@ export function validateForm101(data: Form101Data): void {
   const v = new Validator('Form 101');
   if (!v.object(data, 'data')) v.done();
   v.year(data.taxYear, 'taxYear');
+  v.integer(data.factsFromYear, 'factsFromYear', {
+    required: false,
+    min: 2000,
+    max: data.taxYear - 1,
+  });
   validateEmployer(v, data.employer);
   const employee = data.employee;
   if (v.object(employee, 'employee')) {
@@ -222,10 +238,9 @@ export function validateForm101(data: Form101Data): void {
     });
   }
   if (v.object(data.otherIncome, 'otherIncome')) {
-    v.oneOf(data.otherIncome.hasOtherIncome, 'otherIncome.hasOtherIncome', [true, false]);
-    if (data.otherIncome.hasOtherIncome && !data.otherIncome.types?.length) {
-      v.add('otherIncome.types', 'list the other income types when hasOtherIncome is true');
-    }
+    v.oneOf(data.otherIncome.hasOtherIncome, 'otherIncome.hasOtherIncome', [true, false], {
+      required: false,
+    });
     for (const [i, type] of (data.otherIncome.types ?? []).entries()) {
       v.oneOf(type, `otherIncome.types[${i}]`, Object.keys(FORM_101_INCOME_TYPE_LABELS));
     }
@@ -353,6 +368,13 @@ export async function buildForm101(
       'יש להעתיק את הפרטים לטופס 101 הרשמי של רשות המסים ולחתום על הטופס הרשמי.',
     ],
   });
+  if (data.factsFromYear !== undefined) {
+    doc.paragraph(
+      `המצב המשפחתי, הילדים, ההכנסות האחרות והבקשות לזיכוי הם לפי הפרטים של שנת המס ${data.factsFromYear}, כי לשנת ${data.taxYear} אין עדיין פרטים במערכת. יש לבדוק שהם נכונים גם לשנת ${data.taxYear}, ולהוסיף בטופס הרשמי מה שחדש, כגון ימי מילואים או אישור תיאום מס.`,
+      { bold: true },
+    );
+    doc.spacer(5);
+  }
 
   doc.section('א', 'פרטי המעסיק');
   doc.fields([
@@ -454,15 +476,17 @@ export async function buildForm101(
   doc.spacer(3);
 
   doc.section('ה', 'פרטים על הכנסות אחרות');
-  const other = data.otherIncome;
+  const { hasOtherIncome } = data.otherIncome;
+  // the rest of the section is only for who has other income
+  const other = hasOtherIncome ? data.otherIncome : {};
   doc.checkboxes(
     [
-      { label: 'אין לי הכנסות אחרות לרבות מלגות', checked: !other.hasOtherIncome },
-      { label: 'יש לי הכנסות נוספות כמפורט להלן:', checked: other.hasOtherIncome },
+      { label: 'אין לי הכנסות אחרות לרבות מלגות', checked: hasOtherIncome === false },
+      { label: 'יש לי הכנסות נוספות כמפורט להלן:', checked: hasOtherIncome === true },
     ],
     { columns: 2 },
   );
-  if (other.hasOtherIncome) {
+  if (hasOtherIncome !== false) {
     doc.checkboxes(
       (Object.keys(FORM_101_INCOME_TYPE_LABELS) as Form101IncomeType[]).map(type => ({
         label: FORM_101_INCOME_TYPE_LABELS[type],
@@ -471,11 +495,12 @@ export async function buildForm101(
       { columns: 6 },
     );
   }
+  doc.paragraph('למי שיש הכנסה אחרת:');
   doc.checkboxes(
     [
       {
         label: 'אבקש לקבל נקודות זיכוי ומדרגות מס כנגד הכנסתי זו',
-        checked: other.creditPointsAgainst !== 'other-income',
+        checked: other.creditPointsAgainst === 'this-employer',
       },
       {
         label: 'אני מקבל/ת נקודות זיכוי ומדרגות מס בהכנסה אחרת',

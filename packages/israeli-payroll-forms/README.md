@@ -92,6 +92,18 @@ by age. A child's `name` and `id` can be left out: they print as empty cells, fo
 write. An empty `children` list prints as "no children to report", so leave `children` out when it
 is not known whether there are any.
 
+The start date of section ד is the start of work in the tax year: pass 1 January for an employee who
+started in an earlier year. The field's name asks for a date in the tax year. The Tax Authority's
+instructions for filling the form do not mention this case.
+
+Leave out of `otherIncome` what is not known, and its boxes stay empty for the employee to tick: an
+empty object says neither that there is other income nor that there is none. The boxes about credit
+points and fund deposits are only for an employee who has other income, and are never ticked for one
+who has none.
+
+When the family details, other income and requests for credit were given for an earlier year, pass
+that year as `factsFromYear`. The form then says so and asks the employee to check them.
+
 The page says that it is a draft: the employee checks it, copies it to the official form and signs
 that one.
 
@@ -308,7 +320,9 @@ longer has a line for the recuperation day deducted from salary (011/012).
 ## Sources
 
 - Form 101 (11.2025):
-  <https://www.gov.il/BlobFolder/service/itc101/he/Service_Pages_Income_tax_annual-report-2024_itc101.pdf>
+  <https://www.gov.il/BlobFolder/service/itc101/he/Service_Pages_Income_tax_annual-report-2024_itc101.pdf>;
+  the rules for an electronic Form 101 for 2026, which go through the form field by field:
+  <https://www.gov.il/BlobFolder/service/itc-application-for-electronic-101/ar/IncomeTax_employers-info-120126-1.pdf>
 - Form 106 (now the 12.2026 edition; the lines here follow the one updated 1.2026):
   <https://www.gov.il/BlobFolder/service/itc-106/en/Service_Pages_Income_tax_itc106.pdf>; Form 1301
   for 2025:

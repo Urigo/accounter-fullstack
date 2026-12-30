@@ -70,7 +70,7 @@ export interface TableOptions {
   emptyText?: string;
 }
 
-/** A drawn piece of text, in logical order, for tests. */
+/** A drawn piece of text, in logical order, for tests. A ticked box is `☒`, just before its label. */
 export interface TraceEntry {
   page: number;
   text: string;
@@ -342,6 +342,7 @@ export class FormPdf {
   checkbox(x: number, top: number, checked: boolean, size = 8): void {
     this.rect(x, top, size, size, { stroke: COLORS.ink, borderWidth: 0.7, fill: COLORS.white });
     if (checked) {
+      this.trace.push({ page: this.pageNumber, text: '☒' });
       const pad = 1.6;
       const bottom = PAGE_HEIGHT - top - size;
       this.page.drawLine({
