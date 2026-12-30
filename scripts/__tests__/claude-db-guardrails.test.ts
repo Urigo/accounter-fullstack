@@ -13,7 +13,8 @@ import { PER_COMMAND_OPT_INS } from '../../packages/migrations/src/local-db-guar
  *   non-local database instead of warning;
  * - no reading of env files, which is where a deployed database's credentials would be;
  * - a hook that makes a person confirm any command that sets a per-command opt-in;
- * - a hook that denies any command naming a local copy of production (`yarn db:fetch-prod`).
+ * - a hook that denies any command naming a local copy of production (`yarn db:fetch-prod`), and
+ *   fetching one with the person's Azure login.
  *
  * These tests keep the four in place and run the hook scripts themselves. Nothing here connects
  * to anything: each hook is a pure function of the text it is handed.
@@ -295,7 +296,7 @@ describe('deny-prod-copy-access hook', () => {
       'docker exec abc psql -U postgres -d accounter_prod_20261202_1309 -c "select 1"',
       'POSTGRES_DB=accounter_prod_20261202_1309 yarn server:dev',
       'psql "postgres://postgres:postgres@localhost:5432/accounter_prod_20261202_1309"',
-      "psql -c \"select datname from pg_database where datname like 'ACCOUNTER_PROD_%'\"",
+      'psql -c "select datname from pg_database where datname like \'ACCOUNTER_PROD_%\'"',
       'pg_dump -d accounter_prod_20261202_1309 > /tmp/copy.sql',
       // Only a drop on its own is let through, so a query cannot ride along with one.
       'yarn db:fetch-prod drop accounter_prod_20261202_1309 && psql -d accounter_prod_20261202_1309',
@@ -325,16 +326,36 @@ describe('deny-prod-copy-access hook', () => {
   });
 
   it.each(SHELL_TOOLS)('answers the same when %s sends the command', toolName => {
-    expect(
-      copyDecision('psql -d accounter_prod_20261202_1309', toolName)?.permissionDecision,
-    ).toBe('deny');
+    expect(copyDecision('psql -d accounter_prod_20261202_1309', toolName)?.permissionDecision).toBe(
+      'deny',
+    );
     expect(copyDecision('psql -d accounter', toolName)).toBeUndefined();
+  });
+
+  it("denies fetching a copy with the person's Azure login", () => {
+    for (const command of [
+      'yarn db:fetch-prod --az',
+      'yarn db:fetch-prod --keep-dump --az',
+      'yarn db:fetch-prod "--az"',
+      'PROD_DUMP_HOST=example.test PROD_DUMP_DB=books yarn db:fetch-prod --az > /tmp/fetch.log 2>&1',
+      'cd /tmp && bash /repo/scripts/fetch-prod-db.sh --az',
+      './scripts/fetch-prod-db.sh --az',
+    ]) {
+      const decision = copyDecision(command);
+
+      expect(decision?.permissionDecision, command).toBe('deny');
+      expect(decision?.permissionDecisionReason, command).toContain('Azure login');
+    }
   });
 
   it('says nothing for a command that names no copy', () => {
     for (const command of [
       'yarn test',
       'yarn db:fetch-prod list',
+      'yarn db:fetch-prod --help',
+      // Work on the script itself, also next to an Azure command of its own.
+      'git diff scripts/fetch-prod-db.sh',
+      'bash -n scripts/fetch-prod-db.sh && az --version',
       'POSTGRES_DB=accounter yarn server:dev',
       'psql -d accounter_test -c "select 1"',
     ]) {
@@ -350,4 +371,25 @@ describe('deny-prod-copy-access hook', () => {
       });
     }
   });
+});
+
+describe('fetch-prod-db.sh', () => {
+  it.each(['', '--az', '--firewall', '--keep-dump --az'])(
+    'copies production only from a terminal, so that a person starts it (%s)',
+    args => {
+      const { status, stderr } = spawnSync(
+        'bash',
+        [join(repoRoot, 'scripts/fetch-prod-db.sh'), ...args.split(' ').filter(Boolean)],
+        {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+          // Neither docker nor az is on this path, so nothing starts even without the check.
+          env: { PATH: '/usr/bin:/bin', PROD_DUMP_HOST: 'example.test', PROD_DUMP_DB: 'books' },
+        },
+      );
+
+      expect(stderr).toContain('a person starts every copy of production');
+      expect(status).toBe(1);
+    },
+  );
 });

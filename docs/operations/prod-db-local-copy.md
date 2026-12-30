@@ -337,7 +337,8 @@ above). Do that in `psql` as `postgres`, not through the server.
 - **Claude Code sessions do not query it.** A session in this repo reaches the local server with the
   same password as the dev database, and whatever it reads goes into the conversation. A hook
   (`.claude/hooks/deny-prod-copy-access.mjs`) denies any shell command that names a copy, apart from
-  `yarn db:fetch-prod drop <name>` on its own. It cannot see a server you pointed at a copy
+  `yarn db:fetch-prod drop <name>` on its own. It denies fetching with `--az` too, so that no
+  session copies production with your Azure login. It cannot see a server you pointed at a copy
   yourself, so do not ask a session to exercise the app while it runs against one.
 
 ## List and drop copies
@@ -368,7 +369,7 @@ database or anything else.
 | `pg_dump: error: server version mismatch`                                            | The server runs a newer major than the client image. Set `PROD_DUMP_PG_IMAGE=postgres:<major>-alpine@<digest>`, with the digest from `docker buildx imagetools inspect postgres:<major>-alpine`.                     |
 | `pg_restore` warns about extensions or roles                                         | Azure-only extensions and roles (`azure_pg_admin`, …) do not exist locally. Harmless while the table count looks right.                                                                                              |
 | `the local db port is published on a non-loopback address`                           | The dev container still listens on all interfaces. Recreate it from the current compose file: `docker compose -f docker/docker-compose.dev.yml up -d --wait db`.                                                     |
-| `run this from an interactive terminal`                                              | The password is only ever prompted for. Run the script in a terminal, not from CI or a pipe.                                                                                                                         |
+| `run this from an interactive terminal`                                              | A person starts every copy of production, with `--az` too. Run the script in a terminal, not from CI, a pipe or an AI agent.                                                                                         |
 | `… already exists (a fetch in the same minute?)`                                     | Names have minute resolution. Wait a minute and run again.                                                                                                                                                           |
 | Running the steps by hand: `createdb: … socket … failed`                             | The container had just started and Postgres was not ready yet. Start it with `docker compose -f docker/docker-compose.dev.yml up -d --wait db`, which waits for the healthcheck.                                     |
 | Running the steps by hand: `directory "…" is not empty`                              | A failed `pg_dump -Fd` left a partial directory behind. Delete it before running again. The script always writes to a new timestamped directory.                                                                     |

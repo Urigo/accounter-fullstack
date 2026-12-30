@@ -420,8 +420,9 @@ what points a command at a deployed database, or reads production's data:
   `claude -p` or `dontAsk` mode, it is refused instead.
 - A command that names a local copy of production (`accounter_prod_*`, made by `yarn db:fetch-prod`;
   see [the guide](docs/operations/prod-db-local-copy.md)) is denied
-  (`.claude/hooks/deny-prod-copy-access.mjs`), apart from dropping one copy on its own. Copies hold
-  real customer and bank data, and what a session reads goes into its conversation.
+  (`.claude/hooks/deny-prod-copy-access.mjs`), apart from dropping one copy on its own. So is
+  fetching a copy with `--az`, which asks for no password. Copies hold real customer and bank data,
+  and what a session reads goes into its conversation.
 
 They load when a session starts, so a session that was already open keeps its earlier settings.
 
