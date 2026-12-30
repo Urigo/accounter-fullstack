@@ -141,7 +141,7 @@ owner and the payroll provider, in the app's Payroll screens.
            name
          }
        }
-       incompletePayslips {
+       lateMonths {
          month
          workers {
            name
@@ -159,9 +159,10 @@ owner and the payroll provider, in the app's Payroll screens.
    ```
 
    Before the run is approved or finalized, tell the user about `missingMonths` (earlier months of
-   the tax year with no payslip or salary record) and `incompletePayslips` (finalized payslips that
-   already leave such a month out): income tax adds up over the year, and finalizing keeps the
-   amounts for good.
+   the tax year with no payslip or salary record): income tax adds up over the year, and finalizing
+   keeps the amounts for good. Tell them about `lateMonths` too (earlier months that were stored
+   only after a later month was finalized): this month's payslips make up for them, so their income
+   tax and net pay can differ a lot from a regular month's.
 
    For a deeper check of past months, `payrollAudit(fromMonth, toMonth)` re-checks stored payslips
    against the rules.

@@ -1,11 +1,13 @@
 import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PayslipResult } from '../modules/payroll/helpers/payroll-engine.js';
 import { payrollBusiness, type Reader } from './helpers/payroll-business.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
  * A month's payroll is attached to the charge that paid it only after the earlier months of its tax
- * year: its year-to-date is calculated from them, and attaching it finalizes it.
+ * year: its year-to-date is calculated from them, and attaching it finalizes it. When a month was
+ * finalized without an earlier one, the next month makes up for it once the earlier one is stored.
  *
  * Two made-up workers who started in June 2026. June and July are both paid, each with its own
  * income tax, and neither charge has salary records.
@@ -169,12 +171,15 @@ type CalculatedPayroll = {
   reconciliation: { balanced: boolean } | null;
 };
 
-async function calculatedPayrollOfJuly(reader: Reader = OWNER): Promise<CalculatedPayroll> {
+async function calculatedPayrollOf(
+  chargeId: string,
+  reader: Reader = OWNER,
+): Promise<CalculatedPayroll> {
   const { charge } = await execute<{ charge: { calculatedPayroll: CalculatedPayroll } }>(
     reader,
     /* GraphQL */ `
       {
-        charge(chargeId: "${JULY_CHARGE}") {
+        charge(chargeId: "${chargeId}") {
           ... on SalaryCharge {
             calculatedPayroll { month status source reason reconciliation { balanced } }
           }
@@ -188,11 +193,11 @@ async function calculatedPayrollOfJuly(reader: Reader = OWNER): Promise<Calculat
 type EarlierMonth = { month: string; allWorkers: boolean; workers: Array<{ name: string }> };
 type Preview = {
   missingMonths: EarlierMonth[];
-  incompletePayslips: EarlierMonth[];
+  lateMonths: EarlierMonth[];
   payslips: Array<{ ytd: { months: number } }>;
 };
 
-/** What the payroll run page warns with, before a month is approved or finalized. */
+/** What the payroll run page says of the earlier months, before a month is approved or finalized. */
 async function previewOf(month: string, reader: Reader = OWNER): Promise<Preview> {
   const { payrollPreview } = await execute<{ payrollPreview: Preview }>(
     reader,
@@ -200,7 +205,7 @@ async function previewOf(month: string, reader: Reader = OWNER): Promise<Preview
       {
         payrollPreview(month: "${month}") {
           missingMonths { month allWorkers workers { name } }
-          incompletePayslips { month allWorkers workers { name } }
+          lateMonths { month allWorkers workers { name } }
           payslips { ytd { months } }
         }
       }
@@ -264,6 +269,31 @@ async function enterJuneRecords(salaries: ReadonlyArray<[workerId: string, salar
     __typename: 'InsertSalaryRecordsSuccessfulResult',
   });
 }
+
+type Finding = {
+  workerId: string;
+  month: string;
+  code: string;
+  severity: string;
+  message: string;
+};
+
+/** What the payroll audit finds in the payslips from June to a month. */
+async function auditUntil(month: string): Promise<Finding[]> {
+  const { payrollAudit } = await execute<{ payrollAudit: { findings: Finding[] } }>(
+    ACCOUNTANT,
+    `{ payrollAudit(fromMonth: "${JUNE}", toMonth: "${month}") { findings { workerId month code severity message } } }`,
+  );
+  return payrollAudit.findings;
+}
+
+const withoutRecordOfJune = (what: string) =>
+  [WORKER_A, WORKER_B].map(workerId => ({
+    workerId,
+    month: JULY,
+    code: 'YTD_MONTH_MISSING',
+    message: `The finalized payslip of 2026-07 was calculated without any record of 2026-06, so its year-to-date amounts are incomplete. ${what}`,
+  }));
 
 beforeAll(() => start(seedCharges));
 beforeEach(reset);
@@ -368,7 +398,7 @@ describe.each<{
 
   it('say that June is missing on the charge of July', async () => {
     for (const reader of [OWNER, ACCOUNTANT, ASSISTANT]) {
-      expect(await calculatedPayrollOfJuly(reader)).toEqual({
+      expect(await calculatedPayrollOf(JULY_CHARGE, reader)).toEqual({
         month: JULY,
         status: 'EARLIER_MONTH_MISSING',
         source: 'CALCULATED',
@@ -378,7 +408,7 @@ describe.each<{
     }
 
     await regenerate([JUNE_CHARGE]);
-    expect(await calculatedPayrollOfJuly()).toMatchObject({ status: 'MATCHES', reason: null });
+    expect(await calculatedPayrollOf(JULY_CHARGE)).toMatchObject({ status: 'MATCHES', reason: null });
   });
 });
 
@@ -421,7 +451,7 @@ describe('July without all of June', () => {
       ]);
     await setStart('2026-07-01');
     try {
-      expect((await calculatedPayrollOfJuly()).reason).toBe(juneMissing());
+      expect((await calculatedPayrollOf(JULY_CHARGE)).reason).toBe(juneMissing());
     } finally {
       await setStart('2026-06-01');
     }
@@ -454,7 +484,7 @@ describe('July without all of June', () => {
     ]);
     const reason =
       'The approved payroll of 2026-07 cannot be attached, because it was calculated before an earlier month of the year was stored and its year-to-date amounts leave that month out. Calculate the payroll run again and approve it.';
-    expect(await calculatedPayrollOfJuly()).toEqual({
+    expect(await calculatedPayrollOf(JULY_CHARGE)).toEqual({
       month: JULY,
       status: 'EARLIER_MONTH_MISSING',
       source: 'APPROVED_RUN',
@@ -474,28 +504,15 @@ describe('July without all of June', () => {
   });
 
   it('can be finalized by hand, and is found by the audit then', async () => {
-    type Finding = { workerId: string; month: string; severity: string; message: string };
-    const incompleteMonths = async () => {
-      const { payrollAudit } = await execute<{
-        payrollAudit: { findings: Array<Finding & { code: string }> };
-      }>(
-        ACCOUNTANT,
-        `{ payrollAudit(fromMonth: "${JUNE}", toMonth: "${JULY}") { findings { workerId month code severity message } } }`,
-      );
-      return payrollAudit.findings.filter(({ code }) => code === 'YTD_MONTH_MISSING');
-    };
+    const incompleteMonths = async () =>
+      (await auditUntil(JULY)).filter(({ code }) => code === 'YTD_MONTH_MISSING');
 
     await finalizeByHand(JULY, JULY_CHARGE);
     expect(await regenerate([JULY_CHARGE])).toEqual([ledgerOf(JULY_CHARGE)]);
     expect(await readLedger(JULY_CHARGE)).toEqual(COMPLETE);
-    const found = [WORKER_A, WORKER_B].map(workerId => ({
-      workerId,
-      month: JULY,
-      code: 'YTD_MONTH_MISSING',
-      severity: 'WARNING',
-      message:
-        'The year-to-date amounts of the finalized payslip of 2026-07 count 1 of the 2 months of employment in the tax year until then. An earlier month was missing when it was finalized, and later payslips continue from these amounts.',
-    }));
+    const found = withoutRecordOfJune(
+      'The next payslip of the tax year makes up for it once the missing payroll is stored.',
+    ).map(finding => ({ ...finding, severity: 'WARNING' }));
     expect(await incompleteMonths()).toEqual(expect.arrayContaining(found));
     expect(await incompleteMonths()).toHaveLength(2);
 
@@ -517,35 +534,6 @@ describe('July without all of June', () => {
     expect(await incompleteMonths()).toEqual([]);
   });
 
-  it('holds back the months after it, which continue from its amounts', async () => {
-    const monthsCounted = async () =>
-      (await storedMonths()).map(({ month, months_counted }) => [month, months_counted]);
-
-    // July is finalized with June of one worker, and June of the other is entered too late
-    await enterJuneRecords([[WORKER_A, 5_000]]);
-    await finalizeByHand(JULY, JULY_CHARGE);
-    await enterJuneRecords([[WORKER_B, 5_500]]);
-    await payMonth(AUGUST, { chargeId: AUGUST_CHARGE, paidOn: '2026-09-09', payIncomeTax: true });
-
-    expect(await regenerate([AUGUST_CHARGE])).toEqual([
-      {
-        __typename: 'CommonError',
-        message: notGenerated(
-          'The payroll of 2026-08 cannot be attached, because its year-to-date amounts continue from the finalized payslips of 2026-07 (Bravo Example), which leave out an earlier month of the year. Check the amounts and finalize the payroll run of 2026-08 by hand.',
-          AUGUST_CHARGE,
-        ),
-      },
-    ]);
-    expect(await monthsCounted()).toEqual([[JULY, [2, 1]]]);
-
-    await finalizeByHand(AUGUST, AUGUST_CHARGE);
-    expect(await regenerate([AUGUST_CHARGE])).toEqual([ledgerOf(AUGUST_CHARGE)]);
-    expect(await monthsCounted()).toEqual([
-      [JULY, [2, 1]],
-      [AUGUST, [3, 2]],
-    ]);
-  });
-
   describe('on the payroll run page', () => {
     const everyonesJune: Array<[string, number]> = [
       [WORKER_A, 5_000],
@@ -555,7 +543,7 @@ describe('July without all of June', () => {
     it('is said to leave June out, before the run is made and until it is finalized', async () => {
       const withoutJune = {
         missingMonths: [ofEveryone(JUNE)],
-        incompletePayslips: [],
+        lateMonths: [],
         payslips: [{ ytd: { months: 1 } }, { ytd: { months: 1 } }],
       };
       for (const reader of [OWNER, ACCOUNTANT, ASSISTANT]) {
@@ -571,14 +559,14 @@ describe('July without all of June', () => {
       await enterJuneRecords([[WORKER_A, 5_000]]);
       expect(await previewOf(JULY)).toMatchObject({
         missingMonths: [ofBravo(JUNE)],
-        incompletePayslips: [],
+        lateMonths: [],
       });
     });
 
     it('is complete with all of June, and starts the year in June', async () => {
       await enterJuneRecords(everyonesJune);
       for (const month of [JUNE, JULY]) {
-        expect(await previewOf(month)).toMatchObject({ missingMonths: [], incompletePayslips: [] });
+        expect(await previewOf(month)).toMatchObject({ missingMonths: [], lateMonths: [] });
       }
     });
 
@@ -592,9 +580,10 @@ describe('July without all of June', () => {
       };
       await approveRun(JULY);
       await enterJuneRecords(everyonesJune);
+      // nothing was finalized without it, so there is nothing to make up for
       expect(await previewOf(JULY, ACCOUNTANT)).toEqual({
         missingMonths: [],
-        incompletePayslips: [],
+        lateMonths: [],
         payslips: [{ ytd: { months: 2 } }, { ytd: { months: 2 } }],
       });
       expect(await monthsOfRun()).toEqual([1, 1]);
@@ -603,21 +592,201 @@ describe('July without all of June', () => {
       expect(await monthsOfRun()).toEqual([2, 2]);
     });
 
-    it('goes on from payslips of July that leave June out, whether June is entered or not', async () => {
+    it('says that August makes up for a June entered after July was finalized', async () => {
       await enterJuneRecords([[WORKER_A, 5_000]]);
       await finalizeByHand(JULY, JULY_CHARGE);
       expect(await previewOf(AUGUST)).toEqual({
         missingMonths: [ofBravo(JUNE)],
-        incompletePayslips: [ofBravo(JULY)],
+        lateMonths: [],
         payslips: [{ ytd: { months: 3 } }, { ytd: { months: 2 } }],
       });
 
       await enterJuneRecords([[WORKER_B, 5_500]]);
-      expect(await previewOf(AUGUST)).toEqual({
-        missingMonths: [],
-        incompletePayslips: [ofBravo(JULY)],
-        payslips: [{ ytd: { months: 3 } }, { ytd: { months: 2 } }],
-      });
+      for (const reader of [OWNER, ACCOUNTANT, ASSISTANT]) {
+        expect(await previewOf(AUGUST, reader)).toEqual({
+          missingMonths: [],
+          lateMonths: [ofBravo(JUNE)],
+          payslips: [{ ytd: { months: 3 } }, { ytd: { months: 3 } }],
+        });
+      }
+      // installed copies of the payroll skill still ask for this one
+      expect(
+        await execute(
+          OWNER,
+          `{ payrollPreview(month: "${AUGUST}") { incompletePayslips { month } } }`,
+        ),
+      ).toEqual({ payrollPreview: { incompletePayslips: [] } });
     });
+  });
+});
+
+/**
+ * Alpha pays income tax. So does Bravo, whose employer deposits 2,600 a month to the pension: just
+ * above the 2,582 that the law exempts, so 18 to 19 a month are taxed.
+ */
+describe('June stored after July was finalized', () => {
+  const salaries = [15_000, 40_000] as const;
+  const LATE_JUNE =
+    "This payslip makes up for 2026-06, which a finalized payslip of a later month was calculated without. Its income tax and taxable benefits can differ from a regular month's.";
+
+  /** The finalized payslips by month, Alpha's first. */
+  async function payslipsByMonth() {
+    const stored = await rows<{ month: string; result: PayslipResult }>(
+      `SELECT run.month, payslip.result
+       FROM ${qualifyTable('payroll_runs')} run
+       JOIN ${qualifyTable('payslips')} payslip ON payslip.run_id = run.id
+       WHERE run.owner_id = $1 ORDER BY run.month, payslip.gross`,
+      [OWNER_ID],
+    );
+    return Map.groupBy(
+      stored.map(row => row.result),
+      payslip => payslip.month as string,
+    );
+  }
+  type Payslips = Awaited<ReturnType<typeof payslipsByMonth>>;
+
+  /** Of each month, an amount of Alpha's payslip and of Bravo's. */
+  const amounts = (payslips: Payslips, amountOf: (payslip: PayslipResult) => number) =>
+    Object.fromEntries([...payslips].map(([month, both]) => [month, both.map(amountOf)]));
+  const incomeTax = (payslip: PayslipResult) => payslip.incomeTax;
+  const taxedDeposit = (payslip: PayslipResult) => payslip.engine.imputed.employerPension;
+
+  /** What the tax year of both workers comes to after August. */
+  const yearSoFar = (payslips: Payslips) =>
+    payslips.get(AUGUST)!.map(({ ytd }) => ({
+      months: ytd.countedMonths,
+      gross: ytd.gross,
+      taxableIncome: ytd.taxableIncome,
+      incomeTax: ytd.incomeTax,
+      creditPoints: ytd.creditPointsApplied,
+      taxedDeposit: Math.round(ytd.excess.employerPension.booked),
+    }));
+
+  let inTime: Payslips;
+
+  beforeAll(async () => {
+    await reset();
+    await removePayments();
+    await setSalaries(...salaries);
+    await finalizeByHand(JUNE, JUNE_CHARGE);
+    await finalizeByHand(JULY, JULY_CHARGE);
+    await finalizeByHand(AUGUST, AUGUST_CHARGE);
+    inTime = await payslipsByMonth();
+    expect(amounts(inTime, incomeTax)).toEqual({
+      [JUNE]: [1333, 9245],
+      [JULY]: [1335, 9248],
+      [AUGUST]: [1333, 9245],
+    });
+    expect(amounts(inTime, taxedDeposit)).toEqual({
+      [JUNE]: [0, 18],
+      [JULY]: [0, 19],
+      [AUGUST]: [0, 18],
+    });
+  });
+  /** July is paid as it is calculated without June, and finalized so. */
+  beforeEach(async () => {
+    await removePayments();
+    await payMonth(JULY, { chargeId: JULY_CHARGE, paidOn: '2026-08-09', payIncomeTax: true });
+    await finalizeByHand(JULY, JULY_CHARGE);
+  });
+
+  /** June's payments, and its payroll, which its charge attaches by itself. */
+  async function storeJune() {
+    await payMonth(JUNE, { chargeId: JUNE_CHARGE, paidOn: '2026-07-08', payIncomeTax: true });
+    expect(await regenerate([JUNE_CHARGE])).toEqual([ledgerOf(JUNE_CHARGE)]);
+  }
+  const payAugust = () =>
+    payMonth(AUGUST, { chargeId: AUGUST_CHARGE, paidOn: '2026-09-09', payIncomeTax: true });
+  async function expectAugustAttached() {
+    expect(await regenerate([AUGUST_CHARGE])).toEqual([ledgerOf(AUGUST_CHARGE)]);
+    expect(await readLedger(AUGUST_CHARGE)).toEqual(COMPLETE);
+    expect(await storedMonths()).toEqual([
+      finalized(JUNE, JUNE_CHARGE, 1, salaries),
+      finalized(JULY, JULY_CHARGE, 1, salaries),
+      finalized(AUGUST, AUGUST_CHARGE, 3, salaries),
+    ]);
+  }
+
+  it('is made up for by August, which is attached by itself', async () => {
+    const july = (await payslipsByMonth()).get(JULY);
+    await storeJune();
+    await payAugust();
+    await expectAugustAttached();
+
+    const late = await payslipsByMonth();
+    // finalized payslips do not change
+    expect(late.get(JULY)).toEqual(july);
+    // July has the tax brackets and credit points of two months for the income of one
+    expect(amounts(late, incomeTax)).toEqual({
+      [JUNE]: [1333, 9245],
+      [JULY]: [135, 4888],
+      [AUGUST]: [2533, 13_605],
+    });
+    expect(amounts(late, taxedDeposit)).toEqual({
+      [JUNE]: [0, 18],
+      [JULY]: [0, 0],
+      [AUGUST]: [0, 37],
+    });
+    expect(yearSoFar(late)).toEqual(yearSoFar(inTime));
+    expect(late.get(AUGUST)!.map(payslip => payslip.warnings)).toEqual([
+      expect.arrayContaining([LATE_JUNE]),
+      expect.arrayContaining([LATE_JUNE]),
+    ]);
+
+    // the audit still finds July, and nothing in August that it does not find in a year in order
+    const findings = await auditUntil(AUGUST);
+    expect(findings.filter(({ code }) => code === 'YTD_MONTH_MISSING')).toEqual(
+      withoutRecordOfJune('The payslip of 2026-08 makes up for it.').map(finding => ({
+        ...finding,
+        severity: 'INFO',
+      })),
+    );
+    expect(findings.filter(({ severity }) => severity !== 'INFO').map(({ month }) => month)).toEqual(
+      expect.arrayContaining([JULY]),
+    );
+    expect(findings.filter(({ month }) => month === AUGUST)).toEqual([]);
+  });
+
+  it('is not in an August that was approved before, which is not attached then', async () => {
+    await approveRun(AUGUST);
+    await storeJune();
+    await payAugust();
+    expect(await calculatedPayrollOf(AUGUST_CHARGE)).toMatchObject({
+      status: 'EARLIER_MONTH_MISSING',
+      source: 'APPROVED_RUN',
+      reason:
+        'The approved payroll of 2026-08 cannot be attached, because it was calculated before an earlier month of the year was stored and its year-to-date amounts leave that month out. Calculate the payroll run again and approve it.',
+    });
+
+    await approveRun(AUGUST);
+    await expectAugustAttached();
+    expect(yearSoFar(await payslipsByMonth())).toEqual(yearSoFar(inTime));
+  });
+
+  it('changes nothing in August when June paid nothing', async () => {
+    const august = async () => {
+      const { payrollPreview } = await execute<{ payrollPreview: Record<string, unknown> }>(
+        OWNER,
+        /* GraphQL */ `
+          {
+            payrollPreview(month: "${AUGUST}") {
+              missingMonths { month }
+              lateMonths { month }
+              payslips {
+                worker { id } gross taxableIncome incomeTax creditPoints netToPay employerCost
+                nationalInsuranceEmployee nationalInsuranceEmployer healthInsurance warnings
+              }
+            }
+          }
+        `,
+      );
+      return payrollPreview;
+    };
+    const { payslips } = await august();
+    await enterJuneRecords([
+      [WORKER_A, 0],
+      [WORKER_B, 0],
+    ]);
+    expect(await august()).toEqual({ missingMonths: [], lateMonths: [], payslips });
   });
 });

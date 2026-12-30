@@ -21,14 +21,6 @@ const previewFragment = graphql`
         name
       }
     }
-    incompletePayslips {
-      month
-      allWorkers
-      workers {
-        id
-        name
-      }
-    }
   }
 `;
 
@@ -40,9 +32,8 @@ type EarlierMonth = EarlierMonthsAlert_preview$data['missingMonths'][number];
  */
 export function earlierMonthsTitle({
   missingMonths,
-  incompletePayslips,
-}: Pick<EarlierMonthsAlert_preview$data, 'missingMonths' | 'incompletePayslips'>): string | null {
-  if (missingMonths.length === 0 && incompletePayslips.length === 0) {
+}: Pick<EarlierMonthsAlert_preview$data, 'missingMonths'>): string | null {
+  if (missingMonths.length === 0) {
     return null;
   }
   return missingMonths.length > 1
@@ -69,61 +60,28 @@ export function EarlierMonthsAlert({ preview: previewKey, hasRun }: Props): Reac
   if (!title) {
     return null;
   }
-  const { missingMonths, incompletePayslips } = preview;
-
-  // A finalized payslip does not change, and the amounts after it continue from its own: a month
-  // before it that it leaves out can no longer be added, one after it still can.
-  const canBeAdded = missingMonths.some(({ month, workers }) =>
-    workers.some(
-      ({ id }) =>
-        !incompletePayslips.some(
-          payslips => payslips.month > month && payslips.workers.some(worker => worker.id === id),
-        ),
-    ),
-  );
 
   return (
     <Alert className="border-amber-300 bg-amber-50" data-testid="earlier-months">
       <AlertTriangle className="size-4" />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription className="space-y-2">
-        {missingMonths.length > 0 && (
-          <div>
-            {t(
-              'There is no payslip or salary record, so income tax is calculated as if nothing was earned:',
-            )}
-            <MonthList months={missingMonths} />
-          </div>
-        )}
-        {canBeAdded && (
-          <p>
-            {t(
-              'Generate the ledgers of the earlier salary charges, oldest month first, or enter the missing salary records.',
-            )}{' '}
-            {hasRun && t('Then recalculate the run.')}
-          </p>
-        )}
-        {incompletePayslips.length > 0 && (
-          <>
-            <div>
-              {t('The amounts continue from finalized payslips that leave out an earlier month:')}
-              <MonthList months={incompletePayslips} />
-            </div>
-            <p>
-              {t(
-                'Finalized payslips cannot be changed, so a month before them is not added to the amounts, even if it is entered now.',
-              )}
-            </p>
-          </>
-        )}
+        <div>
+          {t(
+            'There is no payslip or salary record, so income tax is calculated as if nothing was earned:',
+          )}
+          <MonthList months={preview.missingMonths} />
+        </div>
         <p>
-          {incompletePayslips.length > 0
-            ? t(
-                'Check the amounts before this month is finalized by hand. Any later month of the tax year has to be finalized by hand too.',
-              )
-            : t(
-                'If a month can no longer be entered, check the amounts before this month is finalized by hand. Its payslips cannot be changed afterwards, and any later month of the tax year has to be finalized by hand too.',
-              )}
+          {t(
+            'Generate the ledgers of the earlier salary charges, oldest month first, or enter the missing salary records.',
+          )}{' '}
+          {hasRun && t('Then recalculate the run.')}
+        </p>
+        <p>
+          {t(
+            'If a month can no longer be entered, check the amounts before this month is finalized by hand. Its payslips cannot be changed afterwards, and any later month of the tax year has to be finalized by hand too.',
+          )}
         </p>
       </AlertDescription>
     </Alert>
@@ -131,7 +89,7 @@ export function EarlierMonthsAlert({ preview: previewKey, hasRun }: Props): Reac
 }
 
 /** Months, each with the workers it is listed for unless they are everyone who worked in it. */
-function MonthList({ months }: { months: readonly EarlierMonth[] }): ReactElement {
+export function MonthList({ months }: { months: readonly EarlierMonth[] }): ReactElement {
   return (
     <ul>
       {months.map(({ month, allWorkers, workers }) => (

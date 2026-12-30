@@ -18,7 +18,7 @@ export default gql`
     payrollRunFiles(month: String!): [PayrollRunFile!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Re-check stored payroll history of a range of months (YYYY-MM, both included) against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax, finalized payslips whose year-to-date amounts leave out an earlier month, and more "
+    " Re-check stored payroll history of a range of months (YYYY-MM, both included) against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax, finalized payslips that were calculated without an earlier month of the tax year (and which later payslip makes up for it), and more "
     payrollAudit(fromMonth: String!, toMonth: String!): PayrollAudit!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -365,8 +365,11 @@ export default gql`
     skippedWorkers: [PayrollSkippedWorker!]!
     " earlier months of the tax year that a worker was employed in and has no payslip or salary record of, oldest first; empty when none is missing. The payslips' year-to-date amounts leave them out, so the cumulative income tax counts them as months without income. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords) "
     missingMonths: [PayrollEarlierMonth!]!
-    " finalized payslips, by their month, that the year-to-date amounts continue from although they leave out an earlier month of the tax year; empty when there are none. Finalized payslips do not change, so storing the earlier month now does not add it to the amounts "
+    " earlier months of the tax year that these payslips make up for, oldest first; empty when there are none. They were stored only after a later month was finalized without them. Finalized payslips do not change, so what they left out comes in here: this month's income tax, credit points and taxable benefits can be higher or lower than a regular month's, and the tax year ends as if every month had been counted in time. Each payslip concerned says so in its warnings "
+    lateMonths: [PayrollEarlierMonth!]!
+    " always empty: a month that a finalized payslip was calculated without is in missingMonths until it is stored, and in lateMonths from then on "
     incompletePayslips: [PayrollEarlierMonth!]!
+      @deprecated(reason: "Always empty: later payslips make up for the month. Use lateMonths")
     " workers whose inputs for the month are submitted but not approved yet "
     unapprovedInputs: [PayrollMonthInputs!]!
     " changes per worker against the previous month's finalized run "
@@ -522,7 +525,7 @@ export default gql`
     NO_WORKERS
     " the payslips cannot be written as salary records "
     CANNOT_RECORD
-    " the payslips' year-to-date amounts leave out an earlier month of the tax year, so they are not attached: a worker has no payslip or salary record of a month they were employed in, or that month was stored only after the run was approved or a later month was finalized. The reason names the months, and the workers when others have the month. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords). A finalized month takes no records and its payslips do not change: then the business owner finalizes this month's run by hand "
+    " the payslips' year-to-date amounts leave out an earlier month of the tax year, so they are not attached: a worker has no payslip or salary record of a month they were employed in, or that month was stored only after the run was approved. The reason names the missing months, and the workers when others have the month. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords); a run approved before that has to be calculated and approved again. A finalized month takes no more records: when a worker is missing from one, the business owner finalizes this month's run by hand "
     EARLIER_MONTH_MISSING
     " the payslips pay what the charge paid: they are ready to be attached (see SalaryCharge.calculatedPayroll) "
     MATCHES

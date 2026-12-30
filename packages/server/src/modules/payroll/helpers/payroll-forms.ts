@@ -278,6 +278,12 @@ const MANDATORY_DEDUCTIONS = new Set([
   'TRAINING_FUND_EMPLOYEE',
 ]);
 
+/** `lateMonthsWarning` in Hebrew, the language of the printed payslip. */
+function lateMonthsNote(months: readonly YearMonth[]): string {
+  const printed = months.map(month => month.split('-').reverse().join('/')).join(', ');
+  return `תלוש השכר הזה כולל השלמה עבור שכר ${printed}, שלא נכלל בחישוב תלוש השכר הסופי של חודש מאוחר יותר. מס ההכנסה וההטבות החייבות במס בו יכולים להיות שונים מבחודש רגיל.`;
+}
+
 /** The data of a payslip PDF. Its net is what is transferred: reimbursements in, voluntary out. */
 export function payslipFormData(params: {
   employer: PayrollEmployer;
@@ -358,6 +364,9 @@ export function payslipFormData(params: {
   }
   if (payslip.workDays == null) {
     notes.push('Days worked were not entered for the month');
+  }
+  if (payslip.lateMonths?.length) {
+    notes.push(lateMonthsNote(payslip.lateMonths));
   }
   const name = splitName(worker);
   const hours = payslip.earnings.find(line => line.code === 'HOURLY_WAGE')?.quantity ?? undefined;

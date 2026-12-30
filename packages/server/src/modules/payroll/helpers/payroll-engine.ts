@@ -29,7 +29,7 @@ import {
   type TaxCoordination,
 } from '@accounter/israeli-payroll';
 import { statutoryVacationAccrual } from '../../salaries/helpers/leave-balance.helper.js';
-import type { YearMonth } from './month.helper.js';
+import { yearOf, type YearMonth } from './month.helper.js';
 
 /**
  * The payroll module's mapping to and from the calculator `@accounter/israeli-payroll`.
@@ -175,6 +175,11 @@ export interface YtdState extends EngineYtd {
   /** vacation and sick-day balances after the month; null when unknown (no history) */
   vacationBalance: number | null;
   sickBalance: number | null;
+  /**
+   * The months of the tax year that the amounts count, oldest first: `payslips` of them. Payslips
+   * stored before the list was kept lack it: see `countedMonthsOf`.
+   */
+  countedMonths: YearMonth[];
   /** where the state the calculation started from came from */
   source: 'EMPTY' | 'PAYSLIPS' | 'SALARY_RECORDS' | 'MIXED';
 }
@@ -246,6 +251,11 @@ export interface PayslipResult {
   sickUsed: number;
   sickBalance: number | null;
   warnings: string[];
+  /**
+   * Earlier months of the tax year that this payslip makes up for: see `lateMonthsOfYear`. Payslips
+   * stored before the list was kept lack it, and make up for none.
+   */
+  lateMonths?: YearMonth[];
   /** the year-to-date state after this month */
   ytd: YtdState;
   /** the calculator's full result, for forms and files */
@@ -270,8 +280,12 @@ export interface AuditHistoryEntry {
   worker: EngineWorkerMonth;
   /** what the stored payslip or salary record says was deducted and deposited */
   recorded: RecordedPayslip;
-  /** the state before the month; only the first month of each worker uses it */
-  ytdBefore: YtdState;
+  /**
+   * The state before the month, or null to carry on from the worker's month before it as recorded.
+   * The first month of a worker needs one, and so does a payslip that counts months the payslip
+   * before it left out: what was recorded until then does not lead to its amounts.
+   */
+  ytdBefore: YtdState | null;
 }
 
 export interface Form102Totals {
@@ -294,6 +308,7 @@ export function emptyYtdState(taxYear: number): YtdState {
     imputedIncome: 0,
     vacationBalance: null,
     sickBalance: null,
+    countedMonths: [],
     source: 'EMPTY',
   };
 }
@@ -304,6 +319,7 @@ export function engineYtdOf(state: YtdState): EngineYtd {
     imputedIncome: _imputed,
     vacationBalance: _vacation,
     sickBalance: _sick,
+    countedMonths: _months,
     source: _source,
     ...engine
   } = state;
@@ -836,6 +852,7 @@ export function mapPayslipResult(params: {
       imputedIncome: round2((sameTaxYear ? ytdBefore.imputedIncome : 0) + imputedIncome),
       vacationBalance,
       sickBalance,
+      countedMonths: [...(sameTaxYear ? ytdBefore.countedMonths : []), month],
       source: ytdBefore.source,
     },
     engine,
@@ -949,31 +966,31 @@ export function recordedPayslipOf(payslip: PayslipResult): RecordedPayslip {
  * as they are now, so a fact corrected after the payslip was finalized shows as a difference.
  */
 export function auditHistory(history: readonly AuditHistoryEntry[]): AuditFinding[] {
-  const firstMonth = new Map<string, string>();
-  for (const entry of history) {
-    const first = firstMonth.get(entry.worker.workerId);
-    if (!first || entry.worker.month < first) {
-      firstMonth.set(entry.worker.workerId, entry.worker.month);
+  // The calculator's audit starts from the state of its first month and then carries the recorded
+  // history itself, so each month with a state of its own starts another audit of the worker.
+  const audits = new Map<string, AuditEntry[][]>();
+  const inOrder = history.toSorted((a, b) => a.worker.month.localeCompare(b.worker.month));
+  for (const { worker, recorded, ytdBefore } of inOrder) {
+    const ofWorker = audits.get(worker.workerId) ?? [];
+    audits.set(worker.workerId, ofWorker);
+    if (ytdBefore || !ofWorker.length) {
+      ofWorker.push([]);
     }
+    const { input } = buildPayslipInput(worker, ytdBefore ?? emptyYtdState(yearOf(worker.month)));
+    ofWorker.at(-1)!.push({ input, recorded });
   }
-  const entries: AuditEntry[] = history.map(entry => {
-    const { input } = buildPayslipInput(entry.worker, entry.ytdBefore);
-    if (firstMonth.get(entry.worker.workerId) === entry.worker.month) {
-      return { input, recorded: entry.recorded };
-    }
-    // later months: the audit carries the recorded history itself
-    const { ytd: _ytd, ...withoutYtd } = input;
-    return { input: withoutYtd, recorded: entry.recorded };
-  });
-  return auditPayslips(entries).map(issue => ({
-    workerId: issue.employeeId,
-    month: issue.month as YearMonth,
-    code: issue.code,
-    severity: SEVERITY[issue.severity],
-    message: issue.message,
-    expected: issue.expected ?? null,
-    actual: issue.actual ?? null,
-  }));
+  return [...audits.values()]
+    .flat()
+    .flatMap(entries => auditPayslips(entries))
+    .map(issue => ({
+      workerId: issue.employeeId,
+      month: issue.month as YearMonth,
+      code: issue.code,
+      severity: SEVERITY[issue.severity],
+      message: issue.message,
+      expected: issue.expected ?? null,
+      actual: issue.actual ?? null,
+    }));
 }
 
 /** Keeps the Bituach Leumi months a payment in `month` may still be spread over (the 11 before). */
