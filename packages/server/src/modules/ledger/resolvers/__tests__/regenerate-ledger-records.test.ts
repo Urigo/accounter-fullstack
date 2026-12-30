@@ -221,6 +221,31 @@ describe('regenerateLedgerRecords', () => {
     });
   });
 
+  // #5103: a tax expense booked before a loss year stopped having one, for example
+  it('removes a stored record the generation no longer produces', async () => {
+    const stale = { ...generatedRecord, id: '00000000-0000-4000-8000-0000000000e2' };
+    vi.mocked(generateChargeLedger).mockResolvedValue({
+      records: [],
+      charge: { id: chargeId },
+      balance: BALANCED,
+      errors: [],
+    } as never);
+    const deleteLedgerRecordsOnClient = vi.fn(async () => {});
+    const insertLedgerRecords = vi.fn(async () => []);
+    const context = contextWith({
+      lockChargeLedger: async () => [stale],
+      deleteLedgerRecordsOnClient,
+      insertLedgerRecords,
+      clearCache: () => {},
+    });
+
+    const [result] = await regenerate({}, { chargeIds: [chargeId] }, context, info);
+
+    expect(result?.__typename).toBeUndefined();
+    expect(deleteLedgerRecordsOnClient).toHaveBeenCalledWith([stale], expect.anything());
+    expect(insertLedgerRecords).toHaveBeenCalledWith({ ledgerRecords: [] }, expect.anything());
+  });
+
   it('changes nothing when the generation still produces the frozen records', async () => {
     const insertLedgerRecords = vi.fn(async () => []);
     const context = contextWith(
