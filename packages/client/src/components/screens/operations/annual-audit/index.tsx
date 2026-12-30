@@ -233,6 +233,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               )}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
+              refetchManualData={refetchManualData}
             />
 
             {/* Step 2 - Pending Ledger Changes */}
@@ -245,6 +246,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('Ensure no pending ledger changes exist')}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
+              refetchManualData={refetchManualData}
             />
 
             {/* Step 3 - Opening Balance Verification */}
@@ -256,6 +258,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('Handle opening balance verification based on user type')}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
+              refetchManualData={refetchManualData}
             />
 
             {/* Step 4 - Financial Charges */}
@@ -266,6 +269,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               icon={<Calculator className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
+              refetchManualData={refetchManualData}
               year={year}
               adminBusinessId={adminBusinessId}
             />
@@ -296,6 +300,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
+              refetchManualData={refetchManualData}
             />
 
             {/* Steps 6 - Shareholders Data */}

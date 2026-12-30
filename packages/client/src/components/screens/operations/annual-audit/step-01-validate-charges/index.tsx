@@ -13,7 +13,7 @@ import { t } from '../../../../../i18n/index.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { CardContent } from '../../../../ui/card.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import {
   BaseStepCard,
@@ -21,6 +21,7 @@ import {
   type StepAction,
   type StepStatus,
 } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -59,7 +60,7 @@ export function Step01ValidateCharges(props: Step01Props) {
   const [hasReportedCompletion, setHasReportedCompletion] = useState(false);
   const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
 
-  const { adminBusinessId, id, onStatusChange, year } = props;
+  const { adminBusinessId, id, onStatusChange, year, refetchManualData } = props;
 
   const [{ data, fetching, error }, fetchStatus] = useQuery({
     query: AccountantApprovalStatusDocument,
@@ -184,6 +185,15 @@ export function Step01ValidateCharges(props: Step01Props) {
   const finalStatus = overriddenStatus ?? status;
   const statusMismatch = overriddenStatus && overriddenStatus !== status;
 
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setOverriddenStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
+
   return (
     <BaseStepCard
       {...props}
@@ -219,7 +229,7 @@ export function Step01ValidateCharges(props: Step01Props) {
       onToggleExpanded={() => setIsDetailsExpanded(prev => !prev)}
     >
       <Collapsible open={isDetailsExpanded}>
-        <CollapsibleContent>
+        <StepDetails open={isDetailsExpanded}>
           <CardContent className="pt-0">
             <div className="space-y-4">
               <div className="space-y-3">
@@ -344,11 +354,11 @@ export function Step01ValidateCharges(props: Step01Props) {
                   (persistedStep01Record?.status as AnnualAuditStepStatus | undefined) ?? undefined
                 }
                 initialNotes={persistedManualNotes}
-                onSaved={status => setOverriddenStatus(status)}
+                onSaved={onApprovalSaved}
               />
             </div>
           )}
-        </CollapsibleContent>
+        </StepDetails>
       </Collapsible>
     </BaseStepCard>
   );
