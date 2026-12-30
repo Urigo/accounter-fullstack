@@ -174,17 +174,28 @@ name. The token goes through the same temporary pgpass file as a password.
 
 Access to the server in Azure is not a login on the database: without one, the script stops with
 `password authentication failed`. To set it up once, the server needs a Microsoft Entra admin
-(portal: the server, Authentication). That admin connects to the database named `postgres`, the only
-one with this function, and runs:
+(portal: the server, Authentication):
+
+- Choose **PostgreSQL and Microsoft Entra authentication**. With "Microsoft Entra authentication
+  only", Accounter's own server can no longer sign in to the database.
+- The admin has full control of the database with that one account. Add one person who has two-step
+  verification, not everyone who fetches copies.
+- Turning this on can restart the server, so do it when nobody is working.
+
+That admin connects to the database named `postgres`, the only one with this function, and runs:
 
 ```sql
-SELECT * FROM pgaadauth_create_principal('<azure-account>', false, false);
+SELECT * FROM pgaadauth_create_principal('<azure-account>', false, true);
 GRANT pg_read_all_data TO "<azure-account>";
 ALTER ROLE "<azure-account>" BYPASSRLS;
 ALTER ROLE "<azure-account>" SET default_transaction_read_only = on;
 ```
 
-The server's password admin cannot create such a login.
+`false, true` means: not an admin, and only with two-step verification. The server's password admin
+cannot create such a login.
+
+Once everyone who fetches copies signs in this way, drop `accounter_dump`, so that no shared
+password is left.
 
 ## Fetch a new copy
 
