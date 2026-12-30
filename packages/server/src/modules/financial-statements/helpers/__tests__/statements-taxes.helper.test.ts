@@ -181,6 +181,72 @@ describe('the taxes of the profit and loss', () => {
   });
 });
 
+describe('a layout with no subtotal that prints only over several rows', () => {
+  // The figures are written out: they are what was printed before the setting existed.
+  it('prints as it did when the result is made of two subtotals', () => {
+    const changed = settings();
+    changed.statements.profitAndLoss = [
+      ...changed.statements.profitAndLoss.filter(row => row.kind === 'item'),
+      {
+        kind: 'subtotal',
+        key: 'income',
+        label: 'income',
+        side: 'credit',
+        terms: [{ key: 'revenues', sign: 1 }],
+      },
+      {
+        kind: 'subtotal',
+        key: 'costs',
+        label: 'costs',
+        side: 'debit',
+        terms: [
+          { key: 'expenses', sign: 1 },
+          { key: 'incomeTax', sign: 1 },
+        ],
+      },
+      {
+        kind: 'total',
+        key: 'netProfit',
+        label: 'net',
+        side: 'credit',
+        terms: [
+          { key: 'income', sign: 1 },
+          { key: 'costs', sign: -1 },
+        ],
+      },
+    ];
+    const model = build(
+      [entry(YEAR, 'bank', 'revenue', 1000.4), entry(YEAR, 'expense', 'bank', 300.6)],
+      { settings: changed },
+    );
+    expect(
+      model.profitAndLoss.rows.map(({ key, current }) => [key, current?.text]),
+    ).toEqual([
+      ['revenues', '1,001'],
+      ['expenses', '301'],
+      ['income', '1,001'],
+      ['costs', '301'],
+      ['netProfit', '700'],
+    ]);
+  });
+
+  it('prints as it did when a profit before tax and one tax line make the result', () => {
+    const entries = [
+      entry(YEAR, 'bank', 'revenue', 1000.6),
+      entry(YEAR, 'tax', 'bank', 230.4),
+    ];
+    for (const layout of [settings(), withTaxes()]) {
+      expect(taxRows(build(entries, { settings: layout })).map(([key, text]) => [key, text])).toEqual(
+        [
+          ['beforeTax', '1,001'],
+          ['incomeTax', '231'],
+          ['netProfit', '770'],
+        ],
+      );
+    }
+  });
+});
+
 describe('the prior-year figure of a subtotal the finalized statements did not print', () => {
   const finalOf2024 = (): StatementsModel =>
     build(ENTRIES, { year: YEAR - 1, settings: settings() });
@@ -205,6 +271,20 @@ describe('the prior-year figure of a subtotal the finalized statements did not p
     // the income tax is named, and its subtotal is not named beside it
     expect(details.join('\n')).toContain('"מיסים על הכנסה"');
     expect(details.join('\n')).not.toContain('סה"כ מיסים');
+  });
+
+  it('is not reported missing when an override leaves the year one tax line', () => {
+    const final = build([...ENTRIES, deferred(40, YEAR - 1)], { year: YEAR - 1 });
+    expect(taxRows(final).map(([key]) => key)).toContain('totalTaxes');
+    const model = build(ENTRIES, {
+      settings: { ...withTaxes(), priorOverrides: { deferredTaxes: { amount: 0 } } },
+      priorFinal: final,
+    });
+    expect(taxRows(model).map(([key]) => key)).toEqual(['beforeTax', 'incomeTax', 'netProfit']);
+    const { status, details } = checkOf(model, 'prior-year');
+    expect(status).toBe('FAIL');
+    expect(details.join('\n')).toContain('"deferredTaxes"');
+    expect(details.join('\n')).not.toContain('"totalTaxes"');
   });
 
   it('follows an override of one of its rows, also when the subtotal does not print', () => {

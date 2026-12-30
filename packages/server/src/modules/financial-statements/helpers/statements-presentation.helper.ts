@@ -1,5 +1,6 @@
 import { printedCurrentFigures } from './final-model.helper.js';
 import {
+  isOnlyWithSeveralRows,
   STATEMENT_KEYS,
   type StatementItemRow,
   type StatementKey,
@@ -144,9 +145,6 @@ const negated = (figure: Figure): Figure => {
 const isSum = (row: StatementRow): row is StatementSumRow =>
   row.kind === 'subtotal' || row.kind === 'total';
 
-const printsOnlyWithSeveralRows = (row: StatementSumRow): boolean =>
-  row.kind === 'subtotal' && row.onlyWithSeveralRows === true;
-
 /**
  * The rows of a statement that print. An item or note row prints when it shows a figure in a year
  * that prints (or is marked `alwaysShow`); a subtotal when a row it adds up prints, or it shows a
@@ -191,7 +189,7 @@ function printedRows(
       const termRow = byKey.get(term.key);
       return !!termRow && (isSum(termRow) ? sumPrints(termRow) : printed.has(termRow.key));
     };
-    const prints = printsOnlyWithSeveralRows(row)
+    const prints = isOnlyWithSeveralRows(row)
       ? row.terms.filter(termPrints).length > 1
       : row.kind === 'total' || !current || showsFigure(row.key) || row.terms.some(termPrints);
     deciding.delete(row.key);
@@ -325,7 +323,7 @@ export function presentStatements(computation: StatementsComputation): Statement
       prior?.source !== 'books' ||
       !row ||
       !isSum(row) ||
-      !printsOnlyWithSeveralRows(row) ||
+      !isOnlyWithSeveralRows(row) ||
       within.includes(key)
     ) {
       return prior;

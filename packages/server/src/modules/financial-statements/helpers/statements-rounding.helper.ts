@@ -1,4 +1,8 @@
-import { STATEMENT_KEYS, type StatementsSettings } from './settings.helper.js';
+import {
+  isOnlyWithSeveralRows,
+  STATEMENT_KEYS,
+  type StatementsSettings,
+} from './settings.helper.js';
 import type { YearColumn } from './statements-computation.helper.js';
 import { RETAINED_EARNINGS_ROW_KEYS } from './statements-model.helper.js';
 import {
@@ -491,8 +495,9 @@ export function roundColumn(
  * and the other subtotals. The items between them take the difference.
  *
  * The result always holds. The others hold in this order, as long as the rows can still add up:
- * first the subtotals the result is made of, in the order of the rows (the profit before tax, then
- * a subtotal of the taxes), then the rest, from the last one up. One does not hold where a subtotal adds up other subtotals and no item between them has
+ * first the subtotals the result is made of (the profit before tax), then the rest, each from the
+ * last one up. Among those of the result, one that prints only over several rows (the subtotal of
+ * the taxes) comes last: it may not print at all, and moves no figure that does. One does not hold where a subtotal adds up other subtotals and no item between them has
  * agorot to take the difference. An override of the result is left to decide what its other place
  * prints.
  */
@@ -543,10 +548,12 @@ function heldFigures(
     );
   const resultRow = sumRows.find(row => row.key === resultKey);
   const ofResult = new Set(resultRow?.terms.map(term => term.key));
-  const free = sumRows.filter(row => row.key !== resultKey && !held.has(row.key));
+  const free = sumRows.filter(row => row.key !== resultKey && !held.has(row.key)).toReversed();
+  const ofTheResult = free.filter(row => ofResult.has(row.key));
   const others = [
-    ...free.filter(row => ofResult.has(row.key)),
-    ...free.filter(row => !ofResult.has(row.key)).toReversed(),
+    ...ofTheResult.filter(row => !isOnlyWithSeveralRows(row)),
+    ...ofTheResult.filter(isOnlyWithSeveralRows),
+    ...free.filter(row => !ofResult.has(row.key)),
   ];
   const all = new Map([...held, ...others.map(({ key }) => [key, ownOf(key)] as const)]);
   if (unmetWith(all) === 0) {

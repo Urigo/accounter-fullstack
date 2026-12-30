@@ -538,6 +538,11 @@ finalized statements did not print it, or one of its rows is overridden, its pri
 of the prior figures of its rows, and no check names it. An override of its own, or a figure the
 finalized statements printed for it, comes first.
 
+A line that was finalized as one and is split into two rows the year after counts twice in the prior
+column: the old row prints what the finalized statements printed, and the new one its figure from
+the books. The `prior-year` check fails for it; prior-year overrides of the two rows split the
+figure.
+
 The document says where its prior year came from (`priorSource`): `finalized` when the prior year
 has a finalized copy, else `books`, else `none`. It is `none`, and no row has a prior figure, when
 the settings say `comparatives: 'none'`, or when the prior year is not finalized and no account has

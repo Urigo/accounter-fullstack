@@ -227,6 +227,11 @@ export type StatementsSettings = z.infer<typeof statementsSettingsSchema>;
 export type StatementRow = z.infer<typeof row>;
 export type StatementItemRow = z.infer<typeof itemRow>;
 export type StatementSumRow = z.infer<typeof subtotalRow> | z.infer<typeof totalRow>;
+
+/** Whether a row is a subtotal that prints only when more than one of its rows prints. */
+export const isOnlyWithSeveralRows = (row: StatementRow): boolean =>
+  row.kind === 'subtotal' && row.onlyWithSeveralRows === true;
+
 export type StatementNoteRow = z.infer<typeof noteRow>;
 export type StatementNote = z.infer<typeof note>;
 export type StatementNoteBlock = z.infer<typeof block>;
