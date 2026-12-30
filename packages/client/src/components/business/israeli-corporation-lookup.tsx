@@ -153,9 +153,7 @@ function CorporationCard({
         <div className="flex min-w-0 items-start gap-2">
           <BadgeCheck className="mt-0.5 size-4 shrink-0 text-green-600" aria-hidden />
           <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">
-              {FOUND_IN[corporation.kind]}
-            </p>
+            <p className="text-xs text-muted-foreground">{FOUND_IN[corporation.kind]}</p>
             <p className="truncate font-medium">
               <span dir="rtl">{corporation.name}</span>
             </p>
