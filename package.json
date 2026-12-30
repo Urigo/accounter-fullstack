@@ -97,7 +97,7 @@
   },
   "resolutions": {
     "@graphql-hive/cli/@oclif/plugin-update": "5.0.21",
-    "@slonik/pg-driver@npm:^49.15.0": "patch:@slonik/pg-driver@npm%3A49.15.0#~/.yarn/patches/@slonik-pg-driver-npm-49.15.0-3dbf94ef4a.patch",
+    "@slonik/pg-driver@npm:^49.18.0": "patch:@slonik/pg-driver@npm%3A49.18.0#~/.yarn/patches/@slonik-pg-driver-npm-49.18.0-e3eeb96387.patch",
     "graphql-config/minimatch": "11.0.27",
     "nodemon/minimatch": "11.0.27"
   },
