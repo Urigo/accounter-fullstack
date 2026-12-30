@@ -840,6 +840,7 @@
   "Finalized on {date}": "נסגר סופית ב-{date}",
   "Reason:": "סיבה:",
   "The books or settings changed since the statements were finalized": "הספרים או ההגדרות השתנו מאז שהדוחות נסגרו סופית",
+  "The final copy differs from the draft only by rounding": "העותק הסופי שונה מהטיוטה רק בעיגול הסכומים",
   "Leave a field empty to use the value from the books, shown in grey. A value you fill in replaces it in the report.": "שדה ריק מקבל את הערך מהספרים, המוצג באפור. ערך שתמלאו יחליף אותו בדוח.",
   "Position {field} of the transmitted file": "פוזיציה {field} בקובץ המשודר",
   "The items follow part א of the printed form. The ones marked \"Required\" must be answered yes or no for the report to be transmitted.": "הסעיפים מסודרים כמו בחלק א של הטופס המודפס. על הסעיפים המסומנים \"שדה חובה\" יש לענות כן או לא כדי שניתן יהיה לשדר את הדוח.",

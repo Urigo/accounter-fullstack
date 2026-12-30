@@ -156,6 +156,8 @@ export default gql`
     finalizeReason: String
     " on a draft of a finalized year: whether the document as computed now prints differently from the final copy (a line, a caption, a printed figure, a note, the contents, the auditor's report, the approval or a footnote; the checks do not count, and neither does a figure whose amount is the same and that only rounds to the other whole shekel, as a copy finalized by an earlier rounding method can), so the year would need finalizing again to match. Null when the year is not finalized, and on the final copy itself "
     differsFromFinal: Boolean
+    " on a draft of a finalized year: whether it differs from the final copy only by rounding: some figures print another whole shekel beside the same amount, and differsFromFinal is false. For information: the year need not be finalized again. Null when differsFromFinal is null "
+    differsFromFinalByRounding: Boolean
     " the balance sheet date and the end of the profit and loss year: 31 December of the year "
     periodEnd: TimelessDate!
     " the end of the prior year, the date of the comparatives "

@@ -218,6 +218,19 @@ export function differsFromFinal(live: StatementsModel, final: StatementsModel):
   return printsDifferently(liveRows, finalRows);
 }
 
+/**
+ * Whether the document as computed now prints other whole shekels than the copy that was finalized,
+ * and nothing else changed (`differsFromFinal`): a shekel moved between rows, or a row under a
+ * shekel came or went. Zero written another way ("-" or "0") is the same whole shekels.
+ */
+export function differsFromFinalByRounding(live: StatementsModel, final: StatementsModel): boolean {
+  const wholeShekels: FigureText = (_slot, figure) => String(figure.shown);
+  return (
+    !differsFromFinal(live, final) &&
+    !isDeepStrictEqual(printedContentOf(live, wholeShekels), printedContentOf(final, wholeShekels))
+  );
+}
+
 /** The figures of a row that prints any. */
 const figuresOfRow = (shown: ModelRow): Figure[] =>
   [shown.current, shown.prior].filter(figure => figure !== null);

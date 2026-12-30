@@ -1246,6 +1246,7 @@ query annualFinancialStatements($year: Int!, $version: FinancialStatementsVersio
     finalizedAt
     finalizeReason
     differsFromFinal
+    differsFromFinalByRounding
     periodEnd
     hasComparatives
     priorSource

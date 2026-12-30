@@ -8,7 +8,7 @@ import {
   documentInput,
   NO_AMOUNTS,
 } from '../../../tax-adjustment-document/helpers/__tests__/document-fixture.js';
-import { differsFromFinal } from '../final-model.helper.js';
+import { differsFromFinal, differsFromFinalByRounding } from '../final-model.helper.js';
 import { buildStatements } from '../statements-builder.helper.js';
 import type { Figure, ModelRow, StatementsModel } from '../statements-model.helper.js';
 import {
@@ -503,6 +503,38 @@ describe('a year that was finalized when the result took the difference', () => 
     expect(differsFromFinal(live, finalizedBefore())).toBe(false);
   });
 
+  it('is said to differ by rounding, and only while nothing else changed', () => {
+    const live = buildStatements(input());
+    expect(differsFromFinalByRounding(live, finalizedBefore())).toBe(true);
+    expect(differsFromFinalByRounding(live, structuredClone(live))).toBe(false);
+
+    // a real change beside the rounding is a change, and is not put down to rounding
+    const reworded = finalizedBefore();
+    reworded.balanceSheet.rows.find(row => row.key === 'retained')!.label = 'Another caption';
+    expect(differsFromFinal(live, reworded)).toBe(true);
+    expect(differsFromFinalByRounding(live, reworded)).toBe(false);
+    const moved = finalizedBefore();
+    moved.profitAndLoss.rows.find(row => row.key === 'netProfit')!.current!.exact = 1351.4;
+    expect(differsFromFinal(live, moved)).toBe(true);
+    expect(differsFromFinalByRounding(live, moved)).toBe(false);
+  });
+
+  it('is not said to differ by rounding when only the way zero is written changed', () => {
+    const live = buildStatements(input());
+    const final = structuredClone(live);
+    let zeros = 0;
+    for (const row of rowsOf(final)) {
+      for (const figure of [row.current, row.prior]) {
+        if (figure?.text === '-') {
+          figure.text = '0';
+          zeros++;
+        }
+      }
+    }
+    expect(zeros).toBeGreaterThan(0);
+    expect(differsFromFinalByRounding(live, final)).toBe(false);
+  });
+
   describe('with amounts of about a shekel', () => {
     /** A year with a loss of 0.51, and income tax of 0.59 that prints 1 or is left out. */
     const live = buildStatements(
@@ -538,6 +570,7 @@ describe('a year that was finalized when the result took the difference', () => 
       expect(without.profitAndLoss.rows).toHaveLength(live.profitAndLoss.rows.length - 1);
       expect(differsFromFinal(live, without)).toBe(false);
       expect(differsFromFinal(without, live)).toBe(false);
+      expect(differsFromFinalByRounding(live, without)).toBe(true);
     });
 
     it('still reports a row of a shekel or more that came or went', () => {

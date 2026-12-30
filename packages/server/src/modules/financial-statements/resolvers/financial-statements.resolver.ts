@@ -10,7 +10,12 @@ import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { settingsAnAgentMaySave } from '../helpers/agent-settings.helper.js';
-import { differsFromFinal, finalizeConflict, statementsId } from '../helpers/final-model.helper.js';
+import {
+  differsFromFinal,
+  differsFromFinalByRounding,
+  finalizeConflict,
+  statementsId,
+} from '../helpers/final-model.helper.js';
 import { linkRowsToTemplate } from '../helpers/link-rows.helper.js';
 import {
   settingsForAnotherYear,
@@ -149,13 +154,13 @@ const ANNUAL_AUDIT_STATEMENTS_STEP = '12';
  * The GraphQL `FinancialStatements` of a document: the draft as computed now, or the final copy
  * the year's row stores.
  *
- * @param differs on a draft, whether it prints differently from the final copy; null without one
+ * @param final on a draft, the final copy of the year it is compared with; null without one
  */
 function statementsInfo(
   model: StatementsModel,
   row: FinancialStatementsRow,
   status: 'DRAFT' | 'FINAL',
-  differs: boolean | null = null,
+  final: StatementsModel | null = null,
 ) {
   return {
     // Two documents to a client that stores objects by id: the draft and the final copy.
@@ -166,7 +171,8 @@ function statementsInfo(
     status,
     finalizedAt: row.finalized_at ?? null,
     finalizeReason: row.finalize_reason ?? null,
-    differsFromFinal: differs,
+    differsFromFinal: final && differsFromFinal(model, final),
+    differsFromFinalByRounding: final && differsFromFinalByRounding(model, final),
     periodEnd: model.periodEnd as TimelessDateString,
     priorPeriodEnd: model.priorPeriodEnd as TimelessDateString,
     company: model.company,
@@ -236,7 +242,7 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
           settings: storedSettings(row),
         });
         const draft = buildStatements(input);
-        return statementsInfo(draft, row, 'DRAFT', final && differsFromFinal(draft, final));
+        return statementsInfo(draft, row, 'DRAFT', final);
       } catch (error) {
         throw errorSimplifier(`Failed to build the financial statements of ${year}`, error);
       }
