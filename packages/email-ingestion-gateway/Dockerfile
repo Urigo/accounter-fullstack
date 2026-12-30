@@ -58,5 +58,6 @@ COPY --chown=pwuser:pwuser --from=builder /app/packages/email-ingestion-gateway/
 # Run as the non-root user provided by the Playwright base image (least privilege).
 USER pwuser
 
-# Start the specific workspace service
-CMD ["yarn", "workspace", "@accounter/email-ingestion-gateway", "start"]
+# Node itself instead of Yarn, so that it receives the stop signal and finishes the emails at hand.
+WORKDIR /app/packages/email-ingestion-gateway
+CMD ["node", "dist/index.js"]

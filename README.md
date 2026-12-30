@@ -219,6 +219,13 @@ AI agents work through the same GraphQL API as the web app, behind a small MCP s
 - [Monthly payroll in Israel](plugins/israeli-payroll/README.md) — an installable agent skill for
   paying salaries, pension funds and Bituach Leumi after the payroll accountant's monthly report
 
+## Releases
+
+Merging to `main` deploys staging. Moving `prod` forward to a commit of `main` releases it to
+production: the servers with their migrations, and then the web app. See
+[docs/operations/releases.md](docs/operations/releases.md) for how it works, what it asks of a
+migration, and how to go back.
+
 ## Testing
 
 The test suite is organized into three projects for efficiency:
