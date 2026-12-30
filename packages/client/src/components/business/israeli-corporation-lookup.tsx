@@ -149,12 +149,12 @@ function CorporationCard({
 
   return (
     <div className="md:col-span-2 space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 items-start gap-2">
           <BadgeCheck className="mt-0.5 size-4 shrink-0 text-green-600" aria-hidden />
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{FOUND_IN[corporation.kind]}</p>
-            <p className="truncate font-medium">
+            <p className="font-medium">
               <span dir="rtl">{corporation.name}</span>
             </p>
             {corporation.englishName && (
@@ -162,7 +162,7 @@ function CorporationCard({
             )}
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-1">
+        <div className="flex flex-wrap gap-1">
           <Badge variant="outline">{KIND_LABELS[corporation.kind]}</Badge>
           {corporation.status && (
             <Badge
@@ -217,8 +217,12 @@ function CorporationCard({
               </p>
             )}
             {corporation.purpose && (
-              <p className="truncate" title={corporation.purpose}>
-                {t('Purpose:')} <span dir="rtl">{corporation.purpose}</span>
+              <p className="flex gap-1" title={corporation.purpose}>
+                <span className="shrink-0">{t('Purpose:')}</span>
+                {/* Cut in its own direction, so that a long text loses its end, not its start */}
+                <span dir="rtl" className="truncate">
+                  {corporation.purpose}
+                </span>
               </p>
             )}
           </div>
