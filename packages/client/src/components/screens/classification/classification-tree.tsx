@@ -442,6 +442,7 @@ export function ClassificationTree({
                 inheritedHint={
                   row.nested ? undefined : inheritedHint(row.entity, placements.get(row.entity.id))
                 }
+                reserveToggle
                 branchExpanded={row.branch?.expanded}
                 branchCount={row.branch?.count}
                 onToggleBranch={row.branch ? toggleBranch : undefined}

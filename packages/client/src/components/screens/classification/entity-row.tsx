@@ -64,10 +64,12 @@ type EntityRowProps = {
   /** How many entities sit under the branch. */
   branchCount?: number;
   onToggleBranch?: (entityId: string) => void;
+  /**
+   * Keeps the space of a branch toggle free on a row that has none, so that the rows of the tree
+   * line up whether or not they are branches.
+   */
+  reserveToggle?: boolean;
 };
-
-/** The width the branch toggle and its gap take, so that a branch lines up with its siblings. */
-const BRANCH_TOGGLE_PX = 26;
 
 /**
  * A business or tax category: checkbox, icon, link, and a drag handle for the whole row. Memoised:
@@ -86,12 +88,12 @@ export const EntityRow = memo(function EntityRow({
   branchExpanded,
   branchCount,
   onToggleBranch,
+  reserveToggle,
 }: EntityRowProps): ReactElement {
   const rowRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const editable = isEditableEntity(entity);
   const isBranch = branchExpanded !== undefined;
-  const padding = isBranch ? Math.max(indent - BRANCH_TOGGLE_PX, 0) : indent;
 
   // Read at drag start, so the row never re-registers because the selection changed.
   const getDragIdsRef = useRef(getDragIds);
@@ -140,7 +142,7 @@ export const EntityRow = memo(function EntityRow({
         (isDragging || saving) && 'opacity-50',
         !editable && 'text-muted-foreground',
       )}
-      style={padding ? { paddingInlineStart: `${padding}px` } : undefined}
+      style={indent ? { paddingInlineStart: `${indent}px` } : undefined}
     >
       {isBranch && (
         <button
@@ -153,6 +155,7 @@ export const EntityRow = memo(function EntityRow({
           {branchExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </button>
       )}
+      {!isBranch && reserveToggle && <span className="w-4.5 shrink-0" />}
       {editable ? (
         <Checkbox
           checked={selected}
