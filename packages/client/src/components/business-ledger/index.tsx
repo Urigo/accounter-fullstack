@@ -17,7 +17,7 @@ import { useUrlQuery } from '../../hooks/use-url-query.js';
 import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { FiltersContext } from '../../providers/filters-context.js';
-import { AccounterTableRow, Tooltip } from '../common/index.js';
+import { AccounterTableRow, MoreInfoTableHead, Tooltip } from '../common/index.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
@@ -210,10 +210,10 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
         <Table className="[&>tbody>tr:nth-child(odd)]:bg-gray-50">
           <TableHeader className="sticky top-0 z-20">
             <TableRow className="tracking-wider font-medium text-gray-900 text-sm bg-gray-100">
+              <MoreInfoTableHead />
               {columns.map((c, index) =>
                 c.disabled ? null : <TableHead key={String(index)}>{c.title}</TableHead>,
               )}
-              <TableHead>{t('More Info')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

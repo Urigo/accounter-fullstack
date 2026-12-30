@@ -5,16 +5,18 @@ import { BusinessScreen } from '../business.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { useLoaderDataMock, useSectionQueryMock, refetchMock, businessPropsMock, mountMock } = vi.hoisted(() => ({
+const { useLoaderDataMock, useSectionQueryMock, refetchMock, businessPropsMock, mountMock, revalidateMock } = vi.hoisted(() => ({
   mountMock: vi.fn<(id: string) => void>(),
   useLoaderDataMock: vi.fn(),
   useSectionQueryMock: vi.fn(),
   refetchMock: vi.fn<() => Promise<void>>(),
+  revalidateMock: vi.fn<() => Promise<void>>(),
   businessPropsMock: vi.fn(),
 }));
 
 vi.mock('react-router', () => ({
   useLoaderData: useLoaderDataMock,
+  useRevalidator: () => ({ state: 'idle', revalidate: revalidateMock }),
   useParams: () => ({
     businessId: (useLoaderDataMock() as { financialEntity: { id: string } }).financialEntity.id,
   }),
@@ -64,6 +66,7 @@ describe('BusinessScreen', () => {
     refetchMock.mockReset().mockResolvedValue(undefined);
     businessPropsMock.mockReset();
     mountMock.mockReset();
+    revalidateMock.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -115,6 +118,22 @@ describe('BusinessScreen', () => {
       id: 'business-1',
       name: 'Saved',
     });
+  });
+
+  // The breadcrumb reads the name from the loader's data
+  it('loads the route again once the business is renamed, and not otherwise', () => {
+    const named = (name: string) => ({
+      financialEntity: { ...entity('LtdFinancialEntity', 'business-1'), name },
+    });
+    useLoaderDataMock.mockReturnValue(named('Old'));
+    useSectionQueryMock.mockReturnValue(named('Old'));
+    render();
+    expect(revalidateMock).not.toHaveBeenCalled();
+
+    useSectionQueryMock.mockReturnValue(named('New'));
+    render();
+    render();
+    expect(revalidateMock).toHaveBeenCalledOnce();
   });
 
   it('refetches the page query through Relay when the page reports a save', async () => {

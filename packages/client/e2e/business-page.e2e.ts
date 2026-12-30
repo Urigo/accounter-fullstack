@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { expect, test, type Page } from '@playwright/test';
-import { GLOBEX } from './data.js';
+import { GLOBEX, STATEMENT_ACCOUNTS } from './data.js';
 import { e2eDatabase } from './env.js';
 import {
   chargeRow,
@@ -382,4 +382,38 @@ test('lookup lists stay cached across a visit to All Charges', async ({ page }) 
   const count = (name: string) => operations.filter(operation => operation === name).length;
   expect(count('SignedInUserProviderQuery'), 'the user context').toBe(1);
   expect(count('UseBusinessYearRangeQuery'), "the business's years").toBe(1);
+});
+
+test('leads from the balance to the full-screen ledger, and back by the name', async ({ page }) => {
+  const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
+
+  await page.goto(businessUrl('balance'));
+  await expect(breadcrumb).toHaveText(`Businesses${GLOBEX.counterparty}Balance`);
+
+  const fullScreen = page.getByRole('link', { name: 'Open full-screen ledger' });
+  await fullScreen.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Open full-screen ledger');
+  await fullScreen.click();
+
+  await expect(page).toHaveURL(new RegExp(`/businesses/${businessId}/ledger`));
+  await expect(breadcrumb).toHaveText(`Businesses${GLOBEX.counterparty}Ledger`);
+
+  await breadcrumb.getByRole('link', { name: GLOBEX.counterparty }).click();
+  await expect(breadcrumb).toHaveText(`Businesses${GLOBEX.counterparty}Contact`);
+});
+
+// A tax category's full-screen ledger is the same table, and the seed has records for one.
+test('a full-screen ledger row opens from its first column', async ({ page }) => {
+  await page.goto(`/tax-categories/${STATEMENT_ACCOUNTS.bank.id}/ledger`);
+
+  const expand = page.getByRole('button', { name: 'Expand info' });
+  await expect(expand).toBeInViewport();
+  const details = page.getByRole('columnheader', { name: 'Counter Account' });
+  await expand.click();
+  await expect(details).toBeAttached();
+  await page.getByRole('button', { name: 'Collapse info' }).click();
+  await expect(details).toHaveCount(0);
+
+  await page.getByRole('cell', { name: STATEMENT_ACCOUNTS.bank.name }).click();
+  await expect(details).toBeAttached();
 });
