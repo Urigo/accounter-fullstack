@@ -968,6 +968,36 @@ describe('insertDeelInvoiceRecord', () => {
     expect(transaction).not.toHaveBeenCalled();
     expect(steps).toEqual(['download', 'upload', 'delete invoice']);
   });
+
+  it('deletes the uploaded file when the document itself cannot be built', async () => {
+    const { injector, steps, transaction } = buildInjector();
+    // `new Date('not a date')` is an invalid date, which the tenant's calendar day cannot take
+    const badDate = { ...invoiceMatch, issued_at: 'not a date' } as DeelInvoiceMatch;
+
+    await expect(
+      insertDeelInvoiceRecord(injector, badDate, { chargeId: 'charge-1' }, DEEL_BUSINESS),
+    ).rejects.toThrow('Error recording Deel invoice invoice-1');
+
+    expect(transaction).not.toHaveBeenCalled();
+    expect(steps).toEqual(['download', 'upload', 'delete invoice']);
+  });
+
+  it('uploads nothing when the invoice fails before its upload starts', async () => {
+    const { injector, steps } = buildInjector();
+    vi.mocked(uploadToCloudinary).mockClear();
+    // A breakdown without a worker name fails while deciding how to name the worker
+    const unreadable = {
+      ...invoiceMatch,
+      breakdown_contractor_employee_name: null,
+    } as unknown as DeelInvoiceMatch;
+
+    await expect(
+      insertDeelInvoiceRecord(injector, unreadable, { chargeId: 'charge-1' }, DEEL_BUSINESS),
+    ).rejects.toThrow('Error recording Deel invoice invoice-1');
+
+    expect(steps).toEqual(['download']);
+    expect(uploadToCloudinary).not.toHaveBeenCalled();
+  });
 });
 
 describe('updateDeelInvoiceRecord', () => {

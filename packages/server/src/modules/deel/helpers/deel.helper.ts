@@ -423,48 +423,50 @@ export async function prepareDeelInvoiceDocument(
     // fetch file from Deel
     const file = await injector.get(DeelClientProvider).getSalaryInvoiceFile(match.id);
 
+    // Decided before the upload starts: a throw from here on would leave the file behind
+    const needsWorkerName = !isCreditsPurchase(match) && !breakdownWorkerName(match);
+
     const fileHashPromise = file.text().then(content => hashStringToInt(content).toString());
 
     // upload file to cloudinary
     const fileUrlsPromise = uploadToCloudinary(injector, file, ownerId);
 
-    const workerNamePromise =
-      isCreditsPurchase(match) || breakdownWorkerName(match)
-        ? Promise.resolve(null)
-        : getDeelContractWorkerName(injector, match.contract_id, deelBusinessId);
+    const workerNamePromise = needsWorkerName
+      ? getDeelContractWorkerName(injector, match.contract_id, deelBusinessId)
+      : Promise.resolve(null);
 
+    const cloudinary = injector.get(CloudinaryProvider);
     const [{ fileUrl, imageUrl, publicId, resourceType }, fileHash, workerName] =
-      await settleWithUpload(
-        injector.get(CloudinaryProvider),
-        fileUrlsPromise,
-        fileHashPromise,
-        workerNamePromise,
-      );
+      await settleWithUpload(cloudinary, fileUrlsPromise, fileHashPromise, workerNamePromise);
+    const upload = { publicId, resourceType };
 
-    const document: DeelInvoiceDocument = {
-      ownerId,
-      image: imageUrl ?? null,
-      file: fileUrl ?? null,
-      documentType: getDeelDocumentType(match.status),
-      serialNumber: match.label,
-      // the tenant's calendar day of the `issued_at` instant
-      date: instantToTimelessDate(new Date(match.issued_at)),
-      amount: Number(match.breakdown_total_payment_currency),
-      currencyCode: match.breakdown_payment_currency as Currency,
-      // Deel documents the VAT total as nullable; a missing total is recorded as no VAT
-      vat: Number(match.vat_total ?? 0),
-      vatReportDateOverride: null,
-      noVatAmount: null,
-      debtorId: ownerId,
-      creditorId: deelBusinessId,
-      allocationNumber: null,
-      exchangeRateOverride: null,
-      fileHash,
-      description: getDeelDocumentDescription(match, workerName),
-      // the Deel invoice ID: `getDocumentsByDeelInvoiceIdLoader` finds an invoice's documents by it
-      remarks: match.id,
-    };
-    return { document, upload: { publicId, resourceType } };
+    // Building the document can still throw (an `issued_at` that does not parse)
+    return await discardUploadsOnFailure(cloudinary, [upload], async () => {
+      const document: DeelInvoiceDocument = {
+        ownerId,
+        image: imageUrl ?? null,
+        file: fileUrl ?? null,
+        documentType: getDeelDocumentType(match.status),
+        serialNumber: match.label,
+        // the tenant's calendar day of the `issued_at` instant
+        date: instantToTimelessDate(new Date(match.issued_at)),
+        amount: Number(match.breakdown_total_payment_currency),
+        currencyCode: match.breakdown_payment_currency as Currency,
+        // Deel documents the VAT total as nullable; a missing total is recorded as no VAT
+        vat: Number(match.vat_total ?? 0),
+        vatReportDateOverride: null,
+        noVatAmount: null,
+        debtorId: ownerId,
+        creditorId: deelBusinessId,
+        allocationNumber: null,
+        exchangeRateOverride: null,
+        fileHash,
+        description: getDeelDocumentDescription(match, workerName),
+        // the Deel invoice ID: `getDocumentsByDeelInvoiceIdLoader` finds an invoice's documents by it
+        remarks: match.id,
+      };
+      return { document, upload };
+    });
   } catch (error) {
     const message = 'Error uploading Deel invoice';
     console.error(`${message}: ${error}`);
