@@ -5,11 +5,6 @@ import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse1214 } from '@accounter/opcn1214-generator';
-import {
-  loadTemplate,
-  OFFICIAL_1214_TEMPLATES_DIRECTORY,
-  official1214Template,
-} from '@accounter/opcn1214-generator/official-form';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
@@ -551,30 +546,12 @@ describe('report1214', () => {
     expect(Number.isNaN(Date.parse(file.generatedAt))).toBe(false);
     expect(parse1214(new Uint8Array(bytes)).report.company.fileNumber).toBeTruthy();
 
-    // the blank official form is not in the repository: without it the file still comes, and the
-    // error says why there is no form. What the form shows is tested in the generator
-    const installed = await loadTemplate(
-      official1214Template(YEAR)!,
-      OFFICIAL_1214_TEMPLATES_DIRECTORY,
-    ).then(
-      () => true,
-      () => false,
-    );
-    if (installed) {
-      expect(errors).toBeUndefined();
-      expect(file.formForSignature!.fileName).toBe(file.fileName.replace('.txt', '.pdf'));
-      expect(file.formForSignature!.pages).toBeGreaterThanOrEqual(3);
-      const pdf = Buffer.from(file.formForSignature!.encodedContent, 'base64');
-      expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
-    } else {
-      expect(file.formForSignature).toBeNull();
-      expect(errors).toEqual([
-        expect.objectContaining({
-          message: expect.stringContaining('is not installed on the server'),
-          extensions: expect.objectContaining({ code: 'TAX_FORM_NOT_AVAILABLE' }),
-        }),
-      ]);
-    }
+    // what the form shows is tested in the generator
+    expect(errors).toBeUndefined();
+    expect(file.formForSignature!.fileName).toBe(file.fileName.replace('.txt', '.pdf'));
+    expect(file.formForSignature!.pages).toBeGreaterThanOrEqual(3);
+    const pdf = Buffer.from(file.formForSignature!.encodedContent, 'base64');
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   });
 
   it('generates the file from the books, the profile and the shareholders', async () => {

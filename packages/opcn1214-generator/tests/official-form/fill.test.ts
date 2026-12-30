@@ -18,7 +18,7 @@ import {
   type PlacedValue,
   type Signatory1214,
 } from '../../src/official-form/index.js';
-import { installedTemplate } from './templates.js';
+import { officialForm } from './templates.js';
 
 const GOLDEN = new URL('../fixtures/golden/', import.meta.url);
 /** Every golden single-report file */
@@ -26,11 +26,11 @@ const FILES = readdirSync(GOLDEN).filter(
   name => name.endsWith('.opcn') && !name.startsWith('batch'),
 );
 
-const installed = new Map<number, Uint8Array | undefined>();
+const official = new Map<number, Uint8Array>();
 for (const year of official1214Years()) {
-  installed.set(year, await installedTemplate(year));
+  official.set(year, await officialForm(year));
 }
-/** Pages of the official form's size with nothing on them, for a checkout without the forms */
+/** Pages of the official form's size with nothing on them */
 async function blankPages(): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   for (let page = 0; page < 3; page += 1) {
@@ -189,10 +189,10 @@ describe('fillOfficial1214: the form shows what the file carries', () => {
 
   for (const name of FILES) {
     const file = golden(name);
-    const template = installed.get(yearOf(file));
-    it.skipIf(!template)(`${name}, on the official form`, async () => {
-      const filled = await fill(file, template!, [{ name: 'דנה דוגמה', title: 'דירקטורית' }]);
-      expect(await findMismatches(pdfjs, template!, filled)).toEqual([]);
+    const template = official.get(yearOf(file))!;
+    it(`${name}, on the official form`, async () => {
+      const filled = await fill(file, template, [{ name: 'דנה דוגמה', title: 'דירקטורית' }]);
+      expect(await findMismatches(pdfjs, template, filled)).toEqual([]);
     });
   }
 });

@@ -17,7 +17,7 @@ import {
   SIGNATORY_BOX,
 } from '../../src/official-form/boxes.js';
 import { official1214Years } from '../../src/official-form/index.js';
-import { installedTemplate } from './templates.js';
+import { officialForm } from './templates.js';
 
 interface Printed {
   page: number;
@@ -183,7 +183,7 @@ const SHAREHOLDER_COLUMNS: Readonly<Record<string, string>> = {
 const sorted = (keys: Iterable<string>): string[] => [...keys].sort();
 
 for (const year of official1214Years()) {
-  const template = await installedTemplate(year);
+  const printed = await printedText(await officialForm(year));
   const boxes = form1214Boxes(year)!;
 
   it(`${year}: every box of the map is looked up below`, () => {
@@ -209,8 +209,7 @@ for (const year of official1214Years()) {
     }
   });
 
-  describe.skipIf(!template)(`the boxes of ${year}, by what the official form prints`, async () => {
-    const printed = template ? await printedText(template) : [];
+  describe(`the boxes of ${year}, by what the official form prints`, () => {
     /** The only piece of a page with these words */
     const find = (page: number, words: string): Printed => {
       const found = printed.filter(

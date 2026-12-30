@@ -223,13 +223,9 @@ const { pdf, pages } = await fillOfficial1214({
 - The box positions of tax years 2024 and 2025 are in `src/official-form/boxes.ts`.
   `official1214Template` returns `undefined` for another year: a form of the wrong year is never
   used.
-- **The blank PDFs are not in the repository or the package**: the site's terms of use restrict
-  publishing them. `src/official-form/templates.ts` has their addresses and SHA-256.
-  `yarn workspace @accounter/opcn1214-generator fetch-templates` downloads them to `templates/`,
-  which git ignores, and refuses a file with another hash. Without them `loadTemplate` throws a
-  `TemplateUnavailableError`, and the tests that need them are skipped with a warning. **A deployed
-  server has no blank forms yet**: its build does not fetch them, so it answers that the form is not
-  installed.
+- The blank PDFs are in [`templates/`](templates/README.md), one for each tax year, but not in the
+  npm package. `src/official-form/templates.ts` has the address and SHA-256 of each; `loadTemplate`
+  throws a `TemplateUnavailableError` for a file that is missing or is another edition.
 
 ## Response file
 

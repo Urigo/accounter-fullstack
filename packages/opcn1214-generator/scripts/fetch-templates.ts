@@ -1,7 +1,7 @@
 /**
- * Downloads the tax authority's blank forms into `templates/`, which git ignores:
- * `yarn workspace @accounter/opcn1214-generator fetch-templates`. A file is kept only when it is
- * byte for byte the one the boxes were measured on.
+ * Downloads the blank forms of the tax authority that `templates/` does not have, for a new tax year:
+ * `yarn workspace @accounter/opcn1214-generator fetch-templates`. A file is kept only when it is byte
+ * for byte the one the boxes were measured on.
  */
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
