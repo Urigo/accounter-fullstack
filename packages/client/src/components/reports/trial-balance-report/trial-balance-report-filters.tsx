@@ -16,7 +16,7 @@ import { Checkbox } from '../../ui/checkbox.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Switch } from '../../ui/switch.js';
-import { useActiveBusinessId } from './report-owners.js';
+import { useActiveBusinessId, withOwners } from './report-owners.js';
 
 export type TrialBalanceReportFilters = BusinessTransactionsFilter & {
   isShowZeroedAccounts?: boolean;
@@ -35,13 +35,10 @@ function TrialBalanceReportFilterForm({
 }: TrialBalanceReportFilterFormProps): ReactElement {
   const activeBusinessId = useActiveBusinessId();
   const form = useForm<TrialBalanceReportFilters>({
-    defaultValues: {
-      ...filter,
-      // Seeded into the form rather than only into the input's `value`: the select
-      // rendered the default owner as selected while the form field stayed undefined,
-      // so submitting without touching it dropped the owner from the filter.
-      ownerIds: filter.ownerIds ?? (activeBusinessId ? [activeBusinessId] : undefined),
-    },
+    // The default owner is seeded into the form rather than only into the input's `value`: the
+    // select rendered it as selected while the form field stayed undefined, so submitting without
+    // touching it dropped the owner from the filter.
+    defaultValues: withOwners(filter, activeBusinessId),
   });
   const { control, handleSubmit } = form;
   const { selectableBusinesses: businesses, fetching: businessesLoading } = useGetBusinesses();
@@ -62,7 +59,9 @@ function TrialBalanceReportFilterForm({
   const onSubmit: SubmitHandler<TrialBalanceReportFilters> = data => {
     if (data.fromDate?.trim() === '') data.fromDate = undefined;
     if (data.toDate?.trim() === '') data.toDate = undefined;
-    setFilter(data);
+    // With every owner deselected the report is of the active business: name it in the filter, so
+    // the selector and the link say so.
+    setFilter(withOwners(data, activeBusinessId));
     closeModal();
   };
 

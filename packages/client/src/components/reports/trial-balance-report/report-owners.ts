@@ -21,17 +21,21 @@ export function useActiveBusinessId(): string | undefined {
   return activeBusinessIdOf(userContext?.context);
 }
 
+/** The filter with the business it is of: the owners chosen, or the active business when none is. */
+export function withOwners(
+  filter: TrialBalanceReportFilters,
+  activeBusinessId: string | undefined,
+): TrialBalanceReportFilters {
+  return filter.ownerIds?.length || !activeBusinessId
+    ? filter
+    : { ...filter, ownerIds: [activeBusinessId] };
+}
+
 /**
- * The filter with the business it is of: the owners chosen, or the active business when none is.
- * The report's rows, account cards and exports all take this one, so they are of the same books.
+ * {@link withOwners} for the signed-in user. The report's rows, account cards and exports all take
+ * this filter, so they are of the same books.
  */
 export function useFilterWithOwners(filter: TrialBalanceReportFilters): TrialBalanceReportFilters {
   const activeBusinessId = useActiveBusinessId();
-  return useMemo(
-    () =>
-      filter.ownerIds?.length || !activeBusinessId
-        ? filter
-        : { ...filter, ownerIds: [activeBusinessId] },
-    [filter, activeBusinessId],
-  );
+  return useMemo(() => withOwners(filter, activeBusinessId), [filter, activeBusinessId]);
 }

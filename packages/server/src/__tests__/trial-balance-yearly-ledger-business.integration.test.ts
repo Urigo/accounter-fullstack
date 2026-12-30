@@ -1,5 +1,5 @@
 import { createYoga } from 'graphql-yoga';
-import type { PoolClient } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
@@ -11,12 +11,17 @@ import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { ensureUserAccount } from './helpers/seed-helpers.js';
-import { qualifyTable } from './helpers/test-db-config.js';
+import { dropRlsRole, ensureRlsRole, RLS_TEST_ROLE } from './helpers/rls-role.js';
+import { qualifyTable, testDbConfig } from './helpers/test-db-config.js';
+import { pgTypeParsers } from '../shared/helpers/pg-type-parsers.js';
 
 /**
  * The year-end trial balance and the yearly ledger are compared account by account, so both must be
  * of the same business. One user is a member of two invented businesses, ALPHA (the active one) and
  * BETA, each with books of its own over 2013 and 2014, years no other suite writes to.
+ *
+ * The requests run as a role that is not a superuser, so row-level security limits what they read as
+ * it does in production. The setup and clean-up connect as the superuser.
  */
 
 const unbuiltPackageStub = vi.hoisted(
@@ -113,11 +118,27 @@ const YEARLY_LEDGER = /* GraphQL */ `
   }
 `;
 
+/** The tables the two reports and the sign-in of their caller read */
+const READ_TABLES = [
+  'business_users',
+  'businesses_admin',
+  'businesses_securities',
+  'financial_entity_classification_history',
+  'sort_code_classification_history',
+  'sort_codes',
+  'businesses',
+  'tax_categories',
+  'financial_entities',
+  'ledger_records',
+  'user_accounts',
+];
+
 const YEAR = { fromDate: '2014-01-01', toDate: '2014-12-31' };
 
 type Balances = Record<string, { opening: number; closing: number }>;
 
 let db: TestDatabase;
+let rlsPool: Pool;
 let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
 
 async function execute(query: string, variables: Record<string, unknown>, scope?: string[]) {
@@ -296,14 +317,23 @@ beforeAll(async () => {
     }
   });
 
-  const { application, transformedSchema } = await createGraphQLApp(env, db.getPool());
+  await ensureRlsRole(db.getPool(), {
+    grants: READ_TABLES.map(table => ({ table, privileges: 'SELECT' })),
+  });
+  // pg runs a client's queries in order, so the role is dropped before the first statement
+  rlsPool = new Pool({ ...testDbConfig, max: 4, types: pgTypeParsers });
+  rlsPool.on('connect', client => {
+    void client.query(`SET ROLE ${RLS_TEST_ROLE}`);
+  });
+
+  const { application, transformedSchema } = await createGraphQLApp(env, rlsPool);
   yoga = createYoga({
     maskedErrors: false,
     logging: false,
     plugins: [dbCleanupPlugin(), useGraphQLModules(application), useSchema(transformedSchema)],
     context: ({ request }) => ({
       env,
-      pool: db.getPool(),
+      pool: rlsPool,
       rawAuth: {
         authType: 'devBypass',
         token: USER_ID,
@@ -317,6 +347,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (db) {
+    await rlsPool?.end();
+    await dropRlsRole(db.getPool());
     await removeOwners();
   }
 });
