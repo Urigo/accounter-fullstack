@@ -27,6 +27,7 @@ import { Label } from '../../ui/label.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { Switch } from '../../ui/switch.js';
 import { Textarea } from '../../ui/textarea.js';
+import { PayrollMonthInput } from '../period-pickers.js';
 import { Cell, ListEditor } from './list-editor.js';
 
 const workerFragment = graphql`
@@ -319,12 +320,11 @@ function TermsForm({
           <div className="grid gap-3 md:grid-cols-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="terms-from">{t('Effective from')}</Label>
-              <Input
+              <PayrollMonthInput
                 id="terms-from"
-                type="month"
-                value={form.effectiveFrom}
-                onChange={event => set('effectiveFrom', event.target.value)}
-                required
+                className="w-full"
+                month={isPayrollMonth(form.effectiveFrom) ? form.effectiveFrom : null}
+                onChange={month => set('effectiveFrom', month)}
               />
             </div>
             <div className="flex flex-col gap-1.5">

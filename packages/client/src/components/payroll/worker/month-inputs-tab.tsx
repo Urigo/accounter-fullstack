@@ -32,6 +32,7 @@ import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { Textarea } from '../../ui/textarea.js';
+import { PayrollMonthInput } from '../period-pickers.js';
 import { InputsStatusBadge } from '../status-badges.js';
 import { Cell, ListEditor } from './list-editor.js';
 
@@ -102,6 +103,7 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
               <TableHead className="text-end">{t('Vacation')}</TableHead>
               <TableHead className="text-end">{t('Sick')}</TableHead>
               <TableHead className="text-end">{t('Reserve duty')}</TableHead>
+              <TableHead className="text-end">{t('Other employer')}</TableHead>
               <TableHead>{t('One-off items')}</TableHead>
               <TableHead>{t('Notes')}</TableHead>
               <TableHead />
@@ -110,7 +112,7 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
           <TableBody>
             {sorted.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={9} className="py-6 text-center text-gray-500">
+                <TableCell colSpan={10} className="py-6 text-center text-gray-500">
                   {t('No month inputs yet')}
                 </TableCell>
               </TableRow>
@@ -135,6 +137,14 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
                     {input.reserveDutyPay ? (
                       <span className="block text-xs text-gray-500">
                         {t('BL pay {amount}', { amount: formatIls(input.reserveDutyPay, 0) })}
+                      </span>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="text-end tabular-nums">
+                    {formatIls(input.otherEmployerSalary, 0)}
+                    {input.otherEmployerTax ? (
+                      <span className="block text-xs text-gray-500">
+                        {t('Tax {amount}', { amount: formatIls(input.otherEmployerTax, 0) })}
                       </span>
                     ) : null}
                   </TableCell>
@@ -270,8 +280,9 @@ function MonthInputsDialog({
     }
   };
 
+  // A label that wraps makes its cell taller: the inputs of a row stay level at the bottom.
   const numberInput = (key: keyof Form, label: string): ReactElement => (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col justify-end gap-1.5">
       <Label htmlFor={`inputs-${key}`}>{label}</Label>
       <Input
         id={`inputs-${key}`}
@@ -294,14 +305,13 @@ function MonthInputsDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-4">
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col justify-end gap-1.5">
               <Label htmlFor="inputs-month">{t('Month')}</Label>
-              <Input
+              <PayrollMonthInput
                 id="inputs-month"
-                type="month"
-                value={month}
-                onChange={event => setMonth(event.target.value)}
-                required
+                className="w-full"
+                month={isPayrollMonth(month) ? month : null}
+                onChange={setMonth}
               />
             </div>
             {numberInput('workDays', t('Work days'))}
