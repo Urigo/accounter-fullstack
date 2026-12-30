@@ -276,6 +276,12 @@ the screen names the months it leaves out: those that are over, that the worker 
 that have no recorded pay. In early January that is often December. A year with no recorded pay has
 no Form 106.
 
+Its lines are those of the official edition that came out for its tax year, so a statement of an
+earlier year stays the same when it is printed again. The form for 2026 has two new lines: the
+number of reserve-duty days in the year before, which comes from the year's tax profile, and the
+income that is exempt for a new immigrant or a veteran returning resident (section 2(2)). Accounter
+does not record that exemption: the second line stays empty, and such pay is counted in line 1.
+
 One file format serves three reports, chosen on the screen. Each has its own code in the file, and
 another code when it corrects a report that was already sent. Accounter makes the file; a person
 uploads it.

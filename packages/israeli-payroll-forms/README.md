@@ -71,7 +71,7 @@ follow the forms' codes and labels, which is also what the calculator's builders
   (158/172), `taxWithheld` → `incomeTaxWithheld` (042), `employeePensionDeposits` →
   `employeePensionContribution` (045/086), `insuredIncome` (244/245), `employerPensionDeposits` →
   `employerPensionContributionsTotal` (248/249), `trainingFundSalary` (218/219),
-  `convalescenceReduction` → `recuperationReduction` (011/012).
+  `convalescenceReduction` → `recuperationReduction` (011/012, until tax year 2025).
 - `buildForm102(...)` → `Form102Data.nationalInsurance.{regular, controllingShareholders, other}`
   (columns 1–3) and `incomeTax`. The calculator gives NI and health as one `contributions` figure
   per column; this form prints them separately.
@@ -99,8 +99,25 @@ that one.
 
 The lines of the 106 with their Form 1301 codes printed next to each amount, registered spouse's
 code first (`158/172`). Amounts that are part of line 1 (car, overtime, reimbursed expenses...) are
-marked as "included". The codes, per the Tax Authority's Form 106 manual (updated 1.2026) and Form
-1301 for 2025:
+marked as "included".
+
+The lines are those of the official edition that came out for the statement's tax year:
+
+- **2026 and later: the edition of 12.2026.** What it adds is about benefits that began in 2026: a
+  new line 8 for income that is exempt for a new immigrant or a veteran returning resident, which
+  moves the lines after it down by one, and the number of reserve-duty days in the year before. It
+  marks line 1.9 as included in line 1. It has no line for the recuperation day any more, which was
+  deducted from salaries in 2024 and 2025.
+- **2025 and earlier: the edition of 1.2026.** A statement that is printed again stays as it was.
+
+An amount that the form of the year has no line for is refused, so that it does not go missing on
+the page.
+
+The page leaves out lines 3.1 and 3.2 (a capitalised pension), 10 to 12 (securities under section
+102 and the gain from them), 13 (the field and months of entitlement of a foreign worker), and the
+notes to the employer on how to fill the form in.
+
+The codes, per the official form and Form 1301 for 2026:
 
 | Code    | Line                                                    | `Form106Data` key                                        |
 | ------- | ------------------------------------------------------- | -------------------------------------------------------- |
@@ -115,6 +132,7 @@ marked as "included". The codes, per the Tax Authority's Form 106 manual (update
 | 258/272 | Taxable pension and grants                              | `payments.pensionTaxable`                                |
 | 214/314 | Income after death / taxable death grant                | (line 6)                                                 |
 | 109/309 | Exempt under section 9(5)                               | `payments.exemptSection9_5`                              |
+| 039/047 | Exempt under section 2(2) (from 2026)                   | `payments.exemptSection2_2`                              |
 | 042     | Income tax withheld, surtax included                    | `deductions.incomeTaxWithheld`                           |
 | 135/180 | Self-employed pension deposits, deduction (section 47)  | `deductions.selfEmployedPensionDeduction`                |
 | 268/269 | Self-employed pension deposits, credit (section 45א(ה)) | `deductions.selfEmployedPensionCredit`                   |
@@ -122,10 +140,11 @@ marked as "included". The codes, per the Tax Authority's Form 106 manual (update
 | 140/240 | Survivors' pension insurance                            | `deductions.survivorsInsurance`                          |
 | 045/086 | Employee pension deposits as a salaried member          | `deductions.employeePensionContribution`                 |
 | 037/237 | Donations to approved institutions                      | `deductions.donations`                                   |
-| 011/012 | Convalescence-day value / temporary salary cut          | `deductions.recuperationReduction`, `temporarySalaryCut` |
+| 003/027 | Reserve-duty days in the year before (from 2026)        | `deductions.reserveDaysPreviousYear`                     |
+| 011/012 | Convalescence day (until 2025) / temporary salary cut   | `deductions.recuperationReduction`, `temporarySalaryCut` |
 | 030/089 | Bituach Leumi deducted from a pension                   | `deductions.pensionerNationalInsurance`                  |
 
-`FORM_106_PAYMENT_LINES` and `FORM_106_DEDUCTION_LINES` export the full list as printed.
+`form106PaymentLines(taxYear)` and `form106DeductionLines(taxYear)` give the full list as printed.
 
 ## Form 102
 
@@ -299,20 +318,21 @@ Still open:
 the split of the columns is partly from secondary sources. Service page:
 <https://www.gov.il/he/service/socialsecuritypaymentforemployees>.
 
-**Form 106:** the order of the 197/198 spouse pair. The lines follow the edition updated 1.2026. The
-12.2026 edition, now at the address below, has two lines that are missing here: a new line 8, income
-exempt under section 2(2) (039/047), which moves the numbers after it up by one, and the number of
-reserve-duty days in the previous year (003/027). It marks line 1.9 as included in line 1, and no
-longer has a line for the recuperation day deducted from salary (011/012).
+**Form 106:** the order of the 197/198 spouse pair, which is not on Form 1301. The accessible
+version of the 12.2026 edition differs from the print version: it still has the recuperation day,
+and not the reserve-duty days. The lines here follow the print version. Form 1301 for 2026 has the
+reserve-duty days too (line 74, among the credit points).
 
 ## Sources
 
 - Form 101 (11.2025):
   <https://www.gov.il/BlobFolder/service/itc101/he/Service_Pages_Income_tax_annual-report-2024_itc101.pdf>
-- Form 106 (now the 12.2026 edition; the lines here follow the one updated 1.2026):
+- Form 106 (12.2026; the edition of 1.2026 is no longer at this address):
   <https://www.gov.il/BlobFolder/service/itc-106/en/Service_Pages_Income_tax_itc106.pdf>; Form 1301
-  for 2025:
-  <https://www.gov.il/BlobFolder/service/reporting-and-payment-2025-annual-tax-report-for-individuals/he/Service_Pages_Income_tax_annual-report-2026_itc1301-2025.pdf>
+  for 2026:
+  <https://www.gov.il/BlobFolder/service/reporting-and-payment-2026-annual-tax-report-for-individuals/he/Service_Pages_Income_tax_annual-report-2027_itc1301-2026.pdf>;
+  the exemption of line 8, Income Tax Circular 7/2026:
+  <https://www.gov.il/BlobFolder/service/tax-relief-new-immigrants/he/IncomeTax_hozer-7-2026-acc.pdf>
 - Form 126 layout and checker: see [Form 126 file](#form-126-file).
 - Payslip: Wage Protection Law, 1958, section 24 and its schedule:
   <https://he.wikisource.org/wiki/חוק_הגנת_השכר>

@@ -376,9 +376,16 @@ describe('form106FormData and form126FormData', () => {
   const payslips = yearOfPayslips(12);
 
   it('builds a valid Form 106 from the year', () => {
-    const data = form106FormData({ employer: employer(), worker: formWorker(), year: 2026, payslips });
+    const data = form106FormData({
+      employer: employer(),
+      worker: formWorker(),
+      year: 2026,
+      payslips,
+      taxProfile: taxProfile({ combatReserveDaysPreviousYear: 45 }),
+    });
     expect(() => validateForm106(data)).not.toThrow();
     expect(data.monthsWorked).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(data.deductions.reserveDaysPreviousYear).toBe(45);
     expect(data.deductions.incomeTaxWithheld).toBeCloseTo(
       payslips.reduce((sum, p) => sum + p.incomeTax, 0),
       2,
@@ -392,6 +399,7 @@ describe('form106FormData and form126FormData', () => {
       year: 2027,
       payslips: [],
       recordedMonths: [],
+      taxProfile: null,
     } as const;
     for (const settings of [employer().settings, null]) {
       await expect(
@@ -401,6 +409,22 @@ describe('form106FormData and form126FormData', () => {
         extensions: { code: 'PAYROLL_FORM_INVALID' },
       });
     }
+  });
+
+  it.each([
+    ['on the form of 2025, which has no such line', 2025, 45],
+    // the profile counts combat duty only, so 0 is not "no reserve duty"
+    ['when no combat duty is stated', 2026, 0],
+    ['when they are not stated', 2026, null],
+  ])('leaves out the reserve days of the year before %s', (_, year, days) => {
+    const data = form106FormData({
+      employer: employer(),
+      worker: formWorker(),
+      year,
+      payslips,
+      taxProfile: taxProfile({ combatReserveDaysPreviousYear: days }),
+    });
+    expect(data.deductions).not.toHaveProperty('reserveDaysPreviousYear');
   });
 
   it('gives the same Form 106 when some months come from salary records', () => {

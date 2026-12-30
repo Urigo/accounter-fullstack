@@ -393,9 +393,10 @@ export class FormPdf {
     this.y += 8;
   }
 
-  /** A shaded section bar such as "א. פרטי המעסיק". */
+  /** A shaded section bar such as "א. פרטי המעסיק", on the page that its content starts on. */
   section(letter: string, title: string, note?: string): void {
-    this.ensure(60);
+    // the bar (20 points) with a table's header (17.5) and first two rows (33)
+    this.ensure(70.5);
     const height = 17;
     this.rect(this.contentLeft, this.y, this.contentWidth, height, { fill: COLORS.sectionFill });
     this.rect(this.contentRight - 3, this.y, 3, height, { fill: COLORS.brand });
