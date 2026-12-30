@@ -116,7 +116,8 @@ export function missingRequiredInputs(inputs: readonly YearEndInput[]): YearEndI
 }
 
 /**
- * The refusal to generate an entry whose required inputs are missing, naming each.
+ * The refusal to generate an entry whose required inputs are missing, naming each, and then what to
+ * do about each kind.
  *
  * An employee is named by ID: error messages are logged, and names are not. The slot's `inputs`
  * have the names.
@@ -126,13 +127,34 @@ export function yearEndInputsMissingError(
   missing: readonly YearEndInput[],
 ): GraphQLError {
   const message = `${financialChargeName(kind, period)} was not generated, because data it is computed from is missing`;
-  return new GraphQLError([message, ...missing.map(input => namedInputIssue(input))].join('\n'), {
+  const notes = new Set(missing.flatMap(({ kind }) => missingInputNote(kind) ?? []));
+  const lines = [message, ...missing.map(input => namedInputIssue(input)), ...notes];
+  return new GraphQLError(lines.join('\n'), {
     extensions: {
       code: YEAR_END_INPUTS_MISSING_CODE,
       kind,
       missingInputs: missing.map(input => ({ kind: input.kind, subjectId: input.subjectId })),
     },
   });
+}
+
+/** What to do about a missing input; null when its issue says so itself */
+function missingInputNote(kind: YearEndFinancialChargeInputKind): string | null {
+  switch (kind) {
+    case 'VACATION_BALANCE':
+      return "Record a missing vacation balance as an opening balance on the employee's leave tab";
+    case 'DECEMBER_WAGE':
+      return "Add or correct the salary record, or set the employee's end date if they left";
+    case 'DECEMBER_SALARY':
+      return "Add the salary record, a zero one for a month without pay, or set the employee's end date if they left";
+    case 'EXCHANGE_RATE':
+      return 'Exchange rates are loaded automatically: if one stays missing, ask support to add it';
+    case 'RECOVERY_DAY_VALUE':
+    case 'CORPORATE_TAX_RATE':
+      return 'No screen enters recovery day values or corporate tax rates yet: ask support to add a missing one';
+    default:
+      return null;
+  }
 }
 
 /** What is missing, with what it is missing of */
@@ -184,9 +206,11 @@ function exchangeRateInputs(
   date: TimelessDateString,
   adminContext: AdminContext,
 ): Promise<YearEndInput[]> {
+  // of the slot's business, not of the request's primary one
+  const { defaultLocalCurrency } = adminContext;
   return Promise.all(
     [...new Set(currencies)]
-      .filter(currency => currency !== adminContext.defaultLocalCurrency)
+      .filter(currency => currency !== defaultLocalCurrency)
       .sort()
       .map(async currency => ({
         id: `rate-${currency}`,
@@ -291,7 +315,8 @@ async function securitiesInputs(
             ...of,
             id: `price-${securityBusinessId}`,
             kind: 'SECURITY_PRICE',
-            required: true,
+            // a holding left out of the entry for its cost is not measured at any price
+            required: !holding.issue,
             ...inputIssue(yearEndPriceIssue(holding, date)),
           },
           cost,

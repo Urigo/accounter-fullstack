@@ -24,7 +24,7 @@ describe('a year-end entry', () => {
       expect(isYearEndEstimate(YEAR_END)).toBe(true);
       expect(latestKnownDate(YEAR_END)).toBe(now.slice(0, 10));
       expect(yearEndRecordDescription('Tax expenses for 2024', YEAR_END)).toBe(
-        'Tax expenses for 2024 (estimate)',
+        '(estimate) Tax expenses for 2024',
       );
     },
   );

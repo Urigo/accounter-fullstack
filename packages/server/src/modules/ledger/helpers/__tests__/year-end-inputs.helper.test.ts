@@ -317,6 +317,26 @@ describe('securities fair value', () => {
     );
   });
 
+  it('does not require a price of a holding left out of the entry for its cost', async () => {
+    const [bought] = security('a').history;
+    // transferred in: the cost of the units is not known
+    const transferredIn = {
+      ...bought!,
+      trade_type: 'העברה לזכות הפקדון',
+      transaction_type: 'העברה לזכות הפקדון',
+      net_value_trade_currency: '0',
+      net_value_settlement_currency: '0',
+    };
+    holds(security('a', { history: [transferredIn] }));
+    const inputs = await read('securitiesFairValue');
+    expect(byId(inputs, 'cost-a').issue).toContain('left out of the entry');
+    expect(byId(inputs, 'price-a')).toMatchObject({
+      required: false,
+      issue: expect.stringContaining('No price is set'),
+    });
+    expect(missingIds(inputs)).toEqual([]);
+  });
+
   it('still needs a price before the date when none is known at all', async () => {
     vi.setSystemTime(new Date('2024-08-30T10:00:00Z'));
     holds(security('a'));
@@ -653,7 +673,10 @@ describe('yearEndInputsMissingError', () => {
     });
     expect(error.message.split('\n')).toEqual([
       'Vacation reserves charge for 2024 was not generated, because data it is computed from is missing',
-      expect.stringMatching(/^Employee employee-1: No vacation balance is recorded for 2024-12/),
+      expect.stringMatching(
+        /^Employee employee-1: No vacation balance is recorded for 2024-12/,
+      ),
+      "Record a missing vacation balance as an opening balance on the employee's leave tab",
     ]);
     expect(error.message).not.toContain('Zebulon');
   });

@@ -9,6 +9,7 @@ import {
 } from '../../../charges/helpers/financial-charge-lookup.helper.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import { ledgerErrorTextForUser } from '../../helpers/ledger-error-text.helper.js';
+import { isLedgerDateLocked } from '../../helpers/ledger-lock-date.helper.js';
 import { assertYearEndInputs } from '../../helpers/year-end-inputs.helper.js';
 import type { LedgerGenerator } from '../../types.js';
 import { generateLedgerRecordsForBalance } from './financial-ledger-generation/balance-ledger-generation.resolver.js';
@@ -23,6 +24,9 @@ import { generateLedgerRecordsForVacationReserveExpenses } from './financial-led
 /**
  * Why a year-end entry's ledger is not to be stored: an input it needs is missing. Null when none
  * is, and for a charge that is no year-end entry or names no period (its generator says so).
+ *
+ * Null too for a period the ledger lock covers: its records stay as they were reported, what a
+ * generation changes is posted after the lock, and the data may no longer be enterable.
  */
 async function yearEndInputsRefusal(
   charge: IGetChargesByIdsResult,
@@ -34,7 +38,7 @@ async function yearEndInputsRefusal(
   const taxCategories = financialChargeTaxCategories(adminContext);
   const kind = FINANCIAL_CHARGE_KINDS.find(value => taxCategories[value] === taxCategoryId);
   const period = kind && financialChargePeriodOfDescription(kind, charge.user_description);
-  if (!kind || !period) {
+  if (!kind || !period || isLedgerDateLocked(adminContext.ledgerLock, period)) {
     return null;
   }
   try {

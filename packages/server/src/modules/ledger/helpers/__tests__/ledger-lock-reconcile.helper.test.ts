@@ -333,3 +333,23 @@ describe('reconcileLedgerWithLock', () => {
     });
   });
 });
+
+describe('a year-end estimate locked as it is', () => {
+  const entry = (description: string, amount = 100) =>
+    record('2025-12-31', EXPENSE, BANK, amount, { description });
+  const stored = lock([entry('(estimate) Reserve for 2025')], LOCK);
+
+  it('has nothing to correct when the final figures are the same', () => {
+    expect(isSettled(stored, [entry('Reserve for 2025')], LOCK)).toBe(true);
+    // nor while the year is still running
+    expect(isSettled(stored, [entry('(estimate) Reserve for 2025')], LOCK)).toBe(true);
+  });
+
+  it('is corrected after the lock when they differ, and then settled', () => {
+    const final = [entry('Reserve for 2025', 120)];
+    expect(isSettled(stored, final, LOCK)).toBe(false);
+    const corrected = regenerate(stored, final, LOCK);
+    expect(corrected).toHaveLength(3);
+    expect(isSettled(corrected, final, LOCK)).toBe(true);
+  });
+});

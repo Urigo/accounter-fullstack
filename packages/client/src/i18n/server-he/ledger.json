@@ -419,5 +419,10 @@
   "There is no salary record for {0} yet: the wage of {1} is used": "עדיין אין רשומת שכר ל-{0}: נעשה שימוש בשכר של {1}",
   "There is no salary record for {0} yet: the months up to {1} are counted": "עדיין אין רשומת שכר ל-{0}: נספרים החודשים עד {1}",
   "There is no salary record for {0} yet, nor for an earlier month, so nothing is counted": "עדיין אין רשומת שכר ל-{0} וגם לא לחודש קודם, ולכן לא נספר דבר",
-  "there is no salary record for {0} yet: an estimate, valued at the one of {1}": "עדיין אין רשומת שכר ל-{0}: אומדן, לפי הרשומה של {1}"
+  "there is no salary record for {0} yet: an estimate, valued at the one of {1}": "עדיין אין רשומת שכר ל-{0}: אומדן, לפי הרשומה של {1}",
+  "Add or correct the salary record, or set the employee's end date if they left": "יש להוסיף או לתקן את רשומת השכר, או להזין תאריך סיום עבודה אם העובד עזב",
+  "Add the salary record, a zero one for a month without pay, or set the employee's end date if they left": "יש להוסיף את רשומת השכר, רשומת אפס לחודש ללא שכר, או להזין תאריך סיום עבודה אם העובד עזב",
+  "Record a missing vacation balance as an opening balance on the employee's leave tab": "יש לרשום יתרת חופשה חסרה כיתרת פתיחה בלשונית החופשה של העובד",
+  "No screen enters recovery day values or corporate tax rates yet: ask support to add a missing one": "עדיין אין מסך להזנת ערכי יום הבראה או שיעורי מס חברות: יש לפנות לתמיכה כדי להוסיף ערך חסר",
+  "Exchange rates are loaded automatically: if one stays missing, ask support to add it": "שערי החליפין נטענים אוטומטית: אם שער עדיין חסר, יש לפנות לתמיכה כדי להוסיף אותו"
 }

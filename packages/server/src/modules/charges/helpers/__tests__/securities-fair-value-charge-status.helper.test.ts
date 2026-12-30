@@ -243,8 +243,8 @@ describe('a charge generated before its year ended', () => {
     await generateCharge();
     // the measurement and its reversal both say so
     expect(storedRecords.map(({ description }) => description)).toEqual([
-      expect.stringMatching(/ \(estimate\)$/),
-      expect.stringMatching(/ \(estimate\)$/),
+      expect.stringMatching(/^\(estimate\) /),
+      expect.stringMatching(/^\(estimate\) /),
     ]);
     expect(await assess()).toMatchObject({ upToDate: true, estimate: true, final: false });
 

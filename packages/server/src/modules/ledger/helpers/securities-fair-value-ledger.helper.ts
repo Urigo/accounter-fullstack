@@ -24,7 +24,7 @@ import {
 } from '../../foreign-securities/helpers/security-execution-enums.helper.js';
 import { SPLIT_EFFECTIVE_WINDOW_DAYS } from '../../foreign-securities/helpers/security-splits.helper.js';
 import { stripStornoMark } from './storno-description.helper.js';
-import { yearEndRecordDescription } from './year-end-estimate.helper.js';
+import { stripEstimateMark, yearEndRecordDescription } from './year-end-estimate.helper.js';
 
 export const SECURITIES_FAIR_VALUE_LEDGER_DESCRIPTION = 'Fair value of marketable security';
 export const SECURITIES_FAIR_VALUE_REVERSAL_LEDGER_DESCRIPTION =
@@ -776,13 +776,14 @@ const MEASUREMENT_DESCRIPTION_PATTERN = new RegExp(
   `^${SECURITIES_FAIR_VALUE_LEDGER_DESCRIPTION} "(.*)" on \\d{4}-\\d{2}-\\d{2} \\(`,
 );
 const REVERSAL_DESCRIPTION_PATTERN = new RegExp(
-  `^${SECURITIES_FAIR_VALUE_REVERSAL_LEDGER_DESCRIPTION} "(.*)" of \\d{4}-\\d{2}-\\d{2}(?: \\(estimate\\))?$`,
+  `^${SECURITIES_FAIR_VALUE_REVERSAL_LEDGER_DESCRIPTION} "(.*)" of \\d{4}-\\d{2}-\\d{2}$`,
 );
 
 /** The security a fair value ledger record books, from its description; null for any other record */
 export function fairValueSecurityOfDescription(stored: string | null): string | null {
-  // a correction posted for a closed period names its security after the storno mark
-  const description = stripStornoMark(stored);
+  // a correction posted for a closed period names its security after the storno mark, and an
+  // estimate after its own
+  const description = stripEstimateMark(stripStornoMark(stored));
   if (!description) {
     return null;
   }

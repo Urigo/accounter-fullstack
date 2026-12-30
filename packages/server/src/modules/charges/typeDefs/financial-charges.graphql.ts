@@ -189,7 +189,7 @@ export default gql`
     locked: Boolean!
     " FAILED only, one sentence each: why generating the ledger failed, or, when generatedWithErrors is true, what the generated ledger leaves out. Empty for every other status "
     failureReasons: [String!]!
-    " true until the period has ended (its last day included): the charge generated now is an estimate for a simulation, not the year's final entry. What is only known at the period's end is taken at its latest known value; inputs lists each such value (state ESTIMATED) and its date, and every ledger record the charge computes ends with '(estimate)'. A DONE slot with an estimate is not finished: once the period ends it turns STALE, and it is regenerated from the real figures "
+    " true until the period has ended (its last day included): the charge generated now is an estimate for a simulation, not the year's final entry. What is only known at the period's end is taken at its latest known value; inputs lists each such value (state ESTIMATED) and its date, and the description of every ledger record the charge computes starts with '(estimate)'. A DONE slot with an estimate is not finished: once the period ends it turns STALE, and it is regenerated from the real figures "
     estimate: Boolean!
     " FAILED only: true when the generation produced a ledger and also reported errors (failureReasons), as when a tax category is not set or one deposit or security cannot be computed. A generate...Charge mutation and regenerateLedgerRecords do store that ledger, so the charge has records, but it is incomplete: fix what the reasons name and regenerate. False when nothing was generated at all "
     generatedWithErrors: Boolean!

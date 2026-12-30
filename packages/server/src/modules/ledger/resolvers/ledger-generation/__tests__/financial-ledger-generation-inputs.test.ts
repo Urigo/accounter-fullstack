@@ -41,6 +41,7 @@ vi.mock('../financial-ledger-generation/balance-ledger-generation.resolver.js', 
 const GENERATED = { records: [], errors: [] };
 const adminContext = {
   ownerId: 'owner',
+  ledgerLock: undefined as string | undefined,
   defaultTaxCategoryId: 'default',
   authorities: {},
   bankDeposits: {},
@@ -115,6 +116,16 @@ describe.each([
   ['storing a first ledger', STORE],
   ['regenerating', REGENERATE],
 ])('%s', (_, params) => {
+  it('runs in a locked year whatever is missing, so a correction can be posted after it', async () => {
+    adminContext.ledgerLock = '2024-12-31';
+    try {
+      vi.mocked(yearEndInputs).mockResolvedValue([price('No price is set')]);
+      expect(await generate(params)).toBe(GENERATED);
+    } finally {
+      adminContext.ledgerLock = undefined;
+    }
+  });
+
   it('runs on an estimated price, though a price is required', async () => {
     vi.mocked(yearEndInputs).mockResolvedValue([price('The one of August is used', true, true)]);
     expect(await generate(params)).toBe(GENERATED);

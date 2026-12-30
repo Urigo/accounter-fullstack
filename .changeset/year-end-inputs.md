@@ -15,7 +15,7 @@ computed from is missing.
   charge, and then the tax expenses too. With every input there, nothing changes.
 - Until the period has ended, what is only known at its end (a 31/12 price or rate, the December
   salary record) is not missing: the latest known value is used, and the charge is an estimate. The
-  step and the charge say so and give the date of each value used, and the ledger records end with
+  step and the charge say so and give the date of each value used, and the ledger records start with
   "(estimate)". An estimate does not complete the step, and the day after the period ends it is out
   of date until it is regenerated from the real figures.
 - Locking the ledger needs a written reason while a year-end charge in the period is an estimate, or
