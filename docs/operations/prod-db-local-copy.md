@@ -24,12 +24,13 @@ server, and delete the temporary server afterwards, since it bills like a full o
 - Docker running. The script brings up the local dev database from `docker/docker-compose.dev.yml`
   itself. `pg_dump`, `psql` and `pg_restore` run in a `postgres:18-alpine` container, pinned by
   digest in the script (`PG_CLIENT_IMAGE`), so no local Postgres client is needed.
-- Your public IP allowed through the production server's firewall, under a rule named after you and
-  the day, so a forgotten one is easy to find and trace:
+- Unless you use `--az`, which does this for you (see [Sign in with Azure](#sign-in-with-azure)):
+  your public IP allowed through the production server's firewall, under a rule named after you, so
+  a forgotten one is easy to trace:
 
   ```sh
-  az postgres flexible-server firewall-rule create -g "<resource-group>" -n "<server-name>" \
-    --rule-name "local-dump-$(whoami)-$(date +%Y%m%d)" \
+  az postgres flexible-server firewall-rule create -g "<resource-group>" -s "<server-name>" \
+    --name "local-dump-$(whoami)" \
     --start-ip-address "<your-ip>" --end-ip-address "<your-ip>"
   ```
 
@@ -46,16 +47,17 @@ Keep them in a password manager. **Never** put them in a file inside the repo, a
 `.env`, which must only point at a local database (see "Database safety" in the root `README.md`).
 
 The connection details come from environment variables, set for that one command. The **password is
-always prompted for**, without echoing. It is not read from `PGPASSWORD`, so it never lands in shell
-history. The script hands it to the Postgres client containers through a temporary pgpass file that
-only you can read and that is deleted as soon as the dump finishes (or the run fails). It never
+prompted for**, without echoing, unless you pass `--az` (see
+[Sign in with Azure](#sign-in-with-azure)). It is not read from `PGPASSWORD`, so it never lands in
+shell history. The script hands it to the Postgres client containers through a temporary pgpass file
+that only you can read and that is deleted as soon as the dump finishes (or the run fails). It never
 appears on a command line or in a container's environment (`docker inspect`).
 
 | Variable                | Required | What                                                                                                                        |
 | ----------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `PROD_DUMP_HOST`        | yes      | Production server host (`<server>.postgres.database.azure.com`)                                                             |
 | `PROD_DUMP_DB`          | yes      | Production database name                                                                                                    |
-| `PROD_DUMP_USER`        | yes      | The read-only `accounter_dump` role; see below                                                                              |
+| `PROD_DUMP_USER`        | yes      | The read-only `accounter_dump` role; see below. With `--az`, defaults to your Azure account                                 |
 | `PROD_DUMP_PORT`        | no       | Default `5432`                                                                                                              |
 | `PROD_DUMP_SSLMODE`     | no       | Default `verify-full`. Anything weaker is refused for a remote host; see below                                              |
 | `PROD_DUMP_PG_IMAGE`    | no       | Default: the script's pinned `postgres:18-alpine`. Its major must be at least the server's. Pin a digest if you override it |
@@ -133,6 +135,32 @@ ALTER ROLE accounter_dump SET default_transaction_read_only = on;
   it is not. If the server refuses a statement, use the admin role until it can be set up; the
   script works with it and warns.
 
+### Sign in with Azure
+
+On a server with Microsoft Entra authentication, `--az` replaces the password with a short-lived
+token from the Azure CLI. Run `az login` once, then:
+
+```sh
+PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
+  PROD_DUMP_DB="<database>" \
+  yarn db:fetch-prod --az
+```
+
+The role is the account `az` is signed in as; set `PROD_DUMP_USER` if its Postgres role has another
+name. The requirements in [Which role](#which-role) still hold: it needs `BYPASSRLS`, and an admin
+gets a warning. The token goes through the same temporary pgpass file as a password.
+
+`--az` also handles the firewall. It opens the server to your public IP, under a rule named
+`local-dump-<you>`, and closes it as soon as the dump is written, before the restore. A run that
+fails or is stopped with Ctrl-C closes it too. If closing fails, the script prints the command to
+run; a killed process or a lost connection can also leave the rule open, so
+[check for open rules](#close-the-firewall) after one.
+
+- Your Azure account must be allowed to list the server and change its firewall rules, and the
+  server must be in the current subscription (`az account set -s <name>`).
+- The script asks `api.ipify.org` for your public IP.
+- Run it only from a network whose public IP is yours alone (see [Prerequisites](#prerequisites)).
+
 ## Fetch a new copy
 
 ```sh
@@ -142,7 +170,7 @@ PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
   yarn db:fetch-prod
 ```
 
-It asks for the password, then:
+It asks for the password (or, with `--az`, gets a token), then:
 
 1. starts the local dev database, waits until it accepts connections, and refuses to go on if its
    port is reachable from other machines (see [Handling the data](#handling-the-data));
@@ -164,20 +192,25 @@ them again later); delete them yourself when done. The script never writes to th
 
 ### Close the firewall
 
-The script reminds you on every exit, failed runs included, but cannot close the rule itself. Delete
-it as soon as the dump is done, with the name you created it under:
+With `--az` the script closes its own rule. Without it, the script reminds you on every exit, failed
+runs included, but cannot close the rule itself. Close it as soon as the dump is done.
+
+The production server has a delete lock, which also stops its firewall rules from being deleted
+(`ScopeLocked`). Leave the lock on, and point the rule at `192.0.2.1` instead, an address reserved
+for documentation that no machine has. Never use `0.0.0.0`: Azure reads it as "every Azure service".
 
 ```sh
-az postgres flexible-server firewall-rule delete -g "<resource-group>" -n "<server-name>" \
-  --rule-name "local-dump-<you>-<YYYYMMDD>"
+az postgres flexible-server firewall-rule create -g "<resource-group>" -s "<server-name>" \
+  --name "local-dump-<you>" --start-ip-address 192.0.2.1 --end-ip-address 192.0.2.1
 ```
 
-To find rules that were left open (yours or anyone's), list them; there should be none between
-fetches:
+To find rules that were left open (yours or anyone's), list those that point anywhere else; there
+should be none between fetches:
 
 ```sh
-az postgres flexible-server firewall-rule list -g "<resource-group>" -n "<server-name>" \
-  --query "[?starts_with(name, 'local-dump-')].{name:name, ip:startIpAddress}" -o table
+az postgres flexible-server firewall-rule list -g "<resource-group>" -s "<server-name>" \
+  --query "[?starts_with(name, 'local-dump-') && startIpAddress!='192.0.2.1'].{name:name, ip:startIpAddress}" \
+  -o table
 ```
 
 ## Use a copy
