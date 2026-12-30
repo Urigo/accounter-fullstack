@@ -69,7 +69,7 @@ export const CarriedLossesRows = ({ years }: { years: readonly ReportYear[] }): 
           }
           const cellOf = (year: ReportYear) => (
             <>
-              {lossOf(year)?.[row].formatted ?? '-'}
+              <bdi dir="ltr">{lossOf(year)?.[row].formatted ?? '-'}</bdi>
               {isTyped(year) && (
                 <div className="text-xs text-muted-foreground">{t('Typed on form 1344')}</div>
               )}
@@ -91,10 +91,14 @@ export const CarriedLossesRows = ({ years }: { years: readonly ReportYear[] }): 
       {anyUsed && (
         <TableRow data-testid="tax-after-carried-losses">
           <TableHead>{t('Tax After Losses of Earlier Years')}</TableHead>
-          <TableHead>{reportYear.taxAfterCarriedLosses.formatted}</TableHead>
+          <TableHead>
+            <bdi dir="ltr">{reportYear.taxAfterCarriedLosses.formatted}</bdi>
+          </TableHead>
           <TableHead />
           {referenceYears.map(year => (
-            <TableHead key={year.year}>{year.taxAfterCarriedLosses.formatted}</TableHead>
+            <TableHead key={year.year}>
+              <bdi dir="ltr">{year.taxAfterCarriedLosses.formatted}</bdi>
+            </TableHead>
           ))}
           <TableCell />
         </TableRow>
