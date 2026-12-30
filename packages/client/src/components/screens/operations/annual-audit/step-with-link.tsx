@@ -1,4 +1,4 @@
-import { useEffect, type ReactElement } from 'react';
+import { useEffect, type ReactElement, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
@@ -25,6 +25,8 @@ interface StepWithLinkProps extends BaseStepProps {
   notReadyMessage?: string;
   /** Whether "Mark as Done" is enabled; defaults to `ready` (e.g. false while the check loads) */
   canMarkDone?: boolean;
+  /** Shown under the step's description */
+  footer?: ReactNode;
 }
 
 export function StepWithLink({

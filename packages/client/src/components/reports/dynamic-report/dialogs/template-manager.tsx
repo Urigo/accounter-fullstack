@@ -25,6 +25,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip.js';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { dateLocale, t } from '../../../../i18n/index.js';
 import { type Template } from '../utils/types.js';
 
@@ -87,6 +88,7 @@ export function TemplateManager({
                 <div className="flex items-center gap-1">
                   <Input
                     ref={editInputRef}
+                    dir={textDirection(editingName, undefined)}
                     value={editingName}
                     onChange={e => setEditingName(e.target.value)}
                     onKeyDown={e => {

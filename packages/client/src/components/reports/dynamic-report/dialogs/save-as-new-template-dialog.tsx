@@ -11,6 +11,7 @@ import {
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import type { DynamicReportSnapshotInput } from '../../../../gql/schema-types.js';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { useInsertDynamicReportTemplate } from '../../../../hooks/use-insert-dynamic-report-template.js';
 import { t } from '../../../../i18n/index.js';
 import { serializeReportTree } from '../utils/template-serialization.js';
@@ -104,6 +105,7 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
               <Label htmlFor="save-as-name">{t('Template Name')}</Label>
               <Input
                 id="save-as-name"
+                dir={textDirection(saveAsName, undefined)}
                 value={saveAsName}
                 onChange={e => setSaveAsName(e.target.value)}
                 className="mt-2"

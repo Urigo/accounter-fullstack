@@ -75,7 +75,7 @@ export function RecentBusinessDocs({
 }: RecentBusinessDocsProps) {
   const [editDocumentId, setEditDocumentId] = useState<string | undefined>(undefined);
   const [shown, setShown] = useState(pageSize);
-  const [{ data, fetching }] = useSectionQuery<RecentBusinessDocsQuery>(
+  const [{ data, fetching }, refetch] = useSectionQuery<RecentBusinessDocsQuery>(
     recentBusinessDocsQuery,
     { businessId, limit: pageSize ? shown : limit },
     { keepPreviousData: !!pageSize },
@@ -94,12 +94,14 @@ export function RecentBusinessDocs({
           }
           return {
             ...(doc as RowType),
-            onUpdate: () => {},
+            onUpdate: (): void => {
+              void refetch();
+            },
             editDocument: () => setEditDocumentId(doc.id),
           };
         })
         .filter((row): row is RowType => !!row) ?? [],
-    [data?.recentDocumentsByBusiness],
+    [data?.recentDocumentsByBusiness, refetch],
   );
   const limitedColumns = [
     'date',
@@ -128,7 +130,7 @@ export function RecentBusinessDocs({
         <CardTitle>{t('Recent Client Documents')}</CardTitle>
       </CardHeader>
       <CardContent>
-        {fetching && !(pageSize && data) ? (
+        {fetching && !data ? (
           <div>{t('Loading...')}</div>
         ) : (
           <Table>
@@ -190,7 +192,7 @@ export function RecentBusinessDocs({
       <EditDocumentModal
         documentId={editDocumentId}
         onDone={(): void => setEditDocumentId(undefined)}
-        onChange={() => {}}
+        onChange={() => void refetch()}
       />
     </Card>
   );

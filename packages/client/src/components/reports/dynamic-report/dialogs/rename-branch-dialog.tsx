@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { t } from '../../../../i18n/index.js';
 import { type CustomData, type FlatNode } from '../utils/types.js';
 
@@ -77,6 +78,7 @@ export const RenameBranchDialog = forwardRef<RenameBranchDialogRef, Props>(
               <Label htmlFor="rename-input">{t('Name')}</Label>
               <Input
                 id="rename-input"
+                dir={textDirection(renameValue, undefined)}
                 value={renameValue}
                 onChange={e => setRenameValue(e.target.value)}
                 className="mt-2"

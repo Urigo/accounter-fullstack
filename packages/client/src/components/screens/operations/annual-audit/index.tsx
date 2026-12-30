@@ -368,6 +368,7 @@ function AnnualAudit(): ReactElement | null {
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
               savedSteps={savedSteps}
+              refetchSavedSteps={refetch}
             />
 
             <Step11DepreciationReport

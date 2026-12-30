@@ -138,7 +138,11 @@ async function withOwnerClient<T>(fn: (client: PoolClient) => Promise<T>): Promi
 
 async function removeRegimes() {
   await withOwnerClient(async client => {
-    for (const table of ['benefited_intangible_assets', 'tax_incentive_regimes']) {
+    for (const table of [
+      'benefited_intangible_assets',
+      'tax_incentive_regimes',
+      'annual_audit_step_status',
+    ]) {
       await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
     }
   });
@@ -383,5 +387,86 @@ describe('the opening balance check of step 3', () => {
     );
     expect(json.errors?.length).toBeGreaterThan(0);
     expect(json.data?.setAnnualAuditOpeningBalanceExplanation ?? null).toBeNull();
+  });
+});
+
+describe('the trial balance export of step 10', () => {
+  type Recorded = {
+    recordAnnualAuditTrialBalanceExport: {
+      stepId: string;
+      status: string;
+      notes: string | null;
+      evidence: string;
+    };
+  };
+  const RECORD = /* GraphQL */ `
+    mutation AnnualAuditRecordExport($input: RecordAnnualAuditTrialBalanceExportInput!) {
+      recordAnnualAuditTrialBalanceExport(input: $input) {
+        stepId
+        status
+        notes
+        evidence
+      }
+    }
+  `;
+  const input = (year = YEAR) => ({ input: { ownerId: OWNER_ID, year } });
+
+  const rows = () =>
+    withOwnerClient(async client => {
+      const result = await client.query<{ year: number; status: string; notes: string | null }>(
+        `SELECT year, status, notes FROM ${qualifyTable('annual_audit_step_status')}
+         WHERE owner_id = ANY($1) AND step_id = '10'`,
+        [[OWNER_ID, OUTSIDER_BUSINESS_ID]],
+      );
+      return result.rows;
+    });
+
+  it('records the time and leaves the status and the notes as they are', async () => {
+    const first = await execute<Recorded>(RECORD, input());
+    expect(first.recordAnnualAuditTrialBalanceExport).toMatchObject({
+      stepId: '10',
+      status: 'PENDING',
+    });
+    const { lastExportedAt } = JSON.parse(first.recordAnnualAuditTrialBalanceExport.evidence);
+    expect(Math.abs(Date.now() - new Date(lastExportedAt).getTime())).toBeLessThan(60_000);
+
+    await withOwnerClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('annual_audit_step_status')}
+         SET status = 'COMPLETED', notes = 'Example note' WHERE owner_id = $1 AND step_id = '10'`,
+        [OWNER_ID],
+      ),
+    );
+    await execute<Recorded>(RECORD, input());
+    expect(await rows()).toEqual([{ year: YEAR, status: 'COMPLETED', notes: 'Example note' }]);
+  });
+
+  it('records an export of a year whose ledger is locked', async () => {
+    const lock = (date: string | null) =>
+      withOwnerClient(client =>
+        client.query(
+          `UPDATE ${qualifyTable('businesses_admin')} SET ledger_lock = $1 WHERE id = $2`,
+          [date, OWNER_ID],
+        ),
+      );
+    await lock(`${YEAR}-12-31`);
+    try {
+      await execute<Recorded>(RECORD, input());
+      expect(await rows()).toHaveLength(1);
+    } finally {
+      await lock(null);
+    }
+  });
+
+  it('refuses a year out of range, and a caller of another business, and stores nothing', async () => {
+    for (const year of [-1, 40_000]) {
+      const json = await executeRaw<Recorded>(RECORD, input(year));
+      expect(json.errors?.[0]?.message).toBe(
+        `Invalid year ${year}: expected a tax year from 2000 to 2100`,
+      );
+    }
+    const outside = await executeRaw<Recorded>(RECORD, input(), outsiderYoga);
+    expect(outside.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    expect(await rows()).toEqual([]);
   });
 });

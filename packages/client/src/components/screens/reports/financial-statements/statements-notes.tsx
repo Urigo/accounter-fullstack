@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { cn } from '../../../../lib/utils.js';
 import type { StatementsNotes_statements$key } from '../../../../relay/__generated__/StatementsNotes_statements.graphql.js';
 import {
@@ -63,16 +64,17 @@ const isTable = (blockType: string | undefined): boolean =>
 
 /**
  * A paragraph of a note's text. It is plain text: only `**…**` is read, as bold, and built as
- * elements, so nothing a person typed is ever taken for markup. Every paragraph is right to left
- * whatever it starts with, as the document is, so a paragraph that opens with a Latin word or a
- * number still reads from the right, and the full stop of a Latin abbreviation stays after it. A
- * sub-heading, a line that ends with a colon and the paragraph over a table (`overTable`) are not
- * left at the foot of a printed page without what is under them.
+ * elements, so nothing a person typed is ever taken for markup. A paragraph with any Hebrew is
+ * right to left whatever it starts with, as the document is, so one that opens with a Latin word
+ * or a number still reads from the right, and the full stop of a Latin abbreviation stays after
+ * it. A paragraph all in English is left to right. A sub-heading, a line that ends with a colon
+ * and the paragraph over a table (`overTable`) are not left at the foot of a printed page without
+ * what is under them.
  */
 function NoteParagraph({ text, overTable }: { text: string; overTable: boolean }): ReactElement {
   return (
     <p
-      dir="rtl"
+      dir={textDirection(text, 'rtl')}
       className={cn(
         'whitespace-pre-line text-justify',
         (overTable || leadsIntoNext(text)) && 'break-after-avoid',
@@ -101,7 +103,8 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
       {notes.map(note => (
         <section key={note.key} data-testid={`note-${note.key}`} className="space-y-2">
           <h3 className="break-after-avoid font-bold underline underline-offset-2">
-            {noteHeading(titles.note, note.number, note.title)}
+            {noteHeading(titles.note, note.number)}
+            <bdi dir={textDirection(note.title, 'rtl')}>{note.title}</bdi>
           </h3>
           {note.blocks.map((block, index) => {
             switch (block.__typename) {
@@ -139,7 +142,7 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
                               colSpan={group.span}
                               className="border border-gray-900 px-2 py-1 text-center"
                             >
-                              {group.label}
+                              <bdi dir={textDirection(group.label, 'rtl')}>{group.label}</bdi>
                             </th>
                           ))}
                         </tr>
@@ -147,7 +150,7 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
                       <tr>
                         {block.columns.map((column, at) => (
                           <th key={at} className="border border-gray-900 px-2 py-1 text-start">
-                            {column}
+                            <bdi dir={textDirection(column, 'rtl')}>{column}</bdi>
                           </th>
                         ))}
                       </tr>
@@ -184,7 +187,7 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
                                     {cell}
                                   </bdi>
                                 ) : (
-                                  cell
+                                  <bdi dir={textDirection(cell, 'rtl')}>{cell}</bdi>
                                 )}
                               </td>
                             ))}

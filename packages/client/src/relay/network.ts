@@ -133,6 +133,15 @@ export function wasSentRecently(query: GraphQLTaggedNode, variables: Variables):
 }
 
 /**
+ * Whether something was saved since the query was last sent with these variables, so its answer may
+ * be from before the save. False when it was never sent.
+ */
+export function wasSentBeforeSave(query: GraphQLTaggedNode, variables: Variables): boolean {
+  const sent = sentTimes.get(sentKey(query, variables));
+  return !!sent && sent.generation !== mutationGeneration();
+}
+
+/**
  * The GraphQL errors in the answer to the last send of the query with these variables. Relay keeps
  * them from whoever reads the data beside them, and so from a reader that joined a request someone
  * else sent (a route loader).
