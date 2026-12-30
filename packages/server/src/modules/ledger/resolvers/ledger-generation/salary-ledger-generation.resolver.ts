@@ -24,9 +24,12 @@ import {
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
 import {
+  employeeOpenBalances,
   generateEntriesFromSalaryRecords,
-  salaryRefundBalances,
+  isSocialSecurityRounding,
   salaryRefundBatchEntries,
+  salaryTransfers,
+  withholdFromCredits,
 } from '../../helpers/salary-charge-ledger.helper.js';
 import {
   generatePartialLedgerEntry,
@@ -82,6 +85,7 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
     calculate: !isStored,
   });
   const chargeId = charge.id;
+  const transfers = salaryTransfers(salaryRecords, refunds);
   const errors: Set<string> = new Set(missingReason ? [missingReason] : []);
   const {
     defaultLocalCurrency,
@@ -377,17 +381,18 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
                 })
               : [];
 
-          const batchedEntries = [
+          const credits = [
             ...accountingLedgerEntries,
             ...miscExpensesLedgerEntries,
             ...refundEntries,
-          ]
-            .filter(
-              accountingLedgerEntry =>
-                !!accountingLedgerEntry.creditAccountID1 &&
-                unbatchedBusinesses.includes(accountingLedgerEntry.creditAccountID1),
-            )
-            .map(accountingLedgerEntry => {
+          ].filter(
+            accountingLedgerEntry =>
+              !!accountingLedgerEntry.creditAccountID1 &&
+              unbatchedBusinesses.includes(accountingLedgerEntry.creditAccountID1),
+          );
+
+          const batchedEntries = withholdFromCredits(credits, transfers).map(
+            accountingLedgerEntry => {
               const externalPayments = financialAccountLedgerEntries
                 .filter(
                   financialAccountEntry =>
@@ -418,12 +423,13 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
                   externalPayments - accountingLedgerEntry.localCurrencyDebitAmount1,
                 debitAccountID1: accountingLedgerEntry.creditAccountID1,
               };
-            });
+            },
+          );
 
           const balance = batchedEntries
             .map(entry => entry.localCurrencyCreditAmount1)
             .reduce((a, b) => a + b, 0);
-          if (balance !== partialEntry.localCurrencyCreditAmount1) {
+          if (Math.abs(balance - partialEntry.localCurrencyCreditAmount1) >= 0.005) {
             throw new LedgerError(
               `Batched business ID="${transaction.business_id}" cannot be unbatched as it is not balanced`,
             );
@@ -475,8 +481,31 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
 
     await Promise.all(entriesPromises);
 
+    // The rounding of the Bituach Leumi payment is closed without being asked to, unless the charge
+    // says what to do with that balance.
+    const { socialSecurityBusinessId } = adminContext.authorities;
+    const handledByCharge = [...balanceCancellations, ...unbalancedBusinesses].some(
+      ({ business_id }) => business_id === socialSecurityBusinessId,
+    );
+    const roundingCancellations =
+      !handledByCharge &&
+      isSocialSecurityRounding({
+        socialSecurityBusinessId,
+        ledgerBalance,
+        salaryRecordsCount: salaryRecords.length,
+        paymentEntries: financialAccountLedgerEntries,
+      })
+        ? [
+            {
+              business_id: socialSecurityBusinessId,
+              charge_id: chargeId,
+              description: 'Social security rounding',
+            },
+          ]
+        : [];
+
     // generate ledger from balance cancellation
-    for (const balanceCancellation of balanceCancellations) {
+    for (const balanceCancellation of [...balanceCancellations, ...roundingCancellations]) {
       try {
         const entityBalance = ledgerBalance.get(balanceCancellation.business_id);
         if (!entityBalance) {
@@ -558,13 +587,13 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
         allowedUnbalancedBusinesses.add(taxDeductionsBusinessId);
       }
     }
-    // An employee refunded expenses with the salary is paid more than the salary records say:
-    // what the charge of the expense owes them. They may stay open by exactly the refund.
-    const refundBalances = salaryRefundBalances(refunds, ledgerBalance);
-    for (const employeeId of refundBalances.allowed) {
+    // An employee may stay open by exactly what their transfer differs from the salary records: a
+    // refunded expense, a voluntary deduction, or a net below zero.
+    const openBalances = employeeOpenBalances(transfers, refunds, ledgerBalance);
+    for (const employeeId of openBalances.allowed) {
       allowedUnbalancedBusinesses.add(employeeId);
     }
-    for (const error of refundBalances.errors) {
+    for (const error of openBalances.errors) {
       errors.add(error);
     }
     const ledgerBalanceInfo = await getLedgerBalanceInfo(

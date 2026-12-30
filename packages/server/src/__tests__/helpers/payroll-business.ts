@@ -50,6 +50,7 @@ export function payrollBusiness(suite: string) {
   const EMPLOYEES_BATCH = uuid('business', 'employees-batch');
 
   const BANK = uuid('tax-category', 'bank');
+  const BALANCE_CANCELLATION = uuid('tax-category', 'balance-cancellation');
   /** the salary settings of the admin context, by column of `businesses_admin` */
   const SALARY_TAX_CATEGORIES = Object.fromEntries(
     [
@@ -134,6 +135,7 @@ export function payrollBusiness(suite: string) {
         'employee_tax_profiles',
         'payroll_employer_settings',
         'ledger_records',
+        'charge_balance_cancellation',
         'charge_tags',
         'tags',
         'charges',
@@ -204,6 +206,11 @@ export function payrollBusiness(suite: string) {
         taxCategories: {
           taxCategories: [
             createTaxCategory({ id: BANK, name: 'Example bank', ownerId: OWNER_ID }),
+            createTaxCategory({
+              id: BALANCE_CANCELLATION,
+              name: 'Example balance cancellation',
+              ownerId: OWNER_ID,
+            }),
             ...Object.entries(SALARY_TAX_CATEGORIES).map(([name, id]) =>
               createTaxCategory({ id, name, ownerId: OWNER_ID }),
             ),
@@ -236,6 +243,7 @@ export function payrollBusiness(suite: string) {
       social_security_business_id: SOCIAL_SECURITY,
       tax_deductions_business_id: TAX_DEDUCTIONS,
       batched_employees_business_id: EMPLOYEES_BATCH,
+      balance_cancellation_tax_category_id: BALANCE_CANCELLATION,
     });
     for (const [userId, role] of [
       [OWNER_USER, 'business_owner'],
@@ -352,6 +360,40 @@ export function payrollBusiness(suite: string) {
     }
   }
 
+  /** Pays each amount to its business from the bank account, on the charge. */
+  async function pay(
+    chargeId: string,
+    paidOn: string,
+    payments: ReadonlyArray<[businessId: string, amount: number]>,
+  ) {
+    await withSuperuserClient(async client => {
+      for (const [index, [businessId, amount]] of payments.entries()) {
+        const originKey = uuid('raw-transaction', `${chargeId}-${index}`);
+        const source = await client.query<{ id: string }>(
+          `INSERT INTO ${qualifyTable('transactions_raw_list')} (etherscan_id)
+           VALUES ($1) RETURNING id`,
+          [originKey],
+        );
+        await client.query(
+          `INSERT INTO ${qualifyTable('transactions')}
+             (owner_id, charge_id, account_id, source_id, currency, event_date, debit_date, amount,
+              current_balance, business_id, source_reference, source_origin, origin_key)
+           SELECT $1, $2, account.id, $3, 'ILS', $4, $4, $5, 0, $6, 'TEST-REF', 'TEST', $7
+           FROM ${qualifyTable('financial_accounts')} account WHERE account.owner_id = $1`,
+          [
+            OWNER_ID,
+            chargeId,
+            source.rows[0].id,
+            paidOn,
+            -Math.round(amount * 100) / 100,
+            businessId,
+            originKey,
+          ],
+        );
+      }
+    });
+  }
+
   /**
    * Pays a month from `chargeId` as `payrollPreview` calculates it now: the employees in one batch,
    * the pension fund, Bituach Leumi and, with `payIncomeTax`, the income tax. Returns the tax.
@@ -396,32 +438,7 @@ export function payrollBusiness(suite: string) {
     if (payIncomeTax && incomeTax > 0) {
       payments.push([TAX_DEDUCTIONS, incomeTax]);
     }
-    await withSuperuserClient(async client => {
-      for (const [index, [businessId, amount]] of payments.entries()) {
-        const originKey = uuid('raw-transaction', `${chargeId}-${index}`);
-        const source = await client.query<{ id: string }>(
-          `INSERT INTO ${qualifyTable('transactions_raw_list')} (etherscan_id)
-           VALUES ($1) RETURNING id`,
-          [originKey],
-        );
-        await client.query(
-          `INSERT INTO ${qualifyTable('transactions')}
-             (owner_id, charge_id, account_id, source_id, currency, event_date, debit_date, amount,
-              current_balance, business_id, source_reference, source_origin, origin_key)
-           SELECT $1, $2, account.id, $3, 'ILS', $4, $4, $5, 0, $6, 'TEST-REF', 'TEST', $7
-           FROM ${qualifyTable('financial_accounts')} account WHERE account.owner_id = $1`,
-          [
-            OWNER_ID,
-            chargeId,
-            source.rows[0].id,
-            paidOn,
-            -Math.round(amount * 100) / 100,
-            businessId,
-            originKey,
-          ],
-        );
-      }
-    });
+    await pay(chargeId, paidOn, payments);
     return incomeTax;
   }
 
@@ -431,8 +448,11 @@ export function payrollBusiness(suite: string) {
     WORKER_A,
     WORKER_B,
     PENSION_FUND,
+    SOCIAL_SECURITY,
+    TAX_DEDUCTIONS,
     EMPLOYEES_BATCH,
     BANK,
+    BALANCE_CANCELLATION,
     SALARY_TAX_CATEGORIES,
     OWNER,
     ACCOUNTANT,
@@ -444,6 +464,7 @@ export function payrollBusiness(suite: string) {
     execute,
     rows,
     setSalaries,
+    pay,
     payMonth,
     removePayments,
   };
