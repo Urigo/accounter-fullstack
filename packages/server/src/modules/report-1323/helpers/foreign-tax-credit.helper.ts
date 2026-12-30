@@ -1,7 +1,7 @@
 import type { SecuritiesIncomeKind } from '../../reports/helpers/securities-semi-annual-report.helper.js';
 import type { calculateTaxAmounts } from '../../reports/helpers/tax.helper.js';
 import { DIVIDEND_ROW, INTEREST_ROW } from './form-1323-cells.helper.js';
-import { amountOfForm, type ByCountry, type Form1323 } from './form-1323.helper.js';
+import type { ByCountry, Form1323 } from './form-1323.helper.js';
 import type { Report1323Input } from './report-1323-input.helper.js';
 
 /*
@@ -33,11 +33,15 @@ export type ForeignTaxCreditRow = {
   israeliTax: number;
   /** Tax on the same tax category that is of no dividend or interest: of a redemption, say */
   otherTax: number;
-  /** What a person typed on the form beyond the foreign tax of the books, earlier years' included */
+  /** The foreign tax of the year in the books, which the tax computation should count */
+  taxInBooks: number;
+  /** Unused credit of earlier years that a person typed on the form */
+  carriedTax: number;
+  /** Any other tax a person typed on the form beyond that of the books; negative for less */
   typedTax: number;
   /** The credit the tax computation gives */
   credited: number;
-  /** The tax of the form that is not credited this year */
+  /** The foreign tax of the books that is not credited this year */
   unused: number;
 };
 
@@ -71,7 +75,11 @@ export function compareForeignTaxCredit(
         credit => credit.taxCategoryId === counted?.withholdingTaxCategoryId,
       )?.amount ?? 0,
     );
-    const taxOnForm = amountOfForm(form, field) ?? 0;
+    const onForm = form.amounts.find(amount => amount.field === field);
+    const taxOnForm = onForm?.amount ?? 0;
+    const taxInBooks = Math.max(0, whole(foreignTax));
+    // a typed amount replaces the whole field, earlier years' credit included
+    const carriedTax = onForm?.typed ? 0 : (onForm?.carried ?? 0);
     const taxCounted = counted?.foreignTax ?? 0;
     // only what the computation counts beyond the foreign tax can be Israeli tax it took as foreign
     const beyondForeignTax = taxCounted - foreignTax;
@@ -84,16 +92,25 @@ export function compareForeignTaxCredit(
       taxCounted: whole(taxCounted),
       israeliTax: whole(israeliTaxCounted),
       otherTax: whole(beyondForeignTax - israeliTaxCounted),
-      typedTax: taxOnForm - Math.max(0, whole(foreignTax)),
+      taxInBooks,
+      carriedTax,
+      typedTax: taxOnForm - taxInBooks - carriedTax,
       credited,
-      unused: Math.max(0, taxOnForm - credited),
+      unused: Math.max(0, taxInBooks - credited),
     };
   });
 }
 
-/** Whether the form and the tax computation count other tax: a shekel apart is of rounding */
-export const taxDiffers = ({ taxOnForm, taxCounted }: ForeignTaxCreditRow) =>
-  Math.abs(taxOnForm - taxCounted) > 1;
+/**
+ * Whether the tax computation counts other foreign tax than the books hold: a shekel apart is of
+ * rounding. What a person typed on the form is no part of it: the computation cannot have it.
+ */
+export const taxDiffers = ({ taxInBooks, taxCounted }: ForeignTaxCreditRow) =>
+  Math.abs(taxInBooks - taxCounted) > 1;
+
+/** Whether a person typed tax that the tax computation does not have */
+export const hasTypedTax = ({ carriedTax, typedTax }: ForeignTaxCreditRow) =>
+  carriedTax !== 0 || typedTax !== 0;
 
 export const incomeDiffers = ({ income, incomeCounted }: ForeignTaxCreditRow) =>
   Math.abs(income - incomeCounted) > 1;

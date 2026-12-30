@@ -1129,7 +1129,6 @@
   "Tax booked with no such income": "מס שנרשם ללא הכנסה כזו",
   "Foreign tax the tax computation counts": "המס הזר שחישוב המס מביא בחשבון",
   "Credit the tax computation gives": "הזיכוי שניתן בחישוב המס",
-  "Tax of the form not credited this year": "מס מהטופס שלא זוכה השנה",
   "Compared with the foreign tax credit": "השוואה לזיכוי ממס זר",
   "The form states only foreign tax. The tax computation of the year credits all the tax booked with dividends and interest, so the two can differ.": "בטופס נרשם רק מס זר. חישוב המס של השנה נותן זיכוי על כל המס שנרשם עם דיבידנדים וריבית, ולכן ייתכן הבדל בין השניים.",
   "Dividends": "דיבידנדים",
@@ -1161,5 +1160,7 @@
   "The books or the typed values changed since the form was finalized": "הספרים או הערכים שהוקלדו השתנו מאז סגירת הטופס",
   "The books have no dividends, interest or sales of foreign securities this year. The form is filed only for a year with income, tax or losses from abroad: type them if there were any.": "בספרים אין השנה דיבידנדים, ריבית או מכירות של ניירות ערך זרים. הטופס מוגש רק לשנה שהיו בה הכנסות, מס או הפסדים מחו\"ל: אם היו, יש להקליד אותם.",
   "The ledger of the year is locked, so the values of the form cannot be changed.": "הנהלת החשבונות של השנה נעולה, ולכן אי אפשר לשנות את הערכים בטופס.",
-  "The form is not ready to file: see the Checks tab for what is missing.": "הטופס אינו מוכן להגשה: מה שחסר מפורט בלשונית הבדיקות."
+  "The form is not ready to file: see the Checks tab for what is missing.": "הטופס אינו מוכן להגשה: מה שחסר מפורט בלשונית הבדיקות.",
+  "Less unused credit of earlier years": "בניכוי זיכוי משנים קודמות שלא נוצל",
+  "Foreign tax of the books not credited this year": "מס זר מהספרים שלא זוכה השנה"
 }

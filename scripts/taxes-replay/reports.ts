@@ -459,6 +459,8 @@ export const REPORTS: ReportDefinition[] = [
             taxCounted
             israeliTax
             otherTax
+            taxInBooks
+            carriedTax
             typedTax
             credited
             unused

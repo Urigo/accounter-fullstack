@@ -60,6 +60,10 @@ export const describeSalesDifference = (field: string, onForm: number, on1322: n
 export const describeBooksDifference = (field: string, onForm: number, inBooks: number) =>
   `${describeField(field)} is ${onForm}, and the books come to ${inBooks}`;
 
+/** Income or tax that the books bring to less than zero, which the form cannot state */
+export const describeNegative = (field: string, inBooks: number) =>
+  `${describeField(field)} comes to ${inBooks} in the books`;
+
 function describeKind(kind: ForeignTaxCreditRow['kind']): string {
   switch (kind) {
     case 'DIVIDEND':
@@ -72,8 +76,8 @@ function describeKind(kind: ForeignTaxCreditRow['kind']): string {
 export const describeIncomeDifference = ({ kind, income, incomeCounted }: ForeignTaxCreditRow) =>
   `${describeKind(kind)}: the form is computed from ${income}, and the tax computation counts ${incomeCounted}`;
 
-const describeTaxCounted = (kind: string, taxOnForm: number, taxCounted: number) =>
-  `${kind}: the form has foreign tax of ${taxOnForm}, and the tax computation counts ${taxCounted}`;
+const describeTaxCounted = (kind: string, taxInBooks: number, taxCounted: number) =>
+  `${kind}: the books have foreign tax of ${taxInBooks}, and the tax computation counts ${taxCounted}`;
 
 const describeIsraeliTax = (kind: string, tax: number) =>
   `${kind}: the tax computation counts Israeli tax of ${tax} as foreign tax`;
@@ -81,22 +85,35 @@ const describeIsraeliTax = (kind: string, tax: number) =>
 const describeOtherTax = (kind: string, tax: number) =>
   `${kind}: ${tax} is booked on the withholding tax category with no such income, for example tax withheld on a redemption`;
 
-const describeTypedTax = (kind: string, tax: number) =>
-  `${kind}: ${tax} was typed on the form beyond the tax in the books, and the tax computation does not have it`;
+const describeCarriedTax = (kind: string, tax: number) =>
+  `${kind}: ${tax} is unused credit of earlier years`;
 
-/** What the tax of the form and the tax of the tax computation come to, and each cause apart */
+const describeTypedTax = (kind: string, taxTyped: number, taxInBooks: number) =>
+  `${kind}: the tax typed for the year is ${taxTyped}, and the books have ${taxInBooks}`;
+
+/** What the tax of the books and the tax of the tax computation come to, and each cause apart */
 export function taxDifferenceDetails(row: ForeignTaxCreditRow): string[] {
   const kind = describeKind(row.kind);
   return [
-    describeTaxCounted(kind, row.taxOnForm, row.taxCounted),
+    describeTaxCounted(kind, row.taxInBooks, row.taxCounted),
     ...(row.israeliTax === 0 ? [] : [describeIsraeliTax(kind, row.israeliTax)]),
     ...(row.otherTax === 0 ? [] : [describeOtherTax(kind, row.otherTax)]),
-    ...(row.typedTax === 0 ? [] : [describeTypedTax(kind, row.typedTax)]),
   ];
 }
 
-export const describeUnusedCredit = ({ kind, taxOnForm, credited, unused }: ForeignTaxCreditRow) =>
-  `${describeKind(kind)}: ${unused} of ${taxOnForm} is not used, and ${credited} is credited`;
+/** The tax a person typed on the form, which the tax computation does not have */
+export function typedTaxDetails(row: ForeignTaxCreditRow): string[] {
+  const kind = describeKind(row.kind);
+  return [
+    ...(row.carriedTax === 0 ? [] : [describeCarriedTax(kind, row.carriedTax)]),
+    ...(row.typedTax === 0
+      ? []
+      : [describeTypedTax(kind, row.taxInBooks + row.typedTax, row.taxInBooks)]),
+  ];
+}
+
+export const describeUnusedCredit = ({ kind, taxInBooks, credited, unused }: ForeignTaxCreditRow) =>
+  `${describeKind(kind)}: ${unused} of ${taxInBooks} is not used, and ${credited} is credited`;
 
 /** What was typed over: the whole amount, or a country's part of it */
 function describePart(cellId: string): string {

@@ -73,7 +73,7 @@ const FIELDS = /* GraphQL */ `
   refundDeclared
   amounts { id field amount typed carried countries { country cellId amount typed } }
   foreignTaxCredit {
-    kind income incomeCounted taxOnForm taxCounted israeliTax otherTax typedTax credited unused
+    kind income incomeCounted taxOnForm taxCounted israeliTax otherTax taxInBooks carriedTax typedTax credited unused
   }
   checks { key status message details }
   changedCells { cellId value }
@@ -96,7 +96,7 @@ const FINALIZE = /* GraphQL */ `
 `;
 const FORM_1214 = /* GraphQL */ `
   query Report1323Form1214Test($year: Int!) {
-    report1214(year: $year) { amounts { code amount source } }
+    report1214(year: $year) { amounts { code amount source } validation { warnings { code message } } }
   }
 `;
 
@@ -515,9 +515,20 @@ describe('the computed form', () => {
   it('gives form 1214 its codes 290 and 299, typed values included', async () => {
     const codes = async () => {
       const { report1214 } = await execute<{
-        report1214: { amounts: { code: string; amount: number; source: string }[] };
+        report1214: {
+          amounts: { code: string; amount: number; source: string }[];
+          validation: { warnings: { code: string | null; message: string }[] };
+        };
       }>(FORM_1214, { year: YEAR });
-      return report1214.amounts.filter(({ code }) => ['290', '299'].includes(code));
+      const amounts = report1214.amounts.filter(({ code }) => ['290', '299'].includes(code));
+      // no such amount without a word that it is not confirmed
+      for (const { code, amount } of amounts) {
+        expect(report1214.validation.warnings).toContainEqual({
+          code,
+          message: expect.stringContaining(`Code ${code} is filled with ${amount} from form 1323`),
+        });
+      }
+      return amounts;
     };
     expect(await codes()).toMatchObject([
       { code: '290', amount: 750, source: 'COMPUTED' },

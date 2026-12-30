@@ -21,6 +21,7 @@ const totalsOf = (totals: Partial<Report1214ForeignIncomeTotals> = {}) => ({
   income: 1300,
   loss: 700,
   failedChecks: 0,
+  awaitsAccountant: false,
   ...totals,
 });
 const row = (code: string, source: Report1214AmountProto['source'], amount: number) => ({
@@ -55,6 +56,23 @@ describe('foreignIncomeIssues', () => {
   it('is silent about income whose form passes its checks', () => {
     expect(rulesOf(YEAR, totalsOf(), [row('290', 'COMPUTED', 1300)])).toEqual([]);
     expect(rulesOf(YEAR, null, [row('290', 'OVERRIDE', 5)])).toEqual([]);
+  });
+
+  it('warns of each amount while the accountant has not confirmed the form', () => {
+    const totals = totalsOf({ awaitsAccountant: true });
+    const issues = foreignIncomeIssues(YEAR, totals, [
+      row('290', 'COMPUTED', 1300),
+      row('299', 'COMPUTED', 700),
+    ]);
+    expect(issues.map(({ code, severity }) => [code, severity])).toEqual([
+      ['290', 'warning'],
+      ['299', 'warning'],
+      // of form 1344
+      ['299', 'warning'],
+    ]);
+    expect(issues[0]!.message).toContain('Code 290 is filled with 1300 from form 1323 of 2025');
+    // left out by hand
+    expect(rulesOf(YEAR, totals, [row('290', 'OVERRIDE', 1300)])).toEqual([]);
   });
 
   it('warns once of failed checks, and not when both amounts are set by hand', () => {
@@ -99,7 +117,7 @@ describe('loadReport1214ForeignIncome', () => {
     });
     expect(await loadReport1214ForeignIncome(injectorOf({}), 'owner', YEAR)).toEqual({
       // the declaration about refunds is not answered
-      totals: { income: 100, loss: 40, failedChecks: 1 },
+      totals: { income: 100, loss: 40, failedChecks: 1, awaitsAccountant: true },
       issues: [],
     });
   });

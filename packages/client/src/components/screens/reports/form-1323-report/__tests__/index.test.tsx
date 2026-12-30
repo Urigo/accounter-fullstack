@@ -160,10 +160,11 @@ describe('Form1323Report', () => {
     const rows = [...byTestId(el, 'foreign-tax-credit').querySelectorAll('tbody tr')].map(
       row => row.textContent,
     );
-    // from the tax on the form to the tax counted, line by line: 290 − 40 + 25 + 0 = 275
-    expect(rows.slice(2, 7).map(text => text!.replace(/^[^\d−]*/, ''))).toEqual([
+    // from the tax on the form to the tax counted, line by line: 290 − 30 − 10 + 25 + 0 = 275
+    expect(rows.slice(2, 8).map(text => text!.replace(/^[^\d−]*/, ''))).toEqual([
       '290',
-      '−40',
+      '−30',
+      '−10',
       '25',
       '0',
       '275',

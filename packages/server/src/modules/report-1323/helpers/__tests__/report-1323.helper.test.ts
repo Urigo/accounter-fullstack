@@ -106,6 +106,30 @@ describe('the checks', () => {
     });
   });
 
+  it('fail for income and tax the books bring below zero, until they are typed', () => {
+    const reversed = booksOf({
+      dividends: { gross: new Map([['US', -460]]), foreignTax: new Map([['US', -60]]) },
+    });
+    const reversedReport = (cells: Record<string, string>) =>
+      build({
+        cells: typedCells(cells),
+        input: { books: reversed },
+        taxComputation: computationOf({ income: -460, foreignTax: -60, credited: 0 }),
+      });
+    const report = reversedReport({});
+    expect(report.form.amounts.find(({ field }) => field === '426')?.amount).toBeNull();
+    expect(checkOf(report, 'negative-in-books')).toMatchObject({
+      status: 'FAIL',
+      details: ['Field 426 comes to -400 in the books', 'Field 404 comes to -60 in the books'],
+    });
+    const typed = reversedReport({ 'country:426:US': '0', 'amount:404': '0' });
+    expect(checkOf(typed, 'negative-in-books')?.status).toBe('PASS');
+    expect(checkOf(typed, 'matches-books')?.details).toEqual([
+      'Field 426 is 0, and the books come to -400',
+    ]);
+    expect(checkOf(build(), 'negative-in-books')?.status).toBe('PASS');
+  });
+
   it('take an unknown country for sales, and ask for that of other income', () => {
     const report = build({
       input: {
@@ -189,6 +213,8 @@ describe('the foreign tax credit', () => {
       taxCounted: 150,
       israeliTax: 0,
       otherTax: 0,
+      taxInBooks: 150,
+      carriedTax: 0,
       typedTax: 0,
       credited: 150,
       unused: 0,
@@ -214,19 +240,51 @@ describe('the foreign tax credit', () => {
     expect(checkOf(report, 'foreign-tax-credit')).toMatchObject({
       status: 'FAIL',
       details: [
-        'Dividends: the form has foreign tax of 150, and the tax computation counts 330',
+        'Dividends: the books have foreign tax of 150, and the tax computation counts 330',
         'Dividends: the tax computation counts Israeli tax of 80 as foreign tax',
         expect.stringContaining('Dividends: 100 is booked on the withholding tax category'),
       ],
     });
   });
 
-  it('names tax a person typed', () => {
-    const report = build({
-      cells: typedCells({ 'answer:refundDeclared': 'false', 'carried:404': '50' }),
+  it('tells of tax a person typed, and fails nothing for it', () => {
+    const typed = (cells: Record<string, string>) =>
+      build({ cells: typedCells({ 'answer:refundDeclared': 'false', ...cells }) });
+    expect(checkOf(build(), 'typed-foreign-tax')?.status).toBe('PASS');
+
+    const carried = typed({ 'carried:404': '50' });
+    expect(failuresOf(carried)).toEqual([]);
+    expect(carried.foreignTaxCredit?.[0]).toMatchObject({
+      taxOnForm: 200,
+      taxInBooks: 150,
+      carriedTax: 50,
+      typedTax: 0,
+      unused: 0,
     });
-    expect(report.foreignTaxCredit?.[0]).toMatchObject({ taxOnForm: 200, typedTax: 50, unused: 50 });
-    expect(checkOf(report, 'foreign-tax-credit')?.details[1]).toContain('50 was typed on the form');
+    expect(checkOf(carried, 'typed-foreign-tax')).toMatchObject({
+      status: 'INFO',
+      details: ['Dividends: 50 is unused credit of earlier years'],
+    });
+
+    // interest from a foreign bank, which the books of the securities do not have
+    const interest = typed({ 'country:423:US': '100', 'amount:403': '10' });
+    expect(failuresOf(interest)).toEqual([]);
+    expect(checkOf(interest, 'typed-foreign-tax')?.details).toEqual([
+      'Interest: the tax typed for the year is 10, and the books have 0',
+    ]);
+
+    // a typed amount is the whole field, so what was carried is under it
+    expect(
+      typed({ 'carried:404': '50', 'amount:404': '120' }).foreignTaxCredit?.[0],
+    ).toMatchObject({ taxOnForm: 120, carriedTax: 0, typedTax: -30 });
+  });
+
+  it('still fails for the books when tax was typed too', () => {
+    const report = build({
+      cells: typedCells({ 'answer:refundDeclared': 'false', 'amount:404': '330' }),
+      taxComputation: computationOf({ foreignTax: 330, credited: 230 }),
+    });
+    expect(failuresOf(report)).toContain('foreign-tax-credit');
   });
 
   it('notices income the computation does not count, unused credit and a loss offset', () => {

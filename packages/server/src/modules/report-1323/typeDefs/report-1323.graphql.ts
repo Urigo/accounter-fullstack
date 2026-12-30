@@ -168,11 +168,15 @@ export default gql`
     israeliTax: Float!
     " tax booked on the same tax category that is of no dividend or interest, such as tax withheld on a redemption "
     otherTax: Float!
-    " what a person typed on the form beyond the foreign tax in the books, unused credit of earlier years included "
+    " the foreign tax withheld on the income in the year, as the books have it "
+    taxInBooks: Float!
+    " unused credit of earlier years that a person typed on the form "
+    carriedTax: Float!
+    " any other tax a person typed on the form beyond the foreign tax in the books; negative for less "
     typedTax: Float!
     " the foreign tax credit the tax computation gives "
     credited: Float!
-    " the tax of the form that is not credited this year "
+    " the foreign tax in the books that is not credited this year "
     unused: Float!
   }
 

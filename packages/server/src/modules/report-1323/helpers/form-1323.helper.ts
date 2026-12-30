@@ -120,32 +120,42 @@ function lessByCountry(from: ByCountry, less: ByCountry): Map<string, number> {
   );
 }
 
+/**
+ * What the books bring each field to, in whole shekels and before typed values. An income that was
+ * reversed by more than was paid comes out negative here, and the form leaves the field empty.
+ */
+export function amountsOfBooks(books: Form1323Books): Map<string, number> {
+  const whole = (amount: number) => Math.round(amount) || 0;
+  const dividendTax = whole(sumByCountry(books.dividends.foreignTax));
+  return new Map([
+    [INTEREST_ROW.income, whole(sumByCountry(books.interest.gross))],
+    [INTEREST_ROW.tax, whole(books.interest.foreignTax)],
+    // both rounded first, so that the two fields come to the gross dividends
+    [DIVIDEND_ROW.income, whole(sumByCountry(books.dividends.gross)) - dividendTax],
+    [DIVIDEND_ROW.tax, dividendTax],
+    [TRADED_SECURITIES_ROW.income, whole(books.sales.total)],
+    [TRADED_SECURITIES_ROW.tax, whole(books.sales.foreignTax)],
+    [CAPITAL_LOSS_FIELD, whole(books.capitalLoss)],
+  ]);
+}
+
 export function buildForm1323(books: Form1323Books, cells: Form1323Cells): Form1323 {
-  const wholeShekels = (amounts: ByCountry) => Math.round(sumByCountry(amounts));
+  const booksAmounts = amountsOfBooks(books);
+  const ofBooks = (field: string) => booksAmounts.get(field) ?? 0;
   /** The fields the books fill, before typed values */
   const booksByCountry = new Map<string, Map<string, number>>([
-    [
-      INTEREST_ROW.income,
-      roundedByCountry(books.interest.gross, wholeShekels(books.interest.gross)),
-    ],
+    [INTEREST_ROW.income, roundedByCountry(books.interest.gross, ofBooks(INTEREST_ROW.income))],
     [
       DIVIDEND_ROW.income,
       roundedByCountry(
         lessByCountry(books.dividends.gross, books.dividends.foreignTax),
-        // both rounded first, so that the two fields come to the gross dividends
-        wholeShekels(books.dividends.gross) - wholeShekels(books.dividends.foreignTax),
+        ofBooks(DIVIDEND_ROW.income),
       ),
     ],
     [
       TRADED_SECURITIES_ROW.income,
-      roundedByCountry(books.sales.turnover, Math.round(books.sales.total)),
+      roundedByCountry(books.sales.turnover, ofBooks(TRADED_SECURITIES_ROW.income)),
     ],
-  ]);
-  const booksAmounts = new Map<string, number>([
-    [INTEREST_ROW.tax, books.interest.foreignTax],
-    [DIVIDEND_ROW.tax, sumByCountry(books.dividends.foreignTax)],
-    [TRADED_SECURITIES_ROW.tax, books.sales.foreignTax],
-    [CAPITAL_LOSS_FIELD, books.capitalLoss],
   ]);
 
   const typedCountries = Map.groupBy(
@@ -166,12 +176,12 @@ export function buildForm1323(books: Form1323Books, cells: Form1323Cells): Form1
     ]);
     const countries = [...ofField].flatMap((country): CountryAmount[] => {
       const cellId = countryCellId(field, country);
-      const ofBooks = computed.get(country) ?? null;
+      const computedPart = computed.get(country) ?? null;
       if (booksByCountry.has(field)) {
-        cells.noteComputed(cellId, ofBooks);
+        cells.noteComputed(cellId, computedPart);
       }
       const typed = cells.number(cellId);
-      const amount = typed ?? ofBooks;
+      const amount = typed ?? computedPart;
       return amount == null
         ? []
         : [

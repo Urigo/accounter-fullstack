@@ -21,6 +21,7 @@ const reportFragment = graphql`
       taxCounted
       israeliTax
       otherTax
+      carriedTax
       typedTax
       credited
       unused
@@ -44,12 +45,13 @@ export function ForeignTaxCredit({
     [t('Income the form is computed from'), row => row.income],
     [t('Income the tax computation counts'), row => row.incomeCounted],
     [t('Foreign tax on the form'), row => row.taxOnForm, true],
+    [t('Less unused credit of earlier years'), row => -row.carriedTax],
     [t('Less tax typed on the form that is not in the books'), row => -row.typedTax],
     [t('Israeli tax counted as foreign'), row => row.israeliTax],
     [t('Tax booked with no such income'), row => row.otherTax],
     [t('Foreign tax the tax computation counts'), row => row.taxCounted, true],
     [t('Credit the tax computation gives'), row => row.credited],
-    [t('Tax of the form not credited this year'), row => row.unused],
+    [t('Foreign tax of the books not credited this year'), row => row.unused],
   ];
   return (
     <section className="mt-6 rounded-xl border bg-white p-4" data-testid="foreign-tax-credit">

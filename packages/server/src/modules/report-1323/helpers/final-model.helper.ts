@@ -45,6 +45,8 @@ const storedModel = z.object({
         taxCounted: z.number(),
         israeliTax: z.number(),
         otherTax: z.number(),
+        taxInBooks: z.number(),
+        carriedTax: z.number(),
         typedTax: z.number(),
         credited: z.number(),
         unused: z.number(),

@@ -6,6 +6,7 @@ import {
 } from '../../reports/helpers/typed-cells.helper.js';
 import {
   compareForeignTaxCredit,
+  hasTypedTax,
   incomeDiffers,
   taxDiffers,
   type ForeignTaxCreditRow,
@@ -23,19 +24,27 @@ import {
   TOTAL_LOSS,
   TRADED_SECURITIES_ROW,
 } from './form-1323-cells.helper.js';
-import { amountOfForm, buildForm1323, hasContent, type Form1323 } from './form-1323.helper.js';
+import {
+  amountOfForm,
+  amountsOfBooks,
+  buildForm1323,
+  hasContent,
+  type Form1323,
+} from './form-1323.helper.js';
 import type { Report1323Input } from './report-1323-input.helper.js';
 import {
   describeBooksDifference,
   describeChange,
   describeCountryCount,
   describeIncomeDifference,
+  describeNegative,
   describeSalesDifference,
   describeTaxAlone,
   describeUnknownCell,
   describeUnknownCountry,
   describeUnusedCredit,
   taxDifferenceDetails,
+  typedTaxDetails,
 } from './report-1323-words.helper.js';
 
 /** Form 1323 of a year, and what a person has to look at before it is filed */
@@ -129,6 +138,9 @@ export function buildReport1323(params: {
   };
 }
 
+/** The check every form has until the accountant answers; form 1214 warns for as long as it is there */
+export const ACCOUNTANT_ANSWERS_CHECK = 'accountant-answers';
+
 type Outcomes = { pass: { message: string }; fail: { message: string } };
 
 /** A check that fails, or tells, when anything is listed */
@@ -178,12 +190,18 @@ function checksOf(params: {
       : [describeSalesDifference(CAPITAL_LOSS_FIELD, lossOfYear, lossOf1322)]),
   ];
 
+  const isTyped = (field: string) =>
+    form.amounts.some(amount => amount.field === field && amount.typed);
+  const ofBooks = amountsOfBooks(input.books);
   // typing by country can add to the income of the books, or lose some of it
-  const ofBooks = buildForm1323(input.books, new Form1323Cells());
   const differencesFromBooks = [DIVIDEND_ROW.income, INTEREST_ROW.income]
-    .map(field => ({ field, onForm: amountOf(field), inBooks: amountOfForm(ofBooks, field) ?? 0 }))
-    .filter(({ onForm, inBooks }) => onForm !== inBooks)
+    .map(field => ({ field, onForm: amountOf(field), inBooks: ofBooks.get(field) ?? 0 }))
+    .filter(({ field, onForm, inBooks }) => isTyped(field) && onForm !== inBooks)
     .map(({ field, onForm, inBooks }) => describeBooksDifference(field, onForm, inBooks));
+  // the form takes no negative amount: unless one is typed, the field is left empty
+  const negativeInBooks = [...ofBooks]
+    .filter(([field, inBooks]) => inBooks < 0 && !isTyped(field))
+    .map(([field, inBooks]) => describeNegative(field, inBooks));
 
   const unknownCountries = form.amounts.flatMap(({ field, countries }) =>
     countries
@@ -199,7 +217,7 @@ function checksOf(params: {
 
   return [
     {
-      key: 'accountant-answers',
+      key: ACCOUNTANT_ANSWERS_CHECK,
       status: 'INFO',
       message:
         'These figures wait for the accountant to confirm how dividends, interest, losses and foreign tax are stated. Do not file them before that',
@@ -243,6 +261,13 @@ function checksOf(params: {
       },
       'INFO',
     ),
+    listCheck('negative-in-books', negativeInBooks, {
+      pass: { message: 'No income or tax from abroad is below zero in the books' },
+      fail: {
+        message:
+          'These amounts are below zero in the books, for example because income of an earlier year was reversed. The form takes no negative amount and leaves them out: ask the accountant how to state them, and type the amounts',
+      },
+    }),
     ...foreignTaxChecks(taxComputation, foreignTaxCredit),
     listCheck('sales-tax-converted', input.unconvertedTaxSales, {
       pass: { message: 'All the foreign tax withheld on sales could be converted to shekels' },
@@ -393,12 +418,24 @@ function foreignTaxChecks(
   }
   return [
     listCheck('foreign-tax-credit', rows.filter(taxDiffers).flatMap(taxDifferenceDetails), {
-      pass: { message: 'The foreign tax of the form is the one the tax computation credits from' },
+      pass: { message: 'The foreign tax of the books is the one the tax computation credits from' },
       fail: {
         message:
-          'The foreign tax of the form is not the one the tax computation credits from, so the tax of the year may be wrong',
+          'The foreign tax of the books is not the one the tax computation credits from, so the tax of the year may be wrong',
       },
     }),
+    listCheck(
+      'typed-foreign-tax',
+      rows.filter(hasTypedTax).flatMap(typedTaxDetails),
+      {
+        pass: { message: 'No foreign tax was typed that the tax computation does not have' },
+        fail: {
+          message:
+            'The tax computation credits only foreign tax in the books, so it does not have what was typed here. Decide with the accountant how it is credited',
+        },
+      },
+      'INFO',
+    ),
     listCheck(
       'foreign-income-counted',
       rows.filter(incomeDiffers).map(row => describeIncomeDifference(row)),
