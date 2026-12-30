@@ -60,7 +60,7 @@ export function AnnualTurnover({ year, businessId }: Props): ReactElement {
         </h2>
         <p className="text-xs text-gray-500">
           {t(
-            'All sales and redemptions of the year in the Bank Hapoalim accounts read into Accounter, before commissions. Add sales at other banks by hand. Form 1214 reports the total in code 029, unless another amount is set there by hand.',
+            "The year's sales and redemptions of traded securities in the Bank Hapoalim accounts read into Accounter, before commissions. Add sales at other banks by hand. Form 1214 reports the total in code 029, unless another amount is set there by hand.",
           )}
         </p>
       </div>

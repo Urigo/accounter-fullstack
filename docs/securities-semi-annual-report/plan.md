@@ -317,6 +317,11 @@ only.
 - It is before commissions, like the half-year turnover. The commissions of the same sales are shown
   next to it, because form 1325 states each sale's consideration after them. The accountant is still
   to confirm which one code 029 takes, and that money-market fund redemptions count.
+- It leaves out the sales of securities in the Long-Term Investments group (`is_tradable` false), as
+  sales of securities that are not traded, and says how many and how much. The half-year reports
+  still count them. The group is set by hand for the balance sheet, so a listed security can be in
+  it; the accountant is to confirm that such sales belong outside code 029 and form 1322. A sale of
+  a security with no security business is counted, with a warning.
 - Form 1214 uses it as the computed amount of code 029; an amount set by hand wins.
 
 ## 4. Verification

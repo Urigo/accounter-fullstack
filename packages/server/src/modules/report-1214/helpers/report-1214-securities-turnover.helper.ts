@@ -18,6 +18,8 @@ export const REPORT_1214_SECURITIES_TURNOVER_RULES = {
    * has not ended, or an account was not read up to its end.
    */
   securitiesTurnoverIncomplete: 'accounter.amounts.securitiesTurnoverIncomplete',
+  /** warning: sales are left out because their security is marked as not traded, or it is not known. */
+  securitiesTurnoverTradability: 'accounter.amounts.securitiesTurnoverTradability',
   /** info: the stored override of 029 differs from the turnover the sales add up to. */
   securitiesTurnoverOverridden: 'accounter.amounts.securitiesTurnoverOverridden',
 } as const;
@@ -88,6 +90,8 @@ export async function loadReport1214SecuritiesTurnover(
  *   an override, which the user may have typed for that reason, and when no amount is left at all.
  * - warning: the computed amount is used although the year has not ended, or an account is not known
  *   to have been read up to its end.
+ * - warning: sales are left out because their securities are marked as not traded, or counted with
+ *   nothing to say whether they are. Not under an override, which does not depend on either.
  * - info: a stored override replaces a different computed amount. Not when the year has no sales:
  *   the override then stands for sales Accounter does not hold, at another bank say.
  */
@@ -133,6 +137,24 @@ export function securitiesTurnoverIssues(
         REPORT_1214_SECURITIES_TURNOVER_RULES.securitiesTurnoverIncomplete,
         'warning',
         `The securities turnover (code 029) may be too low: nothing shows that all securities accounts were read up to the end of ${year} (${turnover.staleAccountCount} were not). The securities semi-annual report lists them`,
+      ),
+    );
+  }
+  if (turnover && turnover.nonTradedSales.length > 0 && row?.source !== 'OVERRIDE') {
+    issues.push(
+      turnoverIssue(
+        REPORT_1214_SECURITIES_TURNOVER_RULES.securitiesTurnoverTradability,
+        'warning',
+        `The securities turnover (code 029) leaves out the sales of ${year} of securities marked as Long-Term Investments, which are taken as not traded (sales: ${turnover.nonTradedSales.length}, amount: ${turnover.nonTradedTotal})`,
+      ),
+    );
+  }
+  if (turnover && turnover.unmarkedSaleCount > 0 && row?.source !== 'OVERRIDE') {
+    issues.push(
+      turnoverIssue(
+        REPORT_1214_SECURITIES_TURNOVER_RULES.securitiesTurnoverTradability,
+        'warning',
+        `The securities turnover (code 029) counts sales of ${year} of securities that are not set up in Accounter, so nothing says whether they are traded (sales: ${turnover.unmarkedSaleCount})`,
       ),
     );
   }
