@@ -40,8 +40,8 @@ const israeliCorporationLookupQuery = graphql`
 `;
 
 const LOOKUP_DEBOUNCE_MS = 500;
-/** The registry's status for an active company */
-const ACTIVE_STATUS = 'פעילה';
+/** What the registries call an active corporation; an active non-profit is "registered" */
+const ACTIVE_STATUSES: ReadonlySet<string | null | undefined> = new Set(['פעילה', 'רשומה']);
 
 type IsraeliCorporation = NonNullable<
   IsraeliCorporationLookupQuery['response']['israeliCorporation']
@@ -141,7 +141,7 @@ function CorporationCard({
   corporation: IsraeliCorporation;
   onApply?: (fields: RegistryFormFields) => void;
 }): ReactElement {
-  const isActive = corporation.status === ACTIVE_STATUS;
+  const isActive = ACTIVE_STATUSES.has(corporation.status);
   const kind = [corporation.contactType, corporation.corporationType, corporation.limitType]
     .filter(Boolean)
     .join(' · ');
@@ -241,7 +241,7 @@ function CorporationCard({
 }
 
 /**
- * Looks an Israeli government ID up in the Corporations Registry and shows what it finds.
+ * Looks an Israeli government ID up in the registry it belongs to and shows what it finds.
  * Informational only: neither a miss nor a failed lookup blocks the form.
  */
 export function IsraeliCorporationLookup({

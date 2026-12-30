@@ -166,6 +166,38 @@ describe('IsraeliCorporationLookup', () => {
     expect(text).toContain('15/03/2010');
   });
 
+  it.each([
+    ['COMPANY', 'Company', 'Found in the Israeli Corporations Registry'],
+    ['NON_PROFIT', 'Non-profit', 'Found in the Israeli Non-Profits Registry'],
+    ['PARTNERSHIP', 'Partnership', 'Found in the Israeli Partnerships Registry'],
+  ] as const)('names the registry of a %s', (kind, label, foundIn) => {
+    useQueryMock.mockReturnValue(queryResult({ data: { israeliCorporation: { ...guild, kind } } }));
+    render('516232675');
+
+    expect(container.textContent).toContain(foundIn);
+    expect(
+      [...container.querySelectorAll('[data-slot="badge"]')].map(badge => badge.textContent),
+    ).toEqual([label, 'פעילה']);
+  });
+
+  it.each([
+    ['פעילה', 'green'],
+    // How the registry of non-profits calls an active one
+    ['רשומה', 'green'],
+    ['נמחקה', 'amber'],
+    ['בפרוק מרצון', 'amber'],
+  ])('shows the status %s in %s', (status, color) => {
+    useQueryMock.mockReturnValue(
+      queryResult({ data: { israeliCorporation: { ...guild, status } } }),
+    );
+    render('516232675');
+
+    const badge = [...container.querySelectorAll('[data-slot="badge"]')].find(
+      candidate => candidate.textContent === status,
+    );
+    expect(badge?.className).toContain(`bg-${color}-100`);
+  });
+
   it('says so when the registry does not list the number', () => {
     useQueryMock.mockReturnValue(queryResult({ data: { israeliCorporation: null } }));
     render('516232675');
