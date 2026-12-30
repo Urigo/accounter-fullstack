@@ -206,9 +206,24 @@ Two lines of a payslip have columns of their own on a salary record:
   employee owes the employer, such as an advance repaid. The record's net (`direct_payment_amount`)
   is still the net salary; the payroll check expects the transfer to be the net less these
   deductions. The ledger credits the employee the full net, so the smaller transfer leaves the
-  deduction to close the debit of the advance, which the advance's own charge booked.
+  deduction to close the debit of the advance, which the advance's own charge booked. The employee
+  may stay open by exactly that.
 
 A payroll run's finalized payslips fill both columns.
+
+### A net below zero
+
+A month on unpaid leave can have deductions and no pay: the pension deposits go on, and the
+employee's share of them comes to a net below zero. Nothing is transferred for it. The salary ledger
+debits the employee, who stays open by it, and the payroll check does not lower a salary batch by
+it. A later salary collects it with a voluntary deduction, which closes the debit.
+
+### Rounding of the Bituach Leumi payment
+
+Every payslip rounds its own contributions to whole shekels, and Form 102 the total of them, so the
+payment can differ by a shekel or two from the salary records. The payroll check accepts up to a
+shekel per salary record, and the salary ledger closes the same difference to the balance
+cancellation tax category. More than that stays open as an error.
 
 ## Reports to authorities and funds
 

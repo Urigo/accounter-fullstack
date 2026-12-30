@@ -301,6 +301,56 @@ describe('reconcileSalaryCharge with voluntary deductions', () => {
   });
 });
 
+describe('reconcileSalaryCharge with a net below zero', () => {
+  const authorities = [
+    { amount: '-4100', business_id: PENSION_FUND },
+    { amount: '-1800', business_id: SOCIAL_SECURITY },
+    { amount: '-2000', business_id: TAX_AUTHORITY },
+  ];
+  const onUnpaidLeave = row(WORKER_B, -700);
+
+  it('expects no transfer of it, and does not lower the batch by it', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      batchedEmployeesBusinessId: EMPLOYEES_BATCH,
+      salaryRows: [row(WORKER_A, 9000), onUnpaidLeave],
+      transactions: [{ amount: '-9000', business_id: EMPLOYEES_BATCH }, ...authorities],
+    });
+    expect(result.balanced).toBe(true);
+    expect(result.lines.filter(line => line.kind === 'NET_SALARY')).toEqual([
+      expect.objectContaining({ counterpartyId: EMPLOYEES_BATCH, expected: 9000, paid: 9000 }),
+    ]);
+  });
+
+  it('reports a transfer to the employee as unexpected', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      salaryRows: [row(WORKER_A, 9000), onUnpaidLeave],
+      transactions: [
+        { amount: '-9000', business_id: WORKER_A },
+        { amount: '-50', business_id: WORKER_B },
+        ...authorities,
+      ],
+    });
+    expect(result.mismatches).toEqual([
+      expect.objectContaining({ kind: 'UNEXPECTED', counterpartyId: WORKER_B, paid: 50 }),
+    ]);
+  });
+
+  it('sets a refund off against it', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      salaryRows: [row(WORKER_A, 9000), { ...onUnpaidLeave, net_adjustment: 1000 }],
+      transactions: [
+        { amount: '-9000', business_id: WORKER_A },
+        { amount: '-300', business_id: WORKER_B },
+        ...authorities,
+      ],
+    });
+    expect(result.balanced).toBe(true);
+  });
+});
+
 describe('unpaidIncomeTax', () => {
   const rows = [{ tax_amount: '1000' }, { tax_amount: '661' }];
 
