@@ -145,7 +145,7 @@ export function securitiesTurnoverIssues(
       turnoverIssue(
         REPORT_1214_SECURITIES_TURNOVER_RULES.securitiesTurnoverTradability,
         'warning',
-        `The securities turnover (code 029) leaves out the sales of ${year} of securities marked as Long-Term Investments, which are taken as not traded (sales: ${turnover.nonTradedSales.length}, amount: ${turnover.nonTradedTotal})`,
+        `The securities turnover (code 029) leaves out the sales of ${year} of securities marked as Long-Term Investments, which are taken as not traded (sales: ${turnover.nonTradedSales.length}, amount: ${turnover.nonTradedTotal}). The Checks tab of forms 1322 and 1325 lists them`,
       ),
     );
   }
@@ -154,7 +154,7 @@ export function securitiesTurnoverIssues(
       turnoverIssue(
         REPORT_1214_SECURITIES_TURNOVER_RULES.securitiesTurnoverTradability,
         'warning',
-        `The securities turnover (code 029) counts sales of ${year} of securities that are not set up in Accounter, so nothing says whether they are traded (sales: ${turnover.unmarkedSaleCount})`,
+        `The securities turnover (code 029) counts sales of ${year} of securities that are not set up in Accounter, so nothing says whether they are traded (sales: ${turnover.unmarkedSaleCount}). The Checks tab of forms 1322 and 1325 lists them`,
       ),
     );
   }
