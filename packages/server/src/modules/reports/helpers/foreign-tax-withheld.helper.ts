@@ -242,6 +242,7 @@ export async function collectForeignTaxWithheld(
     let untracedDisposalTax = 0;
     let moved = 0;
     let byHand = 0;
+    let foreignTaxOnly = kinds.length === 1;
     const movedDates: string[] = [];
     const byHandLines = noLines();
     for (const { record, withheld, execution } of lines) {
@@ -262,6 +263,9 @@ export async function collectForeignTaxWithheld(
           ? kinds[0]
           : undefined);
       const date = record.invoice_date;
+      if (execution && getWithheldTaxParts(execution).israeli !== 0) {
+        foreignTaxOnly = false;
+      }
 
       if (kind) {
         const { israeli, doubt } = israeliPart(
@@ -327,7 +331,7 @@ export async function collectForeignTaxWithheld(
     result.israeliTax += israeliTax;
     result.disposalForeignTax += disposalForeignTax;
     // beside foreign tax on one kind of income only, a record by hand can be nothing else
-    if (Math.abs(notCredited) >= MIN_AMOUNT || kinds.length > 1) {
+    if (Math.abs(notCredited) >= MIN_AMOUNT || !foreignTaxOnly) {
       assume(result.byHand, byHandLines.amount, byHandLines.dates);
       if (Math.abs(moved) >= MIN_AMOUNT && !near(moved, israeliTax) && !near(moved, notCredited)) {
         assume(result.movedToAuthority, moved, movedDates);

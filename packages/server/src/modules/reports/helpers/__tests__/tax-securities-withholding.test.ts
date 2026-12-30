@@ -855,6 +855,19 @@ describe('corrections by hand beside Israeli tax', () => {
     expect(result.foreignTaxCreditNotes).toEqual([]);
   });
 
+  it('says so when the Israeli tax is both edited out of the line and moved', async () => {
+    const result = await yearTax({
+      payments: [dividend()],
+      firstWithholding: 525,
+      manual: [[TAX_BUSINESS, DIVIDEND_WITHHOLDING, 280]],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(245, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([
+      expect.stringContaining('check which tax was moved'),
+    ]);
+  });
+
   it("splits a line edited to another amount by the bank's shares, and says so", async () => {
     const result = await yearTax({ payments: [dividend()], firstWithholding: 690 });
 
