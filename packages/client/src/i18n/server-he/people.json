@@ -71,6 +71,7 @@
   "Field 115 (tax coordination) says the tax was not coordinated, but salary records do not keep whether it was. Check: {0}.": "לפי שדה 115 (תיאום מס) לא נעשה תיאום מס, אך רשומות המשכורת אינן שומרות אם נעשה. לבדיקה: {0}.",
   "Fields 77 and 78 (credit points) hold only the basic points in the months taken from salary records, because there is no tax profile (Form 101) for {0}. Check: {1}.": "שדות 77 ו-78 (נקודות זיכוי) כוללים רק את הנקודות הבסיסיות בחודשים שנלקחו מרשומות המשכורת, כי אין פרופיל מס (טופס 101) לשנת {0}. לבדיקה: {1}.",
   "Fields 50 and 51ב (the convalescence pay reduction of {0}) are empty: salary records do not keep it. Check: {1}.": "שדות 50 ו-51ב (הפחתת דמי ההבראה של {0}) ריקים: רשומות המשכורת אינן שומרות אותה. לבדיקה: {1}.",
+  "Fields 19 to 21 (the ID number, name and birth date of the spouse) are empty, because they are not kept. Check: {0}.": "שדות 19 עד 21 (מספר הזהות, השם ותאריך הלידה של בן/בת הזוג) ריקים, כי הפרטים אינם נשמרים. לבדיקה: {0}.",
   "Field 122ה (Form 101) is empty and field 22 (job type) says a sole job, because there is no tax profile (Form 101) for {0}. Check: {1}.": "שדה 122ה (טופס 101) ריק, ושדה 22 (סוג משרה) מציין משרה יחידה, כי אין פרופיל מס (טופס 101) לשנת {0}. לבדיקה: {1}.",
   "A date must be YYYY-MM-DD, got \"{0}\"": "תאריך חייב להיות בפורמט YYYY-MM-DD, התקבל \"{0}\"",
   "\"{0}\" is not a date": "\"{0}\" אינו תאריך",

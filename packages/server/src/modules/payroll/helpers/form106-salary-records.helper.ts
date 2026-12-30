@@ -24,6 +24,7 @@ export interface RecordedFormMonth {
   nationalInsurance: number;
   health: number;
   nationalInsuranceEmployer: number;
+  pensionFundId: string | null;
   /** the wage the pension and severance deposits were made on */
   pensionWage: number;
   pensionEmployee: number;
@@ -180,6 +181,7 @@ export function recordedFormMonths(params: {
       nationalInsurance: num(row.social_security_amount_employee),
       health: num(row.health_payment_amount),
       nationalInsuranceEmployer: num(row.social_security_amount_employer),
+      pensionFundId: row.pension_fund_id ?? null,
       pensionWage,
       pensionEmployee,
       pensionEmployer,

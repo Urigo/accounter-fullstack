@@ -44,13 +44,43 @@ describe('Form126Card', () => {
     expect(warnings()).toBeNull();
     fileMock.mockResolvedValue([WARNING]);
     await click('Form 126 file');
-    expect(fileMock).toHaveBeenCalledWith(2026);
+    expect(fileMock).toHaveBeenCalledWith({ year: 2026, report: 'ANNUAL', correction: false });
     expect(warnings()?.textContent).toContain(WARNING);
 
     formMock.mockResolvedValue([]);
     await click('Summary (PDF)');
     expect(formMock).toHaveBeenCalledWith({ form: 'FORM_126', year: 2026 });
     expect(warnings()).toBeNull();
+  });
+
+  it('downloads the report that was chosen, as a correction of one that was sent', async () => {
+    fileMock.mockResolvedValue([]);
+    const links = () => [...container.querySelectorAll('a')].map(link => link.textContent);
+    expect(links()).toEqual(['Tax Authority upload page', 'Bituach Leumi upload page']);
+
+    // Radix opens the list on a primary-button pointerdown, and renders it in a portal
+    await act(async () =>
+      container
+        .querySelector('[role="combobox"]')!
+        .dispatchEvent(
+          new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }),
+        ),
+    );
+    const option = [...document.querySelectorAll('[role="option"]')].find(
+      element => element.textContent === 'Bituach Leumi: whole year, by January 18',
+    )!;
+    await act(async () =>
+      option.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })),
+    );
+    await act(async () => container.querySelector<HTMLElement>('[role="checkbox"]')!.click());
+    await click('Form 126 file');
+    expect(fileMock).toHaveBeenCalledWith({
+      year: 2026,
+      report: 'BITUACH_LEUMI_YEAR',
+      correction: true,
+    });
+    // the first report of the year is for Bituach Leumi alone
+    expect(links()).toEqual(['Bituach Leumi upload page']);
   });
 
   it('shows no warnings when the download fails', async () => {

@@ -246,7 +246,22 @@ Hebrew font.
 
 Forms 106 and 126 cover months that were not paid through a payroll run from their salary records,
 as recorded, so a year gives the same form whether it was paid by payroll runs, outside them, or
-both. Form 126 follows the Tax Authority's layout for tax year 2025, the latest published.
+both. Form 126 follows the Tax Authority's layout for tax year 2025, the latest published, and is
+written in the bytes both authorities take: visual Hebrew in code page 862.
+
+One file format serves three reports, chosen on the screen. Each has its own code in the file, and
+another code when it corrects a report that was already sent. Accounter makes the file; a person
+uploads it.
+
+| Report                    | Goes to                         | Covers          | Due                       |
+| ------------------------- | ------------------------------- | --------------- | ------------------------- |
+| `ANNUAL`                  | Tax Authority and Bituach Leumi | the whole year  | April 30 of the next year |
+| `BITUACH_LEUMI_YEAR`      | Bituach Leumi                   | the whole year  | January 18                |
+| `BITUACH_LEUMI_HALF_YEAR` | Bituach Leumi                   | January to June | July 18 of the same year  |
+
+The authorities compare the monthly Form 102 reports with the employees' records of Form 126. Both
+count the imputed income in the taxable wages, and Form 126 adds up whole shekels month by month, so
+its yearly and monthly totals agree.
 
 A salary record holds less than a payslip, so in those months Form 126 cannot tell apart or does not
 know some fields. It does not guess them: the file comes with a warning per field, naming the
@@ -265,12 +280,18 @@ workers and months to check, and the screen shows the warnings under the downloa
 | 126, 127 pay up to and above the ceiling    | gross pay and the imputed income, month by month     | a bonus counts in its own month, not where it was spread        |
 | 133א the employer's Bituach Leumi           | as recorded                                          |                                                                 |
 | 5 to 18, 23 and 131 personal details        |                                                      | the worker; without them a worker with only records is left out |
+| 19 to 21 the spouse                         |                                                      | stored nowhere, so a warning names the married workers          |
+| 40ב all the imputed income                  | the taxable salary less the gross pay                |                                                                 |
+| 52 to 72, 80 what credit points are for     |                                                      | the tax profile                                                 |
+| 87 number of pension funds                  | the funds of the deposits                            |                                                                 |
+| 130 main or secondary employer              |                                                      | the tax profile; from a payslip, the rate it used               |
+| 134 extra pay (bonus, convalescence)        | as recorded                                          |                                                                 |
 | 22 job type, 115 coordination, 122ה         |                                                      | the tax profile                                                 |
 | 77, 78 credit points                        |                                                      | what the tax profile entitles to, not what was given            |
 | 50, 51ב convalescence reduction             |                                                      | stored nowhere                                                  |
 
-The records of the months (type 50) come from the same sources: gross pay, income tax, and Bituach
-Leumi and health with the employer's share.
+The records of the months (type 50) come from the same sources: gross pay with the imputed income,
+income tax, and Bituach Leumi and health with the employer's share.
 
 ## Market comparison
 

@@ -4,12 +4,17 @@ import {
   BENEFIT_CATALOG,
   buildForm106,
   buildForm126,
+  creditPointsFromForm101,
   getRules,
+  marginalRate,
   monthsCountedInTaxYear,
+  scaleBrackets,
+  type CreditPointsLine,
   type Employee,
   type PayslipResult as EnginePayslip,
 } from '@accounter/israeli-payroll';
 import {
+  encodeReportFile,
   generateBituachLeumiMonthlyFile,
   generateForm126File,
   generatePensionDepositFile,
@@ -29,6 +34,7 @@ import {
   type Form102NationalInsuranceColumn,
   type Form106Data,
   type Form126Data,
+  type Form126Employee,
   type Form126Month,
   type MaritalStatus,
   type PayslipBalance,
@@ -52,6 +58,7 @@ import {
   alimonyGivesPoint,
   certificateInMonth,
   engineGender,
+  form101FactsOf,
   form102Of,
   REIMBURSEMENT_CODE,
   type EngineTaxProfile,
@@ -213,6 +220,15 @@ export function employerDetails(employer: PayrollEmployer, what: string): Employ
     ...(phone ? { phone } : {}),
     ...(employer.email ? { email: employer.email } : {}),
   };
+}
+
+/**
+ * The employer's file at Bituach Leumi as its reports take it, 11 digits: the 9 digits of the file
+ * (the deduction file, unless the settings name another) and 00, for an employer without sub-files.
+ */
+function nationalInsuranceFile(employer: PayrollEmployer, deductionFileNumber: string): string {
+  const file = employer.settings?.nationalInsuranceFileNumber ?? deductionFileNumber;
+  return file.length === 9 ? `${file}00` : file;
 }
 
 function workerAddress(worker: FormWorker): Address | undefined {
@@ -476,6 +492,27 @@ function isSection7Child(
   return marital === 'married' ? gender === 'female' : child.receivesChildAllowance;
 }
 
+/** The children of a tax profile, as Form 101 divides them between its sections 7 and 8. */
+function childrenBySection(
+  profile: EngineTaxProfile,
+  gender: 'male' | 'female' | undefined,
+  marital: MaritalStatus | undefined,
+  taxYear: number,
+): { section7?: Form101ChildCounts; section8?: Form101ChildCounts } {
+  const { section7, section8 } = Object.groupBy(profile.children, child =>
+    isSection7Child(child, gender, marital) ? 'section7' : 'section8',
+  );
+  const countsOf = (children: EngineTaxProfile['children']) =>
+    childCounts(
+      children.map(child => child.birthDate),
+      taxYear,
+    );
+  return {
+    ...(section7 ? { section7: countsOf(section7) } : {}),
+    ...(section8 ? { section8: countsOf(section8) } : {}),
+  };
+}
+
 function serviceStart(release: string, months: number): string {
   const date = new Date(`${release}T00:00:00Z`);
   date.setUTCMonth(date.getUTCMonth() - months);
@@ -523,20 +560,9 @@ export function form101FormData(params: {
     if (profile.childMaintenancePercent && profile.children.some(child => !child.inCustody)) {
       exemptions.supportingChildrenNotInCustody = true;
     }
-    const section7 = profile.children.filter(child => isSection7Child(child, gender, marital));
-    const section8 = profile.children.filter(child => !section7.includes(child));
-    if (section7.length) {
-      exemptions.childrenInCustody = childCounts(
-        section7.map(child => child.birthDate),
-        year,
-      );
-    }
-    if (section8.length) {
-      exemptions.childrenNotInCustody = childCounts(
-        section8.map(child => child.birthDate),
-        year,
-      );
-    }
+    const { section7, section8 } = childrenBySection(profile, gender, marital, year);
+    if (section7) exemptions.childrenInCustody = section7;
+    if (section8) exemptions.childrenNotInCustody = section8;
     const disabledChildren = profile.children.filter(child => child.disabled).length;
     if (disabledChildren) exemptions.childrenWithDisabilities = { count: disabledChildren };
     if (alimonyGivesPoint(profile)) exemptions.alimonyToFormerSpouse = true;
@@ -792,18 +818,134 @@ function nationalInsuranceIncomeOf({
   return { upToCeiling: round2(upToCeiling), above: round2(above) };
 }
 
+/**
+ * What a month adds to Form 126 in taxable pay and in tax. The file is in whole shekels, and the
+ * employees' records have to add up to the monthly ones, so both total these rounded amounts.
+ */
+const monthlyPay = {
+  ofPayslip: (p: PayslipResult) => Math.round(p.taxableIncome + p.engine.reserveDutyPay),
+  ofRecord: (m: RecordedFormMonth) => Math.round(m.taxableSalary),
+};
+const monthlyTax = {
+  ofPayslip: (p: PayslipResult) => Math.round(p.incomeTax),
+  ofRecord: (m: RecordedFormMonth) => Math.round(m.incomeTax),
+};
+const totalOfMonths = (
+  { payslips, recordedMonths }: Pick<Form126Worker, 'payslips' | 'recordedMonths'>,
+  { ofPayslip, ofRecord }: typeof monthlyPay,
+) => addingRecords(recordedMonths)(sumOf(payslips, ofPayslip), ofRecord);
+
+/** The last month of the year that the worker was paid for. */
+const lastMonthOf = ({ payslips, recordedMonths }: Form126Worker) =>
+  [...payslips, ...recordedMonths]
+    .map(({ month }) => month as YearMonth)
+    .reduce((last, month) => (month > last ? month : last));
+
+/** The tax bracket that the year's pay ends in, in percent (field 114). */
+function marginalRatePercentOf(entry: Form126Worker, taxablePay: number): number {
+  const last = lastMonthOf(entry);
+  const tax = entry.payslips.find(p => p.month === last)?.engine.incomeTax;
+  const brackets = scaleBrackets(
+    getRules(last, { allowFallbackToLatestYear: true }).incomeTax.monthlyBrackets,
+    monthsCountedInTaxYear(last, entry.worker.startDate),
+  );
+  // a certificate's fixed rate, or the highest rate without one, has no bracket
+  const rate =
+    tax && tax.method !== 'cumulative' ? tax.marginalRate : marginalRate(taxablePay, brackets);
+  return Math.round(rate * 100);
+}
+
+/** The funds that the worker's pension deposits of the year went to (field 87). */
+function pensionFundsCountOf({ payslips, recordedMonths }: Form126Worker): number {
+  const deposits = [...payslips, ...recordedMonths].filter(
+    month => month.pensionEmployee + month.pensionEmployer + month.severance > 0,
+  );
+  // a deposit whose fund is not on file went to one fund at least
+  return deposits.length && Math.max(1, new Set(deposits.flatMap(d => d.pensionFundId ?? [])).size);
+}
+
+/** Whether this is the worker's main employer for Bituach Leumi, by month (field 130). */
+function nationalInsuranceEmployerTypeOf({
+  payslips,
+  recordedMonths,
+  taxProfile,
+}: Form126Worker): NonNullable<Form126Employee['nationalInsuranceEmployerType']> {
+  const secondary = [
+    ...payslips.map(p => p.engine.bituachLeumi.employeeReducedThreshold === 0),
+    ...recordedMonths.map(() => taxProfile?.mainEmployer === false),
+  ];
+  if (secondary.every(Boolean)) return 'secondary';
+  return secondary.some(Boolean) ? 'mixed' : 'main';
+}
+
+/** What the credit points are given for, and the children they are given for (fields 52 to 80). */
+function creditPointReasons(
+  entry: Form126Worker,
+  marital: MaritalStatus | undefined,
+): Pick<Form126Employee, 'creditFlags' | 'jointHousehold' | 'children'> {
+  const { worker, taxProfile: profile } = entry;
+  // an additional job gives no credit points
+  if (profile && !profile.mainEmployer) {
+    return {};
+  }
+  const gender = formGender(worker);
+  const month = lastMonthOf(entry);
+  const { lines } = creditPointsFromForm101(
+    form101FactsOf({
+      gender: gender ?? 'male',
+      israelResident: worker.israelResident ?? true,
+      taxProfile: profile,
+    }),
+    month,
+    { allowFallbackToLatestYear: true },
+  );
+  const givenFor = (code: CreditPointsLine['code']) => lines.some(line => line.code === code);
+  const { section7, section8 } = profile
+    ? childrenBySection(profile, gender, marital, yearOf(month))
+    : {};
+  return {
+    creditFlags: {
+      resident: givenFor('RESIDENT'),
+      womanHalfPoint: givenFor('WOMAN'),
+      spouseHasIncome: marital === 'married' && !!profile?.spouseHasIncome,
+      singleParentFamily: givenFor('SINGLE_PARENT'),
+      childMaintenance: givenFor('CHILD_MAINTENANCE'),
+      alimony: givenFor('ALIMONY'),
+      academicDegree: givenFor('DEGREE'),
+      disabledRelative: givenFor('DISABLED_CHILD'),
+    },
+    ...(givenFor('SINGLE_PARENT') ? { jointHousehold: false } : {}),
+    children: {
+      ...(profile?.soleParent
+        ? { soleParent: section7 }
+        : { marriedWomanOrAllowanceRecipient: section7 }),
+      otherParent: section8,
+    },
+  };
+}
+
+/** A worker's address, one line such as `Street 5, City 1234567`, in the parts the file has. */
+function addressParts(line: string): NonNullable<Form126Employee['address']> {
+  const [, rest, zipCode] = /^(.*?)[\s,]*(\d{7}|\d{5})?$/s.exec(line.trim()) ?? [];
+  const comma = rest?.lastIndexOf(',') ?? -1;
+  const street = comma < 0 ? rest : rest.slice(0, comma).trim();
+  const city = comma < 0 ? undefined : rest.slice(comma + 1).trim();
+  return { ...(street && { street }), ...(city && { city }), ...(zipCode && { zipCode }) };
+}
+
 function form126Employee(
   entry: Form126Worker,
   record: ReturnType<typeof buildForm126>['employees'][number],
-): Form126Data['employees'][number] {
+): Form126Employee {
   const { worker, payslips, recordedMonths, taxProfile } = entry;
   const { values, other } = record;
   const withRecords = addingRecords(recordedMonths);
   const sum = (pick: (payslip: PayslipResult) => number) => sumOf(payslips, pick);
   const monthsWorked = monthsWorkedOf(record.monthsWorked, recordedMonths);
+  const maritalStatus = maritalStatusOf(worker.maritalStatus);
 
   // fields 26 to 40א add up to the taxable salary
-  const salary = withRecords(values.salary, m => m.taxableSalary);
+  const salary = totalOfMonths(entry, monthlyPay);
   const pensionExcess = withRecords(
     sum(p => p.engine.imputed.employerPension),
     m => m.excess.employerPension,
@@ -822,13 +964,17 @@ function form126Employee(
       .reduce((total, benefit) => total + benefit.amount, 0),
   );
   const nationalInsuranceIncome = nationalInsuranceIncomeOf(entry);
+  const additionalWages = withRecords(
+    sum(p => p.engine.bituachLeumi.additionalPayments ?? 0),
+    m => m.oneOffPay,
+  );
 
   return {
     id: worker.nationalId ?? '',
     ...splitName(worker),
-    ...(worker.address ? { address: { street: worker.address } } : {}),
+    ...(worker.address ? { address: addressParts(worker.address) } : {}),
     gender: formGender(worker) ?? ('' as 'male'),
-    maritalStatus: maritalStatusOf(worker.maritalStatus) ?? ('' as 'single'),
+    maritalStatus: maritalStatus ?? ('' as 'single'),
     birthDate: worker.birthDate ?? '',
     // 02: an additional job, whose credit points and tax brackets are used elsewhere
     jobType: taxProfile && !taxProfile.mainEmployer ? '02' : '01',
@@ -837,26 +983,36 @@ function form126Employee(
     ...(worker.kibbutzMember ? { kibbutzMember: true } : {}),
     taxCoordination: taxCoordinationOf(entry),
     ...(taxProfile ? { form101: 'electronic' } : {}),
+    ...creditPointReasons(entry, maritalStatus),
+    nationalInsuranceEmployerType: nationalInsuranceEmployerTypeOf(entry),
     ...(worker.controllingShareholder && monthsWorked.length
       ? {
           controllingShareholderMonths: { from: monthsWorked[0], to: monthsWorked.at(-1)! },
         }
       : {}),
     amounts: {
-      regularPayments: round2(
-        salary - pensionExcess - trainingFundExcess - taxedSeverance - carBenefit,
+      regularPayments: [pensionExcess, trainingFundExcess, taxedSeverance, carBenefit].reduce(
+        (rest, part) => rest - Math.round(part),
+        salary,
       ),
       pensionExcess,
       trainingFundExcess,
       ...(taxedSeverance ? { taxedSeveranceContribution: taxedSeverance } : {}),
       ...(carBenefit ? { carBenefit } : {}),
-      creditPoints: withRecords(other.creditPoints, m => m.creditPoints),
+      // all the imputed income, whatever field it is in
+      allowances: withRecords(
+        sum(p => p.imputedIncome),
+        m => m.taxableSalary - m.gross,
+      ),
+      ...(additionalWages ? { additionalWages } : {}),
+      creditPoints: round2(withRecords(other.creditPoints, m => m.creditPoints) / 12),
       creditPointsValue: withRecords(other.creditPointsValue, m => m.creditPointsValue),
       pensionSalary: withRecords(values.insuredIncome, m => m.pensionWage),
       employerPensionBenefits: withRecords(
         sum(p => p.engine.pension.employer),
         m => m.pensionEmployer,
       ),
+      pensionFundsCount: pensionFundsCountOf(entry),
       employeePensionContribution: withRecords(
         values.employeePensionDeposits,
         m => m.pensionEmployee,
@@ -866,7 +1022,8 @@ function form126Employee(
       employeeTrainingFund: withRecords(other.trainingFundEmployee, m => m.trainingFundEmployee),
       employerDisabilityInsurance: other.disabilityInsuranceEmployer,
       employerPensionSeverance: withRecords(other.severanceEmployer, m => m.severance),
-      incomeTaxWithheld: withRecords(values.taxWithheld, m => m.incomeTax),
+      marginalRatePercent: marginalRatePercentOf(entry, salary),
+      incomeTaxWithheld: totalOfMonths(entry, monthlyTax),
       ...(surtaxNotRecorded(entry) ? {} : { surtax: other.surtax }),
       nationalInsurance: withRecords(other.nationalInsurance, m => m.nationalInsurance),
       healthInsurance: withRecords(other.healthInsurance, m => m.health),
@@ -882,6 +1039,27 @@ function form126Employee(
   };
 }
 
+/** The reports that a Form 126 file is sent as. */
+export type Form126Report = 'ANNUAL' | 'BITUACH_LEUMI_YEAR' | 'BITUACH_LEUMI_HALF_YEAR';
+
+/** How Bituach Leumi tells the reports apart (record 10, field 23א): a first file and a correction. */
+const FORM_126_PERIOD = {
+  BITUACH_LEUMI_HALF_YEAR: ['1', '21'],
+  BITUACH_LEUMI_YEAR: ['2', '22'],
+  ANNUAL: ['3', '23'],
+} as const;
+
+/** The last month that a Form 126 report covers. */
+export const form126LastMonth = (report: Form126Report) =>
+  report === 'BITUACH_LEUMI_HALF_YEAR' ? 6 : 12;
+
+/** An address with the house number at the end of its street in a field of its own. */
+function withHouseNumber(address: Address): Address {
+  const [, street, houseNumber] =
+    /^(.*\D)\s(\d{1,4}\s?[א-תA-Za-z]?)$/.exec(address.street?.trim() ?? '') ?? [];
+  return street ? { ...address, street: street.trim(), houseNumber } : address;
+}
+
 /**
  * The data of the annual Form 126 file and its summary PDF: the year's finalized payslips, and the
  * salary records of the months that were not paid through a payroll run. What a record cannot say is
@@ -890,7 +1068,11 @@ function form126Employee(
 export function form126FormData(params: {
   employer: PayrollEmployer;
   year: number;
+  /** up to the last month of the report (`form126LastMonth`) */
   workers: readonly Form126Worker[];
+  report?: Form126Report;
+  /** replaces a report of the same kind that was filed before */
+  correction?: boolean;
 }): Form126Data {
   const { year } = params;
   const employer = employerDetails(params.employer, 'Form 126');
@@ -907,34 +1089,53 @@ export function form126FormData(params: {
   });
   const months: Form126Month[] = Array.from({ length: 12 }, (_, index) => {
     const month = form.months.find(m => m.month === index + 1);
-    const recorded = entries.flatMap(entry =>
-      entry.recordedMonths.filter(m => monthNumberOf(m.month) === index + 1),
-    );
+    const inMonth = (m: { month: string }) => monthNumberOf(m.month as YearMonth) === index + 1;
+    const recorded = entries.flatMap(entry => entry.recordedMonths.filter(inMonth));
+    const paid = {
+      payslips: entries.flatMap(entry => entry.payslips.filter(inMonth)),
+      recordedMonths: recorded,
+    };
     const withRecords = addingRecords(recorded);
     return {
       month: index + 1,
       employees: (month?.employeeCount ?? 0) + recorded.length,
-      totalWages: withRecords(month?.totalSalaries ?? 0, m => m.gross),
-      taxWithheld: withRecords(month?.taxWithheld ?? 0, m => m.incomeTax),
+      totalWages: totalOfMonths(paid, monthlyPay),
+      taxWithheld: totalOfMonths(paid, monthlyTax),
       nationalInsuranceAndHealth: withRecords(
         month?.nationalInsuranceAndHealth ?? 0,
         m => m.nationalInsurance + m.health + m.nationalInsuranceEmployer,
       ),
     };
   });
-  const settings = params.employer.settings;
+  // whoever Tax Authority clerks can ask about the report: the contact of the payroll settings
+  const contact = params.employer.settings?.contact;
+  const contactPhone = phoneDigits(contact?.phone) ?? employer.phone;
+  const email = employer.email ?? contact?.email;
+  const landline = [employer.phone, contactPhone].find(phone => phone?.length === 9);
+  const [first, corrected] = FORM_126_PERIOD[params.report ?? 'ANNUAL'];
   return {
     taxYear: year,
     employer: {
       name: employer.name,
       deductionFileNumber: employer.deductionFileNumber,
-      ...(employer.phone && employer.phone.length === 9 ? { phone: employer.phone } : {}),
-      ...(employer.address ? { address: employer.address } : {}),
-      ...(employer.email ? { email: employer.email.slice(0, 50) } : {}),
-      ...(settings?.nationalInsuranceFileNumber
-        ? { nationalInsuranceFileNumber: settings.nationalInsuranceFileNumber }
-        : {}),
+      ...(landline ? { phone: landline } : {}),
+      ...(employer.address ? { address: withHouseNumber(employer.address) } : {}),
+      ...(email ? { email: email.slice(0, 50) } : {}),
+      nationalInsuranceFileNumber: nationalInsuranceFile(
+        params.employer,
+        employer.deductionFileNumber,
+      ),
       legalStatus: 'company',
+      // the employers' tax is for non-profits and public bodies
+      employerTaxStatus: 'exempt',
+      // a company's income-tax file has the number of the company
+      ...(employer.companyId?.length === 9 ? { incomeTaxFileNumber: employer.companyId } : {}),
+      ...(contactPhone && /^\d{9,10}$/.test(contactPhone) ? { preparerPhone: contactPhone } : {}),
+    },
+    nationalInsuranceReport: {
+      period: params.correction ? corrected : first,
+      // the first of the contracts that a report can be split into
+      reportingContract: '01',
     },
     employees: entries.map((entry, index) => form126Employee(entry, form.employees[index])),
     months,
@@ -993,12 +1194,12 @@ export function form102Reports(params: {
     healthInsurance: data.health,
   });
   const { regular, controllingShareholders, other } = form.bituachLeumi;
-  const settings = params.employer.settings;
   const reportEmployer = {
     ...employer,
-    ...(settings?.nationalInsuranceFileNumber
-      ? { nationalInsuranceFileNumber: settings.nationalInsuranceFileNumber }
-      : {}),
+    nationalInsuranceFileNumber: nationalInsuranceFile(
+      params.employer,
+      employer.deductionFileNumber,
+    ),
   };
   const reports: Form102Data[] = [
     {
@@ -1014,7 +1215,8 @@ export function form102Reports(params: {
       },
       incomeTax: {
         employees: form.incomeTax.employeeCount,
-        totalWages: form.incomeTax.totalSalaries,
+        // imputed income included, as Form 126 reports the month
+        totalWages: form.incomeTax.taxableSalaries,
         taxWithheld: form.incomeTax.taxWithheld,
       },
     },
@@ -1121,19 +1323,21 @@ export function renderPayrollForm(request: PayrollFormRequest): Promise<Uint8Arr
   });
 }
 
-/** The Form 126 annual file (fixed-width text, as the Tax Authority takes it). */
-export async function form126File(params: {
-  employer: PayrollEmployer;
-  year: number;
-  workers: readonly Form126Worker[];
-}): Promise<RenderedFile> {
+/**
+ * The Form 126 file, in the bytes that the Tax Authority and Bituach Leumi take. It has the name
+ * payroll software gives it: the deduction file without the leading 9, and the year as extension.
+ */
+export async function form126File(
+  params: Parameters<typeof form126FormData>[0],
+): Promise<RenderedFile> {
+  const { deductionFileNumber } = employerDetails(params.employer, 'Form 126');
   const content = await withFormErrors('The Form 126 file', () =>
-    generateForm126File(form126FormData(params)),
+    encodeReportFile(generateForm126File(form126FormData(params))),
   );
   return {
-    fileName: `form126_${params.year}.txt`,
-    mimeType: 'text/plain',
-    content: new TextEncoder().encode(content),
+    fileName: `${deductionFileNumber.slice(1)}.${String(params.year % 100).padStart(3, '0')}`,
+    mimeType: 'application/octet-stream',
+    content,
   };
 }
 

@@ -60,6 +60,7 @@ export {
 export { encodeReportFile, type FieldSpec, type FieldType } from './files/fixed-width.js';
 export {
   FORM_126_RECORD_LENGTH,
+  form126Allowances,
   form126EmployeeTotal,
   form126Totals,
   generateForm126File,
