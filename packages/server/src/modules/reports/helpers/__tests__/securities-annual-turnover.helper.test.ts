@@ -9,10 +9,14 @@ import { securityExecutionEventDate } from '../../../foreign-securities/helpers/
 import { tradeTypeToRaw } from '../../../foreign-securities/helpers/security-execution-enums.helper.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityAccountCoverageProvider } from '../../../foreign-securities/providers/security-account-coverage.provider.js';
+import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
 import { SecurityEventDatesProvider } from '../../../foreign-securities/providers/security-event-dates.provider.js';
 import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
 import { PriceIndexesProvider } from '../../../price-indexes/providers/price-indexes.provider.js';
-import { collectSecuritiesAnnualTurnover } from '../securities-annual-turnover.helper.js';
+import {
+  collectSecuritiesAnnualTurnover,
+  tradabilityIssues,
+} from '../securities-annual-turnover.helper.js';
 
 /* Every provider is mocked and all values are made up. */
 
@@ -85,6 +89,7 @@ function collect(
   executions: SecurityExecutionRow[],
   {
     accounts = [accountReadUntil('2026-01-20')],
+    isTradable = {} as Record<string, boolean | null>,
     getExchangeRates = async (_from: Currency, _to: Currency, date: TimelessDateString) => {
       const rate = RATES[date];
       if (rate == null) {
@@ -127,6 +132,15 @@ function collect(
       ExchangeProvider,
       { getExchangeRates },
     ],
+    [
+      SecurityBusinessesProvider,
+      {
+        getSecurityBusinessOfExecution: async (_ownerId: string, row: SecurityExecutionRow) => {
+          const marking = isTradable[row.id];
+          return marking === null ? null : { is_tradable: marking ?? true };
+        },
+      },
+    ],
     [SecurityAccountCoverageProvider, { getAccountsLastReadDates: async () => accounts }],
     [
       PriceIndexesProvider,
@@ -167,7 +181,7 @@ describe('collectSecuritiesAnnualTurnover', () => {
       sell('after', '2026-01-02'),
     ]);
 
-    expect(turnover).toEqual({
+    expect(turnover).toMatchObject({
       firstHalf: 7000,
       secondHalf: 6500,
       total: 13_500,
@@ -209,7 +223,7 @@ describe('collectSecuritiesAnnualTurnover', () => {
     expect(turnover).toMatchObject({ total: 0, saleCount: 0, unmatchedCancellationCount: 0 });
     // the first half's report still counts it: 1,000 × 3.6
     expect(turnover.issues).toEqual([
-      { message: expect.stringContaining('The turnover of the first half is 0 here but 3600 in') },
+      { message: expect.stringContaining('the half is 0 without it, but 3600 in') },
     ]);
   });
 
@@ -225,6 +239,52 @@ describe('collectSecuritiesAnnualTurnover', () => {
     ]);
 
     expect(turnover).toMatchObject({ total: 3300, saleCount: 1, issues: [] });
+  });
+
+  it('leaves out sales of securities marked as not traded, and their commissions', async () => {
+    const charged = { commissions_currency: ILS_LABEL, trade_commission_value_nis: '20' };
+    const turnover = await collect(
+      [
+        sell('march', '2025-03-12', charged),
+        sell('june', '2025-06-30', charged),
+        sell('july', '2025-07-01', charged),
+      ],
+      { isTradable: { march: false, july: null } },
+    );
+
+    expect(turnover).toMatchObject({
+      firstHalf: 3400,
+      secondHalf: 3300,
+      total: 6700,
+      saleCommissions: 40,
+      saleCount: 2,
+      nonTradedSales: [{ id: 'march' }],
+      nonTradedTotal: 3600,
+      unmarkedSaleCount: 1,
+      issues: [],
+    });
+    expect(tradabilityIssues(turnover).map(issue => issue.message)).toEqual([
+      expect.stringContaining('taken as not traded (sales: 1, amount: 3600)'),
+      expect.stringContaining('nothing says whether they are traded (sales: 1)'),
+    ]);
+  });
+
+  it('does not take a sale left out as not traded for one that was cancelled', async () => {
+    const cancelled = {
+      is_cancel_transaction: 'כן',
+      net_value_trade_currency: '-1000',
+      net_value_settlement_currency: '-1000',
+    };
+    const turnover = await collect(
+      [
+        sell('march', '2025-03-12'),
+        sell('july', '2025-07-01'),
+        sell('cancellation', '2025-07-01', cancelled),
+      ],
+      { isTradable: { march: false } },
+    );
+    expect(turnover).toMatchObject({ total: 0, issues: [] });
+    expect(tradabilityIssues(turnover)).toHaveLength(1);
   });
 
   it('says that the year has not ended, whatever day its accounts were read', async () => {

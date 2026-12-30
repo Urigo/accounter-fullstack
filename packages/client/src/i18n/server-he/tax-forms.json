@@ -622,5 +622,7 @@
   "A value of form 1344 is out of range": "ערך בטופס 1344 מחוץ לטווח",
   "Not authorized to change form 1344 of {0} for this business": "אין הרשאה לשנות את טופס 1344 לשנת {0} עבור העסק הזה",
   "Failed to get form 1344 of {0}": "טעינת טופס 1344 לשנת {0} נכשלה",
-  "Failed to save form 1344 of {0}": "שמירת טופס 1344 לשנת {0} נכשלה"
+  "Failed to save form 1344 of {0}": "שמירת טופס 1344 לשנת {0} נכשלה",
+  "The securities turnover (code 029) leaves out the sales of {0} of securities marked as Long-Term Investments, which are taken as not traded (sales: {1}, amount: {2})": "מחזור ניירות הערך (קוד 029) אינו כולל מכירות בשנת {0} של ניירות ערך המסומנים כהשקעות לטווח ארוך, הנחשבים לא סחירים (מכירות: {1}, סכום: {2})",
+  "The securities turnover (code 029) counts sales of {0} of securities that are not set up in Accounter, so nothing says whether they are traded (sales: {1})": "מחזור ניירות הערך (קוד 029) כולל מכירות בשנת {0} של ניירות ערך שאינם מוגדרים ב-Accounter, ולכן לא ידוע אם הם סחירים (מכירות: {1})"
 }
