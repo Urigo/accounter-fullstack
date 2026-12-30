@@ -6,8 +6,10 @@ import type {
 import { CountryCode, Currency } from '../../../shared/enums.js';
 import { formatCurrency, formatFinancialAmount } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
+import {
+  ExchangeProvider,
+  type DefaultCurrencies,
+} from '../../exchange-rates/providers/exchange.provider.js';
 import { getTransactionDebitDate } from '../../transactions/helpers/debit-date.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByIdsResult } from '../../transactions/types.js';
@@ -112,29 +114,32 @@ async function getDefaultCurrenciesAmountsAndExchangeRate(
   currency: Currency,
   amount: number,
   date: TimelessDateString | Date,
+  currencies: DefaultCurrencies,
 ) {
-  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = await injector
-    .get(AdminContextProvider)
-    .getVerifiedAdminContext();
+  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = currencies;
   const exchangeRatePromise =
     currency === defaultLocalCurrency
       ? Promise.resolve(1)
-      : injector.get(ExchangeProvider).getExchangeRates(currency, defaultLocalCurrency, date);
+      : injector
+          .get(ExchangeProvider)
+          .getExchangeRates(currency, defaultLocalCurrency, date, currencies);
   const usdRatePromise =
     currency === defaultCryptoConversionFiatCurrency
       ? Promise.resolve(1)
       : injector
           .get(ExchangeProvider)
-          .getExchangeRates(currency, defaultCryptoConversionFiatCurrency, date);
+          .getExchangeRates(currency, defaultCryptoConversionFiatCurrency, date, currencies);
   const [localRate, foreignRate] = await Promise.all([exchangeRatePromise, usdRatePromise]);
   const localAmount = localRate * amount;
   const foreignAmount = foreignRate * amount;
   return { localAmount, foreignAmount };
 }
 
+/** The expense in the two currencies of the trip's owner (`currencies`) */
 export async function getExpenseAmountsData(
   injector: Injector,
   businessTripExpense: IGetBusinessTripsExpensesByBusinessTripIdsResult,
+  currencies: DefaultCurrencies,
 ) {
   try {
     const { amount, currency, date } = getExpenseCoreData(businessTripExpense);
@@ -144,6 +149,7 @@ export async function getExpenseAmountsData(
       currency,
       amount,
       date,
+      currencies,
     );
 
     return { localAmount, foreignAmount };
@@ -185,7 +191,13 @@ export async function getExpenseAmountsData(
         }
 
         const { localAmount: transactionLocalAmount, foreignAmount: transactionForeignAmount } =
-          await getDefaultCurrenciesAmountsAndExchangeRate(injector, currency, amount, date);
+          await getDefaultCurrenciesAmountsAndExchangeRate(
+            injector,
+            currency,
+            amount,
+            date,
+            currencies,
+          );
 
         localAmount += transactionLocalAmount;
         foreignAmount += transactionForeignAmount;
@@ -200,12 +212,17 @@ export async function flightExpenseDataCollector(
   injector: Injector,
   businessTripExpense: IGetBusinessTripsFlightsExpensesByBusinessTripIdsResult,
   partialSummaryData: Partial<SummaryData>,
+  currencies: DefaultCurrencies,
 ): Promise<void> {
   // populate category
   partialSummaryData['FLIGHT'] ??= {};
   const category = partialSummaryData['FLIGHT'] as SummaryCategoryData;
 
-  const { localAmount, foreignAmount } = await getExpenseAmountsData(injector, businessTripExpense);
+  const { localAmount, foreignAmount } = await getExpenseAmountsData(
+    injector,
+    businessTripExpense,
+    currencies,
+  );
 
   // calculate taxable amount
   const fullyTaxableClasses: flight_class[] = ['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS'];
@@ -229,9 +246,7 @@ export async function flightExpenseDataCollector(
   const foreignTaxable = foreignAmount;
 
   // update amounts
-  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = await injector
-    .get(AdminContextProvider)
-    .getVerifiedAdminContext();
+  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = currencies;
   category[defaultLocalCurrency] ||= { total: 0, taxable: 0, maxTaxable: 0 };
   category[defaultLocalCurrency].total += localAmount;
   category[defaultLocalCurrency].taxable += localTaxable;
@@ -250,10 +265,9 @@ export async function otherExpensesDataCollector(
   injector: Injector,
   otherExpenses: IGetBusinessTripsExpensesByBusinessTripIdsResult[],
   partialSummaryData: Partial<SummaryData>,
+  currencies: DefaultCurrencies,
 ): Promise<string | void> {
-  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = await injector
-    .get(AdminContextProvider)
-    .getVerifiedAdminContext();
+  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = currencies;
   // populate category
   partialSummaryData['OTHER'] ??= {};
   const category = partialSummaryData['OTHER'] as SummaryCategoryData;
@@ -269,6 +283,7 @@ export async function otherExpensesDataCollector(
       const { localAmount, foreignAmount } = await getExpenseAmountsData(
         injector,
         businessTripExpense,
+        currencies,
       );
 
       category[defaultLocalCurrency]!.total += localAmount;
@@ -295,10 +310,9 @@ export async function travelAndSubsistenceExpensesDataCollector(
   partialSummaryData: Partial<SummaryData>,
   taxVariables: IGetAllTaxVariablesResult,
   { destinationCode, unAccommodatedDays, attendees }: ReportMetaData,
+  currencies: DefaultCurrencies,
 ): Promise<void> {
-  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = await injector
-    .get(AdminContextProvider)
-    .getVerifiedAdminContext();
+  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = currencies;
   // populate category
   partialSummaryData['TRAVEL_AND_SUBSISTENCE'] ??= {};
   const category = partialSummaryData['TRAVEL_AND_SUBSISTENCE'] as SummaryCategoryData;
@@ -326,6 +340,7 @@ export async function travelAndSubsistenceExpensesDataCollector(
       const { localAmount, foreignAmount } = await getExpenseAmountsData(
         injector,
         businessTripExpense,
+        currencies,
       );
 
       category[defaultLocalCurrency]!.total += localAmount;
@@ -355,10 +370,9 @@ export async function carRentalExpensesDataCollector(
   partialSummaryData: Partial<SummaryData>,
   taxVariables: IGetAllTaxVariablesResult,
   destinationCode: string | null,
+  currencies: DefaultCurrencies,
 ): Promise<void> {
-  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = await injector
-    .get(AdminContextProvider)
-    .getVerifiedAdminContext();
+  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = currencies;
   // populate category
   partialSummaryData['CAR_RENTAL'] ??= {};
   const category = partialSummaryData['CAR_RENTAL'] as SummaryCategoryData;
@@ -377,6 +391,7 @@ export async function carRentalExpensesDataCollector(
       const { localAmount, foreignAmount } = await getExpenseAmountsData(
         injector,
         businessTripExpense,
+        currencies,
       );
 
       category[defaultLocalCurrency]!.total += localAmount;

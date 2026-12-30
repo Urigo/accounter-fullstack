@@ -293,7 +293,7 @@ export interface PartFInput {
   /**
    * The books' taxable income outside sort code 991 (`taxAmounts.taxableIncomeAmount`). For a
    * preferred enterprise it is the preferred income of row 36. `null` = the books were not read
-   * (skipped or failed): no row 36 default is placed (withheld reason `NO_BOOKS`), nothing is said
+   * (the computation failed): no row 36 default is placed (withheld reason `NO_BOOKS`), nothing is said
    * about a loss or about the default's assumption, and `buildForm973` does not reconcile.
    * Overrides work as always.
    */

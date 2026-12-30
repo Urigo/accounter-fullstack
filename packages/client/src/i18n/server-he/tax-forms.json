@@ -287,7 +287,6 @@
   "No preferred or technological enterprise regime is active in the tax year, so form 973 is not required.": "אין משטר פעיל של מפעל מועדף או טכנולוגי בשנת המס, ולכן טופס 973 אינו נדרש.",
   "Unknown form 973 rule {0}": "כלל לא מוכר של טופס 973: {0}",
   "Form 973 cell {0} has no layout definition": "לתא {0} של טופס 973 אין הגדרה במבנה הטופס",
-  "Part F was not computed from the books: the company is not the active business. Switch to it to compute them, or fill Part F with overrides.": "חלק ו לא חושב מהספרים: החברה אינה העסק הפעיל. עברו אליה כדי לחשב אותו, או מלאו את חלק ו באמצעות עקיפות.",
   "Part F could not be computed from the books ({0}): fill it with overrides.": "לא ניתן היה לחשב את חלק ו מהספרים ({0}): מלאו אותו באמצעות עקיפות.",
   "Part B could not be computed from the books ({0}): rows 10 and 11 are blank, not 0, and it is not known how the salary is booked. Fill them with overrides.": "לא ניתן היה לחשב את חלק ב מהספרים ({0}): שורות 10 ו-11 ריקות ולא 0, ולא ידוע כיצד השכר רשום. מלאו אותן באמצעות עקיפות.",
   "The form 901א competitiveness test could not be computed ({0}).": "לא ניתן היה לחשב את מבחן התחרותיות של טופס 901א ({0}).",

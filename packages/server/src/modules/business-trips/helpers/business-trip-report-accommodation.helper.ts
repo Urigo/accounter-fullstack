@@ -1,7 +1,7 @@
 import { Injector } from 'graphql-modules';
 import type { BusinessTripAttendeeStayInput } from '../../../__generated__/types.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { DefaultCurrencies } from '../../exchange-rates/providers/exchange.provider.js';
 import { BusinessTripAttendeesProvider } from '../providers/business-trips-attendees.provider.js';
 import { BusinessTripAccommodationsExpensesProvider } from '../providers/business-trips-expenses-accommodations.provider.js';
 import type {
@@ -30,10 +30,9 @@ export async function accommodationExpenseDataCollector(
   destinationCode: string | null,
   taxVariables: IGetAllTaxVariablesResult,
   attendeesMap: Map<string, AttendeeInfo>,
+  currencies: DefaultCurrencies,
 ): Promise<number> {
-  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = await injector
-    .get(AdminContextProvider)
-    .getVerifiedAdminContext();
+  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = currencies;
   // populate category
   partialSummaryData['ACCOMMODATION'] ??= {};
   const category = partialSummaryData['ACCOMMODATION'] as SummaryCategoryData;
@@ -54,6 +53,7 @@ export async function accommodationExpenseDataCollector(
         injector,
         businessTripExpense,
         attendeesAccommodationMap,
+        currencies,
       ).then(({ localAmount, foreignAmount }) => {
         category[defaultLocalCurrency]!.total += localAmount;
         category[defaultCryptoConversionFiatCurrency]!.total += foreignAmount;
@@ -125,8 +125,13 @@ async function expenseAccommodationTaxableAmounts(
     string,
     { localAmount: number; foreignAmount: number; nights: number }
   >,
+  currencies: DefaultCurrencies,
 ) {
-  const { localAmount, foreignAmount } = await getExpenseAmountsData(injector, businessTripExpense);
+  const { localAmount, foreignAmount } = await getExpenseAmountsData(
+    injector,
+    businessTripExpense,
+    currencies,
+  );
 
   if (!businessTripExpense.nights_count) {
     throw new BusinessTripError(
