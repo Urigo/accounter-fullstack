@@ -1702,7 +1702,9 @@ export function otsarIlsVars(
       correspondentBank: t.CorrespondentBank,
       correspondentBranch: t.CorrespondentBranch,
       creditAmount: t.creditAmount,
-      customerName: t.CustomerName,
+      // The bank sends null for these texts on some transactions and blanks on others. The server
+      // requires a string, and an empty one means the same to it.
+      customerName: t.CustomerName ?? '',
       dateOfBusinessDay: t.dateOfBusinessDay,
       dateOfRegistration: t.dateOfRegistration,
       debitAmount: t.debitAmount,
@@ -1712,13 +1714,13 @@ export function otsarIlsVars(
       drillDownData: t.drillDownData == null ? undefined : JSON.stringify(t.drillDownData),
       firstTransactionOfDay: t.firstTransactionOfDay,
       lastTransactionOfDay: t.lastTransactionOfDay,
-      name: t.Name,
+      name: t.Name ?? '',
       openingBalance: t.openingBalance,
       operationSource: t.OprationSource,
       originReference: t.originReference ?? undefined,
       reference: t.reference,
       salaryInd: t.SalaryInd,
-      transactionReason: t.TransactionReason,
+      transactionReason: t.TransactionReason ?? '',
       transactionSource: t.transactionSource,
     })),
   );
