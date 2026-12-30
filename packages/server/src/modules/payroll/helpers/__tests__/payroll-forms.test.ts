@@ -926,7 +926,7 @@ describe('form102FormData', () => {
 
 describe('run files', () => {
   const entries: RunWorker[] = [
-    { worker: formWorker(), payslip: january, pensionSection14: true, trainingFundSection14: false },
+    { worker: formWorker(), payslip: january, section14: true, section14From: null },
     {
       worker: formWorker({
         id: SECOND_WORKER_ID,
@@ -939,8 +939,8 @@ describe('run files', () => {
         workerMonth({ workerId: SECOND_WORKER_ID, trainingFund: null }),
         emptyYtdState(2026),
       ),
-      pensionSection14: true,
-      trainingFundSection14: false,
+      section14: true,
+      section14From: null,
     },
   ];
   const now = new Date('2026-02-05T10:00:00Z');
@@ -970,6 +970,56 @@ describe('run files', () => {
     ]);
     const bl = bituachLeumiFileData({ employer: employer(), month: '2026-01', entries });
     expect(() => validateBituachLeumiMonthly(bl)).not.toThrow();
+  });
+
+  it('states in the pension file since when section 14 applies', () => {
+    const [entry] = entries;
+    const { startDate } = entry.worker;
+    const section14Of = (
+      section14: Pick<RunWorker, 'section14' | 'section14From'>,
+      fund = funds[0],
+    ): unknown => {
+      const data = pensionFileData({
+        employer: employer(),
+        month: '2026-01',
+        fund,
+        fundCode: pensionFundCode(fund)!,
+        entries: [{ ...entry, ...section14 }],
+        fileSequence: 1,
+        now,
+      });
+      expect(() => validatePensionDepositFile(data)).not.toThrow();
+      const [employee] = data.deposits[0].employees;
+      return [employee.section14, employee.section14Date];
+    };
+
+    expect(section14Of({ section14: false, section14From: null })).toEqual([
+      'not-signed',
+      undefined,
+    ]);
+    // no date, or the day the employment started: from the start
+    expect(section14Of({ section14: true, section14From: null })).toEqual([
+      'from-start',
+      undefined,
+    ]);
+    expect(section14Of({ section14: true, section14From: startDate })).toEqual([
+      'from-start',
+      undefined,
+    ]);
+    expect(section14Of({ section14: true, section14From: '2026-01-31' })).toEqual([
+      'from-date',
+      '2026-01-31',
+    ]);
+    // the salary month is before section 14 starts
+    expect(section14Of({ section14: true, section14From: '2026-02-01' })).toEqual([
+      'not-signed',
+      undefined,
+    ]);
+    // a training fund holds no severance pay
+    expect(section14Of({ section14: true, section14From: '2026-01-01' }, funds[1])).toEqual([
+      'not-signed',
+      undefined,
+    ]);
   });
 
   it('states how a fund was paid in its pension file', () => {

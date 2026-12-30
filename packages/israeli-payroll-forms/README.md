@@ -225,6 +225,11 @@ and the example output validates against it with `xmllint --schema`.
   `other-employer` (7 / 8). A training fund takes only employee and employer components.
 - `fundCode` is the fund's 30-digit code (company number, plan, track); the recipient defaults to
   the fund's managing company (its first nine digits).
+- `section14` states section 14 of the Severance Pay Law for every employee: `from-start` (1), from
+  the start of employment; `from-date` (2), from a later date; `not-signed` (3), also for a training
+  fund, which holds no severance pay; `no-longer` (4), not since a date. `from-date` and `no-longer`
+  need that date in `section14Date`. The codes follow a payroll vendor's table for employers
+  (<https://www.malam-payroll.com/en/ממשק-מעסיקים-גרסה-5/>).
 - Optional elements the XSD marks nillable are written as `xsi:nil="true"`; elements are in the
   XSD's order. `ReshumatSgira` (the closing record) carries the counts and sums.
 - `pensionDepositFileName(data)` builds the file name of the spec's Appendix ו: recipient type and

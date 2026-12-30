@@ -128,17 +128,23 @@ async function generateFiles(transfer = ''): Promise<RunFiles> {
   return generatePayrollRunFiles;
 }
 
-/** What the pension file says of the fund and of the transfer that paid it. */
-function pensionFileOf({ files }: RunFiles) {
+/** The values of an element in the pension file, in order. */
+function pensionFileValues({ files }: RunFiles): (element: string) => string[] {
   const file = files.find(({ kind }) => kind === 'PENSION_UNIFORM_FILE');
   expect(file).toMatchObject({ fundId: PENSION_FUND });
   const xml = Buffer.from(file!.encodedContent, 'base64').toString('utf8');
-  const valueOf = (element: string) => new RegExp(`<${element}>([^<]*)</`).exec(xml)?.[1];
+  return element =>
+    [...xml.matchAll(new RegExp(`<${element}>([^<]*)</`, 'g'))].map(([, value]) => value);
+}
+
+/** What the pension file says of the fund and of the transfer that paid it. */
+function pensionFileOf(files: RunFiles) {
+  const valuesOf = pensionFileValues(files);
   return {
-    fund: valueOf('KOD-MEZAHE-KUPA-H-P'),
-    paidBy: valueOf('KOD-EMTZAI-TASHLUM'),
-    paidOn: valueOf('TAARICH-ERECH-HAFKADA-LEKUPA'),
-    reference: valueOf('MISPAR-ASMACHTA-LEAHAVARAT-KSAFIM'),
+    fund: valuesOf('KOD-MEZAHE-KUPA-H-P')[0],
+    paidBy: valuesOf('KOD-EMTZAI-TASHLUM')[0],
+    paidOn: valuesOf('TAARICH-ERECH-HAFKADA-LEKUPA')[0],
+    reference: valuesOf('MISPAR-ASMACHTA-LEAHAVARAT-KSAFIM')[0],
   };
 }
 
@@ -218,6 +224,40 @@ describe('the pension file of a month', () => {
         await generateFiles('fundsPaymentDate: "2026-07-07", fundsPaymentReference: " 700100200 "'),
       ),
     ).toMatchObject({ paidOn: '2026-07-07', reference: '700100200' });
+  });
+
+  it('states since when section 14 applies to each employee', async () => {
+    const setSection14 = (section14: boolean, section14From: string) =>
+      request<{ addEmployeeFundAccount: Record<string, unknown> }>(
+        OWNER,
+        /* GraphQL */ `
+          mutation {
+            addEmployeeFundAccount(
+              workerId: "${WORKER_B}"
+              input: {
+                kind: PENSION
+                fundId: "${PENSION_FUND}"
+                effectiveFrom: "${MONTH}"
+                employeeRate: 6
+                employerRate: 6.5
+                severanceRate: 8.33
+                section14: ${section14}
+                section14From: "${section14From}"
+              }
+            ) { section14 section14From }
+          }
+        `,
+      );
+    const refused = await setSection14(false, '2026-06-15');
+    expect(refused.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    expect(await setSection14(true, '2026-06-15')).toEqual({
+      data: { addEmployeeFundAccount: { section14: true, section14From: '2026-06-15' } },
+    });
+
+    // worker A: from the start of the employment; worker B: from the day it was agreed
+    const valuesOf = pensionFileValues(await generateFiles());
+    expect(valuesOf('SEIF-ARBA-ESRE-LAOVED').toSorted()).toEqual(['1', '2']);
+    expect(valuesOf('SEIF-ARBA-ESRE-TAHRIH-KNISA-LETOKEF')).toEqual(['2026-06-15']);
   });
 
   it('goes when the month is calculated again, so that nobody sends the earlier amounts', async () => {
