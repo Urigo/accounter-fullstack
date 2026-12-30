@@ -787,7 +787,11 @@ describe('report901a', () => {
     const other = await report(YEAR, OTHER_OWNER_ID);
     expect(other.owner.id).toBe(OTHER_OWNER_ID);
     // the other business has no company number, which form 6111 needs
-    expect(issue(other, 'FORM_6111_CROSS_CHECK_UNAVAILABLE')?.severity).toBe('INFO');
+    expect(issue(other, 'FORM_6111_CROSS_CHECK_UNAVAILABLE')).toMatchObject({
+      severity: 'INFO',
+      message:
+        'The Israel row was not compared with form 6111, which could not be computed: Business does not have a VAT number',
+    });
     // the other business has no books
     expect(other.total.raw).toBe(0);
     expect(other.rows.map(item => item.kind)).toEqual(['ISRAEL', 'OTHER_MARKETS']);
