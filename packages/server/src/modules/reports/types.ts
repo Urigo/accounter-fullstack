@@ -3,6 +3,8 @@ import type {
   BalanceReportOwnAccountKind,
   BalanceReportShareBy,
   Shaam6111Data,
+  TaxReportComponentKind,
+  TaxReportLine,
   VatReportFilter,
 } from '../../__generated__/types.js';
 import type { TimelessDateString } from '../../shared/types/index.js';
@@ -184,6 +186,26 @@ export type ProfitAndLossReportYearProto = {
   netProfit: number;
 };
 
+/** One of the amounts that add up to a line of the tax report */
+export type TaxReportComponentProto = {
+  kind: TaxReportComponentKind;
+  amount: number;
+  /** `amount` has the sign opposite to the one its `kind` has as a line or by its name */
+  reversed?: boolean;
+  /** What tells components of one kind apart: a business trip or a tax category */
+  name?: string;
+  /** The year the amount comes from, when it is not the reported one alone */
+  year?: number;
+  /** When the amount is a rate of another amount: that amount and the rate, as a fraction */
+  base?: number;
+  rate?: number;
+};
+
+export type TaxReportLineExplanationProto = {
+  line: TaxReportLine;
+  components: TaxReportComponentProto[];
+};
+
 export type TaxReportYearProto = {
   year: number;
   profitBeforeTax: CommentaryProto;
@@ -220,6 +242,8 @@ export type TaxReportYearProto = {
   capitalLoss: number;
   foreignTaxCredit: number;
   mixedRateLoss: boolean;
+  /** What the lines with no ledger records of their own are made of */
+  explanations: TaxReportLineExplanationProto[];
 };
 
 /** The records `getVatRecords` builds for one month. */

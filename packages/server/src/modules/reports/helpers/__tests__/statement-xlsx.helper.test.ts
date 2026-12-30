@@ -125,6 +125,7 @@ describe('taxReportSheets', () => {
     uncreditedDonations: 0,
     foreignTaxCredit: 0,
     mixedRateLoss: false,
+    explanations: [],
   };
 
   it('writes the adjusted profit as the screen computes it, and the rates as percents', async () => {
