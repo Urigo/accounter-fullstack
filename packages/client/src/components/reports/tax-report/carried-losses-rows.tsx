@@ -51,7 +51,8 @@ const KINDS: ReadonlyArray<{
 /**
  * The losses carried from year to year, by kind, and the tax once those of earlier years are
  * offset. `years` is the report year and then the comparison years. A row that is zero in every
- * year is left out, and the whole block with it.
+ * year is left out, and the whole block with it; an opening typed on form 1344 is marked, and shown
+ * also when it is zero.
  */
 export const CarriedLossesRows = ({ years }: { years: readonly ReportYear[] }): ReactElement => {
   const [reportYear, ...referenceYears] = years;
@@ -60,18 +61,27 @@ export const CarriedLossesRows = ({ years }: { years: readonly ReportYear[] }): 
     <>
       {KINDS.flatMap(({ kind, labels }) =>
         (['opening', 'used', 'closing'] as const).map(row => {
-          const amountOf = ({ carriedLosses }: ReportYear) =>
-            carriedLosses.find(loss => loss.kind === kind)?.[row];
-          if (!years.some(year => (amountOf(year)?.raw ?? 0) > 0)) {
+          const lossOf = ({ carriedLosses }: ReportYear) =>
+            carriedLosses.find(loss => loss.kind === kind);
+          const isTyped = (year: ReportYear) => row === 'opening' && !!lossOf(year)?.openingTyped;
+          if (!years.some(year => (lossOf(year)?.[row].raw ?? 0) > 0 || isTyped(year))) {
             return null;
           }
+          const cellOf = (year: ReportYear) => (
+            <>
+              {lossOf(year)?.[row].formatted ?? '-'}
+              {isTyped(year) && (
+                <div className="text-xs text-muted-foreground">{t('Typed on form 1344')}</div>
+              )}
+            </>
+          );
           return (
             <TableRow key={`${kind}-${row}`} data-testid={`carried-loss-${kind}-${row}`}>
               <TableCell>{labels()[row]}</TableCell>
-              <TableCell>{amountOf(reportYear)?.formatted ?? '-'}</TableCell>
+              <TableCell>{cellOf(reportYear)}</TableCell>
               <TableCell />
               {referenceYears.map(year => (
-                <TableCell key={year.year}>{amountOf(year)?.formatted ?? '-'}</TableCell>
+                <TableCell key={year.year}>{cellOf(year)}</TableCell>
               ))}
               <TableCell />
             </TableRow>

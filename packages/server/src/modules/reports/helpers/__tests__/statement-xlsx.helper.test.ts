@@ -186,6 +186,23 @@ describe('taxReportSheets', () => {
     });
   });
 
+  it('names the years whose losses were typed on form 1344, 0 included', async () => {
+    const typed = {
+      basket: 'ALL' as const,
+      openingTyped: true,
+      opening: 0,
+      used: 0,
+      added: 0,
+      closing: 0,
+    };
+    const { Report } = await writeAndRead(
+      taxReportSheets([{ ...year, carriedLosses: [typed] }], CONTEXT),
+    );
+    expect(
+      amountsOf(Report, 'Business Losses of Earlier Years (typed on form 1344 of 2024)'),
+    ).toEqual({ '2024': 0 });
+  });
+
   it('writes the donations only when a year of the file has any', async () => {
     const without = await writeAndRead(taxReportSheets([year], CONTEXT));
     expect(JSON.stringify(without.Report)).not.toContain('Donations');

@@ -174,8 +174,21 @@ function carriedLossLines(
       (key: 'opening' | 'used' | 'closing') =>
       ({ carriedLosses }: TaxReportYearProto) =>
         carriedLosses.find(({ basket }) => basket === kind)?.[key] ?? 0;
+    // a typed opening may be 0, in place of a computed loss
+    const typedYears = years
+      .filter(({ carriedLosses }) =>
+        carriedLosses.some(({ basket, openingTyped }) => basket === kind && openingTyped),
+      )
+      .map(({ year }) => year);
     return [
-      { label: `${label} of Earlier Years`, amount: amount('opening'), hideWhenZero: true },
+      {
+        label:
+          typedYears.length > 0
+            ? `${label} of Earlier Years (typed on form 1344 of ${typedYears.join(', ')})`
+            : `${label} of Earlier Years`,
+        amount: amount('opening'),
+        hideWhenZero: typedYears.length === 0,
+      },
       { label: `${label} Offset This Year`, amount: amount('used'), hideWhenZero: true },
       { label: `${label} Carried to the Next Year`, amount: amount('closing'), hideWhenZero: true },
     ];

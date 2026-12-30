@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { computeDonationsTaxCredit } from '../../corporate-taxes/helpers/donations-tax-credit.helper.js';
@@ -7,7 +8,12 @@ import {
   deferredTaxBasketOf,
   sumEntityDebitBalance,
 } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/tax-expenses-ledger-generation.resolver.js';
-import type { Form1344Amounts } from '../../report-1344/domain/form-1344.js';
+import {
+  FORM_1344_COLUMNS,
+  FORM_1344_FIELDS_1214,
+  type Form1344Amounts,
+  type Form1344Column,
+} from '../../report-1344/domain/form-1344.js';
 import { mapReport1344ProfileRow } from '../../report-1344/helpers/report-1344-profile.helper.js';
 import { Report1344ProfileProvider } from '../../report-1344/providers/report-1344-profile.provider.js';
 import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
@@ -32,13 +38,18 @@ import {
  * The balances are computed year by year from the start of the books, from each year's own tax
  * computation, so nothing has to be closed, booked or typed for a loss to be carried. Losses from
  * before the books are typed on row 1 of form 1344: from that year on, the typed amount replaces the
- * computed one.
+ * computed one of its column.
+ *
+ * What makes a balance uncertain (a year that could not be computed, a typed amount that may count a
+ * loss twice) is kept beside it as a `LossDoubt` and shown as a warning, never as a refusal.
  *
  * A loss stays in the basket it was made in (`TaxBasketKey`). What may use it, and in which order,
  * is decided by `computeDeferredTax`, the same function by which the tax expenses charge uses the
  * deferred tax asset: a loss at one rate offsets no income taxed at the other, and a capital loss
  * offsets a capital gain only.
  */
+
+const { log } = getLogger(import.meta.url);
 
 /** Loss balances, or movements on them, by the basket the loss was made in; positive amounts */
 export type LossesByBasket = Partial<Record<TaxBasketKey, number>>;
@@ -68,30 +79,89 @@ export type CarriedLoss = {
   closing: number;
 };
 
+/**
+ * Why the losses carried into a year may be wrong. It concerns `baskets`, and is settled once an
+ * opening is typed for all of them in a later year.
+ */
+export type LossDoubt = {
+  /** The year the doubt comes from */
+  year: number;
+  baskets: readonly TaxBasketKey[];
+} & (
+  | {
+      /** The year has books and could not be counted: it has no tax rate, or its tax failed */
+      kind: 'NO_TAX_RATE' | 'TAX_FAILED';
+    }
+  | {
+      /** Typed losses that no income of the year can use */
+      kind: 'TYPED_NOT_READ';
+      typed: number;
+    }
+  | {
+      /** Typed losses of a column whose income the tax report does not know apart */
+      kind: 'TYPED_COLUMN_UNKNOWN';
+      column: Form1344Column;
+      typed: number;
+    }
+  | {
+      /** Typed losses added to the computed ones of the business column, which was left empty */
+      kind: 'TYPED_BESIDE_COMPUTED';
+      typed: number;
+      computed: number;
+    }
+  | {
+      /** The typed business column replaced computed losses that may be of another column */
+      kind: 'TYPED_REPLACES_COMPUTED';
+      computed: number;
+    }
+);
+
 export type YearCarriedLosses = {
-  /** The baskets with an opening or a loss of the year; empty when there are none */
+  /** The baskets with an opening, a typed one included, or a loss of the year */
   losses: CarriedLoss[];
   /** The tax the used losses save */
   taxSaved: number;
   /** The year's taxable income the used losses offset */
   incomeOffset: number;
+  /** A loss was used at another tax rate than the one of the year it was made in */
+  usedAtAnotherRate: boolean;
+  /** What may be wrong with the openings */
+  doubts: readonly LossDoubt[];
+  /**
+   * The last earlier year whose computation the openings depend on: the year before when it carries
+   * a loss in, else the last one that made or used a loss. `null` when nothing computed is carried.
+   */
+  dependsOnYear: number | null;
 };
 
 export const NO_CARRIED_LOSSES: YearCarriedLosses = Object.freeze({
   losses: [],
   taxSaved: 0,
   incomeOffset: 0,
+  usedAtAnotherRate: false,
+  doubts: [],
+  dependsOnYear: null,
 });
+
+type RatesByBasket = Partial<Record<TaxBasketKey, ReadonlySet<number>>>;
 
 /** One year of the roll: what it opens with is used against its income, and its loss is added. */
 export function applyCarriedLosses(
   taxBaskets: readonly LossTaxBasket[],
   opening: LossesByBasket,
-  typed: ReadonlySet<TaxBasketKey> = new Set(),
-): YearCarriedLosses {
+  {
+    typed = new Set(),
+    lossRates = {},
+  }: {
+    typed?: ReadonlySet<TaxBasketKey>;
+    /** The tax rates the opening losses were made at, where they are known */
+    lossRates?: RatesByBasket;
+  } = {},
+): Pick<YearCarriedLosses, 'losses' | 'taxSaved' | 'incomeOffset' | 'usedAtAnotherRate'> {
   const left: LossesByBasket = { ...opening };
   let taxSaved = 0;
   let incomeOffset = 0;
+  let usedAtAnotherRate = false;
   for (const { basket, income, rate, capitalGainTax } of taxBaskets) {
     if (rate <= 0) {
       continue;
@@ -110,7 +180,9 @@ export function applyCarriedLosses(
       openingDeferredTaxAsset: left,
     });
     for (const key of BASKETS) {
-      left[key] = toCents((left[key] ?? 0) - (deferredTaxAssetUtilized[key] ?? 0));
+      const used = deferredTaxAssetUtilized[key] ?? 0;
+      left[key] = toCents((left[key] ?? 0) - used);
+      usedAtAnotherRate ||= used > 0 && [...(lossRates[key] ?? [])].some(made => made !== rate);
     }
     incomeOffset += incomeOffsetByLosses;
     taxSaved += incomeOffsetByLosses * rate;
@@ -128,75 +200,221 @@ export function applyCarriedLosses(
       added,
       closing: toCents(leftLoss + added),
     };
-  }).filter(({ opening, added }) => opening > 0 || added > 0);
-  return { losses, taxSaved: toCents(taxSaved), incomeOffset: toCents(incomeOffset) };
+  }).filter(({ opening, openingTyped, added }) => opening > 0 || openingTyped || added > 0);
+  return {
+    losses,
+    taxSaved: toCents(taxSaved),
+    incomeOffset: toCents(incomeOffset),
+    usedAtAnotherRate,
+  };
 }
 
+const COLUMNS_READ: ReadonlySet<Form1344Column> = new Set([
+  'BUSINESS',
+  'TECHNOLOGY_ENTERPRISE',
+  'CAPITAL',
+]);
+
+export type TypedOpening = {
+  /** The openings of the year, the typed ones in place */
+  opening: LossesByBasket;
+  /** The baskets shown as typed: a typed amount is in them, or replaced what they carried */
+  typed: Set<TaxBasketKey>;
+  /** The baskets that carry nothing computed any more */
+  pinned: Set<TaxBasketKey>;
+  doubts: LossDoubt[];
+};
+
 /**
- * What the losses of earlier years typed on form 1344 (row 1) replace, by basket. The columns take
- * the income the form itself offsets them against (`utilizedLosses` in `form-1344.ts`):
+ * The openings of a year once the losses of earlier years typed on form 1344 (row 1) are in place of
+ * the `carried` ones. A typed cell, 0 included, replaces what is computed for its own column, and
+ * an empty cell leaves what is computed for its column as it is. The columns take the income the
+ * form itself offsets them against (`utilizedLosses` in `form-1344.ts`):
  *
- * - One tax rate: the business and technology columns together are the whole business loss.
- * - Two rates under a technology regime: the technology column is the loss at the preferred rate,
- *   the business column the loss of the other income.
- * - Two rates otherwise: the business column is the loss at the preferred rate. The technology
- *   column has no income to offset, on the form too, so it is not read.
+ * - Under a technology regime the technology column is the loss at the preferred rate. The business
+ *   column is the rest: the loss at the regular rate, or of years with one rate.
+ * - Without the regime the business column is the business loss: at the preferred rate when the year
+ *   has two. The technology column is then more of it in a year with one rate; in a year with two
+ *   it has no income to offset, on the form too, so it is not read.
+ *
+ * Where a typed cell may count a computed loss twice or drop one of another column, a doubt says so.
  *
  * TODO(form 1344, Q1 and Q2): the accountant has not confirmed this placement yet.
  */
 export function typedOpeningLosses(
   amounts: Form1344Amounts,
   {
+    year,
     separateRates,
     technologyEnterprise,
-  }: { separateRates: boolean; technologyEnterprise: boolean },
-): LossesByBasket {
+  }: { year: number; separateRates: boolean; technologyEnterprise: boolean },
+  carried: LossesByBasket = {},
+): TypedOpening {
   const business = amounts['BUSINESS.OPENING'];
   const technology = amounts['TECHNOLOGY_ENTERPRISE.OPENING'];
   const capital = amounts['CAPITAL.OPENING'];
-  const typed: LossesByBasket = capital === undefined ? {} : { CAPITAL: capital };
-  if (!separateRates) {
-    return business === undefined && technology === undefined
-      ? typed
-      : {
-          ...typed,
-          ALL: (business ?? 0) + (technology ?? 0),
-          PREFERRED_RATE: 0,
-          REGULAR_RATE: 0,
-        };
+  const opening: LossesByBasket = { ...carried };
+  const typed = new Set<TaxBasketKey>();
+  const pinned = new Set<TaxBasketKey>();
+  const doubts: LossDoubt[] = [];
+  const pin = (basket: TaxBasketKey, amount: number) => {
+    opening[basket] = amount;
+    pinned.add(basket);
+    typed.add(basket);
+  };
+  /** The basket is of a typed column, whose amount is in another basket */
+  const empty = (basket: TaxBasketKey) => {
+    if ((carried[basket] ?? 0) > 0) {
+      typed.add(basket);
+    }
+    opening[basket] = 0;
+    pinned.add(basket);
+  };
+
+  if (capital !== undefined) {
+    pin('CAPITAL', capital);
   }
-  if (technologyEnterprise && technology !== undefined) {
-    typed.PREFERRED_RATE = technology;
+  const computedBusiness =
+    (carried.ALL ?? 0) + (technologyEnterprise ? 0 : (carried.PREFERRED_RATE ?? 0));
+  if (technology !== undefined) {
+    if (technologyEnterprise) {
+      pin('PREFERRED_RATE', technology);
+    } else if (!separateRates && business === undefined && technology > 0) {
+      opening.ALL = (carried.ALL ?? 0) + technology;
+      typed.add('ALL');
+    } else if (separateRates && technology > 0) {
+      doubts.push({
+        kind: 'TYPED_NOT_READ',
+        year,
+        baskets: ['PREFERRED_RATE'],
+        typed: technology,
+      });
+    }
+    const counted = technologyEnterprise || !separateRates;
+    if (counted && business === undefined && technology > 0 && computedBusiness > 0) {
+      doubts.push({
+        kind: 'TYPED_BESIDE_COMPUTED',
+        year,
+        baskets: ['ALL'],
+        typed: technology,
+        computed: computedBusiness,
+      });
+    }
   }
   if (business !== undefined) {
-    typed[technologyEnterprise ? 'REGULAR_RATE' : 'PREFERRED_RATE'] = business;
-    // the loss of the years with one rate was a business loss
-    typed.ALL = 0;
+    // a loss that is replaced here, and that the form may have in another column
+    let doubtful: TaxBasketKey | null = null;
+    if (technologyEnterprise) {
+      doubtful = technology === undefined ? 'ALL' : null;
+    } else if (!separateRates) {
+      doubtful = 'REGULAR_RATE';
+    }
+    const computed = doubtful ? (carried[doubtful] ?? 0) : 0;
+    if (doubtful && computed > 0) {
+      doubts.push({ kind: 'TYPED_REPLACES_COMPUTED', year, baskets: [doubtful], computed });
+    }
+    if (separateRates) {
+      pin(technologyEnterprise ? 'REGULAR_RATE' : 'PREFERRED_RATE', business);
+      // the loss of the years with one rate was a business loss
+      empty('ALL');
+    } else {
+      pin('ALL', business + (technologyEnterprise ? 0 : (technology ?? 0)));
+      empty('REGULAR_RATE');
+      if (!technologyEnterprise) {
+        empty('PREFERRED_RATE');
+      }
+    }
   }
-  return typed;
+  for (const column of FORM_1344_COLUMNS) {
+    const amount = amounts[`${column}.OPENING`] ?? 0;
+    if (amount > 0 && !COLUMNS_READ.has(column)) {
+      doubts.push({
+        kind: 'TYPED_COLUMN_UNKNOWN',
+        year,
+        baskets: BASKETS,
+        column,
+        typed: amount,
+      });
+    }
+  }
+  return { opening, typed, pinned, doubts };
 }
 
 export type CarriedLossesYear = {
   year: number;
-  taxBaskets: readonly LossTaxBasket[];
-  /** Typed openings, which replace what earlier years carry */
-  typedOpening?: LossesByBasket;
+  /** The baskets of the year's tax; a reason when the year could not be counted */
+  taxBaskets: readonly LossTaxBasket[] | 'NO_TAX_RATE' | 'TAX_FAILED';
+  /** The cells typed on form 1344 of the year, and what decides where they go */
+  form1344?: {
+    amounts: Form1344Amounts;
+    separateRates: boolean;
+    technologyEnterprise: boolean;
+  };
 };
 
-/** Rolls the losses over the years, given in order; what a year closes with, the next opens with. */
+/**
+ * Rolls the losses over the years, given in order without a gap; what a year closes with, the next
+ * opens with. A year that could not be counted carries its opening on as it is, typed or not.
+ */
 export function rollCarriedLosses(
   years: readonly CarriedLossesYear[],
 ): Map<number, YearCarriedLosses> {
   const byYear = new Map<number, YearCarriedLosses>();
   let carried: LossesByBasket = {};
-  for (const { year, taxBaskets, typedOpening = {} } of years) {
-    const result = applyCarriedLosses(
-      taxBaskets,
-      { ...carried, ...typedOpening },
-      new Set(Object.keys(typedOpening) as TaxBasketKey[]),
+  let doubts: LossDoubt[] = [];
+  const lossRates: Partial<Record<TaxBasketKey, Set<number>>> = {};
+  /** The last year each basket made or used a computed loss */
+  const movedIn = new Map<TaxBasketKey, number>();
+  for (const { year, taxBaskets, form1344 } of years) {
+    const { opening, typed, pinned, ...typedOpening } = form1344
+      ? typedOpeningLosses(form1344.amounts, { year, ...form1344 }, carried)
+      : {
+          opening: carried,
+          typed: new Set<TaxBasketKey>(),
+          pinned: new Set<TaxBasketKey>(),
+          doubts: [],
+        };
+    doubts = [
+      ...doubts.filter(({ baskets }) => !baskets.every(basket => pinned.has(basket))),
+      ...typedOpening.doubts,
+    ];
+    for (const basket of pinned) {
+      delete lossRates[basket];
+      movedIn.delete(basket);
+    }
+    const computedCarriedIn = BASKETS.some(
+      basket => !pinned.has(basket) && (carried[basket] ?? 0) > 0,
     );
-    byYear.set(year, result);
-    carried = Object.fromEntries(result.losses.map(({ basket, closing }) => [basket, closing]));
+
+    const counted = typeof taxBaskets !== 'string';
+    const result = applyCarriedLosses(counted ? taxBaskets : [], opening, { typed, lossRates });
+    byYear.set(year, {
+      ...result,
+      doubts,
+      dependsOnYear: computedCarriedIn
+        ? year - 1
+        : movedIn.size > 0
+          ? Math.max(...movedIn.values())
+          : null,
+    });
+
+    if (!counted) {
+      doubts = [...doubts, { kind: taxBaskets, year, baskets: BASKETS }];
+    }
+    carried = {};
+    for (const { basket, used, added, closing } of result.losses) {
+      carried[basket] = closing;
+      if (used > 0 || added > 0) {
+        movedIn.set(basket, year);
+      }
+      if (closing <= 0) {
+        delete lossRates[basket];
+      }
+      const madeAt = counted && taxBaskets.find(({ basket: key }) => key === basket)?.rate;
+      if (added > 0 && madeAt) {
+        (lossRates[basket] ??= new Set()).add(madeAt);
+      }
+    }
   }
   return byYear;
 }
@@ -231,12 +449,6 @@ export function taxAfterCarriedLosses(
   return toCents(taxBeforeCredits - credit);
 }
 
-export type CarriedLosses = {
-  byYear: ReadonlyMap<number, YearCarriedLosses>;
-  /** Years left out of the roll: they have books and no corporate tax rate, so no computed loss */
-  yearsWithoutTaxRate: number[];
-};
-
 const FIRST_TAX_YEAR = 2000;
 
 /**
@@ -245,23 +457,26 @@ const FIRST_TAX_YEAR = 2000;
  * The books start at the first year with ledger, but not before the first year the business keeps
  * its books here (`initialAccounterYear`): what is booked earlier is not a whole year. A year with
  * typed openings before that starts the roll earlier.
+ *
+ * An earlier year with no tax rate, or whose tax cannot be computed, is a doubt of the years after
+ * it and does not fail them.
  */
 export async function loadCarriedLosses(
   injector: Injector,
   {
     adminContext,
-    firstLedgerYear,
+    ledgerYears,
     lastYear,
     taxOfYear,
   }: {
     adminContext: Pick<AdminContext, 'ownerId' | 'initialAccounterYear'>;
-    /** The first year the business has ledger in; `null` when it has none */
-    firstLedgerYear: number | null;
+    /** The years the business has ledger in */
+    ledgerYears: ReadonlySet<number>;
     lastYear: number;
     /** The tax computation of a year (`calculateYearTax`) */
     taxOfYear: (year: number) => Promise<Pick<YearTax, 'taxBaskets'>>;
   },
-): Promise<CarriedLosses> {
+): Promise<ReadonlyMap<number, YearCarriedLosses>> {
   const { ownerId, initialAccounterYear } = adminContext;
   const [regimeRows, profileRows] = await Promise.all([
     injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
@@ -285,49 +500,120 @@ export async function loadCarriedLosses(
   }
 
   const firstYear = Math.min(
-    Math.max(firstLedgerYear ?? Infinity, initialAccounterYear ?? 0),
+    Math.max(Math.min(...ledgerYears), initialAccounterYear ?? 0),
     ...typedByYear.keys(),
   );
-  const years: CarriedLossesYear[] = [];
-  const yearsWithoutTaxRate: number[] = [];
+  const rates: { year: number; separateRates: boolean | undefined }[] = [];
   for (let year = firstYear; year <= lastYear; year++) {
-    const taxRate = await injector
+    const rate = await injector
       .get(CorporateTaxesProvider)
       .getCorporateTaxByCorporateIdAndDate(ownerId, `${year}-01-01` as TimelessDateString);
-    if (!taxRate) {
-      yearsWithoutTaxRate.push(year);
-      continue;
+    rates.push({
+      year,
+      separateRates: rate && Number(rate.tax_rate) !== Number(rate.original_tax_rate),
+    });
+  }
+
+  const basketsOfYear = async (
+    year: number,
+    hasRate: boolean,
+  ): Promise<CarriedLossesYear['taxBaskets']> => {
+    if (!hasRate) {
+      // without books there is no loss or profit to miss
+      return ledgerYears.has(year) ? 'NO_TAX_RATE' : [];
     }
-    const { taxBaskets } = await taxOfYear(year);
+    try {
+      return (await taxOfYear(year)).taxBaskets;
+    } catch (error) {
+      log('warn', 'carried-losses-year-failed', { ownerId, year, error: serializeError(error) });
+      return 'TAX_FAILED';
+    }
+  };
+  const years: CarriedLossesYear[] = [];
+  for (const [index, { year, separateRates }] of rates.entries()) {
+    const amounts = typedByYear.get(year);
     years.push({
       year,
-      taxBaskets,
-      typedOpening: typedOpeningLosses(typedByYear.get(year) ?? {}, {
-        separateRates: taxBaskets.some(({ basket }) => basket === 'PREFERRED_RATE'),
+      taxBaskets: await basketsOfYear(year, separateRates !== undefined),
+      form1344: amounts && {
+        amounts,
+        // a loss from before the first known rate is placed for the rates it will be used at
+        separateRates:
+          rates.slice(index).find(rate => rate.separateRates !== undefined)?.separateRates ?? false,
         technologyEnterprise: taxIncentivesForYear(regimes, year).activeRegimes.some(
           isTechnologyRegime,
         ),
-      }),
+      },
     });
   }
-  return { byYear: rollCarriedLosses(years), yearsWithoutTaxRate };
+  return rollCarriedLosses(years);
 }
 
 type AssetRecord = Parameters<typeof sumEntityDebitBalance>[0][number] & {
   reference1: string | null;
 };
 
+/** The years of the doubts of `kind`, as they are listed in a sentence */
+const yearsInDoubt = (doubts: readonly LossDoubt[], kind: LossDoubt['kind']) =>
+  doubts
+    .filter(doubt => doubt.kind === kind)
+    .map(({ year }) => year)
+    .join(', ');
+
+/** What the doubts about the losses carried into `year` mean, each a whole sentence. */
+function doubtWarnings(year: number, doubts: readonly LossDoubt[]): string[] {
+  const warnings: string[] = [];
+  const withoutRate = yearsInDoubt(doubts, 'NO_TAX_RATE');
+  if (withoutRate) {
+    warnings.push(
+      `The losses carried into ${year} may be wrong: no corporate tax rate is set for ${withoutRate}, so neither the losses nor the profits of those years are counted. Set the rate, or type the losses of earlier years on form 1344 of ${year}`,
+    );
+  }
+  const failed = yearsInDoubt(doubts, 'TAX_FAILED');
+  if (failed) {
+    warnings.push(
+      `The losses carried into ${year} may be wrong: the tax of ${failed} could not be computed, so neither the losses nor the profits of those years are counted. Open the tax report of those years to see the error, or type the losses of earlier years on form 1344 of ${year}`,
+    );
+  }
+  const { BUSINESS: business, TECHNOLOGY_ENTERPRISE: technology } = FORM_1344_FIELDS_1214;
+  for (const doubt of doubts) {
+    switch (doubt.kind) {
+      case 'TYPED_NOT_READ':
+        warnings.push(
+          `The losses of ${doubt.typed} typed in column ${technology} of form 1344 of ${doubt.year} (row 1) are not counted: that year has two tax rates and no technology regime, so the column has no income to offset. Type them in column ${business} if they are business losses`,
+        );
+        break;
+      case 'TYPED_COLUMN_UNKNOWN':
+        warnings.push(
+          `The losses of ${doubt.typed} typed in column ${FORM_1344_FIELDS_1214[doubt.column]} of form 1344 of ${doubt.year} (row 1) are not counted: this report does not know which income they can offset`,
+        );
+        break;
+      case 'TYPED_BESIDE_COMPUTED':
+        warnings.push(
+          `Losses of earlier years may be counted twice: ${doubt.typed} is typed in column ${technology} of form 1344 of ${doubt.year} (row 1), and as column ${business} is empty, the computed losses of ${Math.round(doubt.computed)} are counted as well. Type column ${business} too, 0 if it has none`,
+        );
+        break;
+      case 'TYPED_REPLACES_COMPUTED':
+        warnings.push(
+          `The losses typed in column ${business} of form 1344 of ${doubt.year} (row 1) replace computed losses of ${Math.round(doubt.computed)} that may belong to another column: check that the typed losses include them`,
+        );
+        break;
+    }
+  }
+  return warnings;
+}
+
 /**
  * What a reader of the carried losses of `year` has to know, each a whole sentence:
- * - the year before is not locked, so what it carries can still change;
- * - earlier years are left out for want of a tax rate;
+ * - an earlier year they depend on is not locked, so they can still change;
+ * - they may be wrong, and why (`LossDoubt`);
  * - the tax expenses charge would use another amount: it uses the deferred tax asset of the ledger
- *   (`recordsBefore`: the ledger before the year), which is there only once the charges of the loss
- *   years were generated.
+ *   (`recordsBefore`: the ledger before the year). The asset is there only once the charges of the
+ *   loss years were generated, and it is in amounts of tax, at the rate of the loss year.
  */
 export function carriedLossesWarnings(
   year: number,
-  { byYear, yearsWithoutTaxRate }: CarriedLosses,
+  carriedLosses: ReadonlyMap<number, YearCarriedLosses>,
   {
     taxBaskets,
     ledgerLock,
@@ -340,23 +626,16 @@ export function carriedLossesWarnings(
     deferredTaxAssetTaxCategoryId: string | null | undefined;
   },
 ): string[] {
-  const { losses, taxSaved } = byYear.get(year) ?? NO_CARRIED_LOSSES;
+  const { taxSaved, usedAtAnotherRate, doubts, dependsOnYear } =
+    carriedLosses.get(year) ?? NO_CARRIED_LOSSES;
   const warnings: string[] = [];
 
-  const lastYear = year - 1;
-  const computedOpening = losses.some(({ opening, openingTyped }) => opening > 0 && !openingTyped);
-  if (computedOpening && !(ledgerLock && ledgerLock >= `${lastYear}-12-31`)) {
+  if (dependsOnYear !== null && !(ledgerLock && ledgerLock >= `${dependsOnYear}-12-31`)) {
     warnings.push(
-      `The losses carried into ${year} can still change: the ledger of ${lastYear} is not locked`,
+      `The losses carried into ${year} can still change: the ledger of ${dependsOnYear} is not locked`,
     );
   }
-
-  const leftOut = yearsWithoutTaxRate.filter(withoutRate => withoutRate < year);
-  if (leftOut.length > 0) {
-    warnings.push(
-      `The losses carried into ${year} may be too low: no corporate tax rate is set for ${leftOut.join(', ')}, so a loss of those years is not counted`,
-    );
-  }
+  warnings.push(...doubtWarnings(year, doubts));
 
   const asset: DeferredTaxByBasket = {};
   if (deferredTaxAssetTaxCategoryId) {
@@ -376,8 +655,15 @@ export function carriedLossesWarnings(
   );
   // whole shekels, as typed losses are
   if (Math.abs(savedInLedger - taxSaved) >= 1) {
+    // without an asset to use, the missing charges are the cause whatever the rates are
+    if (usedAtAnotherRate && savedInLedger > 0) {
+      warnings.push(
+        `Losses of earlier years save ${Math.round(taxSaved)} of the tax of ${year} here, and ${Math.round(savedInLedger)} by the deferred tax asset in the ledger, which the year-end tax charge uses: the tax rate of ${year} is not the rate of the year the loss was made in. This report offsets the loss against the income, and the ledger keeps the tax the loss was worth in its own year, so ask the accountant which of them is right. Only the tax of ${year} is compared, not the losses left after it`,
+      );
+      return warnings;
+    }
     warnings.push(
-      `Losses of earlier years save ${Math.round(taxSaved)} of the tax of ${year} here, and ${Math.round(savedInLedger)} by the deferred tax asset in the ledger, which the year-end tax charge uses: generate the tax charges of the earlier years in their order, and check the losses typed on form 1344`,
+      `Losses of earlier years save ${Math.round(taxSaved)} of the tax of ${year} here, and ${Math.round(savedInLedger)} by the deferred tax asset in the ledger, which the year-end tax charge uses: generate the tax charges of the earlier years in their order, and check the losses typed on form 1344. Only the tax of ${year} is compared, not the losses left after it`,
     );
   }
   return warnings;

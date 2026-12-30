@@ -61,12 +61,9 @@ export const taxReport: ResolverFn<
   const classificationTimeline = await injector.get(ClassificationHistoryProvider).getTimeline();
 
   const ledgerYears = ledgerRecords.map(record => getTimelessDateYear(record.invoice_date));
-  const firstLedgerYear = ledgerYears.reduce<number | null>(
-    (first, year) => (first === null ? year : Math.min(first, year)),
-    null,
-  );
+  const yearsWithLedger = new Set(ledgerYears);
   // 2 years before the earliest year computed, for the R&D spread over 3 years
-  const fromYear = Math.min(...years, firstLedgerYear ?? toYear) - 2;
+  const fromYear = Math.min(...years, ...yearsWithLedger) - 2;
   const decoratedLedgerByYear = new Map<number, DecoratedLedgerRecord[]>();
   for (let year = fromYear; year <= toYear; year++) {
     decoratedLedgerByYear.set(year, []);
@@ -90,7 +87,7 @@ export const taxReport: ResolverFn<
     );
   const carriedLosses = await loadCarriedLosses(injector, {
     adminContext,
-    firstLedgerYear,
+    ledgerYears: yearsWithLedger,
     lastYear: toYear,
     taxOfYear,
   });
@@ -127,7 +124,7 @@ export const taxReport: ResolverFn<
       mixedRateLoss,
       donationsTaxCredit,
     } = tax;
-    const yearCarriedLosses = carriedLosses.byYear.get(year) ?? NO_CARRIED_LOSSES;
+    const yearCarriedLosses = carriedLosses.get(year) ?? NO_CARRIED_LOSSES;
 
     yearlyReports.push({
       year,

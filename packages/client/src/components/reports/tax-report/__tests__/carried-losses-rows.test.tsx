@@ -20,6 +20,7 @@ const year = (
   carriedLosses: losses.map(([kind, opening, used, closing]) => ({
     id: `${taxYear}-${kind}`,
     kind,
+    openingTyped: false,
     opening: amount(opening),
     used: amount(used),
     closing: amount(closing),
@@ -56,6 +57,18 @@ async function rowsOf(years: Year[]) {
 }
 
 describe('CarriedLossesRows', () => {
+  it('marks an opening typed on form 1344, and shows it when it is zero', async () => {
+    const typedYear = year(2024, 100, [['ALL', 0, 0, 0]]);
+    const typed = {
+      ...typedYear,
+      carriedLosses: typedYear.carriedLosses.map(loss => ({ ...loss, openingTyped: true })),
+    };
+    expect(await rowsOf([typed, year(2023, 0, [['ALL', 5, 0, 5]])])).toEqual([
+      ['Business Losses of Earlier Years', '₪ 0Typed on form 1344', '₪ 5'],
+      ['Business Losses Carried to the Next Year', '₪ 0', '₪ 5'],
+    ]);
+  });
+
   it('shows nothing when no year has a loss', async () => {
     expect(await rowsOf([year(2024, 100), year(2023, 50)])).toEqual([]);
   });

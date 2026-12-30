@@ -2,10 +2,11 @@ import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
+import { BusinessTripsProvider } from '../modules/business-trips/providers/business-trips.provider.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
@@ -202,6 +203,16 @@ async function givenBooks(
   });
 }
 
+const changeTaxRate = (taxRate: number, from: string) =>
+  withOwnerClient(client =>
+    client.query(
+      `INSERT INTO ${qualifyTable('corporate_tax_variables')}
+         (corporate_id, date, tax_rate, original_tax_rate, owner_id)
+       VALUES ($1, $3, $2, 23, $1)`,
+      [OWNER_ID, taxRate, from],
+    ),
+  );
+
 const lockLedger = (date: string) =>
   withOwnerClient(client =>
     client.query(`UPDATE ${qualifyTable('businesses_admin')} SET ledger_lock = $2 WHERE id = $1`, [
@@ -331,6 +342,10 @@ beforeAll(async () => {
 
 beforeEach(() => withOwnerClient(removeBooks));
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 afterAll(async () => {
   if (db) {
     await removeAll();
@@ -367,11 +382,8 @@ const balances = ({ carriedLosses }: Report) =>
       [opening.raw, used.raw, added.raw, closing.raw],
     ]),
   );
-const typeOnForm1344 = (year: number, amount: number) =>
-  execute(TYPE_ON_1344, {
-    year,
-    input: { cells: [{ column: 'BUSINESS', row: 'OPENING', amount }] },
-  });
+const typeOnForm1344 = (year: number, amount: number, column = 'BUSINESS') =>
+  execute(TYPE_ON_1344, { year, input: { cells: [{ column, row: 'OPENING', amount }] } });
 
 const NOT_LOCKED = 'The losses carried into 2024 can still change: the ledger of 2023 is not locked';
 
@@ -464,14 +476,102 @@ describe('losses carried to the next year', () => {
 
   it('names the years it cannot count for want of a tax rate', async () => {
     await givenBooks(
-      { 2022: { main: -5000 }, 2024: { main: 50_000 } },
-      { taxRateFrom: '2023-01-01' },
+      { 2022: { main: -5000 }, 2023: { main: 5000 }, 2024: { main: 50_000 } },
+      { taxRateFrom: '2024-01-01' },
     );
     const { report: year } = await report(2024);
     expect(year.carriedLosses).toEqual([]);
     expect(year.taxAfterCarriedLosses.raw).toBe(year.annualTaxExpense.raw);
     expect(year.warnings).toEqual([
-      'The losses carried into 2024 may be too low: no corporate tax rate is set for 2022, so a loss of those years is not counted',
+      'The losses carried into 2024 may be wrong: no corporate tax rate is set for 2022, 2023, so neither the losses nor the profits of those years are counted. Set the rate, or type the losses of earlier years on form 1344 of 2024',
     ]);
+  });
+
+  it('carries an opening typed for a year without a tax rate, long before the books', async () => {
+    await givenBooks({ 2024: { main: 50_000 } });
+    await typeOnForm1344(2018, 500_000);
+    // the form is not saved for a year without a rate: the rate was moved after it was typed
+    await withOwnerClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('corporate_tax_variables')} SET date = '2023-01-01'
+         WHERE owner_id = $1`,
+        [OWNER_ID],
+      ),
+    );
+    const { report: year } = await report(2024);
+    expect(balances(year)).toEqual({ ALL: [500_000, 50_000, 0, 450_000] });
+    // the years in between have no books, so there is nothing of theirs to miss
+    expect(year.warnings.join()).not.toContain('may be wrong');
+  });
+
+  it('says when a technology loss typed alone is added to the computed loss', async () => {
+    await givenBooks({ 2023: { main: -300_000 }, 2024: { main: 400_000 } });
+    await typeOnForm1344(2024, 0, 'TECHNOLOGY_ENTERPRISE');
+    expect(balances((await report(2024)).report)).toEqual({ ALL: [300_000, 300_000, 0, 0] });
+
+    await typeOnForm1344(2024, 50_000, 'TECHNOLOGY_ENTERPRISE');
+    const { report: year } = await report(2024);
+    expect(balances(year)).toEqual({ ALL: [350_000, 350_000, 0, 0] });
+    expect(year.warnings).toContain(
+      'Losses of earlier years may be counted twice: 50000 is typed in column 164 of form 1344 of 2024 (row 1), and as column 086 is empty, the computed losses of 300000 are counted as well. Type column 086 too, 0 if it has none',
+    );
+  });
+
+  it('says when a typed technology loss is not counted, also in the years after', async () => {
+    await givenBooks({ 2024: { main: 50_000 }, 2025: { main: 50_000 } }, { taxRate: 12 });
+    await typeOnForm1344(2024, 80_000, 'TECHNOLOGY_ENTERPRISE');
+    const { report: next, reference } = await report(2025, [2024]);
+    for (const year of [next, reference[0]]) {
+      expect(year.carriedLosses).toEqual([]);
+      expect(year.warnings).toEqual([
+        'The losses of 80000 typed in column 164 of form 1344 of 2024 (row 1) are not counted: that year has two tax rates and no technology regime, so the column has no income to offset. Type them in column 086 if they are business losses',
+      ]);
+    }
+  });
+
+  it('names a change of the tax rate as why the charge books another tax', async () => {
+    await givenBooks({ 2023: { main: -100_000 }, 2024: { main: 200_000 } }, { taxRate: 12 });
+    await changeTaxRate(16, '2024-01-01');
+    await generateTaxCharge(2023);
+    await generateTaxCharge(2024);
+    await lockLedger('2023-12-31');
+
+    const { report: year } = await report(2024);
+    expect(year.taxAfterCarriedLosses.raw).toBe(16_000);
+    expect(await booked(2024, TAX_EXPENSES)).toBe(20_000);
+    expect(year.warnings).toEqual([
+      expect.stringMatching(
+        /^Losses of earlier years save 16000 of the tax of 2024 here, and 12000 by .*: the tax rate of 2024 is not the rate of the year the loss was made in\./,
+      ),
+    ]);
+  });
+
+  it('warns that a profit which used up a loss is not locked', async () => {
+    await givenBooks({
+      2022: { main: -10_000 },
+      2023: { main: 50_000 },
+      2024: { main: 50_000 },
+    });
+    expect((await report(2024)).report.warnings).toEqual([NOT_LOCKED]);
+    await lockLedger('2023-12-31');
+    expect((await report(2024)).report.warnings).toEqual([]);
+  });
+
+  it('reports a year when an earlier one cannot be computed, and not that year itself', async () => {
+    await givenBooks({ 2022: { main: -100_000 }, 2023: { main: 1000 }, 2024: { main: 50_000 } });
+    vi.spyOn(BusinessTripsProvider.prototype, 'getBusinessTripsByDates').mockImplementation(
+      async ({ fromDate }) => {
+        if (fromDate?.startsWith('2023')) {
+          throw new Error('A trip of 2023 cannot be read');
+        }
+        return [];
+      },
+    );
+    const { report: year } = await report(2024);
+    expect(balances(year)).toEqual({ ALL: [100_000, 50_000, 0, 50_000] });
+    expect(year.warnings).toContain(
+      'The losses carried into 2024 may be wrong: the tax of 2023 could not be computed, so neither the losses nor the profits of those years are counted. Open the tax report of those years to see the error, or type the losses of earlier years on form 1344 of 2024',
+    );
+    await expect(report(2023)).rejects.toThrow();
   });
 });

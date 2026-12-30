@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Form1344Amounts } from '../../../report-1344/domain/form-1344.js';
 import {
   applyCarriedLosses,
   rollCarriedLosses,
@@ -52,6 +53,7 @@ describe('applyCarriedLosses', () => {
       losses: [],
       taxSaved: 0,
       incomeOffset: 0,
+      usedAtAnotherRate: false,
     });
   });
 
@@ -133,46 +135,175 @@ describe('rollCarriedLosses', () => {
     ]);
   });
 
-  it('puts a typed opening, 0 included, in place of the computed one, of its basket only', () => {
+  it('puts a typed opening, 0 included, in place of the computed one, of its column only', () => {
     const years = rollCarriedLosses([
       { year: 2023, taxBaskets: basketsOf(-100_000, 0, { capitalResult: -7000 }) },
-      { year: 2024, taxBaskets: basketsOf(10_000), typedOpening: { ALL: 0 } },
+      { year: 2024, taxBaskets: basketsOf(10_000), form1344: typed({ 'BUSINESS.OPENING': 0 }) },
     ]);
+    const none = { opening: 0, used: 0, added: 0, closing: 0 };
     expect(years.get(2024)!.losses).toEqual([
-      { basket: 'CAPITAL', opening: 7000, openingTyped: false, used: 0, added: 0, closing: 7000 },
+      { ...none, basket: 'ALL', openingTyped: true },
+      { ...none, basket: 'CAPITAL', opening: 7000, openingTyped: false, closing: 7000 },
+    ]);
+    expect(years.get(2024)!.doubts).toEqual([]);
+  });
+
+  it.each(['NO_TAX_RATE', 'TAX_FAILED'] as const)(
+    'carries the losses over a year it cannot count, in doubt until they are typed: %s',
+    reason => {
+      const years = rollCarriedLosses([
+        { year: 2021, taxBaskets: basketsOf(-100_000) },
+        { year: 2022, taxBaskets: reason },
+        { year: 2023, taxBaskets: basketsOf(30_000) },
+        {
+          year: 2024,
+          taxBaskets: basketsOf(0),
+          form1344: typed({ 'BUSINESS.OPENING': 50_000, 'CAPITAL.OPENING': 0 }),
+        },
+      ]);
+      expect([...years.values()].map(({ doubts }) => doubts.map(({ year }) => year))).toEqual([
+        [],
+        [],
+        [2022],
+        [],
+      ]);
+      expect(years.get(2023)!.doubts[0].kind).toBe(reason);
+      expect(balances(years.get(2023)!)).toEqual({ ALL: [100_000, 30_000, 0, 70_000] });
+    },
+  );
+
+  it('carries an opening typed for a year it cannot count', () => {
+    const years = rollCarriedLosses([
+      {
+        year: 2019,
+        taxBaskets: 'NO_TAX_RATE',
+        form1344: typed({ 'BUSINESS.OPENING': 500_000 }),
+      },
+      { year: 2020, taxBaskets: basketsOf(200_000) },
+    ]);
+    expect(balances(years.get(2020)!)).toEqual({ ALL: [500_000, 200_000, 0, 300_000] });
+    expect(years.get(2020)!.doubts).toMatchObject([{ kind: 'NO_TAX_RATE', year: 2019 }]);
+  });
+
+  it('knows when a loss is used at another rate than it was made at', () => {
+    const used = (...years: Array<[number, number]>) =>
+      rollCarriedLosses(
+        years.map(([income, rate], index) => ({
+          year: 2020 + index,
+          taxBaskets: basketsOf(income, 0, { rate }),
+        })),
+      ).get(2020 + years.length - 1)!.usedAtAnotherRate;
+    expect(used([-100, 0.12], [200, 0.12])).toBe(false);
+    expect(used([-100, 0.12], [200, 0.16])).toBe(true);
+    // the loss of a year with one rate, against the income at the preferred one
+    expect(used([-100, 0.23], [200, 0.16])).toBe(true);
+    // the first loss is used up, and the second is of the same rate as the income
+    expect(used([-100, 0.12], [200, 0.12], [-100, 0.16], [200, 0.16])).toBe(false);
+    expect(used([-100, 0.12], [-100, 0.16])).toBe(false);
+  });
+
+  it('depends on the year before while it carries a loss, then on the last year that used one', () => {
+    const years = rollCarriedLosses([
+      { year: 2021, taxBaskets: basketsOf(-100) },
+      { year: 2022, taxBaskets: basketsOf(0) },
+      { year: 2023, taxBaskets: basketsOf(100) },
+      { year: 2024, taxBaskets: basketsOf(100) },
+      { year: 2025, taxBaskets: basketsOf(100) },
+      { year: 2026, taxBaskets: basketsOf(100), form1344: typed({ 'BUSINESS.OPENING': 5 }) },
+    ]);
+    expect([...years.values()].map(({ dependsOnYear }) => dependsOnYear)).toEqual([
+      null,
+      2021,
+      2022,
+      2023,
+      2023,
+      null,
     ]);
   });
 });
 
+/** Cells typed on the form of a year with one rate and no technology regime */
+const typed = (amounts: Form1344Amounts) => ({
+  amounts,
+  separateRates: false,
+  technologyEnterprise: false,
+});
+
 describe('typedOpeningLosses', () => {
-  const cells = {
-    'BUSINESS.OPENING': 10,
-    'TECHNOLOGY_ENTERPRISE.OPENING': 20,
-    'CAPITAL.OPENING': 5,
+  const ONE_RATE = { year: 2024, separateRates: false, technologyEnterprise: false };
+  const TWO = { ...ONE_RATE, separateRates: true };
+  const REGIME = { ...TWO, technologyEnterprise: true };
+  const TECHNOLOGY = 'TECHNOLOGY_ENTERPRISE.OPENING';
+  const cells = { 'BUSINESS.OPENING': 10, [TECHNOLOGY]: 20, 'CAPITAL.OPENING': 5 };
+  /** The openings, and the doubts by their kind and figures */
+  const place = (...args: Parameters<typeof typedOpeningLosses>) => {
+    const { opening, doubts } = typedOpeningLosses(...args);
+    return [opening, ...doubts.map(({ year: _year, baskets: _baskets, ...doubt }) => doubt)];
   };
 
   it('places the columns as form 1344 offsets them', () => {
-    const place = (separateRates: boolean, technologyEnterprise: boolean) =>
-      typedOpeningLosses(cells, { separateRates, technologyEnterprise });
-    const oneRate = { ALL: 30, PREFERRED_RATE: 0, REGULAR_RATE: 0, CAPITAL: 5 };
-    expect(place(false, false)).toEqual(oneRate);
-    expect(place(false, true)).toEqual(oneRate);
-    expect(place(true, true)).toEqual({
-      ALL: 0,
-      PREFERRED_RATE: 20,
-      REGULAR_RATE: 10,
-      CAPITAL: 5,
-    });
-    expect(place(true, false)).toEqual({ ALL: 0, PREFERRED_RATE: 10, CAPITAL: 5 });
+    expect(place(cells, ONE_RATE)).toEqual([
+      { ALL: 30, PREFERRED_RATE: 0, REGULAR_RATE: 0, CAPITAL: 5 },
+    ]);
+    expect(place(cells, { ...REGIME, separateRates: false })).toEqual([
+      { ALL: 10, PREFERRED_RATE: 20, REGULAR_RATE: 0, CAPITAL: 5 },
+    ]);
+    expect(place(cells, REGIME)).toEqual([
+      { ALL: 0, PREFERRED_RATE: 20, REGULAR_RATE: 10, CAPITAL: 5 },
+    ]);
   });
 
   it('leaves alone what was not typed', () => {
-    const facts = { separateRates: true, technologyEnterprise: true };
-    expect(typedOpeningLosses({}, facts)).toEqual({});
-    expect(typedOpeningLosses({ 'BUSINESS.CURRENT_YEAR': 7 }, facts)).toEqual({});
-    expect(typedOpeningLosses({ 'TECHNOLOGY_ENTERPRISE.OPENING': 7 }, facts)).toEqual({
-      PREFERRED_RATE: 7,
-    });
+    const carried = { ALL: 1, PREFERRED_RATE: 2, REGULAR_RATE: 3, CAPITAL: 4 };
+    for (const facts of [ONE_RATE, TWO, REGIME]) {
+      expect(place({}, facts, carried)).toEqual([carried]);
+      expect(place({ 'BUSINESS.CURRENT_YEAR': 7 }, facts, carried)).toEqual([carried]);
+    }
+  });
+
+  it('keeps the computed business loss when only the technology column is typed', () => {
+    const computed = { ALL: 300_000 };
+    expect(place({ [TECHNOLOGY]: 0 }, ONE_RATE, computed)).toEqual([computed]);
+    expect(place({ [TECHNOLOGY]: 50_000 }, ONE_RATE, computed)).toEqual([
+      { ALL: 350_000 },
+      { kind: 'TYPED_BESIDE_COMPUTED', typed: 50_000, computed: 300_000 },
+    ]);
+    expect(place({ [TECHNOLOGY]: 50_000 }, ONE_RATE)).toEqual([{ ALL: 50_000 }]);
+  });
+
+  it('doubts a technology loss typed beside the computed loss of a year with one rate', () => {
+    const computed = { ALL: 100_000 };
+    expect(place({ [TECHNOLOGY]: 100_000 }, REGIME, computed)).toEqual([
+      { ALL: 100_000, PREFERRED_RATE: 100_000 },
+      { kind: 'TYPED_BESIDE_COMPUTED', typed: 100_000, computed: 100_000 },
+    ]);
+    expect(place({ [TECHNOLOGY]: 100_000, 'BUSINESS.OPENING': 0 }, REGIME, computed)).toEqual([
+      { ALL: 0, PREFERRED_RATE: 100_000, REGULAR_RATE: 0 },
+    ]);
+  });
+
+  it('doubts a typed loss that nothing can use', () => {
+    expect(place({ [TECHNOLOGY]: 80_000 }, TWO)).toEqual([
+      {},
+      { kind: 'TYPED_NOT_READ', typed: 80_000 },
+    ]);
+    expect(place({ [TECHNOLOGY]: 0 }, TWO)).toEqual([{}]);
+    expect(place({ 'OTHER.OPENING': 60 }, ONE_RATE)).toEqual([
+      {},
+      { kind: 'TYPED_COLUMN_UNKNOWN', column: 'OTHER', typed: 60 },
+    ]);
+  });
+
+  it('doubts a business loss that replaces what may be of another column', () => {
+    expect(place({ 'BUSINESS.OPENING': 10 }, REGIME, { ALL: 900, PREFERRED_RATE: 8 })).toEqual([
+      { ALL: 0, PREFERRED_RATE: 8, REGULAR_RATE: 10 },
+      { kind: 'TYPED_REPLACES_COMPUTED', computed: 900 },
+    ]);
+    expect(place({ 'BUSINESS.OPENING': 10 }, ONE_RATE, { ALL: 900, REGULAR_RATE: 70 })).toEqual([
+      { ALL: 10, PREFERRED_RATE: 0, REGULAR_RATE: 0 },
+      { kind: 'TYPED_REPLACES_COMPUTED', computed: 70 },
+    ]);
+    expect(place({ 'BUSINESS.OPENING': 10 }, ONE_RATE, { ALL: 900 })).toHaveLength(1);
   });
 });
 

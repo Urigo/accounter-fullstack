@@ -143,6 +143,7 @@ const taxReportQuery = graphql`
         carriedLosses {
           id
           kind
+          openingTyped
           opening {
             raw
             formatted
@@ -266,6 +267,7 @@ const taxReportQuery = graphql`
         carriedLosses {
           id
           kind
+          openingTyped
           opening {
             raw
             formatted
