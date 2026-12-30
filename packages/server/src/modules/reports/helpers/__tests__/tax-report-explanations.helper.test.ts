@@ -12,7 +12,7 @@ import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.prov
 import type { CommentaryProto } from '../../types.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { explainLine, explainTaxReportYear, sumComponents } from '../tax-report-explanations.helper.js';
-import { calculateYearTax } from '../tax.helper.js';
+import { calculateYearTax, computeCurrentTax } from '../tax.helper.js';
 
 /*
  * Every line of the tax report is explained by amounts that add up to it. All values are made up.
@@ -184,8 +184,7 @@ type YearTax = Awaited<ReturnType<typeof yearOf>>['yearTax'];
 const FIGURES: Record<TaxReportLine, (yearTax: YearTax) => number> = {
   RESEARCH_AND_DEVELOPMENT_FOR_TAX: year => year.researchAndDevelopmentExpensesForTax,
   BUSINESS_TRIPS_EXCESS: year => year.businessTripsExcessExpensesAmount,
-  // as TaxReportYear.adjustedProfit
-  ADJUSTED_PROFIT: year => year.taxableIncomeAmount + year.specialTaxableIncome.amount,
+  ADJUSTED_PROFIT: year => year.adjustedProfitAmount,
   TAXABLE_INCOME: year => year.taxableIncomeAmount,
   TAXABLE_LOSS: year => year.taxableLoss,
   TAXABLE_INCOME_LOSS: year => year.taxableIncomeLoss,
@@ -255,6 +254,110 @@ describe('the explanations of the tax report', () => {
       },
       { kind: 'SPECIAL_TAXABLE_INCOME', amount: -10_500, reversed: true },
     ]);
+  });
+
+  // the cases in which the two incomes, the capital loss and the caps meet
+  it.each([
+    {
+      name: 'one rate, a loss of which most is a capital loss',
+      input: { taxableIncomeAmount: -100, specialTaxableIncomeAmount: -500, capitalResultAmount: -500 },
+      taxRate: 0.23,
+      figures: { TAXABLE_LOSS: 600, TAXABLE_INCOME_LOSS: 100, CAPITAL_LOSS: 500, ANNUAL_TAX_EXPENSE: 0 },
+      shown: { TAXABLE_LOSS: { TAXABLE_INCOME: 100, SECURITIES_SALES_LOSS: 500 } },
+    },
+    {
+      name: 'two rates, bank interest beside a capital loss',
+      input: { taxableIncomeAmount: 1000, specialTaxableIncomeAmount: -300, capitalResultAmount: -500 },
+      taxRate: 0.16,
+      figures: { ANNUAL_TAX_EXPENSE: 206, TAXABLE_LOSS: 500, SPECIAL_TAXABLE_INCOME_LOSS: 0 },
+      shown: {
+        ANNUAL_TAX_EXPENSE: { TAX_ON_TAXABLE_INCOME: 160, TAX_ON_SPECIAL_TAXABLE_INCOME: 46 },
+      },
+    },
+    {
+      name: 'one rate, a loss lowered by the other income',
+      input: { taxableIncomeAmount: -1000, specialTaxableIncomeAmount: 300 },
+      taxRate: 0.23,
+      figures: { TAXABLE_INCOME_LOSS: 700, TAXABLE_LOSS: 700, ANNUAL_TAX_EXPENSE: 0 },
+      shown: { TAXABLE_INCOME_LOSS: { TAXABLE_INCOME: 1000, SPECIAL_TAXABLE_INCOME: -300 } },
+    },
+    {
+      name: 'one rate, foreign tax over the tax of the year',
+      input: {
+        taxableIncomeAmount: -600,
+        specialTaxableIncomeAmount: 1000,
+        capitalLossOffsetRoom: 1000,
+        securitiesIncomeForeignTax: [
+          { income: 1000, foreignTax: 150, withholdingTaxCategoryId: 'withheld' },
+        ],
+      },
+      taxRate: 0.23,
+      figures: { FOREIGN_TAX_CREDIT: 92, ANNUAL_TAX_EXPENSE: 92 },
+      shown: { FOREIGN_TAX_CREDIT: { FOREIGN_TAX_WITHHELD: 150, FOREIGN_TAX_NOT_CREDITED: -58 } },
+    },
+    {
+      name: 'one rate, a capital loss offset in part',
+      input: {
+        taxableIncomeAmount: 100,
+        specialTaxableIncomeAmount: -300,
+        capitalResultAmount: -500,
+        capitalLossOffsetRoom: 200,
+      },
+      taxRate: 0.23,
+      figures: { TAXABLE_LOSS: 300, CAPITAL_LOSS: 300, CAPITAL_LOSS_OFFSET: 200, ANNUAL_TAX_EXPENSE: 23 },
+      shown: { TAXABLE_LOSS: { SECURITIES_SALES_LOSS: 500, CAPITAL_LOSS_OFFSET: -200 } },
+    },
+  ])('follows the computation: $name', ({ input, taxRate, figures, shown }) => {
+    const currentTax = computeCurrentTax({ ...input, taxRate, specialTaxRate: 0.23 });
+    const none = { amount: 0, records: [] };
+    const explanations = explainTaxReportYear(
+      {
+        ...currentTax,
+        taxableIncomeAmount: input.taxableIncomeAmount,
+        specialTaxableIncome: { amount: input.specialTaxableIncomeAmount, records: [] },
+        securitiesCapitalResult: { amount: input.capitalResultAmount ?? 0, records: [] },
+        specialTaxRate: 0.23,
+        adjustedProfitAmount: input.taxableIncomeAmount + input.specialTaxableIncomeAmount,
+        adjustedProfitComponents: [
+          {
+            kind: 'PROFIT_BEFORE_TAX',
+            amount: input.taxableIncomeAmount + input.specialTaxableIncomeAmount,
+          },
+        ],
+        researchAndDevelopmentExpensesForTax: 0,
+        researchAndDevelopmentForTaxComponents: [],
+        businessTripsExcessExpensesAmount: 0,
+        businessTripsComponents: [],
+        donations: none,
+        donationsTaxCredit: {
+          credit: 0,
+          uncreditedDonations: 0,
+          amountsMissing: false,
+          warnings: [],
+        },
+      },
+      id => id,
+    );
+    // each kind once: nothing is added in one component and taken off in another
+    const amountsOf = (line: string) => {
+      const components = explanations
+        .find(explanation => explanation.line === line)!
+        .components.filter(({ amount }) => amount !== 0);
+      const amounts = Object.fromEntries(components.map(({ kind, amount }) => [kind, amount]));
+      expect(Object.keys(amounts), line).toHaveLength(components.length);
+      return amounts;
+    };
+    for (const [line, figure] of Object.entries(figures)) {
+      const total = Object.values(amountsOf(line)).reduce((sum, amount) => sum + amount, 0);
+      expect(total, line).toBeCloseTo(figure, 6);
+      expect(FIGURES[line as TaxReportLine](currentTax as unknown as YearTax), line).toBeCloseTo(
+        figure,
+        6,
+      );
+    }
+    for (const [line, amounts] of Object.entries(shown)) {
+      expect(amountsOf(line)).toEqual(amounts);
+    }
   });
 
   it('names no rounding where there is a real difference', () => {

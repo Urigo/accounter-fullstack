@@ -111,6 +111,7 @@ describe('taxReportSheets', () => {
     donations: line(),
     priorPeriodAdjustments: line(),
     securitiesFairValue: line(),
+    adjustedProfit: 950,
     taxableIncome: 750,
     taxRate: 0.23,
     specialTaxableIncome: line(990, { support: 200 }),

@@ -634,7 +634,8 @@ export async function calculateTaxAmounts(
     { kind: 'SECURITIES_FAIR_VALUE', amount: securitiesFairValue.amount },
     { kind: 'RESEARCH_AND_DEVELOPMENT_FOR_TAX', amount: researchAndDevelopmentExpensesForTax },
   ];
-  const taxableIncomeAmount = sumComponents(adjustedProfitComponents) - specialTaxableIncome.amount;
+  const adjustedProfitAmount = sumComponents(adjustedProfitComponents);
+  const taxableIncomeAmount = adjustedProfitAmount - specialTaxableIncome.amount;
 
   // `tax_rate` is the rate of the year's income outside the REGULAR_RATE_INCOME sort codes: the
   // preferred rate for a business under a tax incentive regime, otherwise the regular rate
@@ -699,7 +700,9 @@ export async function calculateTaxAmounts(
   );
 
   return {
-    /** What the adjusted profit, taxable income before the income taxed apart, is made of */
+    /** Taxable income before the income taxed apart is taken out of it */
+    adjustedProfitAmount,
+    /** What `adjustedProfitAmount` is the sum of */
     adjustedProfitComponents,
     /** What is in `researchAndDevelopmentExpensesForTax` beside the three-year spread */
     researchAndDevelopmentForTaxComponents: [
@@ -1129,6 +1132,10 @@ export function computeCurrentTax({
   const securitiesBasketTax =
     rateBaskets.find(({ basket }) => basket !== 'PREFERRED_RATE')?.tax ?? 0;
   const foreignTaxCredit = Math.min(creditableForeignTax, securitiesBasketTax);
+  const foreignTaxWithheld = securitiesIncomeForeignTax.reduce(
+    (total, { foreignTax }) => total + Math.max(0, foreignTax),
+    0,
+  );
   let foreignTaxCreditLeft = foreignTaxCredit;
   const foreignTaxCreditByTaxCategory: { taxCategoryId: string; amount: number }[] = [];
   const foreignTaxCreditByIncome: number[] = [];
@@ -1156,6 +1163,15 @@ export function computeCurrentTax({
     foreignTaxCredit,
     foreignTaxCreditByTaxCategory,
     foreignTaxCreditByIncome,
+    /** What `foreignTaxCredit` is made of: all the tax withheld, less what is over the Israeli tax */
+    foreignTaxCreditComponents: [
+      ...securitiesIncomeForeignTax.map(({ foreignTax, withholdingTaxCategoryId }) => ({
+        kind: 'FOREIGN_TAX_WITHHELD',
+        amount: Math.max(0, foreignTax),
+        taxCategoryId: withholdingTaxCategoryId,
+      })),
+      takenOff('FOREIGN_TAX_NOT_CREDITED', foreignTaxWithheld - foreignTaxCredit),
+    ] as (TaxReportComponentProto & { taxCategoryId?: string })[],
     mixedRateLoss:
       separateBaskets &&
       rateBaskets.some(({ loss }) => loss > 0) &&

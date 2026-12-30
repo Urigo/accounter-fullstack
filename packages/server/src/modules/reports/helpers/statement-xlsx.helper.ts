@@ -124,10 +124,8 @@ const TAX_LINES: readonly StatementLine<TaxReportYearProto>[] = [
     records: year => year.securitiesFairValue.records,
   },
   {
-    // as TaxReportYear.adjustedProfit: taxable income is what is left of it once the income taxed
-    // apart is taken out
     label: 'Adjusted Profit for Tax Purposes',
-    amount: year => year.taxableIncome + year.specialTaxableIncome.amount,
+    amount: year => year.adjustedProfit,
     isTotal: true,
   },
   { label: 'Taxable Income', amount: year => year.taxableIncome, isTotal: true },

@@ -8,9 +8,11 @@ import type {
   TaxReportYearResolvers,
 } from '../../../../__generated__/types.js';
 import {
+  addCommasToStringifiedInt,
   currentTenantYear,
   endOfTimelessYear,
   formatFinancialAmount,
+  getCurrencySymbol,
   getTimelessDateYear,
   startOfTimelessYear,
 } from '../../../../shared/helpers/index.js';
@@ -96,6 +98,7 @@ export const taxReport: ResolverFn<
       priorPeriodAdjustments,
       priorPeriodReliefs,
       securitiesFairValue,
+      adjustedProfitAmount,
       taxableIncomeAmount,
       taxRate,
       specialTaxableIncome,
@@ -149,6 +152,7 @@ export const taxReport: ResolverFn<
       priorPeriodAdjustments,
       securitiesFairValue,
 
+      adjustedProfit: adjustedProfitAmount,
       taxableIncome: taxableIncomeAmount,
       taxRate,
       specialTaxableIncome,
@@ -172,6 +176,15 @@ export const taxReport: ResolverFn<
     id: ['tax-report', reportYear, ...referenceYears].join('-'),
     report: yearlyReports.find(report => report.year === reportYear)!,
     reference: yearlyReports.filter(report => report.year !== reportYear),
+  };
+};
+
+/** With two decimals at any size: `formatFinancialAmount` shows one agora as 0.0100 */
+const formatToAgorot = (amount: number, currency: string) => {
+  const formatted = formatFinancialAmount(amount, currency);
+  return {
+    ...formatted,
+    formatted: `${getCurrencySymbol(formatted.currency)} ${addCommasToStringifiedInt(amount.toFixed(2))}`,
   };
 };
 
@@ -286,10 +299,7 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
     const { defaultLocalCurrency } = await injector
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
-    return formatFinancialAmount(
-      parent.taxableIncome + parent.specialTaxableIncome.amount,
-      defaultLocalCurrency,
-    );
+    return formatFinancialAmount(parent.adjustedProfit, defaultLocalCurrency);
   },
   taxableIncome: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
@@ -306,11 +316,11 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       components: components.map(
         ({ kind, amount, reversed = false, name = null, year = null, base, rate = null }) => ({
           kind,
-          amount: formatFinancialAmount(amount, defaultLocalCurrency),
+          amount: formatToAgorot(amount, defaultLocalCurrency),
           reversed,
           name,
           year,
-          base: base == null ? null : formatFinancialAmount(base, defaultLocalCurrency),
+          base: base == null ? null : formatToAgorot(base, defaultLocalCurrency),
           rate,
         }),
       ),

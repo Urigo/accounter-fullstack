@@ -226,6 +226,8 @@ export type TaxReportYearProto = {
   /** The unrealized securities fair value gain or loss, taken out of taxable income */
   securitiesFairValue: CommentaryProto;
 
+  /** Taxable income with the income taxed apart, before the split by tax rate */
+  adjustedProfit: number;
   taxableIncome: number;
   taxRate: number;
   specialTaxableIncome: CommentaryProto;

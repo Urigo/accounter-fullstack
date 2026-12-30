@@ -67,6 +67,7 @@ const TAX_KIND_BY_BASKET = {
 export function explainTaxReportYear(
   yearTax: Pick<
     YearTax,
+    | 'adjustedProfitAmount'
     | 'adjustedProfitComponents'
     | 'researchAndDevelopmentExpensesForTax'
     | 'researchAndDevelopmentForTaxComponents'
@@ -86,13 +87,12 @@ export function explainTaxReportYear(
     | 'donationsTaxCredit'
     | 'currentTaxExpense'
     | 'foreignTaxCredit'
-    | 'foreignTaxCreditByTaxCategory'
+    | 'foreignTaxCreditComponents'
   >,
   /** The name of a tax category, by its id */
   taxCategoryName: (id: string) => string | undefined,
 ): TaxReportLineExplanationProto[] {
-  const { taxBaskets, donations, donationsTaxCredit } = yearTax;
-  const adjustedProfit = sumComponents(yearTax.adjustedProfitComponents);
+  const { taxBaskets, donations, donationsTaxCredit, adjustedProfitAmount } = yearTax;
 
   const lossComponents = (...baskets: (typeof taxBaskets)[number]['basket'][]) =>
     taxBaskets
@@ -115,9 +115,9 @@ export function explainTaxReportYear(
       yearTax.businessTripsExcessExpensesAmount,
       yearTax.businessTripsComponents,
     ),
-    explainLine('ADJUSTED_PROFIT', adjustedProfit, yearTax.adjustedProfitComponents),
+    explainLine('ADJUSTED_PROFIT', adjustedProfitAmount, yearTax.adjustedProfitComponents),
     explainLine('TAXABLE_INCOME', yearTax.taxableIncomeAmount, [
-      { kind: 'ADJUSTED_PROFIT', amount: adjustedProfit },
+      { kind: 'ADJUSTED_PROFIT', amount: adjustedProfitAmount },
       takenOff('SPECIAL_TAXABLE_INCOME', yearTax.specialTaxableIncome.amount),
     ]),
     explainLine(
@@ -181,11 +181,11 @@ export function explainTaxReportYear(
     explainLine(
       'FOREIGN_TAX_CREDIT',
       yearTax.foreignTaxCredit,
-      yearTax.foreignTaxCreditByTaxCategory.map(({ taxCategoryId, amount }) => ({
-        kind: 'FOREIGN_TAX_WITHHELD',
-        amount,
-        name: taxCategoryName(taxCategoryId) ?? taxCategoryId,
-      })),
+      yearTax.foreignTaxCreditComponents.map(({ taxCategoryId, ...component }) =>
+        taxCategoryId
+          ? { ...component, name: taxCategoryName(taxCategoryId) ?? taxCategoryId }
+          : component,
+      ),
     ),
   ];
 }

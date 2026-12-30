@@ -47,7 +47,7 @@ export const ROW_TEXTS = {
       'The business trip expenses above what the tax rules allow, added back to the profit.',
     ),
     formula: t(
-      'The excess expenses of each trip of the year, plus trip expenses that are not deductible at all. A trip that crosses the year end counts by its days in each year.',
+      'The excess expenses of each trip of the year, plus trip expenses that are not deductible at all. A trip that crosses the year end counts by its days in each year, except in a year whose ledger is locked: its part is left out, and a note above the table says so.',
     ),
   },
   salaryExcess: {
@@ -59,7 +59,7 @@ export const ROW_TEXTS = {
       'Reserves booked in the year, such as for vacation, added back because they are not deductible when they are booked.',
     ),
     formula: t(
-      'The total booked in the year on the reserves sort codes. A reserve that went down is a negative amount.',
+      'The total booked in the year on the reserves sort codes, without tax categories that are excluded from tax and without salary excess expenses and donations, which have rows of their own. A reserve that went down is a negative amount.',
     ),
   },
   nontaxableLinkage: {
@@ -113,7 +113,7 @@ export const ROW_TEXTS = {
       'Income that is taxed at the regular corporate tax rate even in a business with a tax benefit, such as interest, dividends and capital gains.',
     ),
     formula: t(
-      'The total booked in the year on the sort codes of this income, plus the result of securities sales after the securities expenses.',
+      'The total booked in the year on the sort codes of this income, plus the result of securities sales after the securities expenses. Donations and unrealized gains and losses of securities are not in it.',
     ),
   },
   specialTaxRate: {
@@ -125,21 +125,23 @@ export const ROW_TEXTS = {
       'The loss of the year for tax, as a positive amount: no tax is paid on it, and it is carried forward to later years.',
     ),
     formula: t(
-      'Taxable Income plus Income with Special Tax Rate, when together they are negative, with the sign reversed. When their tax rates differ, the loss of each one counts in full, and a profit in the other does not reduce it. A capital loss from securities sales that was not offset is added.',
+      'The loss from securities sales is first set aside. When the two tax rates are the same, Taxable Income and the rest of Income with Special Tax Rate are added, and a negative sum is a loss. When the rates differ, each of the two is a loss when it is negative, and a profit in the other does not reduce it. The loss from securities sales that was not offset this year is then added.',
     ),
   },
   taxableIncomeLoss: {
     meaning: t(
-      'The part of the loss that comes from Taxable Income, carried forward against income of the same kind only.',
+      'The loss of the income that is taxed at the Tax Rate; when the two tax rates differ, it is carried forward against income of the same kind only.',
     ),
-    formula: t('Taxable Income when it is negative, with the sign reversed.'),
+    formula: t(
+      'When the two tax rates differ: Taxable Income when it is negative, with the sign reversed. When they are the same: Taxable Income plus Income with Special Tax Rate, without the loss from securities sales, when the sum is negative, with the sign reversed.',
+    ),
   },
   specialTaxableIncomeLoss: {
     meaning: t(
       'The part of the loss that comes from Income with Special Tax Rate, carried forward against income of the same kind only.',
     ),
     formula: t(
-      'Income with Special Tax Rate when it is negative, with the sign reversed. A capital loss from securities sales is not in it: it has a row of its own.',
+      'When the two tax rates differ: Income with Special Tax Rate, without the loss from securities sales, when it is negative, with the sign reversed. When they are the same the row is zero, because all the loss is counted at the Tax Rate.',
     ),
   },
   capitalLoss: {
@@ -155,13 +157,13 @@ export const ROW_TEXTS = {
       'The part of the loss from securities sales that was used this year against dividends and interest of securities.',
     ),
     formula: t(
-      'The loss from the securities sales of the year less what is left to carry forward. It is never more than the dividends and interest of securities in the year, without income whose tax was already paid abroad.',
+      'The loss from the securities sales of the year less what is left to carry forward. It is never more than the dividends and interest of securities in the year, without income whose tax was already paid abroad, and never more than the income of the year that is taxed at the same rate.',
     ),
   },
   donationsTaxCredit: {
     meaning: t('The amount that the donations of the year take off its tax.'),
     formula: t(
-      'The donations of the year, up to the ceiling of section 46, times the Special Tax Rate, and never more than the tax due.',
+      'The donations of the year, when they are over the minimum of section 46 and up to its ceiling, times the Special Tax Rate, and never more than the tax left after the foreign tax credit.',
     ),
   },
   uncreditedDonations: {
@@ -173,7 +175,7 @@ export const ROW_TEXTS = {
       'The corporate tax on the income of the year, before losses of earlier years are used.',
     ),
     formula: t(
-      'Taxable Income times the Tax Rate, plus Income with Special Tax Rate times the Special Tax Rate, less the tax credit for donations. A loss has no tax.',
+      'The loss from securities sales is left out of the income, except for the part that was offset this year. When the two tax rates are the same, Taxable Income and Income with Special Tax Rate are added, and the sum is multiplied by the rate. When the rates differ, each of the two is multiplied by its own rate. A negative income has no tax. The tax credit for donations is then taken off.',
     ),
   },
   foreignTaxCredit: {
@@ -181,7 +183,7 @@ export const ROW_TEXTS = {
       'Tax that was already paid abroad on dividends and bond interest, and covers part of the Annual Tax Expense.',
     ),
     formula: t(
-      'The foreign tax withheld on each kind of income, and never more than the tax on that income in Israel.',
+      'The foreign tax withheld, less the part that is over the tax in Israel: the tax on each kind of this income, and the tax of the year on all the income that is taxed together with it.',
     ),
   },
 } as const satisfies Record<string, RowText>;
@@ -220,7 +222,8 @@ const COMPONENT_LABELS: Record<KnownKind, (component: TaxReportComponent) => str
   TAX_ON_ALL_INCOME: () => t('Tax on all the income of the year'),
   TAX_ON_TAXABLE_INCOME: () => t('Tax on Taxable Income'),
   TAX_ON_SPECIAL_TAXABLE_INCOME: () => t('Tax on Income with Special Tax Rate'),
-  FOREIGN_TAX_WITHHELD: ({ name }) => name ?? '',
+  FOREIGN_TAX_WITHHELD: ({ name }) => name ?? t('Foreign tax withheld'),
+  FOREIGN_TAX_NOT_CREDITED: () => t('Foreign tax that is over the tax in Israel'),
   ROUNDING: () => t('Rounding'),
 };
 

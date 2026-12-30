@@ -203,8 +203,10 @@ export default gql`
     TAX_ON_TAXABLE_INCOME
     " the tax on specialTaxableIncome, when the two rates differ "
     TAX_ON_SPECIAL_TAXABLE_INCOME
-    " the foreign tax credited of one withholding tax category "
+    " the foreign tax withheld that is booked on one withholding tax category, credited or not "
     FOREIGN_TAX_WITHHELD
+    " the foreign tax withheld that is over the Israeli tax it can be credited against "
+    FOREIGN_TAX_NOT_CREDITED
     " what rounding the other components to the agora leaves out "
     ROUNDING
   }
