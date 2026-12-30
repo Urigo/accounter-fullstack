@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { isValidIsraeliId } from '@accounter/israeli-payroll-forms';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { createInvitationForCurrentBusiness } from '../../auth/helpers/create-invitation.helper.js';
 import { BusinessUsersProvider } from '../../auth/providers/business-users.provider.js';
@@ -15,8 +16,9 @@ import {
 } from '../helpers/month.helper.js';
 import {
   assertCanManagePayroll,
+  assertCanReadPayroll,
   assertCanReviewPayroll,
-  canReviewPayroll,
+  canReadPayroll,
 } from '../helpers/payroll-access.helper.js';
 import {
   fundAccountInMonth,
@@ -55,10 +57,20 @@ export async function ownerOnly(injector: Injector) {
   return { caller, ownerId: caller.businessId };
 }
 
-/** The caller, checked to be the owner or the accountant, and the business. */
+/** The caller, checked to be the owner or the accountant, and the business. For what writes. */
 export async function reviewerOnly(injector: Injector) {
   const caller = await injector.get(PayrollAccessProvider).getCaller();
   assertCanReviewPayroll(caller);
+  return { caller, ownerId: caller.businessId };
+}
+
+/**
+ * The caller, checked to be someone who may see the whole payroll (a reviewer, or a read-only
+ * member), and the business. For queries.
+ */
+export async function payrollReaderOnly(injector: Injector) {
+  const caller = await injector.get(PayrollAccessProvider).getCaller();
+  assertCanReadPayroll(caller);
   return { caller, ownerId: caller.businessId };
 }
 
@@ -82,6 +94,34 @@ function assertRate(value: number | null | undefined, name: string) {
       extensions: { code: 'BAD_USER_INPUT' },
     });
   }
+}
+
+/**
+ * The ID number (Hebrew: תעודת זהות) as it is stored. An Israeli employee's must pass the check
+ * digit, since Forms 101, 106 and 126 are refused without a valid one. Spaces and dashes are
+ * dropped. Other workers may have a foreign ID, which is kept as typed.
+ */
+function checkedNationalId(
+  nationalId: string | null | undefined,
+  employmentType: string,
+  stored?: string | null,
+): string | null {
+  const typed = blankToNull(nationalId);
+  if (!typed || employmentType !== 'ISRAELI_EMPLOYEE') {
+    return typed;
+  }
+  // an ID saved before this check must not block a change of another detail
+  if (typed === stored) {
+    return typed;
+  }
+  const digits = typed.replaceAll(/[\s-]/g, '');
+  if (!isValidIsraeliId(digits)) {
+    throw new GraphQLError(
+      'This is not a valid Israeli ID number: check for a missing or mistyped digit',
+      { extensions: { code: 'BAD_USER_INPUT' } },
+    );
+  }
+  return digits;
 }
 
 const numberOrNull = (value: string | number | null) => (value == null ? null : Number(value));
@@ -109,7 +149,7 @@ async function requireUnlinkedWorker(injector: Injector, workerId: string): Prom
 export const workersResolvers: PayrollModule.Resolvers = {
   Query: {
     workers: async (_, { filter }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const rows = await injector.get(PayrollWorkersProvider).getWorkersByOwner(ownerId);
       const search = filter?.search?.trim().toLowerCase();
       const types = filter?.employmentTypes?.length
@@ -139,13 +179,13 @@ export const workersResolvers: PayrollModule.Resolvers = {
       });
     },
     worker: async (_, { id }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return (
         (await injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId).load(id)) ?? null
       );
     },
     pensionOverview: async (_, { year }, { injector }): Promise<PensionOverviewProto> => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       if (year < 2000 || year > 2100) {
         throw new GraphQLError('year is out of range', { extensions: { code: 'BAD_USER_INPUT' } });
       }
@@ -212,6 +252,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
           extensions: { code: 'BAD_USER_INPUT' },
         });
       }
+      const nationalId = checkedNationalId(input.nationalId, input.employmentType);
       if (input.businessId) {
         const business = await injector
           .get(BusinessesProvider)
@@ -274,7 +315,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
             employmentType: input.employmentType,
             firstName: blankToNull(input.firstName),
             lastName: blankToNull(input.lastName),
-            nationalId: blankToNull(input.nationalId),
+            nationalId,
             birthDate: input.birthDate ?? null,
             gender: blankToNull(input.gender),
             email: blankToNull(input.email),
@@ -300,13 +341,18 @@ export const workersResolvers: PayrollModule.Resolvers = {
     },
     updateWorker: async (_, { id, input }, { injector }) => {
       const { ownerId } = await ownerOnly(injector);
+      const stored = await requireWorker(injector, id);
       const updated = await injector.get(PayrollWorkersProvider).updateWorker({
         workerId: id,
         ownerId,
         employmentType: input.employmentType ?? null,
         firstName: blankToNull(input.firstName),
         lastName: blankToNull(input.lastName),
-        nationalId: blankToNull(input.nationalId),
+        nationalId: checkedNationalId(
+          input.nationalId,
+          input.employmentType ?? stored.employment_type,
+          stored.national_id,
+        ),
         birthDate: input.birthDate ?? null,
         gender: blankToNull(input.gender),
         email: blankToNull(input.email),
@@ -423,6 +469,13 @@ export const workersResolvers: PayrollModule.Resolvers = {
           extensions: { code: 'BAD_USER_INPUT' },
         });
       }
+      assertRate(input.childMaintenancePercent, 'childMaintenancePercent');
+      const reserveDays = input.combatReserveDaysPreviousYear ?? null;
+      if (reserveDays != null && (reserveDays < 0 || reserveDays > 366)) {
+        throw new GraphQLError('combatReserveDaysPreviousYear must be between 0 and 366 days', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
       return injector.get(EmployeeFactsProvider).upsertTaxProfile({
         ownerId,
         workerId,
@@ -431,6 +484,9 @@ export const workersResolvers: PayrollModule.Resolvers = {
         maritalStatus: input.maritalStatus ?? null,
         spouseHasIncome: input.spouseHasIncome ?? null,
         singleParent: input.singleParent ?? false,
+        soleParent: input.soleParent ?? false,
+        childMaintenancePercent: input.childMaintenancePercent ?? null,
+        combatReserveDaysPreviousYear: reserveDays,
         children: JSON.stringify(
           (input.children ?? []).map(child => ({
             birthDate: child.birthDate,
@@ -554,7 +610,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
     notes: async (worker, _, { injector }) => {
       // the owner's notes about a worker are not shown to the worker
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      return canReviewPayroll(caller) ? worker.notes : null;
+      return canReadPayroll(caller) ? worker.notes : null;
     },
     bankAccount: worker =>
       worker.bank_number || worker.branch_number || worker.account_number
@@ -680,6 +736,9 @@ export const workersResolvers: PayrollModule.Resolvers = {
     maritalStatus: row => row.marital_status as never,
     spouseHasIncome: row => row.spouse_has_income,
     singleParent: row => row.single_parent,
+    soleParent: row => row.sole_parent,
+    childMaintenancePercent: row => numberOrNull(row.child_maintenance_percent),
+    combatReserveDaysPreviousYear: row => row.combat_reserve_days_previous_year,
     children: row => jsonArray(row.children),
     newImmigrantSince: row => row.new_immigrant_since,
     returningResidentSince: row => row.returning_resident_since,

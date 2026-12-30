@@ -124,8 +124,11 @@ test('the month is run, commented on, sent for review and approved', async ({ pa
   const actions = main(page).getByTestId('run-actions');
   await page.goto(`/payroll/${MONTH}`);
   const row = main(page).getByTestId('payroll-row').filter({ hasText: worker });
+  // January and February have no payslip or salary record. The page says so, and holds nothing back.
+  const earlierMonths = main(page).getByTestId('earlier-months');
   // The preview, before there is a run.
   await expect(row).toContainText('₪ 17,000.00');
+  await expect(earlierMonths).toContainText('February 2026');
   await saves(page, 'UsePayrollRunMutationsCreatePayrollRunMutation', () =>
     actions.getByRole('button', { name: /^(Create run|Recalculate)$/ }).click(),
   );
@@ -150,6 +153,7 @@ test('the month is run, commented on, sent for review and approved', async ({ pa
   await page.reload();
   await expect(actions.getByRole('button', { name: 'Finalize to salary charge' })).toBeVisible();
   await expect(main(page).getByText(`Checked ${run}`)).toBeVisible();
+  await expect(earlierMonths).toContainText('February 2026');
 });
 
 test('a read the server refuses is said in the page, not shown as an empty screen', async ({

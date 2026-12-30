@@ -15,9 +15,7 @@
   "failOnError": true,
   "camelCaseColumnNames": false,
   "db": {
-    "ssl": {
-      "rejectUnauthorized": false
-    }
+    "ssl": true
   },
   "typesOverrides": {
     "date": "./src/shared/types/index.js#TimelessDateString",

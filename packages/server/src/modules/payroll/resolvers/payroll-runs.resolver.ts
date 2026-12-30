@@ -31,7 +31,7 @@ import {
 } from '../helpers/month.helper.js';
 import {
   assertCanDownloadForm,
-  canReviewPayroll,
+  canReadPayroll,
   EMPLOYER_FORMS,
   forbidden,
 } from '../helpers/payroll-access.helper.js';
@@ -42,10 +42,10 @@ import {
   taxProfileInMonth,
   toEngineTaxProfile,
   workerName,
+  workersByMonth,
 } from '../helpers/payroll-calculation.helper.js';
 import {
   auditHistory,
-  emptyYtdState,
   entitledCreditPoints,
   PAYROLL_RULES_VERSION,
   recordedPayslipOf,
@@ -68,9 +68,8 @@ import {
   incompleteYtdFindings,
   recordedPayslipOfSalaryRow,
   salaryRowAsWorkerMonth,
-  type FinalizedPayslip,
 } from '../helpers/salary-history-audit.helper.js';
-import type { SalaryHistoryRow } from '../helpers/ytd-state.helper.js';
+import { monthsLeftOutBy, type SalaryHistoryRow } from '../helpers/ytd-state.helper.js';
 import { EmployeeFactsProvider } from '../providers/employee-facts.provider.js';
 import { MonthInputsProvider } from '../providers/month-inputs.provider.js';
 import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
@@ -91,7 +90,13 @@ import type {
   PayrollTotalsProto,
   PayslipProto,
 } from '../types.js';
-import { blankToNull, ownerOnly, requireWorker, reviewerOnly } from './workers.resolver.js';
+import {
+  blankToNull,
+  ownerOnly,
+  payrollReaderOnly,
+  requireWorker,
+  reviewerOnly,
+} from './workers.resolver.js';
 
 const numberOrNull = (value: string | number | null) => (value == null ? null : Number(value));
 const jsonArray = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
@@ -324,7 +329,7 @@ export async function generateRunFiles(
 export const payrollRunsResolvers: PayrollModule.Resolvers = {
   Query: {
     payrollPreview: async (_, { month }, { injector }): Promise<PayrollPreviewProto> => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const target = parseYearMonth(month);
       const calculation = await injector
         .get(PayrollCalculationProvider)
@@ -340,20 +345,22 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         })),
         totals: calculation.totals,
         skippedWorkers: calculation.skipped,
+        missingMonths: workersByMonth(calculation.missingMonths, calculation.workerMonths),
+        lateMonths: workersByMonth(calculation.lateMonths, calculation.workerMonths),
         unapprovedInputs: calculation.unapprovedInputs,
         previousMonthDiff: calculation.previousMonthDiff,
       };
     },
     payrollRun: async (_, { month }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return injector.get(PayrollRunsProvider).getPayrollRunByMonth(ownerId, parseYearMonth(month));
     },
     payrollRuns: async (_, { year }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return injector.get(PayrollRunsProvider).getPayrollRuns(ownerId, year ?? null);
     },
     payrollRunFiles: async (_, { month }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const run = await injector
         .get(PayrollRunsProvider)
         .getPayrollRunByMonth(ownerId, parseYearMonth(month));
@@ -363,11 +370,11 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       return injector.get(PayrollRunsProvider).filesByRunLoader(ownerId).load(run.id);
     },
     payrollMonthSalaryCharges: async (_, { month }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return salaryChargesOfMonth(injector, ownerId, parseYearMonth(month));
     },
     payrollAudit: async (_, { fromMonth, toMonth }, { injector }): Promise<PayrollAuditProto> => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const from = parseYearMonth(fromMonth, 'fromMonth');
       const to = parseYearMonth(toMonth, 'toMonth');
       const months = monthRange(from, to);
@@ -390,13 +397,13 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         string,
         Awaited<ReturnType<typeof salaries.getSalaryRecordsByMonthLoader.load>>
       >();
-      const finalizedPayslips: FinalizedPayslip[] = [];
-      const seenWorkers = new Set<string>();
+      const onPayslips = new Set<string>();
+      // of each worker's latest month so far: the earlier months that its payslip leaves out
+      const leftOutByLatest = new Map<string, readonly YearMonth[]>();
       const addMonth = async (
         month: YearMonth,
         workerId: string,
-        recorded: AuditHistoryEntry['recorded'],
-        salaryRow: SalaryHistoryRow | null,
+        stored: PayslipResult | SalaryHistoryRow,
       ): Promise<void> => {
         // a row of a worker that is not the owner's, or one the engine cannot build, is not audited
         const worker = await workers.load(workerId);
@@ -421,23 +428,36 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
           return;
         }
         auditedPerMonth.set(month, (auditedPerMonth.get(month) ?? 0) + 1);
-        const workerMonth = salaryRow
-          ? salaryRowAsWorkerMonth(built.workerMonth, salaryRow)
-          : built.workerMonth;
-        // the first month of a worker starts from the history before it; later months continue
-        // from the audit's own recalculation
-        let ytdBefore = emptyYtdState(Number(month.slice(0, 4)));
-        if (!seenWorkers.has(worker.business_id)) {
-          seenWorkers.add(worker.business_id);
+        const isPayslip = 'engine' in stored;
+        const workerMonth = isPayslip
+          ? built.workerMonth
+          : salaryRowAsWorkerMonth(built.workerMonth, stored);
+        // The first month of a worker starts from the history before it; later months continue from
+        // the audit's own recalculation. Not after a payslip that leaves out a month which is stored
+        // now: the month after it makes up for that, so it starts from the history again.
+        const leftOut = leftOutByLatest.get(workerId);
+        let ytdBefore: AuditHistoryEntry['ytdBefore'] = null;
+        if (!leftOut || leftOut.length) {
           const states = await calculation.ytdStates(
             ownerId,
-            [worker.business_id],
+            [workerId],
             month,
-            new Map([[worker.business_id, workerMonth]]),
+            new Map([[workerId, workerMonth]]),
           );
-          ytdBefore = states.get(worker.business_id) ?? ytdBefore;
+          const state = states.get(workerId)!;
+          if (!leftOut || leftOut.some(missing => state.countedMonths.includes(missing))) {
+            ytdBefore = state;
+          }
         }
-        history.push({ worker: workerMonth, recorded, ytdBefore });
+        leftOutByLatest.set(
+          workerId,
+          isPayslip ? monthsLeftOutBy(stored, worker.start_work_date) : [],
+        );
+        history.push({
+          worker: workerMonth,
+          recorded: isPayslip ? recordedPayslipOf(stored) : recordedPayslipOfSalaryRow(stored),
+          ytdBefore,
+        });
       };
 
       for (const month of months) {
@@ -445,17 +465,8 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         if (run?.status === 'FINALIZED') {
           const rows = await runs.payslipsByRunLoader(ownerId).load(run.id);
           for (const row of rows) {
-            const payslip = payslipOfRow(row);
-            await addMonth(month, row.employee_id, recordedPayslipOf(payslip), null);
-            const worker = await workers.load(row.employee_id);
-            if (worker) {
-              finalizedPayslips.push({
-                workerId: row.employee_id,
-                month,
-                monthsCounted: payslip.ytd.payslips,
-                startDate: worker.start_work_date,
-              });
-            }
+            await addMonth(month, row.employee_id, payslipOfRow(row));
+            onPayslips.add(row.employee_id);
           }
           continue;
         }
@@ -463,14 +474,34 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         const records = await salaries.getSalaryRecordsByMonthLoader.load({ ownerId, month });
         recordsByMonth.set(month, records);
         for (const record of records) {
-          await addMonth(month, record.employee_id, recordedPayslipOfSalaryRow(record), record);
+          await addMonth(month, record.employee_id, record);
         }
       }
+      // which payslip makes up for another can be told only from all of the worker's payslips
+      const incompleteYtd = await Promise.all(
+        [...onPayslips].map(async workerId => {
+          const [worker, rows] = await Promise.all([
+            workers.load(workerId),
+            runs.finalizedPayslipsByWorkerLoader(ownerId).load(workerId),
+          ]);
+          return worker
+            ? incompleteYtdFindings(
+                {
+                  workerId,
+                  startDate: worker.start_work_date,
+                  endDate: worker.end_work_date,
+                  payslips: rows.map(payslipOfRow),
+                },
+                months,
+              )
+            : [];
+        }),
+      );
       const { checkedMonths, uncheckedMonths } = classifyAuditedMonths(months, auditedPerMonth);
       const findings = [
         ...(history.length ? auditHistory(history) : []),
         ...copiedSalaryMonthFindings(months, recordsByMonth),
-        ...incompleteYtdFindings(finalizedPayslips),
+        ...incompleteYtd.flat(),
       ];
       return {
         ownerId,
@@ -536,7 +567,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
           const target = needMonth();
           const row = (await finalizedOfWorker(worker!)).find(r => r.month === target);
           let payslip: PayslipResult | null = row ? payslipOfRow(row) : null;
-          if (!payslip && canReviewPayroll(caller)) {
+          if (!payslip && canReadPayroll(caller)) {
             // a reviewer may print the payslip of a run that is not finalized yet
             const run = await runs.getPayrollRunByMonth(ownerId, target);
             const draft = run
@@ -629,7 +660,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       };
     },
     payrollForm126File: async (_, { year }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const employer = await injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId);
       const found = await yearWorkers(injector, ownerId, year);
       const file = await form126File({ employer, year, workers: found.workers });
@@ -642,7 +673,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       };
     },
     payrollEmployerSettings: async (_, __, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return injector.get(PayrollEmployerSettingsProvider).getSettings(ownerId);
     },
   },
@@ -882,6 +913,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
   },
   PayrollPreview: {
     id: preview => `payroll-preview:${preview.ownerId}:${preview.month}`,
+    incompletePayslips: () => [],
   },
   Payslip: {
     workerId: payslip => payslip.result.workerId,
@@ -943,6 +975,10 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
   PayrollSkippedWorker: {
     worker: (skipped, _, { injector }) => requireWorker(injector, skipped.workerId),
   },
+  PayrollEarlierMonth: {
+    workers: ({ workerIds }, _, { injector }) =>
+      Promise.all(workerIds.map(workerId => requireWorker(injector, workerId))),
+  },
   PayrollWorkerDiff: {
     worker: (diff, _, { injector }) => requireWorker(injector, diff.workerId),
   },
@@ -963,7 +999,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
     employeeNote: row => row.employee_note,
     ownerNote: async (row, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      return canReviewPayroll(caller) ? row.owner_note : null;
+      return canReadPayroll(caller) ? row.owner_note : null;
     },
     submittedAt: row => row.submitted_at,
     approvedAt: row => row.approved_at,
@@ -1004,21 +1040,21 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
   SalaryCharge: {
     payrollRun: async (charge, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      if (!canReviewPayroll(caller)) {
+      if (!canReadPayroll(caller)) {
         return null;
       }
       return injector.get(PayrollRunsProvider).runByChargeIdLoader(charge.owner_id).load(charge.id);
     },
     payrollReconciliation: async (charge, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      if (!canReviewPayroll(caller)) {
+      if (!canReadPayroll(caller)) {
         throw forbidden('Only the business owner or its accountant can see payroll');
       }
       return reconcileChargePayroll(injector, charge);
     },
     calculatedPayroll: async (charge, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      if (!canReviewPayroll(caller)) {
+      if (!canReadPayroll(caller)) {
         throw forbidden('Only the business owner or its accountant can see payroll');
       }
       const result = await calculateChargePayroll(injector, charge);

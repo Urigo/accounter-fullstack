@@ -47,6 +47,7 @@ import type { RecordedFormMonth } from './form106-salary-records.helper.js';
 import { monthNumberOf, nextMonth, yearOf, type YearMonth } from './month.helper.js';
 import type { PayrollFormKind } from './payroll-access.helper.js';
 import {
+  alimonyGivesPoint,
   engineGender,
   form102Of,
   REIMBURSEMENT_CODE,
@@ -277,6 +278,12 @@ const MANDATORY_DEDUCTIONS = new Set([
   'TRAINING_FUND_EMPLOYEE',
 ]);
 
+/** `lateMonthsWarning` in Hebrew, the language of the printed payslip. */
+function lateMonthsNote(months: readonly YearMonth[]): string {
+  const printed = months.map(month => month.split('-').reverse().join('/')).join(', ');
+  return `תלוש השכר הזה כולל השלמה עבור שכר ${printed}, שלא נכלל בחישוב תלוש השכר הסופי של חודש מאוחר יותר. מס ההכנסה וההטבות החייבות במס בו יכולים להיות שונים מבחודש רגיל.`;
+}
+
 /** The data of a payslip PDF. Its net is what is transferred: reimbursements in, voluntary out. */
 export function payslipFormData(params: {
   employer: PayrollEmployer;
@@ -357,6 +364,9 @@ export function payslipFormData(params: {
   }
   if (payslip.workDays == null) {
     notes.push('Days worked were not entered for the month');
+  }
+  if (payslip.lateMonths?.length) {
+    notes.push(lateMonthsNote(payslip.lateMonths));
   }
   const name = splitName(worker);
   const hours = payslip.earnings.find(line => line.code === 'HOURLY_WAGE')?.quantity ?? undefined;
@@ -504,6 +514,12 @@ export function form101FormData(params: {
       };
     }
     if (profile.singleParent) exemptions.singleParentFamily = true;
+    if (profile.soleParent && profile.children.some(child => child.inCustody)) {
+      exemptions.soleParent = true;
+    }
+    if (profile.childMaintenancePercent && profile.children.some(child => !child.inCustody)) {
+      exemptions.supportingChildrenNotInCustody = true;
+    }
     const section7 = profile.children.filter(child => isSection7Child(child, gender, marital));
     const section8 = profile.children.filter(child => !section7.includes(child));
     if (section7.length) {
@@ -520,7 +536,13 @@ export function form101FormData(params: {
     }
     const disabledChildren = profile.children.filter(child => child.disabled).length;
     if (disabledChildren) exemptions.childrenWithDisabilities = { count: disabledChildren };
-    if (profile.paysAlimony) exemptions.alimonyToFormerSpouse = true;
+    if (alimonyGivesPoint(profile)) exemptions.alimonyToFormerSpouse = true;
+    // item 16 is on the form from 2026
+    if (profile.combatReserveDaysPreviousYear && year >= 2026) {
+      exemptions.reserveCombatant = {
+        reserveDaysPreviousYear: profile.combatReserveDaysPreviousYear,
+      };
+    }
     if (profile.dischargedSoldierRelease) {
       exemptions.dischargedSoldier = {
         serviceStart: serviceStart(

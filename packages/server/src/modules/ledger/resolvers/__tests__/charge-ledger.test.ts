@@ -37,7 +37,11 @@ const record = (id: string, invoiceDate: string) =>
 /** One request: one LedgerProvider, whose stored records the generation fills in. */
 function request(
   initial: IGetLedgerRecordsByChargesIdsResult[],
-  { headers = {}, readOnly = false }: { headers?: HeadersInit; readOnly?: boolean } = {},
+  {
+    headers = {},
+    readOnly = false,
+    roleId = 'accountant',
+  }: { headers?: HeadersInit; readOnly?: boolean; roleId?: string } = {},
 ) {
   let stored = initial;
   const provider = new LedgerProvider({} as never, {} as never);
@@ -50,7 +54,7 @@ function request(
         token === LedgerProvider
           ? provider
           : token === AuthContextProvider
-            ? { getAuthContext: async () => ({ readOnly }) }
+            ? { getAuthContext: async () => ({ readOnly, user: { roleId } }) }
             : {
               getVerifiedAdminContext: async () => ({ ownerId: 'owner' }),
               adminContextByOwnerIdLoader: { load: async () => null },
@@ -144,6 +148,18 @@ describe('Charge.ledger', () => {
       const { context } = request([record('a', '2024-01-01')], { readOnly: true });
       const result = await resolveLedger(charge, {}, context, info);
       expect(result.records.map(r => r.id)).toEqual(['a']);
+    });
+  });
+
+  describe('for a read-only member', () => {
+    it.each([
+      ['no records', [], []],
+      ['records', [record('a', '2024-01-01')], ['a']],
+    ])('ignores generateIfMissing for a charge with %s, and stores nothing', async (_, stored, ids) => {
+      const { context } = request(stored, { roleId: 'demo_viewer' });
+      const result = await resolveLedger(charge, { generateIfMissing: true }, context, info);
+      expect(result.records.map(r => r.id)).toEqual(ids);
+      expect(ledgerGenerationByCharge).not.toHaveBeenCalled();
     });
   });
 

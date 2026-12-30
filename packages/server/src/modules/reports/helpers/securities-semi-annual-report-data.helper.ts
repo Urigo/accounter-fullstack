@@ -59,7 +59,7 @@ import {
  */
 
 /** How late a cancellation may come after the half and still cancel one of its sales */
-const CANCELLATION_LOOKAHEAD_DAYS = 10;
+export const CANCELLATION_LOOKAHEAD_DAYS = 10;
 
 /** More income records than this in a half is more than one query fetches */
 const INCOME_RECORDS_LIMIT = 10_000;
@@ -156,7 +156,12 @@ const isDataError = (error: unknown): error is Error =>
  */
 export async function collectHalfDisposals(
   injector: Injector,
-  params: { ownerId: string; period: SemiAnnualPeriod; localCurrency: Currency },
+  params: {
+    ownerId: string;
+    // the annual turnover passes a whole year
+    period: Pick<SemiAnnualPeriod, 'fromDate' | 'toDate'>;
+    localCurrency: Currency;
+  },
 ): Promise<{ sales: SemiAnnualSale[]; issues: SemiAnnualIssue[] }> {
   const { ownerId, period, localCurrency } = params;
   const issues: SemiAnnualIssue[] = [];
@@ -179,7 +184,7 @@ export async function collectHalfDisposals(
       continue;
     }
     issues.push({
-      message: `A cancellation of ${describeSecurity(cancellation)} on ${cancellation.trade_date} matches no ${isRedemption(cancelled) ? 'redemption' : 'sale'} in the half, so it is left out — check whether what it cancels belongs to an earlier half`,
+      message: `A cancellation of ${describeSecurity(cancellation)} on ${cancellation.trade_date} matches no ${isRedemption(cancelled) ? 'redemption' : 'sale'} in the period, so it is left out — check whether what it cancels belongs to an earlier period`,
       executionId: cancellation.id,
     });
   }

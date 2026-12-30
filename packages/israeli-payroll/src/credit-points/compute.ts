@@ -48,7 +48,10 @@ export interface Form101Facts {
   /** Israeli resident (section 34 + 36). Default true. */
   resident?: boolean;
   children?: ChildFact[];
-  /** A custodial parent in a single-parent family (section 40(ב)): 1 extra point; mother table. */
+  /**
+   * A parent in a single-parent family (section 40(ב)(1), (2)): for the children who live with them,
+   * the mother table and 1 extra point.
+   */
   singleParent?: boolean;
   /**
    * הורה יחיד: the other parent died or is not registered. Both parent tables plus 1 point
@@ -57,17 +60,23 @@ export interface Form101Facts {
   soleParent?: boolean;
   /**
    * Section 40(ב)(2): a parent living apart from the child who shares its maintenance; up to 1 point
-   * by the share of the cost (0..1).
+   * by the share of the cost (0..1). Not given to a single or sole parent with a child at home, who
+   * gets the extra point instead.
    */
   childMaintenanceShare?: number;
-  /** Section 40(א)(ב): a remarried person paying alimony to a former spouse. */
+  /**
+   * Section 40א: a divorced person, now married to someone else, who pays alimony (or whose spouse
+   * does) to the former spouse. Child support does not count.
+   */
   paysAlimonyRemarried?: boolean;
   degrees?: DegreeFact[];
   /** Section 39א: regular or national service. */
   dischargedSoldier?: { dischargeDate: IsoDate; serviceMonths: number };
   /** Section 35: date of immigration (first time an "עולה"). */
   newImmigrant?: { arrivalDate: IsoDate };
-  /** Section 39ב (from 2026): combat-reservist points, given as a number of points. */
+  /** Section 39ב (from 2026): days of reserve duty as a combat soldier in the previous tax year. */
+  combatReserveDaysPreviousYear?: number;
+  /** Section 39ב points given as a number, instead of the days. */
   reservistPoints?: number;
   /** Points granted by the assessing officer, or anything this package does not model. */
   additionalPoints?: number;
@@ -195,6 +204,22 @@ export function newImmigrantPoints(facts: Form101Facts, month: YearMonth): numbe
   return index <= 54 ? 1 : 0;
 }
 
+/**
+ * Section 39ב: points for days of reserve duty as a combat soldier in the year before `year`.
+ * - Tax years 2026-2027 (temporary order): 30-39 days 0.5, 40-49 days 0.75, 50 days 1.
+ * - From tax year 2028: 20 days 0.75.
+ * - Then 0.25 for every 5 full days more, up to 4 points in all.
+ */
+export function combatReservistPoints(daysPreviousYear: number, year: number): number {
+  if (year < 2026) return 0;
+  const withMoreDays = (from: number, points: number) =>
+    Math.min(4, points + 0.25 * Math.floor((daysPreviousYear - from) / 5));
+  if (year >= 2028) return daysPreviousYear >= 20 ? withMoreDays(20, 0.75) : 0;
+  if (daysPreviousYear >= 50) return withMoreDays(50, 1);
+  if (daysPreviousYear >= 40) return 0.75;
+  return daysPreviousYear >= 30 ? 0.5 : 0;
+}
+
 /** The credit points the law grants for a month, from Form 101 facts. */
 export function creditPointsFromForm101(
   facts: Form101Facts,
@@ -220,13 +245,15 @@ export function creditPointsFromForm101(
   }
   add('CHILDREN', children);
   add('DISABLED_CHILD', disabled);
-  const hasMinor = (facts.children ?? []).some(c => {
+  const minors = (facts.children ?? []).filter(c => {
     const by = childBirthYear(c);
     return by !== null && year - by >= 0 && year - by <= 18;
   });
-  if ((facts.singleParent || facts.soleParent) && hasMinor)
+  const minorAtHome = minors.some(c => c.livesWithEmployee ?? true);
+  const minorElsewhere = minors.some(c => c.livesWithEmployee === false);
+  if ((facts.singleParent || facts.soleParent) && minorAtHome) {
     add('SINGLE_PARENT', rules.singleParentExtra);
-  if (facts.childMaintenanceShare && hasMinor) {
+  } else if (facts.childMaintenanceShare && minorElsewhere) {
     add('CHILD_MAINTENANCE', Math.min(1, Math.max(0, facts.childMaintenanceShare)));
   }
   if (facts.paysAlimonyRemarried) add('ALIMONY', 1);
@@ -236,7 +263,10 @@ export function creditPointsFromForm101(
   );
   add('DISCHARGED_SOLDIER', dischargedSoldierPoints(facts, month));
   add('NEW_IMMIGRANT', newImmigrantPoints(facts, month));
-  if (year >= 2026) add('RESERVIST', facts.reservistPoints ?? 0);
+  if (year >= 2026) {
+    const days = facts.combatReserveDaysPreviousYear ?? 0;
+    add('RESERVIST', facts.reservistPoints ?? combatReservistPoints(days, year));
+  }
   add('ADDITIONAL', facts.additionalPoints ?? 0);
   return {
     month,

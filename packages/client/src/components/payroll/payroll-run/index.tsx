@@ -3,7 +3,7 @@ import { AlertTriangle, Receipt, ShieldAlert } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { Link, useNavigate, useParams } from 'react-router';
 import { PayrollRunStatus } from '../../../gql/schema-types.js';
-import { formatIls, formatMonth, payrollMonthOf } from '../../../helpers/payroll.js';
+import { behindPreview, formatIls, formatMonth, payrollMonthOf } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
 import { t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
@@ -22,6 +22,8 @@ import { EmployerSettingsButton } from '../employer-settings.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { MonthStepper } from '../period-pickers.js';
 import { RunLifecycle, RunStatusBadge } from '../status-badges.js';
+import { EarlierMonthsAlert } from './earlier-months-alert.js';
+import { LateMonthsAlert } from './late-months-alert.js';
 import { RunActions } from './run-actions.js';
 import { RunComments } from './run-comments.js';
 import { RunFiles } from './run-files.js';
@@ -71,6 +73,10 @@ const runQuery = graphql`
         ...SummaryTable_totals
       }
       payslips {
+        workerId
+        ytd {
+          months
+        }
         ...SummaryTable_payslips
       }
       previousMonthDiff {
@@ -99,6 +105,10 @@ const previewQuery = graphql`
         ...SummaryTable_totals
       }
       payslips {
+        workerId
+        ytd {
+          months
+        }
         ...SummaryTable_payslips
       }
       previousMonthDiff {
@@ -121,6 +131,8 @@ const previewQuery = graphql`
           name
         }
       }
+      ...EarlierMonthsAlert_preview
+      ...LateMonthsAlert_preview
     }
   }
 `;
@@ -170,12 +182,11 @@ function PayrollMonthScreen(): ReactElement {
   const source = run ?? preview;
   const totals = useFragment<PayrollRun_totals$key>(totalsFragment, source?.totals);
 
-  // A stored run that is not final can fall behind its inputs (an approval, a new terms version).
-  const previewDiffers =
-    !!run && !finalized && !!preview && Math.abs(preview.totals.gross - (totals?.gross ?? 0)) > 0.5;
+  const { grossDiffers, leavesOutStoredMonth } = behindPreview(run, preview);
 
   const loading = runResult.fetching && !runResult.data;
-  const previewUnavailable = !run && !!previewResult.error;
+  // Said for a stored run too: what the page warns of before it is finalized is in the preview.
+  const previewError = finalized ? undefined : previewResult.error;
 
   return (
     <PageLayout
@@ -225,22 +236,35 @@ function PayrollMonthScreen(): ReactElement {
       </div>
 
       <PayrollErrorAlert error={runResult.error} subject={t('the payroll run')} />
-      {previewUnavailable && (
-        <PayrollErrorAlert error={previewResult.error} subject={t('the payroll preview')} />
-      )}
+      <PayrollErrorAlert error={previewError} subject={t('the payroll preview')} />
 
-      {previewDiffers && (
-        <Alert className="border-amber-300 bg-amber-50">
+      {(grossDiffers || leavesOutStoredMonth) && (
+        <Alert className="border-amber-300 bg-amber-50" data-testid="run-out-of-date">
           <AlertTriangle className="size-4" />
           <AlertTitle>{t('The run is out of date')}</AlertTitle>
-          <AlertDescription>
-            {t(
-              'Calculated now, the month’s gross is {now}, not {stored}. Recalculate the run before approving it.',
-              { now: formatIls(preview.totals.gross), stored: formatIls(totals?.gross) },
+          <AlertDescription className="space-y-2">
+            {grossDiffers && (
+              <p>
+                {t(
+                  'Calculated now, the month’s gross is {now}, not {stored}. Recalculate the run before approving it.',
+                  { now: formatIls(preview?.totals.gross), stored: formatIls(run?.totals.gross) },
+                )}
+              </p>
+            )}
+            {leavesOutStoredMonth && (
+              <p>
+                {t(
+                  'An earlier month of the tax year was stored after the run was calculated, so its year-to-date amounts leave that month out. Recalculate the run before approving or finalizing it.',
+                )}
+              </p>
             )}
           </AlertDescription>
         </Alert>
       )}
+
+      {preview && <EarlierMonthsAlert preview={preview} hasRun={!!run} />}
+      {/* A run that is still without the month does not make up for it until it is recalculated. */}
+      {preview && !leavesOutStoredMonth && <LateMonthsAlert preview={preview} />}
 
       {preview && preview.unapprovedInputs.length > 0 && (
         <Alert className="border-amber-300 bg-amber-50" data-testid="unapproved-inputs">
@@ -427,7 +451,7 @@ function PayrollMonthScreen(): ReactElement {
             )}
           </p>
         </>
-      ) : previewUnavailable || runResult.error ? null : (
+      ) : previewError || runResult.error ? null : (
         <p className="text-gray-500">
           {t('Nothing to show for {month}.', { month: formatMonth(month) })}
         </p>

@@ -941,9 +941,10 @@ describe('buildTaxAdjustmentEntries', () => {
     expect(amountOf(small, 200)).toBe(0);
   });
 
-  it('keeps the totals where they were when sums land on half a shekel', () => {
-    // the adjustments sum to 51.5 less a floating-point hair, which rounds to 51: adding what
-    // rounding 110 left after the other terms, rather than in its place, gave 52
+  it('rounds a sum of half a shekel up, also when floating point left it a hair short', () => {
+    // the adjustments sum to 51.5 less a floating-point hair, which is 52, as the financial
+    // statements and the tax adjustment document print it, whatever order the terms are added in
+    // (it was 51 while the form rounded with `Math.round`, which parted from those two)
     const entries = buildTaxAdjustmentEntries({
       ...baseInputs,
       profitBeforeTax: 0.12,
@@ -960,8 +961,8 @@ describe('buildTaxAdjustmentEntries', () => {
       securitiesFairValue: 14.18,
     });
     expect(amountOf(entries, 110)).toBe(18);
-    expect(amountOf(entries, 370)).toBe(51);
-    expect(amountOf(entries, 400)).toBe(51);
+    expect(amountOf(entries, 370)).toBe(52);
+    expect(amountOf(entries, 400)).toBe(52);
   });
 
   it('takes a manual amount for the excess expenses (110)', () => {

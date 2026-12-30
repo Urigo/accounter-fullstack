@@ -435,7 +435,7 @@ describe('TaxCategoryForm', () => {
       expect(note()).toBeNull();
     });
 
-    it("drops a copy of the previous sort code's default when the new sort code has none", async () => {
+    it("leaves a stored copy of the previous sort code's default for the user to clear", async () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
       render({ irsCode: 2400 });
 
@@ -448,7 +448,7 @@ describe('TaxCategoryForm', () => {
       await submit();
       expect(updateTaxCategoryMock).toHaveBeenCalledWith({
         taxCategoryId: 'tax-category-1',
-        fields: expect.objectContaining({ sortCode: 950, irsCode: null }),
+        fields: expect.objectContaining({ sortCode: 950, irsCode: 2400 }),
       });
     });
 
@@ -469,7 +469,7 @@ describe('TaxCategoryForm', () => {
       });
     });
 
-    it("drops the category's own IRS code when a sort code with a default is picked", async () => {
+    it("keeps the category's own IRS code when a sort code with another default is picked", async () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
       render();
 
@@ -479,14 +479,14 @@ describe('TaxCategoryForm', () => {
           .click(),
       );
 
-      expect(note()?.dataset.source).toBe('derived');
-      expect(note()?.textContent).toBe(
-        `Derived from sort code Travel (900): ${formatIrsCode(2500)}`,
+      expect(note()?.dataset.source).toBe('override');
+      expect(note()?.textContent).toContain(
+        `Overrides the default of sort code Travel (900): ${formatIrsCode(2500)}`,
       );
       await submit();
       expect(updateTaxCategoryMock).toHaveBeenCalledWith({
         taxCategoryId: 'tax-category-1',
-        fields: expect.objectContaining({ sortCode: 900, irsCode: null }),
+        fields: expect.objectContaining({ sortCode: 900, irsCode: 2300 }),
       });
     });
   });

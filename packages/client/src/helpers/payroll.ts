@@ -134,6 +134,43 @@ export function relativeChange(
 /** A change worth a reviewer's look: more than this fraction either way. */
 export const NOTABLE_CHANGE = 0.05;
 
+/** What `behindPreview` compares of a month's payroll, stored (a run) or calculated (a preview). */
+type MonthPayroll = {
+  readonly totals: { readonly gross: number };
+  readonly payslips: ReadonlyArray<{
+    readonly workerId: string;
+    /** the year-to-date amounts, and how many months of the tax year they count */
+    readonly ytd: { readonly months: number };
+  }>;
+};
+
+/**
+ * How a stored run that is not final has fallen behind the month as it is calculated now. With
+ * either of the two it is out of date.
+ */
+export function behindPreview(
+  run: MonthPayroll | null | undefined,
+  preview: MonthPayroll | null | undefined,
+): {
+  /** an input changed since (an approval, a new terms version), and the month's gross with it */
+  grossDiffers: boolean;
+  /**
+   * an earlier month was stored since: it is in the preview's year-to-date amounts and not in the
+   * run's, and the month's own gross can still be the same
+   */
+  leavesOutStoredMonth: boolean;
+} {
+  const monthsCountedNow = new Map(
+    preview?.payslips.map(({ workerId, ytd }) => [workerId, ytd.months]),
+  );
+  return {
+    grossDiffers: !!run && !!preview && Math.abs(preview.totals.gross - run.totals.gross) > 0.5,
+    leavesOutStoredMonth: !!run?.payslips.some(
+      ({ workerId, ytd }) => ytd.months < (monthsCountedNow.get(workerId) ?? 0),
+    ),
+  };
+}
+
 export const EMPLOYMENT_TYPE_LABELS: Record<WorkerEmploymentType, string> = {
   [WorkerEmploymentType.IsraeliEmployee]: t('Israeli employee'),
   [WorkerEmploymentType.ForeignEmployeeProvider]: t('Foreign (Deel / EOR)'),

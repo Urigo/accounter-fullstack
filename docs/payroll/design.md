@@ -48,9 +48,11 @@ past month can be recalculated exactly as it was:
 - **Funds** (`employee_fund_accounts` + terms): pension fund and policy, training fund and policy,
   employee / employer / severance percentages, section 14, fund start dates.
 - **Tax profile per year** (`employee_tax_profiles`, Form 101 facts): marital status, children with
-  birth dates and custody, disabled children, single parent, degrees, discharged soldier, new
-  immigrant, eligible town, other income and tax coordination (תיאום מס) certificates, credit points
-  granted by the Tax Authority, signed Form 101 document.
+  birth dates and custody, disabled children, single parent, sole parent, share in the cost of
+  children who live with the other parent, combat reserve days in the previous year, alimony to a
+  former spouse, degrees, discharged soldier, new immigrant, eligible town, other income and tax
+  coordination (תיאום מס) certificates, credit points granted by the Tax Authority, signed Form 101
+  document.
 - **Monthly inputs** (`payroll_month_inputs`): work days, vacation, sickness and reserve-duty days
   (submitted by the employee, approved by the owner), one-off payments (bonus, differences), benefit
   values, other-employer salary for coordination, reserve-duty pay from Bituach Leumi.
@@ -116,18 +118,55 @@ records and the refund links are written in one transaction.
   year, so a payslip carries the year-to-date amounts of the months before it, and finalizing keeps
   them for good. A month is not attached while one of its workers has no payslip or salary record of
   an earlier month of the year that they were employed in, or when such a month was stored only
-  after the run was approved or a later month was finalized. The charge's calculated payroll says
-  which month it is, and for whom when others have it (`EARLIER_MONTH_MISSING`); a charge that the
-  payroll pays exactly is refused a ledger until then, for the reason above.
-  `regenerateLedgerRecords` generates the salary charges of one call oldest month first.
+  after the run was approved. The charge's calculated payroll says which month it is, and for whom
+  when others have it (`EARLIER_MONTH_MISSING`); a charge that the payroll pays exactly is refused a
+  ledger until then, for the reason above. `regenerateLedgerRecords` generates the salary charges of
+  one call oldest month first.
 
 A business that starts using Accounter in the middle of a year enters the earlier months as salary
 records, by hand or from a file, before the first month is finalized; those count as stored. So does
-a record with no pay, for a month a worker was employed in and earned nothing. A finalized payslip
-does not change and the months after it continue from its amounts, so a month stored later stays out
-of them all; and a month that was finalized without one of its workers takes no more records. Then
-the owner finalizes the rest of the year by hand, which is not held back, and the audit reports
-those payslips.
+a record with no pay, for a month a worker was employed in and earned nothing. A month that was
+finalized without one of its workers takes no more records. Then the owner finalizes the rest of the
+year by hand, which is not held back, and the audit reports those payslips.
+
+The payroll run page tells the owner and the accountant before that, while the month can still be
+recalculated: which earlier months of the year are missing, and for whom
+(`PayrollPreview.missingMonths`). The preview is calculated when the page opens, for a stored run
+too, so a month entered after the run was calculated is in the preview and not in the run. The page
+compares the two and asks to recalculate the run. The dialog that fills a salary charge from an
+approved run says both in short and links to the page, because the owner can finalize from it
+without opening the page.
+
+### A month stored after a later one was finalized
+
+A month can be finalized by hand without an earlier one, and the earlier one stored afterwards. A
+finalized payslip does not change, so the next payslip that is calculated makes up for the month, by
+itself. For example, someone started in June on 15,000 a month, and July was finalized without June.
+July then has the tax brackets and credit points of two months for the income of one, and withholds
+135 instead of 1,335. Once June is stored, August withholds 2,533 instead of 1,333, and from
+September every month is a regular one.
+
+- **The year ends as if the month had been counted in time.** The year-to-date amounts of a month
+  start from the latest payslip before it, and every stored month of the tax year that this payslip
+  does not count is added to them (`buildYtdState`). Each payslip lists the months it counts
+  (`countedMonths`). For one stored before the list was kept, they are read from its Bituach Leumi
+  history.
+- **Credit points are not counted twice.** With the facts of Form 101, a payslip applies the points
+  of the whole year until then, less those applied before it. So the payslip that left the month out
+  already took its points, and only the month's income, tax and deposits are added. Points that are
+  set for each month, by the tax authority or a certificate, have no such catch-up, and are added
+  with the month.
+- **Bituach Leumi is not cumulative**, so what was reported for a month stays. The month joins the
+  history that a later bonus is spread over, unless it paid nothing: the spreading rules leave out
+  months that were not worked.
+- **The payslip says which month it makes up for**, in its warnings and on the printed payslip,
+  because its tax can be far from a regular month's. The payroll run page says so before the month
+  is approved (`PayrollPreview.lateMonths`). The month is then attached to its salary charge by
+  itself, like any other.
+- **Only a later month of the same tax year can make up for it.** After December, or once the worker
+  has left, the audit reports that nothing does.
+
+The vacation and sick days of such a month are not added to the balances of the later payslips.
 
 ### Expenses refunded with the salary
 
@@ -230,10 +269,11 @@ flagged (`SALARY_RECORDS_COPIED`): that usually means it was copied and never co
 payslips. Fixed salaries can repeat for real, so the flag needs three or more employees, or a
 one-off amount (a gift, convalescence pay, days of vacation or sickness) that repeats too.
 
-A finalized payslip whose year-to-date amounts count fewer months than its worker was employed in is
-flagged (`YTD_MONTH_MISSING`): an earlier month of the year was missing when it was finalized. The
-payslips after it continue from the same amounts, so they are flagged too. Storing the missing month
-later does not change any of them.
+A finalized payslip whose year-to-date amounts leave out a month that its worker was employed in is
+flagged (`YTD_MONTH_MISSING`): nothing was stored of that month when the payslip was calculated. The
+finding is a warning until a later payslip makes up for the month, and then names that payslip. The
+one that makes up for it is checked against the amounts it was calculated from, so the audit finds
+wrong tax in the payslips that are off and not in the one that corrects them.
 
 ## Law changes
 

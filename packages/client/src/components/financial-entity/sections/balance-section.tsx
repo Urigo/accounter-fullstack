@@ -9,6 +9,7 @@ import {
   BusinessExtendedInfo,
   prefetchBusinessExtendedInfo,
 } from '../../business-ledger/business-extended-info.js';
+import { Tooltip } from '../../common/tooltip.js';
 import { EntityYearFilter } from '../entity-year-filter.js';
 import { useEntityYear, type EntityYear, type EntityYearRange } from '../use-entity-year.js';
 import { useOwnerScopeIds } from '../use-owner-scope-ids.js';
@@ -112,14 +113,16 @@ export function BalanceSection({
             maxYear={bounds.maxYear}
           />
           {/* One focusable link styled as a button: a <button> inside an <a> is invalid HTML */}
-          <Button asChild variant="outline" size="icon">
-            <Link
-              to={getFullscreenHref(fullscreenHref, range)}
-              aria-label={t('Open full-screen ledger')}
-            >
-              <Fullscreen />
-            </Link>
-          </Button>
+          <Tooltip asChild content={t('Open full-screen ledger')}>
+            <Button asChild variant="outline" size="icon">
+              <Link
+                to={getFullscreenHref(fullscreenHref, range)}
+                aria-label={t('Open full-screen ledger')}
+              >
+                <Fullscreen />
+              </Link>
+            </Button>
+          </Tooltip>
         </div>
       </CardHeader>
       <CardContent>

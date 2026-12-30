@@ -98,7 +98,25 @@ function runFixture(status: PayrollRunStatus) {
   };
 }
 
-function mockQueries(run: ReturnType<typeof runFixture> | null): void {
+type EarlierMonth = {
+  month: string;
+  allWorkers: boolean;
+  workers: Array<{ id: string; name: string }>;
+};
+
+const NOA = { id: 'w1', name: 'Noa Example' };
+const AVI = { id: 'w2', name: 'Avi Sample' };
+const ofEveryone = (month: string): EarlierMonth => ({
+  month,
+  allWorkers: true,
+  workers: [NOA, AVI],
+});
+const ofAvi = (month: string): EarlierMonth => ({ month, allWorkers: false, workers: [AVI] });
+
+function mockQueries(
+  run: ReturnType<typeof runFixture> | null,
+  earlierMonths: { missingMonths?: EarlierMonth[]; lateMonths?: EarlierMonth[] } = {},
+): void {
   useQueryMock.mockImplementation(({ query }: { query: string }) => {
     if (query === 'PayrollRunQuery') {
       return [{ data: { payrollRun: run }, fetching: false }, vi.fn()];
@@ -109,6 +127,9 @@ function mockQueries(run: ReturnType<typeof runFixture> | null): void {
           data: {
             payrollPreview: {
               ...runFixture(PayrollRunStatus.Draft),
+              missingMonths: [],
+              lateMonths: [],
+              ...earlierMonths,
               unapprovedInputs: [
                 {
                   id: 'i1',
@@ -116,7 +137,7 @@ function mockQueries(run: ReturnType<typeof runFixture> | null): void {
                   vacationDays: 2,
                   sickDays: 0,
                   reserveDays: 0,
-                  worker: { id: 'w2', name: 'Avi Sample' },
+                  worker: AVI,
                 },
               ],
             },
@@ -275,5 +296,190 @@ describe('Payroll screen', () => {
     await render();
     expect(buttons()).toEqual(['Create run']);
     expect(container.querySelectorAll('[data-testid="payroll-row"]')).toHaveLength(2);
+  });
+
+  describe('earlier months of the tax year', () => {
+    /** Months that the year-to-date amounts leave out. */
+    const warning = () => container.querySelector('[data-testid="earlier-months"]');
+    /** Months that this one makes up for. */
+    const notice = () => container.querySelector('[data-testid="late-months"]');
+    const outOfDate = () => container.querySelector('[data-testid="run-out-of-date"]');
+    const linksOf = (alert: Element | null) =>
+      [...(alert?.querySelectorAll('a') ?? [])].map(link => [
+        link.textContent,
+        link.getAttribute('href'),
+      ]);
+    const disabledButtons = () =>
+      container.querySelectorAll('[data-testid="run-actions"] button:disabled').length;
+
+    it('says which month is missing and what to do, and holds nothing back', async () => {
+      const missing = { missingMonths: [ofEveryone('2026-10')] };
+      for (const [role, status, offered] of [
+        [OWNER, PayrollRunStatus.Draft, ['Recalculate', 'Send for review', 'Approve']],
+        [OWNER, PayrollRunStatus.Approved, ['Recalculate', 'Finalize to salary charge']],
+        [ACCOUNTANT, PayrollRunStatus.InReview, ['Approve']],
+        [ACCOUNTANT, PayrollRunStatus.Approved, []],
+      ] as const) {
+        roleState.current = role;
+        mockQueries(runFixture(status), missing);
+        await render();
+
+        const text = warning()?.textContent;
+        expect(text).toContain('The year-to-date amounts leave out an earlier month');
+        expect(text).toContain('Generate the ledgers of the earlier salary charges');
+        expect(text).toContain('enter the missing salary records. Then recalculate the run.');
+        // everyone lacks the month, so nobody is named
+        expect(linksOf(warning())).toEqual([['October 2026', '/payroll/2026-10']]);
+        expect(buttons()).toEqual(offered);
+        expect(disabledButtons()).toBe(0);
+      }
+    });
+
+    it('names the workers of a month that others have', async () => {
+      roleState.current = OWNER;
+      mockQueries(runFixture(PayrollRunStatus.Draft), {
+        missingMonths: [ofEveryone('2026-08'), ofAvi('2026-10')],
+      });
+      await render();
+      expect(warning()?.textContent).toContain('leave out 2 earlier months');
+      expect(warning()?.textContent).toContain('October 2026: Avi Sample');
+      expect(linksOf(warning())).toEqual([
+        ['August 2026', '/payroll/2026-08'],
+        ['October 2026', '/payroll/2026-10'],
+        ['Avi Sample', '/workers/w2?tab=payslips'],
+      ]);
+    });
+
+    it('does not ask to recalculate a run that was not created yet', async () => {
+      roleState.current = OWNER;
+      mockQueries(null, { missingMonths: [ofEveryone('2026-10')] });
+      await render();
+      expect(warning()?.textContent).toContain('enter the missing salary records.');
+      expect(warning()?.textContent).not.toContain('recalculate');
+      expect(buttons()).toEqual(['Create run']);
+    });
+
+    it('says which months this one makes up for, and why its amounts are not regular', async () => {
+      for (const [role, run, offered] of [
+        [OWNER, null, ['Create run']],
+        [ACCOUNTANT, runFixture(PayrollRunStatus.InReview), ['Approve']],
+        [
+          OWNER,
+          runFixture(PayrollRunStatus.Approved),
+          ['Recalculate', 'Finalize to salary charge'],
+        ],
+      ] as const) {
+        roleState.current = role;
+        mockQueries(run, { lateMonths: [ofEveryone('2026-10')] });
+        await render();
+
+        const text = notice()?.textContent;
+        expect(text).toContain('This month makes up for an earlier month');
+        expect(text).toContain('Stored only after a later month of the tax year was finalized:');
+        expect(text).toContain('These can be higher or lower than in a regular month.');
+        expect(linksOf(notice())).toEqual([['October 2026', '/payroll/2026-10']]);
+        // nothing is wrong with the month
+        expect(warning()).toBeNull();
+        expect(outOfDate()).toBeNull();
+        expect(buttons()).toEqual(offered);
+        expect(disabledButtons()).toBe(0);
+      }
+    });
+
+    it('names the workers a month is made up for when others had it in time', async () => {
+      roleState.current = OWNER;
+      mockQueries(runFixture(PayrollRunStatus.Draft), {
+        missingMonths: [ofAvi('2026-07')],
+        lateMonths: [ofEveryone('2026-08'), ofAvi('2026-09')],
+      });
+      await render();
+      expect(notice()?.textContent).toContain('This month makes up for 2 earlier months');
+      expect(linksOf(notice())).toEqual([
+        ['August 2026', '/payroll/2026-08'],
+        ['September 2026', '/payroll/2026-09'],
+        ['Avi Sample', '/workers/w2?tab=payslips'],
+      ]);
+      // a month that is still missing is another matter
+      expect(linksOf(warning())).toEqual([
+        ['July 2026', '/payroll/2026-07'],
+        ['Avi Sample', '/workers/w2?tab=payslips'],
+      ]);
+    });
+
+    it('says that an approved run is out of date when a month was stored after it', async () => {
+      roleState.current = OWNER;
+      const run = {
+        ...runFixture(PayrollRunStatus.Approved),
+        payslips: [
+          payslips[0],
+          payslipFixture({ id: 'p2', workerId: 'w2', name: 'Avi Sample', monthsCounted: 10 }),
+        ],
+      };
+      mockQueries(run);
+      await render();
+      expect(outOfDate()?.textContent).toContain(
+        'An earlier month of the tax year was stored after the run was calculated',
+      );
+      // the month's own gross is the same
+      expect(outOfDate()?.textContent).not.toContain('Calculated now');
+      expect(warning()).toBeNull();
+      expect(buttons()).toEqual(['Recalculate', 'Finalize to salary charge']);
+      expect(disabledButtons()).toBe(0);
+
+      // it makes up for the month only once it is recalculated
+      mockQueries(run, { lateMonths: [ofAvi('2026-10')] });
+      await render();
+      expect(outOfDate()).not.toBeNull();
+      expect(notice()).toBeNull();
+    });
+
+    it('says that a run is out of date when its gross is another one now', async () => {
+      roleState.current = OWNER;
+      mockQueries({
+        ...runFixture(PayrollRunStatus.Approved),
+        totals: { ...totalsFixture, gross: 44_000 },
+      });
+      await render();
+      expect(outOfDate()?.textContent).toContain('gross is ₪ 45,000.00, not ₪ 44,000.00.');
+      expect(outOfDate()?.textContent).not.toContain('An earlier month');
+    });
+
+    it('says that it cannot tell when the preview of a stored run fails', async () => {
+      roleState.current = OWNER;
+      for (const [status, told] of [
+        [PayrollRunStatus.Approved, true],
+        [PayrollRunStatus.Finalized, false],
+      ] as const) {
+        mockQueries(runFixture(status));
+        const answered = useQueryMock.getMockImplementation()!;
+        useQueryMock.mockImplementation((options: { query: string }) =>
+          options.query === 'PayrollRunPreviewQuery'
+            ? [{ data: undefined, fetching: false, error: new Error('Refused') }, vi.fn()]
+            : answered(options),
+        );
+        await render();
+        expect(container.textContent?.includes('Could not load the payroll preview')).toBe(told);
+        // the run itself is still shown
+        expect(container.querySelectorAll('[data-testid="payroll-row"]')).toHaveLength(2);
+      }
+    });
+
+    it('says nothing when no month is left out, or once the month is finalized', async () => {
+      roleState.current = OWNER;
+      mockQueries(runFixture(PayrollRunStatus.Approved));
+      await render();
+      expect(warning()).toBeNull();
+      expect(notice()).toBeNull();
+      expect(outOfDate()).toBeNull();
+
+      mockQueries(runFixture(PayrollRunStatus.Finalized), {
+        missingMonths: [ofEveryone('2026-10')],
+        lateMonths: [ofEveryone('2026-09')],
+      });
+      await render();
+      expect(warning()).toBeNull();
+      expect(notice()).toBeNull();
+      expect(outOfDate()).toBeNull();
+    });
   });
 });

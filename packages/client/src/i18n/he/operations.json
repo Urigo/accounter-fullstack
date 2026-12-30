@@ -504,6 +504,8 @@
   "Moved {what} back": "{what} הועברו בחזרה",
   "Moved {what} to {target}": "{what} הועברו אל {target}",
   "Undo": "ביטול הפעולה",
+  "Nothing to change for {what}: {target} is already the sort code's default": "אין מה לשנות עבור {what}: {target} הוא כבר ברירת המחדל של קוד המיון",
+  "Where it is the sort code's default, the entity follows its sort code and has no IRS code of its own.": "כשזו ברירת המחדל של קוד המיון, הישות עוקבת אחרי קוד המיון ואין לה קוד מס משלה.",
   "Apply from {year} on": "להחיל החל משנת {year}",
   "Moved {what} from {year} on; earlier years stay as they were reported": "{what} הועברו החל משנת {year}; השנים הקודמות נשארות כפי שדווחו",
   "Unknown sort codes": "קודי מיון לא מוכרים",

@@ -14,7 +14,6 @@ import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
 import {
   PayrollCalculationProvider,
   type MonthCalculation,
-  type MonthOfWorker,
 } from '../providers/payroll-calculation.provider.js';
 import {
   PayrollRunsProvider,
@@ -28,9 +27,14 @@ import {
   type FinalizeWorkerContext,
   type SalaryRecordFromPayslip,
 } from './finalize-mapping.helper.js';
-import { monthOfDate, pickEffective, previousMonth, type YearMonth } from './month.helper.js';
-import { canAttachPayroll, canReviewPayroll, type PayrollCaller } from './payroll-access.helper.js';
-import { fundAccountInMonth, workerName } from './payroll-calculation.helper.js';
+import { pickEffective, previousMonth, type YearMonth } from './month.helper.js';
+import { canAttachPayroll, canReadPayroll, type PayrollCaller } from './payroll-access.helper.js';
+import {
+  fundAccountInMonth,
+  workerName,
+  workersByMonth,
+  type MonthOfWorker,
+} from './payroll-calculation.helper.js';
 import type { PayslipResult } from './payroll-engine.js';
 import {
   reconcileSalaryCharge,
@@ -387,15 +391,12 @@ async function describeMonths(
   payroll: MonthCalculation['workerMonths'],
 ): Promise<string> {
   const workers = injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId);
-  const months = [...new Set(list.map(({ month }) => month))].sort();
   const described = await Promise.all(
-    months.map(async month => {
-      const listed = list.filter(item => item.month === month);
-      const workedInIt = payroll.filter(({ startDate }) => monthOfDate(startDate) <= month);
-      if (listed.length === workedInIt.length) {
+    workersByMonth(list, payroll).map(async ({ month, workerIds, allWorkers }) => {
+      if (allWorkers) {
         return month;
       }
-      const rows = await Promise.all(listed.map(({ workerId }) => workers.load(workerId)));
+      const rows = await Promise.all(workerIds.map(workerId => workers.load(workerId)));
       return `${month} (${rows.map(row => row && workerName(row)).join(', ')})`;
     }),
   );
@@ -416,15 +417,13 @@ async function earlierMonthMissingReason(
   const { month } = calculation;
   const onPayroll = new Set(payslips.map(payslip => payslip.workerId));
   const isOnPayroll = ({ workerId }: { workerId: string }) => onPayroll.has(workerId);
-  const describe = (list: readonly MonthOfWorker[]) =>
-    describeMonths(
-      injector,
-      ownerId,
-      list.filter(isOnPayroll),
-      calculation.workerMonths.filter(isOnPayroll),
-    );
 
-  const missing = await describe(calculation.missingMonths);
+  const missing = await describeMonths(
+    injector,
+    ownerId,
+    calculation.missingMonths.filter(isOnPayroll),
+    calculation.workerMonths.filter(isOnPayroll),
+  );
   if (missing) {
     return `The payroll of ${month} cannot be attached yet, because its year-to-date amounts count the earlier months of the year and there is no payslip or salary record of ${missing}. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records. If the missing month is already finalized, finalize the payroll run of ${month} by hand.`;
   }
@@ -433,10 +432,6 @@ async function earlierMonthMissingReason(
   );
   if (payslips.some(({ workerId, ytd }) => ytd.payslips < (monthsCounted.get(workerId) ?? 0))) {
     return `The approved payroll of ${month} cannot be attached, because it was calculated before an earlier month of the year was stored and its year-to-date amounts leave that month out. Calculate the payroll run again and approve it.`;
-  }
-  const incomplete = await describe(calculation.incompletePayslips);
-  if (incomplete) {
-    return `The payroll of ${month} cannot be attached, because its year-to-date amounts continue from the finalized payslips of ${incomplete}, which leave out an earlier month of the year. Check the amounts and finalize the payroll run of ${month} by hand.`;
   }
   return null;
 }
@@ -787,7 +782,7 @@ export async function payrollForLedger(
     return stored;
   }
   const caller = await callerOfChargeBusiness(injector, charge);
-  if (!caller || !canReviewPayroll(caller)) {
+  if (!caller || !canReadPayroll(caller)) {
     return stored;
   }
   const { payroll, missing } = await attachablePayroll(injector, charge);

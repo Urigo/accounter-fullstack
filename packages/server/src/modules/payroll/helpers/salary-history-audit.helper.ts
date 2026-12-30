@@ -1,7 +1,12 @@
-import { monthsCountedInTaxYear, type RecordedPayslip } from '@accounter/israeli-payroll';
-import type { YearMonth } from './month.helper.js';
+import type { RecordedPayslip } from '@accounter/israeli-payroll';
+import { isEmployedInMonth, nextMonth, yearOf } from './month.helper.js';
 import type { AuditFinding, EngineWorkerMonth, PayComponent } from './payroll-engine.js';
-import type { SalaryHistoryRow } from './ytd-state.helper.js';
+import {
+  countedMonthsOf,
+  monthsLeftOutBy,
+  type SalaryHistoryRow,
+  type StoredPayslip,
+} from './ytd-state.helper.js';
 
 /**
  * Splits the audited range into the months in which something was audited and the months in which
@@ -193,33 +198,52 @@ export function copiedSalaryMonthFindings(
   return findings;
 }
 
-/** A payslip of a finalized run, with how many months its year-to-date amounts count. */
-export interface FinalizedPayslip {
+/** The finalized payslips of a worker, of the audited months and of any other. */
+export interface PayslipsOfWorker {
   workerId: string;
-  month: YearMonth;
-  /** the payslip's own month included */
-  monthsCounted: number;
   startDate: string;
+  endDate: string | null;
+  payslips: readonly StoredPayslip[];
 }
 
 /**
- * Finalized payslips whose year-to-date amounts leave out an earlier month of the tax year, because
- * nothing was stored of it when they were calculated. Storing it later does not change them, and
- * the payslips after them continue from their amounts, so those are found too.
+ * Finalized payslips of the audited months whose year-to-date amounts leave out an earlier month of
+ * the tax year, because nothing was stored of it when they were calculated. A finalized payslip
+ * does not change: a later one of the year makes up for it, once the month is stored. The finding
+ * names that payslip, or warns that there is none yet.
  */
-export function incompleteYtdFindings(payslips: readonly FinalizedPayslip[]): AuditFinding[] {
-  return payslips.flatMap(({ workerId, month, monthsCounted, startDate }) => {
-    const monthsEmployed = monthsCountedInTaxYear(month, startDate);
-    if (monthsCounted >= monthsEmployed) {
+export function incompleteYtdFindings(
+  { workerId, startDate, endDate, payslips }: PayslipsOfWorker,
+  months: readonly string[],
+): AuditFinding[] {
+  const inOrder = [...payslips].sort((a, b) => a.month.localeCompare(b.month));
+  return inOrder.flatMap(payslip => {
+    const { month } = payslip;
+    const leftOut = months.includes(month) ? monthsLeftOutBy(payslip, startDate) : [];
+    if (!leftOut.length) {
       return [];
+    }
+    const missing = leftOut.join(', ');
+    // the months a payslip counts are those of its own tax year
+    const madeUpBy = inOrder.find(
+      later => later.month > month && leftOut.every(out => countedMonthsOf(later).includes(out)),
+    );
+    const next = nextMonth(month);
+    const isLastOfYear =
+      yearOf(next) > yearOf(month) || !isEmployedInMonth(startDate, endDate, next);
+    let message = `The finalized payslip of ${month} was calculated without any record of ${missing}, so its year-to-date amounts are incomplete. The next payslip of the tax year makes up for it once the missing payroll is stored.`;
+    if (madeUpBy) {
+      message = `The finalized payslip of ${month} was calculated without any record of ${missing}, so its year-to-date amounts are incomplete. The payslip of ${madeUpBy.month} makes up for it.`;
+    } else if (isLastOfYear) {
+      message = `The finalized payslip of ${month} was calculated without any record of ${missing}, so its year-to-date amounts are incomplete. No payslip of the tax year comes after it to make up for that.`;
     }
     return [
       {
         workerId,
         month,
         code: 'YTD_MONTH_MISSING',
-        severity: 'WARNING' as const,
-        message: `The year-to-date amounts of the finalized payslip of ${month} count ${monthsCounted} of the ${monthsEmployed} months of employment in the tax year until then. An earlier month was missing when it was finalized, and later payslips continue from these amounts.`,
+        severity: madeUpBy ? ('INFO' as const) : ('WARNING' as const),
+        message,
       },
     ];
   });

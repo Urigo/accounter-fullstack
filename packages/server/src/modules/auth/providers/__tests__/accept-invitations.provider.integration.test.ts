@@ -59,7 +59,11 @@ async function signedInWithoutAddress(unconfirmed?: string): Promise<CallerIdent
 /** Invites `email`, with the placeholder member that `InvitationsProvider` makes. */
 async function invite(
   email: string,
-  { businessId = BUSINESS_ID, expired = false }: { businessId?: string; expired?: boolean } = {},
+  {
+    businessId = BUSINESS_ID,
+    expired = false,
+    roleId = 'accountant',
+  }: { businessId?: string; expired?: boolean; roleId?: string } = {},
 ) {
   const placeholderId = randomUUID();
   const token = newSecret();
@@ -72,9 +76,9 @@ async function invite(
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO accounter_schema.invitations
        (user_id, business_id, email, role_id, token_hash, expires_at)
-     VALUES ($1, $2, $3, 'accountant', $4, NOW() + $5::interval)
+     VALUES ($1, $2, $3, $4, $5, NOW() + $6::interval)
      RETURNING id`,
-    [placeholderId, businessId, email, hashSecret(token), expired ? '-1 day' : '1 day'],
+    [placeholderId, businessId, email, roleId, hashSecret(token), expired ? '-1 day' : '1 day'],
   );
   return { id: rows[0].id, token, placeholderId };
 }
@@ -293,6 +297,26 @@ describe('claiming an invitation without its link', () => {
         extensions: { code: 'TOKEN_INVALID' },
       });
     }
+  });
+});
+
+describe('an invitation that carries a role the application never grants', () => {
+  it('is not accepted, with its link or without, and stays as it was', async () => {
+    // No invitation is created with such a role: this one is written straight into the table.
+    const caller = await signedIn();
+    const { id, token, placeholderId } = await invite(caller.email, { roleId: 'demo_viewer' });
+    const provider = createProvider();
+    for (const attempt of [
+      () => provider.acceptInvitation(token, caller),
+      () => provider.claimInvitation(id, caller),
+    ]) {
+      await expect(attempt()).rejects.toMatchObject({
+        message: 'The role demo_viewer cannot be granted through the application',
+      });
+    }
+    expect(await membersOf()).toEqual([placeholderId]);
+    expect(await howAccepted(id)).toEqual([]);
+    expect(await provider.hasPendingInvitation([caller.email])).toBe(true);
   });
 });
 

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { sql, type DatabasePool, type DatabaseTransactionConnection } from 'slonik';
 
 export type MigrationExecutor = {
@@ -62,10 +63,46 @@ async function runMigration(
   console.log(`Finished in ${convertMsToTime(delta)}`);
 }
 
+/** What Postgres reports when it did not give a lock in time. */
+const LOCK_NOT_AVAILABLE = '55P03';
+const LOCK_TRIES = 10;
+
+/**
+ * Runs a migration completely or not at all.
+ *
+ * The version before still serves users meanwhile. A change to a table waits until nobody uses that
+ * table, and whoever comes after waits behind it. So it gives up soon, lets them pass, and tries
+ * again.
+ */
+async function runInTransaction(
+  slonik: DatabasePool,
+  migration: MigrationExecutor,
+  lockTimeoutMs: number,
+) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await slonik.transaction(async connection => {
+        await connection.query(
+          sql.unsafe`SELECT set_config('lock_timeout', ${String(lockTimeoutMs)}, true)`,
+        );
+        await runMigration(connection, migration);
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code !== LOCK_NOT_AVAILABLE || tries === LOCK_TRIES) {
+        throw error;
+      }
+      console.log(`Something it changes is in use. Trying ${migration.name} again soon.`);
+      await sleep(lockTimeoutMs);
+    }
+  }
+}
+
 export async function runMigrations(args: {
   slonik: DatabasePool;
   migrations: Array<MigrationExecutor>;
   runTo?: string;
+  /** How long a migration waits for a table that is in use, and then pauses before it tries again. */
+  lockTimeoutMs?: number;
 }) {
   console.log('Running PG migrations.');
 
@@ -73,9 +110,11 @@ export async function runMigrations(args: {
 
   for (const migration of args.migrations) {
     if (migration.noTransaction) {
+      // Such as CREATE INDEX CONCURRENTLY, which blocks nobody, and leaves a broken index behind
+      // when it is interrupted. So it may wait.
       await runMigration(args.slonik, migration);
     } else {
-      await args.slonik.transaction(connection => runMigration(connection, migration));
+      await runInTransaction(args.slonik, migration, args.lockTimeoutMs ?? 10_000);
     }
 
     if (args.runTo && args.runTo === migration.name) {

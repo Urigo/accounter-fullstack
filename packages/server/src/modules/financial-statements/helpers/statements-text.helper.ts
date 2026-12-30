@@ -54,6 +54,25 @@ export function wholeShekels(agorot: number): number {
   return agorot < 0 && whole !== 0 ? -whole : whole;
 }
 
+/**
+ * Whole shekels of a profit in agorot, positive for a profit: a half goes up, also below zero, so a
+ * loss of 100.50 is (100). It is how form 6111 and the tax adjustment document round a profit. It
+ * also makes the difference of two rounded profits one of the two whole numbers their exact
+ * difference lies between, so the rows between them can always add up.
+ */
+export function wholeProfit(agorot: number): number {
+  return Math.floor((agorot + 50 + ROUNDING_EPSILON) / 100) || 0;
+}
+
+/**
+ * `wholeProfit` of an amount in shekels: the one rounding of the tax adjustment document and of form
+ * 6111, so the same amount is the same figure in both and in the statements. `Math.round` alone
+ * parts from them on a half that floating point left a hair short (1,000.4999999999999).
+ */
+export function wholeProfitOfShekels(shekels: number): number {
+  return wholeProfit(shekels * 100);
+}
+
 const withThousands = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /** How zero prints beside a figure: a dash, or the digit. */

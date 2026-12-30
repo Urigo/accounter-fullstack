@@ -1,6 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { DocumentModel } from './document-builder.helper.js';
+import {
+  isSameAmount,
+  withoutRoundedRows,
+} from '../../financial-statements/helpers/final-model.helper.js';
+import type { DocumentModel, DocumentRow } from './document-builder.helper.js';
 
 /**
  * The final copy of a year's tax adjustment document: the document as it was computed, stored as
@@ -84,9 +88,35 @@ export function printedContentOf(model: DocumentModel) {
   };
 }
 
-/** Whether the document as computed now prints differently from the copy that was finalized. */
+/**
+ * Whether the document as computed now prints differently from the copy that was finalized.
+ *
+ * A figure that only prints the other whole shekel beside the same amount is not a change, nor is a
+ * row under a shekel that one of the two rounds to nothing and leaves out: the copy was rounded by
+ * the version that computed it (the financial statements compare the same way).
+ */
 export function differsFromFinal(live: DocumentModel, final: DocumentModel): boolean {
-  return !isDeepStrictEqual(printedContentOf(live), printedContentOf(final));
+  const figuresOf = ({ figure: printed }: DocumentRow) => (printed ? [printed] : []);
+  const comparable = (model: DocumentModel, other: DocumentModel): DocumentModel => ({
+    ...model,
+    table: {
+      ...model.table,
+      rows: withoutRoundedRows(model.table.rows, other.table.rows, figuresOf),
+    },
+  });
+  const then = comparable(final, live);
+  const now = comparable(live, final);
+  const figuresThen = new Map(then.table.rows.map(row => [row.key, row.figure]));
+  const rows = now.table.rows.map(row => {
+    const figureThen = figuresThen.get(row.key);
+    return row.figure && figureThen && isSameAmount(row.figure, figureThen)
+      ? { ...row, figure: figureThen }
+      : row;
+  });
+  return !isDeepStrictEqual(
+    printedContentOf({ ...now, table: { ...now.table, rows } }),
+    printedContentOf(then),
+  );
 }
 
 /** The id of a year's document: the draft and the final copy are two documents. */

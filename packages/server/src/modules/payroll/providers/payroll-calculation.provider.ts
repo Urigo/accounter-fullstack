@@ -8,6 +8,7 @@ import {
   buildEngineWorkerMonth,
   diffAgainstPrevious,
   sumPayslips,
+  type MonthOfWorker,
   type PayrollTotalsValue,
   type WorkerDiff,
 } from '../helpers/payroll-calculation.helper.js';
@@ -22,7 +23,8 @@ import {
 } from '../helpers/payroll-engine.js';
 import {
   buildYtdState,
-  incompletePayslipBefore,
+  lateMonthsOfYear,
+  lateMonthsWarning,
   missingMonthsOfYear,
   type HistoryContext,
   type SalaryHistoryRow,
@@ -30,14 +32,8 @@ import {
 } from '../helpers/ytd-state.helper.js';
 import { EmployeeFactsProvider } from './employee-facts.provider.js';
 import { MonthInputsProvider, type MonthInputsRow } from './month-inputs.provider.js';
-import { PayrollRunsProvider, payslipOfRow, ytdOfRow } from './payroll-runs.provider.js';
+import { PayrollRunsProvider, payslipOfRow } from './payroll-runs.provider.js';
 import { PayrollWorkersProvider, type WorkerRow } from './workers.provider.js';
-
-/** A month of a worker. */
-export interface MonthOfWorker {
-  workerId: string;
-  month: YearMonth;
-}
 
 export interface MonthCalculation {
   month: YearMonth;
@@ -47,8 +43,8 @@ export interface MonthCalculation {
   skipped: { workerId: string; reason: string }[];
   /** earlier months of the year that nothing is stored of: see `missingMonthsOfYear` */
   missingMonths: MonthOfWorker[];
-  /** finalized payslips that leave an earlier month out: see `incompletePayslipBefore` */
-  incompletePayslips: MonthOfWorker[];
+  /** earlier months of the year that the payslips make up for: see `lateMonthsOfYear` */
+  lateMonths: MonthOfWorker[];
   unapprovedInputs: MonthInputsRow[];
   totals: PayrollTotalsValue;
   previousMonthDiff: WorkerDiff[];
@@ -150,7 +146,7 @@ export class PayrollCalculationProvider {
         workerId,
         {
           month,
-          payslips: payslipLists[index].map(row => ({ month: row.month, ytd: ytdOfRow(row) })),
+          payslips: payslipLists[index].map(payslipOfRow),
           salaryRows: salaryRows.filter(row => row.employee_id === workerId),
           context: {
             ...historyContext(workers?.get(workerId)),
@@ -207,9 +203,13 @@ export class PayrollCalculationProvider {
       new Map(workerMonths.map(workerMonth => [workerMonth.workerId, workerMonth])),
     );
     const payslips = [...built.values()].map(({ workerMonth, warnings }) => {
-      const ytdBefore = buildYtdState(histories.get(workerMonth.workerId)!);
-      const result = calculateWorkerMonth(workerMonth, ytdBefore);
-      return { ...result, warnings: [...warnings, ...result.warnings] };
+      const history = histories.get(workerMonth.workerId)!;
+      const result = calculateWorkerMonth(workerMonth, buildYtdState(history));
+      const lateMonths = lateMonthsOfYear(history);
+      if (lateMonths.length) {
+        warnings.push(lateMonthsWarning(lateMonths));
+      }
+      return { ...result, lateMonths, warnings: [...warnings, ...result.warnings] };
     });
 
     const previous = await this.finalizedPayslipsOfMonth(ownerId, previousMonth(month));
@@ -222,10 +222,9 @@ export class PayrollCalculationProvider {
       missingMonths: [...histories].flatMap(([workerId, history]) =>
         missingMonthsOfYear(history).map(missing => ({ workerId, month: missing })),
       ),
-      incompletePayslips: [...histories].flatMap(([workerId, history]) => {
-        const incomplete = incompletePayslipBefore(history);
-        return incomplete ? [{ workerId, month: incomplete }] : [];
-      }),
+      lateMonths: payslips.flatMap(({ workerId, lateMonths }) =>
+        lateMonths.map(late => ({ workerId, month: late })),
+      ),
       unapprovedInputs: monthInputs.filter(row => row.status === 'SUBMITTED'),
       totals: sumPayslips(payslips, form102Totals(month, payslips)),
       previousMonthDiff: diffAgainstPrevious(payslips, previous),

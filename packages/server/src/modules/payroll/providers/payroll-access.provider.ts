@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import { UUID_REGEX } from '../../../shared/constants.js';
+import { isReadOnlyRole } from '../../../shared/helpers/read-only-role.js';
 import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import {
@@ -48,7 +49,7 @@ export class PayrollAccessProvider {
       roleId: user.roleId,
       businessId,
       isAgent: agentClientOfContext(this.requestContext) !== null,
-      readOnly: authContext.readOnly,
+      readOnly: !!authContext.readOnly || isReadOnlyRole(user.roleId),
     };
   }
 

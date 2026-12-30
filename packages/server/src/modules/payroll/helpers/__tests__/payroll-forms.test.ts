@@ -99,6 +99,18 @@ describe('payslipFormData', () => {
     expect(() => validatePayslip(data)).not.toThrow();
   });
 
+  it('names the months that the payslip makes up for, in Hebrew as the form is', () => {
+    const notesOf = (payslip: PayslipResult) =>
+      payslipFormData({ employer: employer(), worker: formWorker(), payslip }).notes ?? [];
+    expect(notesOf({ ...january, month: '2026-08', lateMonths: ['2026-05', '2026-06'] })).toContain(
+      'תלוש השכר הזה כולל השלמה עבור שכר 05/2026, 06/2026, שלא נכלל בחישוב תלוש השכר הסופי של חודש מאוחר יותר. מס ההכנסה וההטבות החייבות במס בו יכולים להיות שונים מבחודש רגיל.',
+    );
+    // most payslips make up for none, and older ones do not say
+    for (const payslip of [january, { ...january, lateMonths: [] }]) {
+      expect(notesOf(payslip).join()).not.toContain('השלמה');
+    }
+  });
+
   it('needs the deduction file number of the employer', () => {
     expect(() =>
       payslipFormData({
@@ -206,6 +218,48 @@ describe('form101FormData', () => {
     });
     expect(exemptions.childrenInCustody).toEqual({ age1To2: 1 });
     expect(exemptions.childrenNotInCustody).toEqual({ age6To17: 1 });
+  });
+
+  it('ticks the sole parent, child costs, alimony and combat reservist items when they apply', () => {
+    const exemptions = (profile: Parameters<typeof taxProfile>[0], year = 2026) => {
+      const data = form101FormData({
+        employer: employer(),
+        worker: formWorker(),
+        year,
+        taxProfile: taxProfile(profile),
+      });
+      expect(() => validateForm101(data)).not.toThrow();
+      return data.exemptions;
+    };
+    const home = {
+      birthDate: '2015-05-01',
+      inCustody: true,
+      receivesChildAllowance: true,
+      disabled: false,
+    };
+    const away = { ...home, inCustody: false, receivesChildAllowance: false };
+
+    expect(exemptions({ soleParent: true, children: [home] })).toMatchObject({ soleParent: true });
+    expect(exemptions({ soleParent: true, children: [away] })).not.toHaveProperty('soleParent');
+
+    expect(exemptions({ childMaintenancePercent: 40, children: [away] })).toMatchObject({
+      supportingChildrenNotInCustody: true,
+    });
+    expect(exemptions({ childMaintenancePercent: 40, children: [home] })).not.toHaveProperty(
+      'supportingChildrenNotInCustody',
+    );
+
+    expect(exemptions({ paysAlimony: true })).toMatchObject({ alimonyToFormerSpouse: true });
+    expect(exemptions({ paysAlimony: true, maritalStatus: 'DIVORCED' })).not.toHaveProperty(
+      'alimonyToFormerSpouse',
+    );
+
+    expect(exemptions({ combatReserveDaysPreviousYear: 62 })).toMatchObject({
+      reserveCombatant: { reserveDaysPreviousYear: 62 },
+    });
+    expect(exemptions({ combatReserveDaysPreviousYear: 62 }, 2025)).not.toHaveProperty(
+      'reserveCombatant',
+    );
   });
 });
 

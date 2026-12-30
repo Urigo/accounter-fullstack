@@ -327,7 +327,7 @@ describe('a row that moves by its net', () => {
   it('moves each account on its own by default, and with splitBy account', () => {
     for (const changed of [netted(), netted('account')]) {
       const model = buildStatements(input({ settings: changed, sums: priorFlips }));
-      expect(texts(model, 'suppliers')).toEqual(['1,850', '800']);
+      expect(texts(model, 'suppliers')).toEqual(['1,851', '800']);
       expect(texts(model, 'debtors.advances')).toEqual(['400', '1,150']);
     }
   });
@@ -336,8 +336,8 @@ describe('a row that moves by its net', () => {
     const model = buildStatements(input({ settings: netted('net'), sums: priorFlips }));
     // 2025 stays whole, netted; 2024 moves whole
     expect(rowOf(model, 'suppliers')).toMatchObject({
-      // beside retained earnings of 1,950.50 that print 1,951, under a total of 4,851
-      current: { exact: 1450.5, text: '1,450' },
+      // beside retained earnings of 1,950.50 that print 1,950, under a total of 4,851
+      current: { exact: 1450.5, text: '1,451' },
       prior: { exact: 0, text: '-' },
     });
     expect(rowOf(model, 'debtors.advances')).toMatchObject({
@@ -356,7 +356,7 @@ describe('a row that moves by its net', () => {
       prior: { exact: 650.3, text: '650' },
     });
     expect(rowOf(model, 'debtors.advances')).toMatchObject({
-      current: { exact: 1549.5, text: '1,550' },
+      current: { exact: 1549.5, text: '1,549' },
       prior: { exact: 0, text: '-' },
     });
     expect(checkOf(model, 'balance-sheet-equal').status).toBe('PASS');

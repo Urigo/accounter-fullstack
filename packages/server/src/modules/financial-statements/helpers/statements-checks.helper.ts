@@ -608,6 +608,19 @@ function checkOpeningRetainedEarnings({ computation, presentation }: Context): M
     : !sameAmount(opening, closing.exact);
   const difference = exactText(Math.abs(opening - closing.exact));
   const shownDifference = wholeText(Math.abs(openingShown - closing.shown));
+  // The year opens at the same amount, and the rounding had to print it a shekel away.
+  if (
+    !amountsDiffer &&
+    openingShown !== closing.shown &&
+    presentation.openingMovedFrom === closing.shown
+  ) {
+    return {
+      key,
+      status: 'INFO',
+      message: `The retained earnings open ${year} at ${exactText(opening)}, the amount they closed ${priorYear} with, and only the rounding differs: the opening balance prints ${wholeText(openingShown)} and the closing balance of ${priorYear} ${wholeText(closing.shown)}, because the printed figures of ${year} could not add up otherwise.`,
+      details: [],
+    };
+  }
   const problems: string[] = [];
   if (amountsDiffer) {
     problems.push(
