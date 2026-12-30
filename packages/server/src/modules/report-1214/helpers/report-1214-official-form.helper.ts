@@ -53,8 +53,12 @@ export async function report1214OfficialForm(
       );
     }
     if (error instanceof UnprintableCharacterError) {
+      const { label = '' } = error;
+      // the message says which value, never its text: it is logged, and the text may be a name
       throw notAvailable(
-        `The form 1214 cannot show the character ${error.character} of "${error.text}". Replace it in the report`,
+        error.ref?.startsWith('signatory:')
+          ? `The form 1214 cannot show the character ${error.character} in the name or role of a signatory. Replace it in the signatories of the tax adjustment document or of the financial statements`
+          : `The form 1214 cannot show the character ${error.character} in "${label}". Replace it in the form 1214 report`,
       );
     }
     throw error;

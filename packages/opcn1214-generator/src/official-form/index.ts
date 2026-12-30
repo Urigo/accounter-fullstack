@@ -6,6 +6,7 @@ export { loadTemplate, TemplateUnavailableError } from '@accounter/tax-form-pdf/
 export type { OfficialTemplate } from '@accounter/tax-form-pdf/templates';
 export type { FilledForm, PlacedValue } from '@accounter/tax-form-pdf';
 export { UnprintableCharacterError } from '@accounter/tax-form-pdf';
+export { findOfficial1214Mismatches } from './check.js';
 export { fillOfficial1214, type FillOfficial1214Input, type Signatory1214 } from './fill.js';
 export {
   OFFICIAL_1214_TEMPLATES_DIRECTORY,

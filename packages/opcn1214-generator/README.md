@@ -214,6 +214,12 @@ const { pdf, pages } = await fillOfficial1214({
 - Every value is read from the file's bytes, so the form and the file cannot differ. What the form
   has no box for, such as a sixth shareholder or a code the paper form lacks, goes on a continuation
   sheet after it.
+- Not from the file: the signatories, the file's name and identifier in the footer, and the
+  package's own words (labels of the continuation sheet, the directors' declaration on it, and the
+  Hebrew names of countries and kinds of relation, for the codes the file holds).
+- `findOfficial1214Mismatches` reads a filled PDF back and lists what it shows otherwise than its
+  file. It is for the moment a signed form is locked with its file; nothing calls it at run time
+  yet.
 - The box positions of tax years 2024 and 2025 are in `src/official-form/boxes.ts`.
   `official1214Template` returns `undefined` for another year: a form of the wrong year is never
   used.
@@ -221,7 +227,9 @@ const { pdf, pages } = await fillOfficial1214({
   publishing them. `src/official-form/templates.ts` has their addresses and SHA-256.
   `yarn workspace @accounter/opcn1214-generator fetch-templates` downloads them to `templates/`,
   which git ignores, and refuses a file with another hash. Without them `loadTemplate` throws a
-  `TemplateUnavailableError`, and the tests that need them are skipped with a warning.
+  `TemplateUnavailableError`, and the tests that need them are skipped with a warning. **A deployed
+  server has no blank forms yet**: its build does not fetch them, so it answers that the form is not
+  installed.
 
 ## Response file
 

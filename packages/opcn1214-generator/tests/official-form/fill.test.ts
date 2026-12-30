@@ -13,14 +13,12 @@ import { BANK_BRANCH_CODE, form1214Boxes } from '../../src/official-form/boxes.j
 import { RELATION_TYPES } from '../../src/official-form/fill.js';
 import {
   fillOfficial1214,
-  loadTemplate,
-  OFFICIAL_1214_TEMPLATES_DIRECTORY,
-  official1214Template,
+  findOfficial1214Mismatches,
   official1214Years,
-  TemplateUnavailableError,
   type PlacedValue,
   type Signatory1214,
 } from '../../src/official-form/index.js';
+import { installedTemplate } from './templates.js';
 
 const GOLDEN = new URL('../fixtures/golden/', import.meta.url);
 /** Every golden single-report file */
@@ -28,26 +26,10 @@ const FILES = readdirSync(GOLDEN).filter(
   name => name.endsWith('.opcn') && !name.startsWith('batch'),
 );
 
-async function installedTemplate(year: number): Promise<Uint8Array | undefined> {
-  try {
-    return await loadTemplate(official1214Template(year)!, OFFICIAL_1214_TEMPLATES_DIRECTORY);
-  } catch (error) {
-    if (error instanceof TemplateUnavailableError) return undefined;
-    throw error;
-  }
-}
-
 const installed = new Map<number, Uint8Array | undefined>();
 for (const year of official1214Years()) {
   installed.set(year, await installedTemplate(year));
 }
-const missing = [...installed].filter(([, bytes]) => !bytes).map(([year]) => year);
-if (missing.length > 0) {
-  console.warn(
-    `Skipping the tests on the official form 1214 of ${missing.join(', ')}: the blank PDF is not installed. Run \`yarn workspace @accounter/opcn1214-generator fetch-templates\`.`,
-  );
-}
-
 /** Pages of the official form's size with nothing on them, for a checkout without the forms */
 async function blankPages(): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
@@ -241,24 +223,6 @@ describe('the boxes of the official form', () => {
       }
     }
   });
-
-  for (const year of official1214Years()) {
-    const template = installed.get(year);
-    it.skipIf(!template)(`${year}: each code is printed right next to its box`, async () => {
-      const printed = await readText(pdfjs, template!);
-      for (const [code, box] of Object.entries(form1214Boxes(year)!.codes)) {
-        const beside = printed.filter(
-          ({ page, text, x, baseline }) =>
-            page === box.page &&
-            text.replaceAll(/\s/g, '').startsWith(code) &&
-            Math.abs(x - box.x1) < 12 &&
-            baseline > box.top - 3 &&
-            baseline < box.bottom + 3,
-        );
-        expect(beside.length, `${code} is printed beside its box`).toBeGreaterThan(0);
-      }
-    });
-  }
 });
 
 describe('fillOfficial1214', () => {
@@ -288,5 +252,22 @@ describe('fillOfficial1214', () => {
         expect.arrayContaining(['1214_514000009.txt', 'ab12cd34ef56']),
       );
     }
+  });
+
+  it('can be checked against its file when it is locked', async () => {
+    const input = {
+      file: golden('main-2025.opcn'),
+      fileName: '1214_514000009.txt',
+      fileId: 'ab12cd34ef56',
+      template: await blankPages(),
+      signatories: [],
+      creationDate: new Date('2026-05-31T00:00:00Z'),
+    };
+    const { pdf } = await fillOfficial1214(input);
+    expect(await findOfficial1214Mismatches(pdfjs, input, pdf)).toEqual([]);
+
+    // the form of another file
+    const other = await fill(golden('related-and-rd.opcn'), input.template);
+    expect(await findOfficial1214Mismatches(pdfjs, input, other.pdf)).not.toEqual([]);
   });
 });

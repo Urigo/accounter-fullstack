@@ -83,8 +83,11 @@ export interface FilledForm {
   placed: PlacedValue[];
 }
 
-/** Printed in a box that is too small for its value, which is then on the continuation sheet */
-export const SEE_CONTINUATION = 'ראו דף המשך';
+/**
+ * Printed in a box that is too small for its value, which is then on the continuation sheet: the
+ * first of these that fits
+ */
+export const SEE_CONTINUATION = ['ראו דף המשך', 'המשך', '*'] as const;
 
 const INK = rgb(0, 0, 0.55);
 const BLACK = rgb(0, 0, 0);
@@ -344,18 +347,15 @@ export async function fillForm(input: FillFormInput): Promise<FilledForm> {
   const tooLong: ListedValue[] = [];
   for (const value of input.values) {
     const text = plainText(value.text);
+    writer.assertPrintable({ ...value, text });
     if (text === '' || pages.value({ ...value, text })) {
       continue;
     }
     tooLong.push({ ref: value.ref, label: value.label, text });
-    pages.value({
-      ...value,
-      ref: `see:${value.ref}`,
-      text: SEE_CONTINUATION,
-      cells: undefined,
-      align: 'center',
-      size: 7,
-    });
+    const pointer = { ...value, ref: `see:${value.ref}`, cells: undefined, size: 7 };
+    if (!SEE_CONTINUATION.some(see => pages.value({ ...pointer, text: see, align: 'center' }))) {
+      throw new Error(`The box of ${value.ref} has no room for anything`);
+    }
   }
 
   const sections = [
@@ -367,7 +367,18 @@ export async function fillForm(input: FillFormInput): Promise<FilledForm> {
         .filter(value => value.text !== ''),
     })),
   ].filter(section => section.values.length > 0);
-  const { signatures } = continuation;
+  const signatures = continuation.signatures && {
+    ...continuation.signatures,
+    blocks: continuation.signatures.blocks
+      .map(block => ({ ...block, name: plainText(block.name) }))
+      .filter(block => block.name !== ''),
+  };
+  for (const { values } of sections) {
+    values.forEach(value => writer.assertPrintable(value));
+  }
+  for (const { ref, name } of signatures?.blocks ?? []) {
+    writer.assertPrintable({ ref, label: signatures!.title, text: name });
+  }
   if (sections.length > 0 || signatures?.blocks.length) {
     const sheets = new Sheets(pdf, writer, pages, continuation.title);
     for (const section of sections) {

@@ -14,7 +14,7 @@ const TEMPLATES: Readonly<Record<number, OfficialTemplate>> = {
     form: '1214',
     year: 2025,
     sourceUrl:
-      'https://www.gov.il/BlobFolder/service/annual-report-company/he/Service_Pages_Income_tax_itc1214-2025.pdf',
+      'https://www.gov.il/BlobFolder/service/reporting-and-payment-annual-tax-report-2025-companies/he/Service_Pages_Income_tax_annual-report-2026_1214-2025.pdf',
     sha256: '54e28d14911f3b8ae6d2268ef9746ada1f844f2329a446060476a108cbd6c939',
   },
 };

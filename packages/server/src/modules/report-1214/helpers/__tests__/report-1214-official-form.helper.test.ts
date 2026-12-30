@@ -70,15 +70,14 @@ describe('report1214OfficialForm', () => {
     );
   });
 
-  it('refuses a character the form cannot show, and says which', async () => {
-    vi.mocked(fillOfficial1214).mockRejectedValue(
-      Object.assign(Object.create(UnprintableCharacterError.prototype), {
-        character: '☃',
-        text: 'שלג ☃',
-      }),
-    );
-    await expect(report1214OfficialForm(FILE, 2025, SIGNATORIES)).rejects.toEqual(
-      refusal('cannot show the character ☃ of "שלג ☃"'),
-    );
+  it.each([
+    [{ ref: '1000:0:company.mailingAddress', label: 'מען למכתבים' }, 'in "מען למכתבים"', 'report'],
+    [{ ref: 'signatory:1', label: 'הצהרה' }, 'the name or role of a signatory', 'signatories'],
+  ])('refuses a character the form cannot show, and says where to replace it', async (value, where, edit) => {
+    vi.mocked(fillOfficial1214).mockRejectedValue(new UnprintableCharacterError('☃', value));
+    const error = await report1214OfficialForm(FILE, 2025, SIGNATORIES).catch((e: Error) => e);
+    expect(error).toEqual(refusal('cannot show the character ☃'));
+    expect((error as Error).message).toContain(where);
+    expect((error as Error).message).toMatch(new RegExp(`Replace it in .*${edit}`));
   });
 });

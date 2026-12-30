@@ -78,7 +78,7 @@ describe('fillForm', () => {
     expect(mismatches).toEqual([]);
     expect(filled.pages).toBe(2);
     const placed = new Map(filled.placed.map(entry => [entry.ref, entry]));
-    expect(placed.get('see:name')).toMatchObject({ text: SEE_CONTINUATION, box: { page: 1 } });
+    expect(placed.get('see:name')).toMatchObject({ text: SEE_CONTINUATION[0], box: { page: 1 } });
     expect(placed.get('name')).toMatchObject({ text: long, box: { page: 2 } });
     expect(placed.get('digits')).toMatchObject({ text: '1234567890', box: { page: 2 } });
   });
@@ -102,8 +102,61 @@ describe('fillForm', () => {
     expect(filled.pages).toBe(4);
   });
 
-  it('refuses a character it cannot draw instead of dropping it', async () => {
-    await expect(fill([value('text', 'שלום 漢', 100)])).rejects.toThrow(UnprintableCharacterError);
+  it.each([
+    [22.6, 'המשך'],
+    [8, '*'],
+  ])('points to the continuation sheet from a box %d points wide too', async (width, pointer) => {
+    const { filled, mismatches } = await fill([
+      value('narrow', '123456789012', 100, { box: box(100, 100, 100 + width) }),
+    ]);
+    expect(mismatches).toEqual([]);
+    const placed = new Map(filled.placed.map(entry => [entry.ref, entry]));
+    expect(placed.get('see:narrow')).toMatchObject({ text: pointer, box: { page: 1 } });
+    expect(placed.get('narrow')).toMatchObject({ text: '123456789012', box: { page: 2 } });
+  });
+
+  it('refuses a box with no room even for the pointer', async () => {
+    await expect(fill([value('sliver', '123', 100, { box: box(100, 100, 103) })])).rejects.toThrow(
+      'The box of sliver has no room for anything',
+    );
+  });
+
+  it('leaves out characters nobody sees', async () => {
+    const { filled, mismatches } = await fill([value('name', '\u200Fדנה\u200B דוגמה\uFEFF', 100)], {
+      signatures: {
+        title: 'הצהרה',
+        declaration: 'הצהרה',
+        blocks: [{ ref: 's', name: 'רון\u200B' }],
+      },
+    });
+    expect(mismatches).toEqual([]);
+    expect(filled.placed).toContainEqual(
+      expect.objectContaining({ ref: 'name', text: 'דנה דוגמה' }),
+    );
+    expect(filled.placed).toContainEqual(expect.objectContaining({ ref: 's', text: 'רון' }));
+  });
+
+  it('refuses a character it cannot draw, naming the value and not its text', async () => {
+    const list = { title: 'רשימה', values: [{ ref: 'listed', label: 'כתובת', text: 'רחוב 漢' }] };
+    const blocks = [{ ref: 'signatory', name: 'דנה 漢' }];
+    const signatures = { title: 'הצהרה', declaration: 'הצהרה', blocks };
+    for (const [filling, ref, label] of [
+      [fill([value('text', 'שלום 漢', 100)]), 'text', 'text'],
+      [fill([], { sections: [list] }), 'listed', 'כתובת'],
+      [fill([], { signatures }), 'signatory', 'הצהרה'],
+    ] as const) {
+      const error = await filling.then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      expect(error).toBeInstanceOf(UnprintableCharacterError);
+      expect(error).toMatchObject({
+        character: '漢',
+        ref,
+        label,
+        message: 'The form cannot show the character U+6F22',
+      });
+    }
   });
 });
 

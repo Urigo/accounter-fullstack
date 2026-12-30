@@ -3,17 +3,23 @@ import fontkit from '@pdf-lib/fontkit';
 import { hasRtl, toVisual } from './bidi.js';
 import { NOTO_SANS_HEBREW_BOLD, NOTO_SANS_HEBREW_REGULAR } from './fonts/embedded.js';
 
-/** A character no embedded font can draw. It would vanish from the form, so the form is refused. */
+/**
+ * A character no embedded font can draw. It would vanish from the form, so the form is refused. The
+ * error names the value and not its text, which may be a person's name or address: errors are logged.
+ */
 export class UnprintableCharacterError extends Error {
   readonly character: string;
-  readonly text: string;
+  /** `ref` and `label` of the value the character is in */
+  readonly ref: string | undefined;
+  readonly label: string | undefined;
 
-  constructor(character: string, text: string) {
+  constructor(character: string, value?: { ref: string; label: string }) {
     const code = character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
-    super(`The form cannot show the character U+${code} of "${text}"`);
+    super(`The form cannot show the character U+${code}`);
     this.name = 'UnprintableCharacterError';
     this.character = character;
-    this.text = text;
+    this.ref = value?.ref;
+    this.label = value?.label;
   }
 }
 
@@ -39,9 +45,16 @@ export interface LineStyle {
   color: RGB;
 }
 
-/** Text with its spacing made plain: a file pads with spaces, and a form shows one line. */
+/**
+ * Text with its spacing made plain: a file pads with spaces, and a form shows one line. Characters
+ * that nobody sees, such as a zero-width space or a direction mark that came along with a pasted
+ * name, are left out.
+ */
 export function plainText(text: string): string {
-  return text.replaceAll(/\s+/g, ' ').trim();
+  return text
+    .replaceAll(/\s+/g, ' ')
+    .replaceAll(/[\p{Cc}\p{Cf}]/gu, '')
+    .trim();
 }
 
 /**
@@ -86,7 +99,7 @@ export class TextWriter {
       let font: PDFFont;
       if (hasRtl(char)) {
         if (!this.hebrewFace.hasGlyphForCodePoint(cp)) {
-          throw new UnprintableCharacterError(char, text);
+          throw new UnprintableCharacterError(char);
         }
         font = fonts.hebrew;
       } else if (this.latinCharacters.has(cp)) {
@@ -94,7 +107,7 @@ export class TextWriter {
       } else if (this.hebrewFace.hasGlyphForCodePoint(cp)) {
         font = fonts.hebrew;
       } else {
-        throw new UnprintableCharacterError(char, text);
+        throw new UnprintableCharacterError(char);
       }
       const last = runs.at(-1);
       if (last?.font === font) {
@@ -104,6 +117,17 @@ export class TextWriter {
       }
     }
     return runs;
+  }
+
+  /** Throws, naming the value, when its text has a character that cannot be drawn */
+  assertPrintable(value: { ref: string; label: string; text: string }): void {
+    try {
+      this.runs(value.text, false);
+    } catch (error) {
+      throw error instanceof UnprintableCharacterError
+        ? new UnprintableCharacterError(error.character, value)
+        : error;
+    }
   }
 
   width(text: string, size: number, bold = false): number {

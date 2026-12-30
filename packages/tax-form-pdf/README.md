@@ -27,7 +27,9 @@ const { pdf, pages, placed } = await fillForm({
   fit it.
 - **Nothing is dropped.** A value too long for its box, or with no box at all, is written on a
   continuation sheet after the form's own pages, and the box says so.
-- A character the fonts cannot draw is an `UnprintableCharacterError`, never a blank.
+- A character the fonts cannot draw is an `UnprintableCharacterError`, never a blank. It names the
+  value by `ref` and `label`, not by its text, which may be personal. Invisible characters, such as
+  a zero-width space, are left out.
 - The same input gives the same bytes: the creation date is an argument.
 
 ## Templates
@@ -41,7 +43,9 @@ missing or whose hash differs: box positions are only right for the very PDF the
 `findMismatches` (`@accounter/tax-form-pdf/read-back`) reads the text of the blank and the filled
 PDF with pdf.js, takes the first away from the second, and compares what is left with the values
 placed, box by box. It returns an empty list only when every value is there as given and nothing was
-added outside a box. pdf.js is passed in, so the package does not depend on it.
+added outside a box. It cannot tell that a box is in the wrong place: test the box map against the
+words the blank form prints, as `opcn1214-generator` does. pdf.js is passed in, so the package does
+not depend on it.
 
 ## Hebrew text
 

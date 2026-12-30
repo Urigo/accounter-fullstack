@@ -321,7 +321,7 @@ export async function fillOfficial1214(input: FillOfficial1214Input): Promise<Fi
     values: placement.values,
     continuation: {
       title: `טופס 1214 לשנת המס ${year}, תיק ${fileNumber} - דף המשך`,
-      tooLongTitle: 'המשך מהטופס',
+      tooLongTitle: 'המשך מהטופס (מסומן שם "המשך" או בכוכבית)',
       sections: [
         { title: 'נתונים בקובץ שאין להם מקום בטופס', values: placement.notOnForm },
         ...appendices,

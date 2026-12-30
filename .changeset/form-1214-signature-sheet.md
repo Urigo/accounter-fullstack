@@ -12,3 +12,6 @@ that file, which can be downloaded from the same page. The new `@accounter/tax-f
 fills in official forms and checks what a filled form shows; the blank PDFs are downloaded with
 `yarn workspace @accounter/opcn1214-generator fetch-templates`. `read1214Records` reads a file field
 by field.
+
+A deployed server cannot produce the form yet: its build does not fetch the blank PDFs, so the page
+says that the form is not installed. The transmission file is not affected.

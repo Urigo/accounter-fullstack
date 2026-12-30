@@ -57,6 +57,14 @@ jobs:
         run: |
           yarn workspace @accounter/opcn1214-generator build
 
+      # The tests that look every box up on the real form need the blank PDFs, which are not in the
+      # repository. When the tax authority's site does not answer, those tests are skipped with a
+      # warning and the others still run.
+      - name: Download the blank official forms
+        continue-on-error: true
+        run: |
+          yarn workspace @accounter/opcn1214-generator fetch-templates
+
       - name: Run tests
         run: |
           yarn workspace @accounter/opcn1214-generator test
