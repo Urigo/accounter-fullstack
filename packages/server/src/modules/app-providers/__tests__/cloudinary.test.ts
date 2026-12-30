@@ -1,5 +1,7 @@
+import { GraphQLError } from 'graphql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Environment } from '../../../shared/types/index.js';
+import { transactionOutcomeUnknown, UnknownCommitOutcomeError } from '../commit-outcome.js';
 
 const { destroyMock, uploadMock } = vi.hoisted(() => ({
   destroyMock: vi.fn(),
@@ -205,6 +207,36 @@ describe('discardUploadsOnFailure', () => {
       'Possibly orphaned cloudinary files',
     );
     expect(consoleError.mock.calls.flat().join('\n')).toContain('[owner-1/a] (image)');
+  });
+
+  it.each([
+    ['TenantAwareDBClient', transactionOutcomeUnknown(new Error('Connection terminated unexpectedly'))],
+    ['a raw-pool transaction', new UnknownCommitOutcomeError('outcome unknown')],
+  ])(
+    'keeps the uploads by default when a commit from %s may have stored them',
+    async (_from, error) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const cloudinary = { discardUploads: vi.fn() };
+
+      await expect(
+        discardUploadsOnFailure(cloudinary, uploads, () => Promise.reject(error)),
+      ).rejects.toBe(error);
+
+      expect(cloudinary.discardUploads).not.toHaveBeenCalled();
+    },
+  );
+
+  it('deletes the uploads by default when the commit saved nothing', async () => {
+    const cloudinary = { discardUploads: vi.fn().mockResolvedValue(undefined) };
+    const error = new GraphQLError('The transaction could not be committed; nothing was saved.', {
+      extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
+    });
+
+    await expect(
+      discardUploadsOnFailure(cloudinary, uploads, () => Promise.reject(error)),
+    ).rejects.toBe(error);
+
+    expect(cloudinary.discardUploads).toHaveBeenCalledWith(uploads);
   });
 
   it('still deletes the uploads for a failure the caller lets it discard', async () => {

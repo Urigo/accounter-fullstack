@@ -2,7 +2,9 @@ import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
 import { DocumentType } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { AnthropicProvider } from '../../app-providers/anthropic.js';
 import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
+import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import {
   getDocumentFromFile,
   getOcrData,
@@ -160,17 +162,35 @@ describe('getDocumentFromFile', () => {
       publicId: 'owner/fresh',
       resourceType: 'image',
     });
+    const discardUploads = vi.fn().mockResolvedValue(undefined);
     const injector = {
       get: (token: unknown) => {
-        if (token === CloudinaryProvider) return { uploadInvoiceToCloudinary };
+        if (token === CloudinaryProvider) return { uploadInvoiceToCloudinary, discardUploads };
         if (token === AdminContextProvider) {
-          return { getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }) };
+          return {
+            getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }),
+            adminContextByOwnerIdLoader: { load: vi.fn().mockResolvedValue(null) },
+          };
+        }
+        if (token === BusinessesProvider) {
+          return {
+            getBusinessByIdLoader: {
+              load: vi.fn().mockRejectedValue(new Error('business lookup failed')),
+            },
+          };
+        }
+        if (token === AnthropicProvider) {
+          return {
+            releaseIdleConnection: vi.fn().mockResolvedValue(undefined),
+            extractInvoiceDetails: vi.fn().mockRejectedValue(new Error('OCR model unavailable')),
+          };
         }
         return { releaseIdleConnection: vi.fn().mockResolvedValue(undefined) };
       },
     } as unknown as Injector;
-    return { injector, uploadInvoiceToCloudinary };
+    return { injector, uploadInvoiceToCloudinary, discardUploads };
   }
+  const FRESH_UPLOAD = { publicId: 'owner/fresh', resourceType: 'image' };
   const pdf = () => new Blob(['%PDF-1.7'], { type: 'application/pdf' });
 
   it('stores the file in file storage', async () => {
@@ -205,5 +225,57 @@ describe('getDocumentFromFile', () => {
     );
     // the stored file is the caller's: nothing here may delete it
     expect(upload).toBeNull();
+  });
+
+  it('deletes the stored file when reading the document fails', async () => {
+    const { injector, discardUploads } = injectorWithStorage();
+
+    // not sensitive, so the OCR model reads it, and fails
+    await expect(getDocumentFromFile(injector, pdf(), null, false)).rejects.toThrow(
+      'Error extracting document data from file',
+    );
+
+    expect(discardUploads).toHaveBeenCalledWith([expect.objectContaining(FRESH_UPLOAD)]);
+  });
+
+  it('deletes the stored file when hashing the file fails', async () => {
+    const { injector, discardUploads } = injectorWithStorage();
+    vi.spyOn(Blob.prototype, 'text').mockRejectedValueOnce(new Error('unreadable file'));
+
+    await expect(getDocumentFromFile(injector, pdf(), null, true)).rejects.toThrow(
+      'Error extracting document data from file',
+    );
+
+    expect(discardUploads).toHaveBeenCalledWith([expect.objectContaining(FRESH_UPLOAD)]);
+  });
+
+  it('deletes the stored file when building the document fails', async () => {
+    const { injector, discardUploads } = injectorWithStorage();
+
+    // a counterparty without a VAT amount is looked up, and the lookup fails
+    await expect(
+      getDocumentFromFile(injector, pdf(), null, true, 'counterparty-1'),
+    ).rejects.toThrow('Error extracting document data from file');
+
+    expect(discardUploads).toHaveBeenCalledWith([expect.objectContaining(FRESH_UPLOAD)]);
+  });
+
+  it('never deletes a file that was already in storage when building the document fails', async () => {
+    const { injector, discardUploads } = injectorWithStorage();
+
+    await expect(
+      getDocumentFromFile(
+        injector,
+        pdf(),
+        null,
+        true,
+        'counterparty-1',
+        undefined,
+        'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf',
+      ),
+    ).rejects.toThrow('Error extracting document data from file');
+
+    // nothing of its own was uploaded, so nothing is passed on to be deleted
+    expect(discardUploads.mock.calls.flat(2).filter(Boolean)).toEqual([]);
   });
 });

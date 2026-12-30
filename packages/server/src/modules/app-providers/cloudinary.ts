@@ -2,6 +2,7 @@ import { v2 as cloudinary } from 'cloudinary';
 import { Inject, Injectable, Scope } from 'graphql-modules';
 import { ENVIRONMENT } from '../../shared/tokens.js';
 import type { Environment } from '../../shared/types/index.js';
+import { isUnknownCommitOutcome } from './commit-outcome.js';
 
 /** What Cloudinary stores an upload as (`auto` is only a request option, never a result) */
 export type CloudinaryResourceType = 'image' | 'video' | 'raw';
@@ -221,21 +222,25 @@ export async function settleWithUpload<
  * the upload: the transaction rolls back the rows, and this removes the files they would have
  * pointed to.
  *
- * `shouldDiscard` lets a caller keep the files for a failure that may not have rolled back, such
- * as a connection lost while `COMMIT` was in flight. The two mistakes are not alike: a file kept
- * needlessly is an orphan, while a stored document whose file was deleted has lost its data. The
- * files kept are logged as possibly orphaned.
+ * A failure that may not have rolled back keeps the files: a connection lost while `COMMIT` was in
+ * flight (`isUnknownCommitOutcome`). The two mistakes are not alike: a file kept needlessly is an
+ * orphan, while a stored document whose file was deleted has lost its data. The files kept are
+ * logged as possibly orphaned. `shouldDiscard` replaces that test, for a caller that knows more.
  */
 export async function discardUploadsOnFailure<T>(
   cloudinary: UploadDiscarder,
   uploads: ReadonlyArray<CloudinaryUpload | null | undefined>,
   work: () => Promise<T>,
-  { shouldDiscard }: { shouldDiscard?: (error: unknown) => boolean } = {},
+  {
+    shouldDiscard = error => !isUnknownCommitOutcome(error),
+  }: { shouldDiscard?: (error: unknown) => boolean } = {},
 ): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (shouldDiscard && !shouldDiscard(error)) {
+    if (shouldDiscard(error)) {
+      await cloudinary.discardUploads(uploads);
+    } else {
       const kept = uploads.filter(upload => upload?.publicId);
       if (kept.length > 0) {
         console.error(
@@ -244,8 +249,6 @@ export async function discardUploadsOnFailure<T>(
             .join(', ')}`,
         );
       }
-    } else {
-      await cloudinary.discardUploads(uploads);
     }
     throw error;
   }

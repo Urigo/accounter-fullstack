@@ -1,6 +1,14 @@
 import type { Pool, PoolClient } from 'pg';
 import { getLogger, serializeError } from '../../../observability/log.js';
+import {
+  isUnknownCommitOutcome,
+  TRANSACTION_RESOLUTION_UNKNOWN,
+  UnknownCommitOutcomeError,
+} from '../../app-providers/commit-outcome.js';
 import { holdConnection } from '../../app-providers/hold-connection.js';
+
+// Shared with `TenantAwareDBClient` and the upload clean-up, which keeps files on such a failure
+export { isUnknownCommitOutcome, UnknownCommitOutcomeError };
 
 const { log } = getLogger(import.meta.url);
 
@@ -36,14 +44,6 @@ const CONNECTION_ERROR_CODES = new Set([
   '57P03', // cannot_connect_now
 ]);
 
-/**
- * SQLSTATE 08007 (transaction_resolution_unknown) is in the connection-exception
- * class but must NEVER be retried: it means the connection dropped while the
- * transaction was being resolved, so it may well have committed. Same hazard as
- * a failure during COMMIT, and handled the same way — excluded here, so the
- * caller rethrows instead of replaying the work.
- */
-const TRANSACTION_RESOLUTION_UNKNOWN = '08007';
 const CONNECTION_ERROR_MESSAGES = [
   'connection terminated',
   'connection ended unexpectedly',
@@ -51,28 +51,6 @@ const CONNECTION_ERROR_MESSAGES = [
   'client has encountered a connection error',
   'read econnreset',
 ];
-
-/**
- * A connection-level failure that happened while COMMIT was in flight, so the
- * transaction's outcome is unknown and it must never be replayed. Carried as its
- * own type rather than as message text, since the original message (which the
- * substring check above would still match) is preserved in it.
- */
-export class UnknownCommitOutcomeError extends Error {
-  override name = 'UnknownCommitOutcomeError';
-}
-
-/**
- * True when a tenant transaction failed in a way that leaves its outcome unknown: the connection
- * was lost while COMMIT was in flight, or Postgres answered COMMIT with 08007. The transaction may
- * have committed, so work that depends on its rows (such as the files they point to) must be kept.
- */
-export function isUnknownCommitOutcome(err: unknown): boolean {
-  return (
-    err instanceof UnknownCommitOutcomeError ||
-    (err instanceof Error && (err as NodeJS.ErrnoException).code === TRANSACTION_RESOLUTION_UNKNOWN)
-  );
-}
 
 /**
  * True when the failure is the connection dying rather than the statement being
@@ -83,6 +61,9 @@ export function isConnectionLevelError(err: unknown): boolean {
   if (err instanceof UnknownCommitOutcomeError) return false;
   if (!(err instanceof Error)) return false;
   const code = (err as NodeJS.ErrnoException).code;
+  // SQLSTATE 08007 (transaction_resolution_unknown) is in the connection-exception class but must
+  // NEVER be retried: the connection dropped while the transaction was being resolved, so it may
+  // well have committed. Excluded here, so the caller rethrows instead of replaying the work.
   if (code === TRANSACTION_RESOLUTION_UNKNOWN) return false;
   if (code && CONNECTION_ERROR_CODES.has(code)) return true;
   const message = err.message.toLowerCase();

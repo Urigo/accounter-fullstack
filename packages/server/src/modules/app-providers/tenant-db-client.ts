@@ -13,6 +13,7 @@ import {
 import type { AuthContext } from '../../shared/types/auth.js';
 import type { DbRequestState } from '../../shared/types/index.js';
 import { AuthContextProvider } from '../auth/providers/auth-context.provider.js';
+import { commitMayHaveApplied, transactionOutcomeUnknown } from './commit-outcome.js';
 import { DBProvider } from './db.provider.js';
 import { SessionLock } from './session-lock.js';
 
@@ -157,6 +158,10 @@ function transactionEnded(): GraphQLError {
     { extensions: { code: 'TRANSACTION_ENDED' } },
   );
 }
+
+/** How closing a session went; see `endSession`. */
+type SessionEnd =
+  { outcome: 'done' } | { outcome: 'not-committed' } | { outcome: 'unknown'; error: unknown };
 
 /** The error for work whose commit did not happen, or no longer can: its connection was lost. */
 function transactionNotCommitted(): GraphQLError {
@@ -942,17 +947,22 @@ export class TenantAwareDBClient {
    * Close the open transaction (COMMIT or ROLLBACK). The connection is kept
    * for the next session unless the close itself fails, in which case the
    * connection state is unknown and it is destroyed.
+   *
+   * Says what became of a COMMIT: `done`, `not-committed` (Postgres rolled it back, or it was never
+   * sent), or `unknown` (the connection failed while it was in flight, so it may have been applied).
    */
-  private async endSession(mode: 'COMMIT' | 'ROLLBACK'): Promise<boolean> {
+  private async endSession(mode: 'COMMIT' | 'ROLLBACK'): Promise<SessionEnd> {
     if (!this.activeClient || !this.sessionOpen) {
-      return true;
+      return { outcome: 'done' };
     }
     this.sessionOpen = false;
     try {
       const result = await this.activeClient.query(mode);
       // Postgres answers COMMIT with ROLLBACK when an earlier statement had already failed the
       // transaction: no error is raised, and nothing is saved.
-      return !(mode === 'COMMIT' && result?.command === 'ROLLBACK');
+      return mode === 'COMMIT' && result?.command === 'ROLLBACK'
+        ? { outcome: 'not-committed' }
+        : { outcome: 'done' };
     } catch (error) {
       log('error', 'db-end-session-failed', {
         mode,
@@ -960,7 +970,9 @@ export class TenantAwareDBClient {
         ...this.logFields,
       });
       this.releaseClient(true);
-      return false;
+      return mode === 'COMMIT' && commitMayHaveApplied(error)
+        ? { outcome: 'unknown', error }
+        : { outcome: 'not-committed' };
     }
   }
 
@@ -975,7 +987,15 @@ export class TenantAwareDBClient {
   private async commitSession(client: PoolClient, generation: number): Promise<void> {
     const lost =
       this.activeClient !== client || !this.sessionOpen || this.sessionGeneration !== generation;
-    if (lost || !(await this.endSession('COMMIT'))) {
+    if (lost) {
+      throw transactionNotCommitted();
+    }
+    const end = await this.endSession('COMMIT');
+    if (end.outcome === 'unknown') {
+      // It may be saved: a caller must neither redo the work nor undo what depends on it
+      throw transactionOutcomeUnknown(end.error);
+    }
+    if (end.outcome === 'not-committed') {
       throw transactionNotCommitted();
     }
   }
