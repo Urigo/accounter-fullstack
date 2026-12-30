@@ -40,7 +40,8 @@ const getDepreciationRecordsByIds = sql<IGetDepreciationRecordsByIdsQuery>`
 const getDepreciationRecordsByDates = sql<IGetDepreciationRecordsByDatesQuery>`
   WITH depreciation AS (SELECT d.*
                       FROM accounter_schema.depreciation d
-                      WHERE activation_date <= $toDate)
+                      WHERE activation_date <= $toDate
+                        AND owner_id = $ownerId)
   -- Disposed cost is in the local currency. A foreign-currency asset without a local override has
   -- its local cost only once converted, so it is kept here unfiltered: the engine is authoritative,
   -- and an asset it finds fully disposed of simply contributes a zero row.
@@ -171,14 +172,19 @@ export class DepreciationProvider {
   );
 
   /**
-   * Assets on the books during the period: activated by `toDate` and not fully disposed of before
-   * `fromDate`. Fully depreciated assets that are still owned are included, and so are records in a
-   * category that is not depreciated (0%).
+   * Assets of `ownerId` on the books during the period: activated by `toDate` and not fully
+   * disposed of before `fromDate`. Fully depreciated assets that are still owned are included, and so are records in a
+   * category that is not depreciated (0%). The disposed cost is compared in the owner's local
+   * currency, whichever business is the session's active one.
    */
   public async getDepreciationRecordsByDates(
-    params: Omit<IGetDepreciationRecordsByDatesParams, 'localCurrency'>,
+    params: Omit<IGetDepreciationRecordsByDatesParams, 'localCurrency' | 'ownerId'> & {
+      ownerId: string;
+    },
   ) {
-    const { defaultLocalCurrency } = await this.adminContextProvider.getVerifiedAdminContext();
+    const { defaultLocalCurrency } =
+      (await this.adminContextProvider.adminContextByOwnerIdLoader.load(params.ownerId)) ??
+      (await this.adminContextProvider.getVerifiedAdminContext());
     const records = await getDepreciationRecordsByDates.run(
       { ...params, localCurrency: defaultLocalCurrency },
       this.db,

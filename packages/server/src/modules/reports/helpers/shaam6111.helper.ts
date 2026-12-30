@@ -1047,8 +1047,9 @@ export async function getShaam6111Data(
     throw new Error(`Invalid year. Must be between 2000 and 2100. Received: ${year}`);
   }
 
-  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-  const financialEntityId = businessId || ownerId;
+  // the active business's settings are only needed when no business is given
+  const financialEntityId =
+    businessId || (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
   const [
     business,
     adminBusiness,

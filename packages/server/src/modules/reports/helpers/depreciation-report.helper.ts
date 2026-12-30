@@ -30,6 +30,7 @@ export async function calculateDepreciationAmount(
     .getDepreciationRecordsByDates({
       fromDate: startOfTimelessYear(year),
       toDate: endOfTimelessYear(year),
+      ownerId,
     });
 
   let rndDepreciationYearlyAmount = 0;

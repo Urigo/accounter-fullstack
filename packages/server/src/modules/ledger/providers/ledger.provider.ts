@@ -434,7 +434,9 @@ export class LedgerProvider {
     this.batchLedgerRecordsByFinancialEntityIds(keys),
   );
   public async getLedgerRecordsByDates(params: IGetLedgerRecordsByDatesParams) {
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    // the active business's settings are only needed to fill in an owner that is not given
+    const ownerId =
+      params.ownerId ?? (await this.adminContextProvider.getVerifiedAdminContext()).ownerId;
     return getLedgerRecordsByDates.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 

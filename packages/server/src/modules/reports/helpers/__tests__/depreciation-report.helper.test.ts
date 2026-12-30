@@ -185,7 +185,12 @@ describe('calculateDepreciationAmount', () => {
     await expect(calculateDepreciationAmount(injector, 2025, OWNER_ID)).resolves.toMatchObject({
       totalDepreciationYearlyAmount: 7400,
     });
-    expect(getExchangeRates).toHaveBeenCalledWith('USD', 'ILS', '2024-01-01');
+    expect(getExchangeRates).toHaveBeenCalledWith(
+      'USD',
+      'ILS',
+      '2024-01-01',
+      expect.objectContaining({ defaultLocalCurrency: 'ILS' }),
+    );
   });
 
   it("leaves out other owners' assets", async () => {
@@ -313,7 +318,12 @@ describe('calculateDepreciationAmount', () => {
           marketingDepreciationYearlyAmount: 0,
           totalDepreciationYearlyAmount: 113_830,
         });
-        expect(getExchangeRates).toHaveBeenCalledWith('USD', 'ILS', '2023-08-20');
+        expect(getExchangeRates).toHaveBeenCalledWith(
+      'USD',
+      'ILS',
+      '2023-08-20',
+      expect.objectContaining({ defaultLocalCurrency: 'ILS' }),
+    );
       });
 
       it('books 2024 on the corrected cost', async () => {
