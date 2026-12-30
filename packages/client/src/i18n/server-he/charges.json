@@ -323,6 +323,7 @@
   "Failed to close linked document with ID {0}": "סגירת מסמך מקושר מזהה {0} נכשלה",
   "Document issue failed": "הפקת המסמך נכשלה",
   "Error issuing document": "שגיאה בהפקת המסמך",
+  "The document was issued in Green Invoice but could not be saved in Accounter. Sync the documents from Green Invoice to add it, and do not issue it again.": "המסמך הופק ב-Green Invoice אך לא נשמר ב-Accounter. סנכרנו את המסמכים מ-Green Invoice כדי להוסיף אותו, ואל תפיקו אותו שוב.",
   "Document ID=\"{0}\" not found": "מסמך מזהה \"{0}\" לא נמצא",
   "Document ID=\"{0}\" belongs to another business and cannot be modified by this request": "מסמך מזהה \"{0}\" שייך לעסק אחר ולא ניתן לשנות אותו בבקשה הזאת",
   "Document ID=\"{0}\" has no stored file to re-process": "למסמך מזהה \"{0}\" אין קובץ שמור לעיבוד מחדש",

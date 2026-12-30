@@ -264,14 +264,32 @@ describe('executeDocumentIssue - linked documents', () => {
   it('fails the issue, rolling the new document back with it, when a linked document fails to close', async () => {
     updateIssuedDocumentByExternalId.mockRejectedValue(new Error('update failed'));
 
+    // Green Invoice has issued it already: the user is told to sync it, not to issue it again
     await expect(issue({ type: DocumentType.Receipt, linkType: 'LINK' })).rejects.toThrow(
-      'Error issuing document',
+      'The document was issued in Green Invoice but could not be saved in Accounter. Sync the documents from Green Invoice to add it, and do not issue it again.',
     );
     // the failure is thrown from inside the document's transaction
     expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith(
       expect.objectContaining({ externalId: LINKED_EXTERNAL_ID }),
       TX_CLIENT,
     );
+  });
+
+  it('tells the user to sync an issued document that could not be saved', async () => {
+    vi.mocked(insertNewDocumentFromGreenInvoice).mockRejectedValueOnce(new Error('insert failed'));
+
+    await expect(issue({ type: DocumentType.Receipt, linkType: 'LINK' })).rejects.toThrow(
+      'Sync the documents from Green Invoice to add it, and do not issue it again.',
+    );
+  });
+
+  it('fails plainly when Green Invoice issues nothing', async () => {
+    addDocuments.mockRejectedValueOnce(new Error('Green Invoice is down'));
+
+    const failure = issue({ type: DocumentType.Receipt, linkType: 'LINK' });
+
+    await expect(failure).rejects.toThrow('Error issuing document');
+    await expect(failure).rejects.not.toThrow('Sync the documents');
   });
 
   it('leaves a closed document as it is when a partial credit only links to it', async () => {

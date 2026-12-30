@@ -35,6 +35,7 @@ import {
   formatCurrency,
   hashStringToInt,
 } from '../../../shared/helpers/index.js';
+import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import {
   CloudinaryProvider,
   discardUploadsOnFailure,
@@ -992,6 +993,10 @@ export async function insertNewDocumentFromGreenInvoice(
           });
 
         await afterInsert?.(newDocument, dbClient);
+
+        // A new document on an approved charge (the chosen one, or a linked document's) sends it
+        // back for review, in the same transaction. A charge made above cannot be approved yet.
+        await degradeChargesAccountantApproval(injector, [charge.id]);
 
         return newDocument;
       });

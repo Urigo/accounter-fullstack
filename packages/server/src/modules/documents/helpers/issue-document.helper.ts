@@ -698,6 +698,9 @@ export async function executeDocumentIssue(
   // outside the try, which would replace the reason with a generic error
   validateDocumentLinkType(initialInput);
 
+  // Once Green Invoice has issued the document, a failure here cannot undo that: the user must sync
+  // it, not issue it again (which would issue a second, real document)
+  let issuedAtGreenInvoice = false;
   try {
     const coreInput = await convertDocumentInputIntoGreenInvoiceInput(initialInput, injector);
     const input = {
@@ -744,6 +747,7 @@ export async function executeDocumentIssue(
     );
 
     if ('id' in document && document.id) {
+      issuedAtGreenInvoice = true;
       const greenInvoiceDocument = await injector
         .get(GreenInvoiceClientProvider)
         .documentLoader.load(document.id);
@@ -798,6 +802,11 @@ export async function executeDocumentIssue(
     throw new GraphQLError('Document issue failed');
   } catch (error) {
     console.error('Error issuing document:', error);
+    if (issuedAtGreenInvoice) {
+      throw new GraphQLError(
+        'The document was issued in Green Invoice but could not be saved in Accounter. Sync the documents from Green Invoice to add it, and do not issue it again.',
+      );
+    }
     throw new GraphQLError('Error issuing document');
   }
 }

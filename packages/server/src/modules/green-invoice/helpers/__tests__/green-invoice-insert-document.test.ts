@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { _DOLLAR_defs_Document } from '@accounter/green-invoice-graphql';
+import { AccountantApprovalProvider } from '../../../accountant-approval/providers/accountant-approval.provider.js';
 import { CloudinaryProvider } from '../../../app-providers/cloudinary.js';
 import { GreenInvoiceClientProvider } from '../../../app-providers/green-invoice-client.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
@@ -29,9 +30,13 @@ const greenInvoiceDocument = {
 function setup({
   linkedDocuments,
   insertIssuedDocumentsError,
+  existingCharge,
+  degradeError,
 }: {
   linkedDocuments?: Array<{ id: string }>;
   insertIssuedDocumentsError?: Error;
+  existingCharge?: { id: string; owner_id: string };
+  degradeError?: Error;
 } = {}) {
   const steps: string[] = [];
   const uploadInvoiceToCloudinary = vi.fn(async () => {
@@ -63,7 +68,16 @@ function setup({
     return [];
   });
 
+  const degradeChargeAccountantApproval = vi.fn(async (chargeId: string) => {
+    steps.push(`degrade ${chargeId}`);
+    if (degradeError) {
+      throw degradeError;
+    }
+    return null;
+  });
+
   const providers = new Map<unknown, unknown>([
+    [AccountantApprovalProvider, { degradeChargeAccountantApproval }],
     [
       GreenInvoiceClientProvider,
       {
@@ -75,7 +89,10 @@ function setup({
     ],
     [CloudinaryProvider, { uploadInvoiceToCloudinary, discardUploads }],
     [TenantAwareDBClient, { transaction }],
-    [ChargesProvider, { generateCharge, getChargeByIdLoader: { load: vi.fn() } }],
+    [
+      ChargesProvider,
+      { generateCharge, getChargeByIdLoader: { load: vi.fn().mockResolvedValue(existingCharge) } },
+    ],
     [DocumentsProvider, { insertDocuments, getDocumentsByIdLoader: { load: vi.fn() } }],
     [
       IssuedDocumentsProvider,
@@ -99,6 +116,7 @@ function setup({
     generateCharge,
     insertDocuments,
     insertIssuedDocuments,
+    degradeChargeAccountantApproval,
   };
 }
 
@@ -125,6 +143,7 @@ describe('insertNewDocumentFromGreenInvoice — one transaction, and the upload 
       'generate charge',
       'insert document',
       'insert issued document',
+      'degrade charge-new',
       'commit',
     ]);
     expect(generateCharge).toHaveBeenCalledWith(expect.anything(), TX_CLIENT);
@@ -148,7 +167,43 @@ describe('insertNewDocumentFromGreenInvoice — one transaction, and the upload 
     );
 
     expect(afterInsert).toHaveBeenCalledWith(expect.objectContaining({ id: 'doc-new' }), TX_CLIENT);
-    expect(steps.slice(-2)).toEqual(['caller write', 'commit']);
+    expect(steps.slice(-3)).toEqual(['caller write', 'degrade charge-new', 'commit']);
+  });
+
+  it("sends an approved charge back for review in the document's transaction", async () => {
+    const { injector, steps, generateCharge } = setup({
+      existingCharge: { id: 'charge-approved', owner_id: 'owner-1' },
+    });
+
+    await insertNewDocumentFromGreenInvoice(
+      injector,
+      greenInvoiceDocument,
+      'owner-1',
+      'charge-approved',
+    );
+
+    expect(generateCharge).not.toHaveBeenCalled();
+    expect(steps.slice(steps.indexOf('begin'))).toEqual([
+      'begin',
+      'insert document',
+      'insert issued document',
+      'degrade charge-approved',
+      'commit',
+    ]);
+  });
+
+  it('rolls back and deletes the uploaded file when the charge cannot be sent back for review', async () => {
+    const { injector, steps, discardUploads } = setup({
+      existingCharge: { id: 'charge-approved', owner_id: 'owner-1' },
+      degradeError: new Error('not allowed to change the charge'),
+    });
+
+    await expect(
+      insertNewDocumentFromGreenInvoice(injector, greenInvoiceDocument, 'owner-1', 'charge-approved'),
+    ).rejects.toThrow('not allowed to change the charge');
+
+    expect(steps).not.toContain('commit');
+    expect(discardUploads).toHaveBeenCalledWith([expect.objectContaining(UPLOAD)]);
   });
 
   it('rolls back and deletes the uploaded file when a write fails', async () => {
