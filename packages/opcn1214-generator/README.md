@@ -184,6 +184,10 @@ console.log(batch.fileName, batch.summary.reports) // 1214_batch_2.txt 2
 for (const parsed of parse1214Batch(batch.bytes)) console.log(parsed.report.company.fileNumber)
 ```
 
+`read1214Records` reads the same file record by record, for showing what it holds: every header
+field with its key, position, Hebrew name and value (`null` when empty), the code-amount pairs and
+the countries, the closing 9999 record included.
+
 ## Response file
 
 After transmission SHAAM returns `shumot.shg`, one line per report. `parseResponseFile` reads it

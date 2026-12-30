@@ -32,6 +32,7 @@ import savedReportViews from './typeDefs/saved-report-views.graphql.js';
 import securitiesAnnualTurnover from './typeDefs/securities-annual-turnover.graphql.js';
 import securitiesSemiAnnualReport from './typeDefs/securities-semi-annual-report.graphql.js';
 import shaam6111Report from './typeDefs/shaam6111-report.graphql.js';
+import taxFormSignature from './typeDefs/tax-form-signature.graphql.js';
 import taxReport from './typeDefs/tax-report.graphql.js';
 import uniformFormat from './typeDefs/uniform-format.graphql.js';
 import vatReport from './typeDefs/vat-report.graphql.js';
@@ -55,6 +56,7 @@ export const reportsModule = createModule({
     savedReportViews,
     depreciationReport,
     shaam6111Report,
+    taxFormSignature,
     uniformFormat,
     annualRevenue,
     securitiesSemiAnnualReport,

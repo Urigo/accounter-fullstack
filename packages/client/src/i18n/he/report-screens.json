@@ -1099,5 +1099,13 @@
   "Sales of the year (field 56, typed by hand)": "המכירות בשנה (שדה 56, הוקלד ידנית)",
   "Code 029 of form 1214": "קוד 029 בטופס 1214",
   "As computed from the trades. A value typed in field 56 does not change it: type it in the 1214 profile too.": "כפי שחושב מהעסקאות. ערך שמוקלד בשדה 56 אינו משנה אותו: הקלידו אותו גם בפרופיל 1214.",
-  "Keep the typed values whose figures changed": "השארת הערכים שהוקלדו ושהנתונים שלהם השתנו"
+  "Keep the typed values whose figures changed": "השארת הערכים שהוקלדו ושהנתונים שלהם השתנו",
+  "Form for signature": "טופס לחתימה",
+  "Form 1214 for signature": "טופס 1214 לחתימה",
+  "The annual company report as it is transmitted, to print and sign. Every figure is read from the file for the tax authority.": "הדוח השנתי לחברה כפי שהוא משודר, להדפסה ולחתימה. כל הנתונים נקראים מתוך הקובץ לרשות המסים.",
+  "Back to the form 1214 report of {year}": "חזרה לדוח 1214 לשנת {year}",
+  "There is no form to sign yet": "אין עדיין טופס לחתימה",
+  "The report has errors that block its file, so there is nothing to print. Resolve them in the report, then open this page again.": "בדוח יש שגיאות שחוסמות את הפקת הקובץ, ולכן אין מה להדפיס. יש לתקן אותן בדוח ולפתוח שוב את הדף.",
+  "Download the file of this form": "הורדת הקובץ של טופס זה",
+  "Transmit this file: the form below was printed from it, and they carry the same identifier. A file generated later has another one.": "יש לשדר את הקובץ הזה: הטופס שלהלן הופק ממנו, ולשניהם אותו מזהה. לקובץ שיופק מאוחר יותר יהיה מזהה אחר."
 }

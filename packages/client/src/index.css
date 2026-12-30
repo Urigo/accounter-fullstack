@@ -215,6 +215,22 @@
 }
 
 /*
+ * The forms for signature (`form-1214-signature/`): the official pages are dense, so the printed
+ * ones take a narrower margin than the other reports. The page is named on the body, not on the
+ * sheets: a change of page name inside the document would print an empty page before the first one.
+ */
+@page taxform {
+  size: A4;
+  margin: 8mm;
+}
+
+@media print {
+  body:has([data-print-page='taxform']) {
+    page: taxform;
+  }
+}
+
+/*
  * The financial statements (`financial-statements/statements-document.tsx`): a running header with
  * the company's name, which the document hands over in `--statements-company`, and the page's
  * number at the bottom, and, while the statements are a draft, the draft mark in the top corner

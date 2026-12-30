@@ -703,5 +703,7 @@
   "whether the security is foreign": "האם נייר הערך זר",
   "the losses carried forward": "ההפסדים להעברה",
   "field {0}": "שדה {0}",
-  "an unknown value": "ערך לא ידוע"
+  "an unknown value": "ערך לא ידוע",
+  "Failed to load the signatories of the form 1214 report of {0}": "טעינת החותמים על דוח 1214 לשנת {0} נכשלה",
+  "A parsed file has no lines": "הקובץ שפוענח אינו מכיל שורות"
 }

@@ -355,6 +355,8 @@ export const ROUTES = {
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
     FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
+    /** Form 1214 as a printable form to sign, with what its transmission file carries */
+    FORM_1214_SIGNATURE: (year: number) => `/reports/1214/signature?year=${year}`,
     /**
      * Forms 1322 and 1325, gains of traded securities (`components/screens/reports/forms-1322-report/`).
      * Like 1214, the year is a query parameter and the owner is the active business.

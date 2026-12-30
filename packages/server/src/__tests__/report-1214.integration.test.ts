@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -502,6 +503,124 @@ describe('report1214', () => {
       `,
     );
     expect(data.report1214SupportedYears).toContain(2024);
+  });
+
+  it('returns the file record by record, its hash, and who signs the printed form', async () => {
+    await updateProfile(completeProfile);
+    await setShareholders(shareholdersInput);
+    const query = /* GraphQL */ `
+      query Report1214ForSignature($ownerId: UUID, $year: Int!) {
+        report1214(ownerId: $ownerId, year: $year) {
+          signatories {
+            name
+            title
+          }
+          file {
+            id
+            encodedContent
+            contentHash
+            generatedAt
+            records {
+              recordType
+              recordIndex
+              fields {
+                key
+                position
+                kind
+                label
+                value
+              }
+              codes {
+                code
+                value
+              }
+              countries {
+                country
+              }
+            }
+          }
+        }
+      }
+    `;
+    type SignatureReport = {
+      signatories: Array<{ name: string; title: string }>;
+      file: {
+        id: string;
+        encodedContent: string;
+        contentHash: string;
+        generatedAt: string;
+        records: Array<{
+          recordType: string;
+          recordIndex: number;
+          fields: Array<{ key: string; kind: string; label: string; value: string | null }>;
+          codes: Array<{ code: string; value: number }>;
+        }>;
+      };
+    };
+    const read = async () =>
+      (await execute<{ report1214: SignatureReport }>(query, { ownerId: OWNER_ID, year: YEAR }))
+        .report1214;
+
+    const { signatories, file } = await read();
+    // nobody is set in the tax adjustment document or the financial statements
+    expect(signatories).toEqual([]);
+    const bytes = Buffer.from(file.encodedContent, 'base64');
+    expect(file.contentHash).toBe(createHash('sha256').update(bytes).digest('hex'));
+    // a client that caches by id keeps the hash and the records with their own bytes
+    expect(file.id).toContain(file.contentHash);
+    expect(Number.isNaN(Date.parse(file.generatedAt))).toBe(false);
+
+    const parsed = parse1214(new Uint8Array(bytes));
+    expect(file.records.map(({ recordType }) => recordType)).toEqual([
+      '1000',
+      '1020',
+      '1020',
+      '9999',
+    ]);
+    const main = file.records[0]!;
+    expect(Object.fromEntries(main.codes.map(({ code, value }) => [code, value]))).toMatchObject(
+      parsed.report.amounts ?? {},
+    );
+    const field = (key: string) => main.fields.find(entry => entry.key === key);
+    expect(field('company.registeredName')).toMatchObject({
+      kind: 'TEXT',
+      value: parsed.report.company.registeredName,
+    });
+    expect(field('declarations.hadRelatedPartyTransactions')).toMatchObject({
+      kind: 'YES_NO',
+      value: '1',
+    });
+    expect(field('declarations.dividendDistributed')).toMatchObject({ kind: 'MARK', value: null });
+
+    // the financial statements name the signatories until the tax adjustment document does
+    const insert = (table: string, settings: object) =>
+      withSuperuserClient(client =>
+        client.query(
+          `INSERT INTO ${qualifyTable(table)} (owner_id, year, settings) VALUES ($1, $2, $3)`,
+          [OWNER_ID, YEAR, JSON.stringify(settings)],
+        ),
+      );
+    try {
+      await insert('financial_statements', {
+        approval: { signatories: [{ name: ' שרה כהן ', title: 'מנכ"לית' }] },
+      });
+      expect((await read()).signatories).toEqual([{ name: 'שרה כהן', title: 'מנכ"לית' }]);
+      await insert('tax_adjustment_documents', {
+        signature: {
+          signatories: [
+            { name: 'ישראל ישראלי', title: 'דירקטור' },
+            { name: ' ', title: '' },
+          ],
+        },
+      });
+      expect((await read()).signatories).toEqual([{ name: 'ישראל ישראלי', title: 'דירקטור' }]);
+    } finally {
+      await withSuperuserClient(async client => {
+        for (const table of ['tax_adjustment_documents', 'financial_statements']) {
+          await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
+        }
+      });
+    }
   });
 
   it('generates the file from the books, the profile and the shareholders', async () => {

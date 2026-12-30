@@ -8,12 +8,17 @@ import {
 import { errorSimplifier } from '../../../shared/errors.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import {
+  fileContentHash,
+  getTaxFormSignatories,
+} from '../../reports/helpers/tax-form-signature.helper.js';
 import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
 import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
 import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
 import { resolveReport1214Owner } from '../helpers/owner.helper.js';
 import { bookDeclarationDefaults } from '../helpers/report-1214-book-declarations.helper.js';
 import { form6111TurnoverThreshold } from '../helpers/report-1214-defaults.helper.js';
+import { report1214FileRecords } from '../helpers/report-1214-file-records.helper.js';
 import {
   buildReport1214Input,
   resolveReport1214CompanyDbValues,
@@ -146,8 +151,11 @@ export const report1214Resolvers: Report_1214Module.Resolvers = {
         }
         throw error;
       }
+      const contentHash = fileContentHash(generated.bytes);
       return {
-        id: `${report.ownerId}:${report.year}:file`,
+        // the content is part of the id: a client that caches by id never pairs the hash or the
+        // records of one file with the bytes of another
+        id: `${report.ownerId}:${report.year}:file:${contentHash}`,
         fileName: generated.fileName,
         encodedContent: Buffer.from(generated.bytes).toString('base64'),
         warnings: [
@@ -157,7 +165,20 @@ export const report1214Resolvers: Report_1214Module.Resolvers = {
         omittedZeroCodes: generated.summary.omittedZeroCodes.map(
           ({ record, recordIndex, code }) => ({ record, recordIndex, code }),
         ),
+        contentHash,
+        generatedAt: new Date(),
+        records: report1214FileRecords(generated.bytes),
       };
+    },
+    signatories: async (report, _, { injector }) => {
+      try {
+        return await getTaxFormSignatories(injector, report.ownerId, report.year);
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to load the signatories of the form 1214 report of ${report.year}`,
+          error,
+        );
+      }
     },
   },
 };
