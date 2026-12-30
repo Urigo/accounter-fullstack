@@ -459,6 +459,17 @@ export function payslipFormData(params: {
 // ---------------------------------------------------------------------------------------------
 // Form 101
 
+/** The children of section ג and of requests 7 to 11 of Form 101: not yet 19 in the tax year. */
+function childrenUnder19(
+  children: EngineTaxProfile['children'],
+  taxYear: number,
+): EngineTaxProfile['children'] {
+  return children.filter(child => {
+    const age = taxYear - Number(child.birthDate.slice(0, 4));
+    return age >= 0 && age <= 18;
+  });
+}
+
 function childCounts(birthDates: readonly string[], taxYear: number): Form101ChildCounts {
   const counts: Form101ChildCounts = {};
   const add = (key: keyof Form101ChildCounts) => {
@@ -493,15 +504,16 @@ function isSection7Child(
   return marital === 'married' ? gender === 'female' : child.receivesChildAllowance;
 }
 
-/** The children of a tax profile, as Form 101 divides them between its sections 7 and 8. */
+/** The children under 19, as Form 101 divides them between its sections 7 and 8. */
 function childrenBySection(
   profile: EngineTaxProfile,
   gender: 'male' | 'female' | undefined,
   marital: MaritalStatus | undefined,
   taxYear: number,
 ): { section7?: Form101ChildCounts; section8?: Form101ChildCounts } {
-  const { section7, section8 } = Object.groupBy(profile.children, child =>
-    isSection7Child(child, gender, marital) ? 'section7' : 'section8',
+  const { section7, section8 } = Object.groupBy(
+    childrenUnder19(profile.children, taxYear),
+    child => (isSection7Child(child, gender, marital) ? 'section7' : 'section8'),
   );
   const countsOf = (children: EngineTaxProfile['children']) =>
     childCounts(
@@ -521,8 +533,9 @@ function serviceStart(release: string, months: number): string {
 }
 
 /**
- * A pre-filled Form 101 from the worker and the tax profile. Children are given as counts by age
- * group (the profile keeps no names or ids), so the employee adds them when signing.
+ * A pre-filled Form 101 from the worker and the tax profile. The profile keeps no names or ID
+ * numbers of children, so section ג leaves them empty for the employee to write. Without a profile
+ * it is not known whether there are children, and `children` is left out.
  *
  * Section 5 (a spouse without income) is left for the employee to tick: the form allows it only
  * when the spouse is of retirement age, disabled or blind, which the profile does not say.
@@ -538,6 +551,7 @@ export function form101FormData(params: {
   const marital = maritalStatusOf(profile?.maritalStatus ?? worker.maritalStatus);
   const resident = worker.israelResident ?? true;
   const exemptions: Form101Data['exemptions'] = { israeliResident: resident };
+  const children = childrenUnder19(profile?.children ?? [], year);
   if (profile) {
     if (profile.disabled) exemptions.disabledOrBlind = {};
     if (profile.eligibleTown && profile.eligibleTownSince) {
@@ -555,16 +569,16 @@ export function form101FormData(params: {
       };
     }
     if (profile.singleParent) exemptions.singleParentFamily = true;
-    if (profile.soleParent && profile.children.some(child => child.inCustody)) {
+    if (profile.soleParent && children.some(child => child.inCustody)) {
       exemptions.soleParent = true;
     }
-    if (profile.childMaintenancePercent && profile.children.some(child => !child.inCustody)) {
+    if (profile.childMaintenancePercent && children.some(child => !child.inCustody)) {
       exemptions.supportingChildrenNotInCustody = true;
     }
     const { section7, section8 } = childrenBySection(profile, gender, marital, year);
     if (section7) exemptions.childrenInCustody = section7;
     if (section8) exemptions.childrenNotInCustody = section8;
-    const disabledChildren = profile.children.filter(child => child.disabled).length;
+    const disabledChildren = children.filter(child => child.disabled).length;
     if (disabledChildren) exemptions.childrenWithDisabilities = { count: disabledChildren };
     if (alimonyGivesPoint(profile)) exemptions.alimonyToFormerSpouse = true;
     // item 16 is on the form from 2026
@@ -614,6 +628,15 @@ export function form101FormData(params: {
       ...(worker.email ? { email: worker.email } : {}),
       ...(phone ? { mobile: phone } : {}),
     },
+    ...(profile
+      ? {
+          children: children.map(({ birthDate, inCustody, receivesChildAllowance }) => ({
+            birthDate,
+            inCustody,
+            receivesChildAllowance,
+          })),
+        }
+      : {}),
     incomeFromThisEmployer: { type: 'monthly', startDate: worker.startDate },
     otherIncome: {
       hasOtherIncome: profile?.hasOtherIncome ?? false,

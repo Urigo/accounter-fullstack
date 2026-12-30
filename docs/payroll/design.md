@@ -245,14 +245,26 @@ cancellation tax category. More than that stays open as an error.
 
 ## Forms
 
-Form 101 is generated as a pre-filled form for the employee to check and sign. Issuing an electronic
-Form 101 needs Tax Authority approval of the software, which this project does not have, so the
-signed form stays the record.
+Form 101 is a draft. Accounter prints what it stores, in its own layout. The employee checks it,
+copies it to the [official form](https://www.gov.il/he/service/itc101) and signs that one by hand.
+An electronic Form 101 needs Tax Authority approval of the software, which this project does not
+have, so the signed official form is the record.
 
-From stored data: Form 101 (pre-filled for the employee to sign), Form 106 (annual statement per
-employee), Form 126 (employer annual report: data file and summary PDF), Form 102 (monthly), and the
-payslip itself. Rendering is in `@accounter/israeli-payroll-forms` with pdf-lib and an embedded
-Hebrew font.
+Section ג of the draft lists the children who have not turned 19 in the tax year, with their birth
+date, custody and child allowance. Accounter does not store their names or ID numbers, so the
+employee writes those.
+
+Accounter does not print on the official forms:
+
+- The [terms of use of gov.il](https://www.gov.il/he/pages/gov_terms_of_use) ask for written consent
+  to publish copies, so the blanks are not in this public repository. They are flat PDFs, without
+  fields to fill in.
+- The official Form 106 says that it is not meant for an employer who calculates salaries with a
+  computerised system. Accounter is such a system, so its Form 106 has a layout of its own.
+
+From stored data: Form 101 (pre-filled draft), Form 106 (annual statement per employee), Form 126
+(employer annual report: data file and summary PDF), Form 102 (monthly), and the payslip itself.
+Rendering is in `@accounter/israeli-payroll-forms` with pdf-lib and an embedded Hebrew font.
 
 Forms 106 and 126 cover months that were not paid through a payroll run from their salary records,
 as recorded, so a year gives the same form whether it was paid by payroll runs, outside them, or

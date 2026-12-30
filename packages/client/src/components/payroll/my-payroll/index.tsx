@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
-import { FileDown, ShieldCheck, Trash2 } from 'lucide-react';
+import { ExternalLink, FileDown, ShieldCheck, Trash2 } from 'lucide-react';
 import { graphql } from 'react-relay';
 import {
   PayrollFormKind,
@@ -71,6 +71,9 @@ const myPayrollQuery = graphql`
     }
   }
 `;
+
+/** The Tax Authority's page of the blank Form 101, the one an employee signs. */
+const OFFICIAL_FORM_101 = 'https://www.gov.il/he/service/itc101';
 
 type MyPayrollData = NonNullable<MyPayrollQuery['response']['myPayroll']>;
 type LeaveDay = MyPayrollData['leaveDays'][number];
@@ -206,7 +209,18 @@ function MyPayrollContent({
           <CardHeader>
             <CardTitle className="text-base">{t('Tax forms')}</CardTitle>
             <CardDescription>
-              {t('Form 101 to sign each year, Form 106 after the year ends.')}
+              {t(
+                'Form 101 here is a draft: each year, copy it to the official form and sign that form. Form 106 is ready after the year ends.',
+              )}{' '}
+              <a
+                href={OFFICIAL_FORM_101}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-blue-700 underline"
+              >
+                {t('Official Form 101 on the Tax Authority site')}
+                <ExternalLink className="size-3" />
+              </a>
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">

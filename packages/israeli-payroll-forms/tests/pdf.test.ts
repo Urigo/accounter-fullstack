@@ -93,6 +93,51 @@ describe('renderForm101', () => {
     expect(drawn.some(text => text.includes('גיל 1-2: 1'))).toBe(true);
   });
 
+  it('leaves the name and the ID number of a child empty when they are not given', async () => {
+    const drawn = await texts(
+      buildForm101({
+        ...exampleForm101,
+        children: [{ birthDate: '2024-02-15', inCustody: true, receivesChildAllowance: false }],
+      }),
+    );
+    const row = drawn.indexOf('15/02/2024');
+    // the header before it, then only what is known of the child
+    expect(drawn.slice(row - 1, row + 3)).toEqual([
+      'מקבל/ת קצבת ילדים בגינו',
+      '15/02/2024',
+      'כן',
+      'ד. פרטים על הכנסותיי ממעסיק זה',
+    ]);
+
+    const error = await rejection(
+      renderForm101({
+        ...exampleForm101,
+        children: [
+          { id: '123456789', birthDate: '', inCustody: true, receivesChildAllowance: true },
+        ],
+      }),
+    );
+    expect(error.issues.map(issue => issue.path)).toEqual([
+      'children[0].id',
+      'children[0].birthDate',
+    ]);
+  });
+
+  it('says that there are no children only when that is known', async () => {
+    const drawnWith = (children: (typeof exampleForm101)['children']) =>
+      texts(buildForm101({ ...exampleForm101, children }));
+    expect(await drawnWith([])).toContain('אין ילדים לדיווח');
+    const unknown = await drawnWith(undefined);
+    expect(unknown).not.toContain('אין ילדים לדיווח');
+    expect(unknown.some(text => text.startsWith('אין במערכת פרטי ילדים'))).toBe(true);
+  });
+
+  it('says that it is a draft and that the official form is the one to sign', async () => {
+    const drawn = await texts(buildForm101(exampleForm101));
+    expect(drawn.some(text => text.startsWith('טיוטה, לא הטופס הרשמי.'))).toBe(true);
+    expect(drawn).toContain('יש לחתום על הטופס הרשמי');
+  });
+
   it('lists other payers for tax coordination', async () => {
     const drawn = await texts(
       buildForm101({

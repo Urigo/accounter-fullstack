@@ -84,9 +84,16 @@ follow the forms' codes and labels, which is also what the calculator's builders
 
 Sections א–י of the 2026 form (11.2025 edition): employer, employee, children, income from this
 employer, other income, spouse, changes during the year, the 16 exemption and credit requests of
-section ח, tax coordination (ט) and the declaration (י) with date and signature lines. Children are
-listed with the counts by age the form asks for in request 7/8. Only the requests the data asks for
-are ticked; the employee reviews, corrects and signs.
+section ח, tax coordination (ט) and the declaration (י). Only the requests the data asks for are
+ticked.
+
+Section ג lists the children who have not turned 19 in the tax year, and requests 7 and 8 count them
+by age. A child's `name` and `id` can be left out: they print as empty cells, for the employee to
+write. An empty `children` list prints as "no children to report", so leave `children` out when it
+is not known whether there are any.
+
+The page says that it is a draft: the employee checks it, copies it to the official form and signs
+that one.
 
 ## Form 106
 
@@ -292,13 +299,17 @@ Still open:
 the split of the columns is partly from secondary sources. Service page:
 <https://www.gov.il/he/service/socialsecuritypaymentforemployees>.
 
-**Form 106:** the order of the 197/198 spouse pair.
+**Form 106:** the order of the 197/198 spouse pair. The lines follow the edition updated 1.2026. The
+12.2026 edition, now at the address below, has two lines that are missing here: a new line 8, income
+exempt under section 2(2) (039/047), which moves the numbers after it up by one, and the number of
+reserve-duty days in the previous year (003/027). It marks line 1.9 as included in line 1, and no
+longer has a line for the recuperation day deducted from salary (011/012).
 
 ## Sources
 
 - Form 101 (11.2025):
   <https://www.gov.il/BlobFolder/service/itc101/he/Service_Pages_Income_tax_annual-report-2024_itc101.pdf>
-- Form 106 manual (updated 1.2026):
+- Form 106 (now the 12.2026 edition; the lines here follow the one updated 1.2026):
   <https://www.gov.il/BlobFolder/service/itc-106/en/Service_Pages_Income_tax_itc106.pdf>; Form 1301
   for 2025:
   <https://www.gov.il/BlobFolder/service/reporting-and-payment-2025-annual-tax-report-for-individuals/he/Service_Pages_Income_tax_annual-report-2026_itc1301-2025.pdf>

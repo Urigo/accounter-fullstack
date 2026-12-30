@@ -86,6 +86,14 @@ describe('My payroll', () => {
     expect(container.querySelector('[data-testid="consent-given"]')).not.toBeNull();
   });
 
+  it('sends the employee to the official Form 101, which is the one to sign', () => {
+    mockMyPayroll(myPayroll(true));
+    const { container } = renderWithRouter(<MyPayroll />);
+    expect(container.textContent).toContain('Form 101 here is a draft');
+    const link = container.querySelector('a[href="https://www.gov.il/he/service/itc101"]');
+    expect(link?.textContent).toBe('Official Form 101 on the Tax Authority site');
+  });
+
   it('asks for digital payslip consent until it is given', async () => {
     mockMyPayroll(myPayroll(false));
     const { container } = renderWithRouter(<MyPayroll />);

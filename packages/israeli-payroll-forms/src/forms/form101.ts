@@ -127,10 +127,14 @@ export interface Form101Data {
     phone?: string;
     mobile?: string;
   };
-  /** Section ג: children under 19 in the tax year. */
+  /**
+   * Section ג: the children who have not turned 19 in the tax year. A name or an ID number that is
+   * left out prints as an empty cell. An empty list prints as "no children to report"; leave
+   * `children` out when it is not known whether there are any, and the form says so.
+   */
   children?: {
-    name: string;
-    id: string;
+    name?: string;
+    id?: string;
     birthDate: IsoDate;
     inCustody: boolean;
     receivesChildAllowance: boolean;
@@ -162,7 +166,7 @@ export interface Form101Data {
   exemptions: Form101Exemptions;
   /** Section ט. */
   taxCoordination?: Form101TaxCoordination;
-  /** Section י: the date is pre-filled; the employee signs. */
+  /** Section י: the date can be pre-filled. The signature never is. */
   declaration?: { date?: IsoDate };
 }
 
@@ -203,8 +207,8 @@ export function validateForm101(data: Form101Data): void {
     }
   }
   for (const [i, child] of (data.children ?? []).entries()) {
-    v.text(child.name, `children[${i}].name`);
-    v.israeliId(child.id, `children[${i}].id`);
+    v.text(child.name, `children[${i}].name`, { required: false });
+    v.israeliId(child.id, `children[${i}].id`, { required: false });
     v.date(child.birthDate, `children[${i}].birthDate`);
   }
   if (v.object(data.incomeFromThisEmployer, 'incomeFromThisEmployer')) {
@@ -312,7 +316,10 @@ function counts(c: Form101ChildCounts | undefined, withAge18: boolean): string {
   return parts.map(([label, value]) => `${label}: ${value ?? 0}`).join(' · ');
 }
 
-/** Renders Form 101, pre-filled for the employee to review and sign, as a PDF. */
+/**
+ * Renders Form 101 as a PDF: a pre-filled draft in our own layout. The employee checks it, copies it
+ * to the Tax Authority's official form and signs that one.
+ */
 export async function renderForm101(
   data: Form101Data,
   options: { creationDate?: Date } = {},
@@ -342,7 +349,8 @@ export async function buildForm101(
     title: 'כרטיס עובד ובקשה להקלה ולתיאום מס',
     subtitle: `לשנת המס ${data.taxYear} · יש למלא עם תחילת העבודה, בתחילת כל שנת מס ובכל שינוי`,
     meta: [
-      'הטופס מולא מראש לפי פרטי העובד במערכת השכר. יש לבדוק כל פרט, לתקן בכתב יד את מה שאינו נכון ולחתום בסעיף י.',
+      'טיוטה, לא הטופס הרשמי. הפרטים מולאו מראש לפי מערכת השכר, ויש לבדוק ולתקן כל פרט שאינו נכון.',
+      'יש להעתיק את הפרטים לטופס 101 הרשמי של רשות המסים ולחתום על הטופס הרשמי.',
     ],
   });
 
@@ -417,13 +425,17 @@ export async function buildForm101(
       { header: 'מקבל/ת קצבת ילדים בגינו', width: 2, align: 'center' },
     ],
     (data.children ?? []).map(child => [
-      child.name,
-      child.id,
+      child.name ?? '',
+      child.id ?? '',
       date(child.birthDate),
       child.inCustody ? 'כן' : '',
       child.receivesChildAllowance ? 'כן' : '',
     ]),
-    { emptyText: 'אין ילדים לדיווח' },
+    {
+      emptyText: data.children
+        ? 'אין ילדים לדיווח'
+        : 'אין במערכת פרטי ילדים לשנת מס זו. אם יש ילדים, יש לרשום אותם בטופס הרשמי.',
+    },
   );
   doc.spacer(3);
 
@@ -632,6 +644,8 @@ export async function buildForm101(
     'אני מצהיר/ה כי הפרטים שמסרתי בטופס זה הינם מלאים ונכונים. ידוע לי שהשמטה או מסירת פרטים לא נכונים הינה עבירה על פקודת מס הכנסה. אני מתחייב/ת להודיע למעסיק על כל שינוי שיחול בפרטיי האישיים ובפרטים שלעיל תוך שבוע ימים מתאריך השינוי.',
   );
   doc.spacer(2);
-  doc.signatures(['תאריך', 'חתימת המבקש/ת'], { values: [date(data.declaration?.date), ''] });
+  doc.signatures(['תאריך', 'חתימת המבקש/ת'], {
+    values: [date(data.declaration?.date), 'יש לחתום על הטופס הרשמי'],
+  });
   return doc;
 }
