@@ -12,6 +12,7 @@ export const batchUpdateBusinessesMutation: MutationNode<UseBatchUpdateBusinesse
   ) {
     batchUpdateBusinesses(businessIds: $businessIds, fields: $fields) {
       id
+      irsCode
     }
   }
 `;
