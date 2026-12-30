@@ -28,6 +28,7 @@ import { Label } from '../../ui/label.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { Switch } from '../../ui/switch.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
+import { PayrollMonthInput } from '../period-pickers.js';
 
 const workerFragment = graphql`
   fragment FundsTab_worker on Worker {
@@ -328,12 +329,11 @@ function FundForm({
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="fund-from">{t('Effective from')}</Label>
-              <Input
+              <PayrollMonthInput
                 id="fund-from"
-                type="month"
-                value={form.effectiveFrom}
-                onChange={event => set('effectiveFrom', event.target.value)}
-                required
+                className="w-full"
+                month={isPayrollMonth(form.effectiveFrom) ? form.effectiveFrom : null}
+                onChange={month => set('effectiveFrom', month)}
               />
             </div>
             <div className="flex items-center gap-2 self-end pb-2">

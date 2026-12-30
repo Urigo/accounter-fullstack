@@ -29,6 +29,7 @@ import { Label } from '../../ui/label.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { Textarea } from '../../ui/textarea.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
+import { PayrollMonthInput } from '../period-pickers.js';
 
 const leaveBalancesQuery = graphql`
   query LeaveBalancesTabQuery($employeeId: UUID!) {
@@ -234,13 +235,12 @@ function LeaveBalanceDialog({
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="leave-month">{t('End of month')}</Label>
-              <Input
+              <PayrollMonthInput
                 id="leave-month"
-                type="month"
-                value={form.asOfMonth}
+                className="w-full"
+                month={isPayrollMonth(form.asOfMonth) ? form.asOfMonth : null}
                 disabled={!!current.asOfMonth}
-                onChange={event => setForm({ ...form, asOfMonth: event.target.value })}
-                required
+                onChange={asOfMonth => setForm({ ...form, asOfMonth })}
               />
             </div>
             <div className="flex flex-col gap-1.5">
