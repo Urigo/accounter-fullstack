@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { Printer, TriangleAlert } from 'lucide-react';
 import { formatLongDate } from '../../../../helpers/dates.js';
 import { requestErrorMessage } from '../../../../helpers/response-error.js';
@@ -32,8 +32,8 @@ const CHECKS_TAB = 'checks';
  * Form 1323 (נספח ד) of a year: the company's income from abroad and the foreign tax paid on it, as
  * printed and attached to the annual tax return. Dividends, interest and sales of foreign
  * securities come from the books; a person types the rest, and can type over what is computed.
- * Finalizing stores the form as it is. The year lives in the URL (`?year=`); the business is the
- * active one.
+ * Finalizing stores the form as it is, once and for good. The year lives in the URL (`?year=`); the
+ * business is the active one.
  */
 export const Form1323Report = (): ReactElement => (
   <RelayProvider>
@@ -46,14 +46,22 @@ function Form1323Screen(): ReactElement {
   const computed = useReport1323(year, 'DRAFT');
   const { refetch: refetchDraft } = computed;
   const draft = computed.report;
-  const { view, chooseVersion } = useFormVersion(year, draft);
-  const finalCopy = useReport1323(year, 'FINAL', view !== 'FINAL');
+  const finalCopy = useReport1323(year, 'FINAL');
   const { refetch: refetchFinal } = finalCopy;
+  const { finalized, view, chooseVersion } = useFormVersion(year, draft, finalCopy.report);
   const shown = view === 'FINAL' ? finalCopy : computed;
   const { report } = shown;
+  // a draft that cannot be computed is no error yet while there may be a final copy to show
+  const error = report || !finalCopy.fetching ? shown.error : undefined;
+  const readAgain = useCallback(() => {
+    void refetchDraft();
+    void refetchFinal();
+  }, [refetchDraft, refetchFinal]);
 
   const { fetching: saving, updateReport1323 } = useUpdateReport1323();
-  const editable = view === 'DRAFT' && !!draft && !draft.isYearLocked && !computed.error;
+  // from finalizing until both copies are read again, the draft still looks open
+  const [closing, setClosing] = useState(false);
+  const editable = !!draft && !finalized && !closing && !computed.error;
   const editing = useMemo<FormEditing | null>(
     () =>
       editable
@@ -69,8 +77,8 @@ function Form1323Screen(): ReactElement {
   const notEnded = notEndedUntil(`${year}-12-31`);
   const onFinalized = useCallback(() => {
     chooseVersion('FINAL');
-    void refetchDraft();
-    void refetchFinal();
+    setClosing(true);
+    void Promise.all([refetchDraft(), refetchFinal()]).finally(() => setClosing(false));
   }, [chooseVersion, refetchDraft, refetchFinal]);
   const failedChecks = useMemo(
     () => (draft?.checks ?? []).filter(check => check.status === 'FAIL'),
@@ -99,7 +107,7 @@ function Form1323Screen(): ReactElement {
         </AlertDescription>
       </Alert>
 
-      {shown.error && (
+      {error && (
         <Alert variant="destructive" className="print:hidden" data-testid="report-error">
           <AlertTitle>
             {report ? t('Could not read form 1323 again') : t('Could not load form 1323')}
@@ -112,21 +120,21 @@ function Form1323Screen(): ReactElement {
                 )}
               </p>
             )}
-            <p>{requestErrorMessage(shown.error)}</p>
+            <p>{requestErrorMessage(error)}</p>
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="mt-2 w-fit"
               disabled={shown.fetching}
-              onClick={() => void shown.refetch()}
+              onClick={readAgain}
             >
               {t('Try again')}
             </Button>
           </AlertDescription>
         </Alert>
       )}
-      {!report && !shown.error && <AccounterBarSpinner />}
+      {!report && !error && <AccounterBarSpinner />}
 
       {report && (
         <Tabs defaultValue={FORM_TAB} className="print:block">
@@ -143,37 +151,36 @@ function Form1323Screen(): ReactElement {
           </TabsList>
           <TabsContent value={FORM_TAB} className="flex flex-col gap-4 print:block">
             <div className="flex flex-wrap items-center justify-end gap-3 print:hidden">
-              {draft?.finalizedAt && (
+              {finalized && draft && (
                 <VersionSwitch
                   label={t('Which copy of the form to show')}
                   view={view}
                   onChoose={chooseVersion}
                 />
               )}
-              <FinalizeFormDialog
-                texts={{
-                  title: draft?.finalizedAt
-                    ? t('Finalize form 1323 of {year} again?', { year })
-                    : t('Finalize form 1323 of {year}?', { year }),
-                  description: t(
-                    "The form as computed now is stored as the year's final copy: its figures no longer change with the books or the typed values, and it prints without the draft mark.",
-                  ),
-                  notEnded: notEnded
-                    ? t(
-                        'The year {year} has not ended: it ends on {date}, and more income may come until then.',
-                        { year, date: formatLongDate(new Date(`${notEnded}T00:00:00`)) },
-                      )
-                    : null,
-                  whyAsIs: t('Why is the form finalized as it is?'),
-                }}
-                finalize={async reason => !!(await finalizeReport1323({ year, reason }))}
-                finalizing={finalizing}
-                failedChecks={failedChecks}
-                again={draft?.finalizedAt != null}
-                onFinalized={onFinalized}
-                onRefresh={refetchDraft}
-                refreshing={computed.fetching}
-              />
+              {draft && !finalized && !closing && draft.hasContent && (
+                <FinalizeFormDialog
+                  texts={{
+                    title: t('Finalize form 1323 of {year}?', { year }),
+                    description: t(
+                      "The form as computed now is stored as the year's final copy: its figures no longer change with the books or the typed values, and it prints without the draft mark.",
+                    ),
+                    notEnded: notEnded
+                      ? t(
+                          'The year {year} has not ended: it ends on {date}, and more income may come until then.',
+                          { year, date: formatLongDate(new Date(`${notEnded}T00:00:00`)) },
+                        )
+                      : null,
+                    whyAsIs: t('Why is the form finalized as it is?'),
+                  }}
+                  finalize={async reason => !!(await finalizeReport1323({ year, reason }))}
+                  finalizing={finalizing}
+                  failedChecks={failedChecks}
+                  onFinalized={onFinalized}
+                  onRefresh={refetchDraft}
+                  refreshing={computed.fetching}
+                />
+              )}
               <Button
                 type="button"
                 data-testid="print-form"
@@ -184,7 +191,12 @@ function Form1323Screen(): ReactElement {
                 {t('Print / Save PDF')}
               </Button>
             </div>
-            <CopyNotice report={report} failedChecks={failedChecks.length} />
+            <CopyNotice
+              report={report}
+              failedChecks={failedChecks.length}
+              movedOn={draft?.differsFromFinal === true}
+              draftFailed={finalized && !draft && !!computed.error}
+            />
             <FormEditingContext.Provider value={editing}>
               <ReloadingFade fetching={shown.fetching || saving || !!shown.error}>
                 <div dir="ltr" data-testid="form-1323">
@@ -194,7 +206,15 @@ function Form1323Screen(): ReactElement {
             </FormEditingContext.Provider>
           </TabsContent>
           <TabsContent value={CHECKS_TAB} className="print:hidden">
-            {/* what there is to fix is on the draft, whichever copy the form tab shows */}
+            {finalized && draft && (
+              <Alert className="mb-4" data-testid="checks-of-draft">
+                <AlertDescription>
+                  {t(
+                    'The year is final. What is shown here is of the figures as computed now, not of the final copy.',
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
             <ChecksList checks={(draft ?? report).checks} testId="report-1323-checks" />
             {editing && draft && <TypedValueActions report={draft} editing={editing} />}
             <ForeignTaxCredit report={draft ?? report} />
@@ -209,9 +229,15 @@ function Form1323Screen(): ReactElement {
 function CopyNotice({
   report,
   failedChecks,
+  movedOn,
+  draftFailed,
 }: {
   report: Report1323;
   failedChecks: number;
+  /** Whether the draft of a finalized year now differs from its final copy */
+  movedOn: boolean;
+  /** Whether a finalized year could not be computed now, so that only its final copy is known */
+  draftFailed: boolean;
 }): ReactElement {
   return (
     <div className="flex flex-col gap-3 empty:hidden print:hidden">
@@ -227,10 +253,30 @@ function CopyNotice({
           )}
         </div>
       )}
-      {report.differsFromFinal && (
+      {movedOn && (
         <Alert data-testid="differs-from-final">
           <AlertDescription>
-            {t('The books or the typed values changed since the form was finalized')}
+            {t(
+              'The figures as computed now differ from the final copy. The final copy stays as it is.',
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {draftFailed && (
+        <Alert data-testid="draft-failed">
+          <AlertDescription>
+            {t(
+              'The figures could not be computed now, so the final copy is compared with nothing.',
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {report.status === 'DRAFT' && report.finalizedAt && (
+        <Alert data-testid="year-final">
+          <AlertDescription>
+            {t(
+              'The form of the year is final, so its values cannot be changed. This is how it would be computed now.',
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -243,20 +289,16 @@ function CopyNotice({
           </AlertDescription>
         </Alert>
       )}
-      {report.status === 'DRAFT' && report.isYearLocked && (
-        <Alert data-testid="year-locked">
-          <AlertDescription>
-            {t('The ledger of the year is locked, so the values of the form cannot be changed.')}
-          </AlertDescription>
-        </Alert>
-      )}
-      {report.status === 'DRAFT' && report.hasContent && failedChecks > 0 && (
-        <Alert data-testid="not-ready">
-          <AlertDescription>
-            {t('The form is not ready to file: see the Checks tab for what is missing.')}
-          </AlertDescription>
-        </Alert>
-      )}
+      {report.status === 'DRAFT' &&
+        !report.finalizedAt &&
+        report.hasContent &&
+        failedChecks > 0 && (
+          <Alert data-testid="not-ready">
+            <AlertDescription>
+              {t('The form is not ready to file: see the Checks tab for what is missing.')}
+            </AlertDescription>
+          </Alert>
+        )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { PriceIndexesProvider } from '../modules/price-indexes/providers/price-indexes.provider.js';
+import { Report1323Provider } from '../modules/report-1323/providers/report-1323.provider.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
@@ -16,7 +17,7 @@ import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
  * Form 1323 through the real application: from the ledger and the bank's executions in the database
- * to the form, codes 290 and 299 of form 1214, the typed values, the year lock, finalizing, and
+ * to the form, codes 290 and 299 of form 1214, the typed values, the ledger lock, finalizing, and
  * the row-level security of the two tables. The company and all the figures are made up.
  */
 
@@ -65,7 +66,6 @@ const FIELDS = /* GraphQL */ `
   finalizedAt
   finalizeReason
   differsFromFinal
-  isYearLocked
   companyName
   taxRate
   hasContent
@@ -112,7 +112,6 @@ type Report = {
   finalizedAt: string | null;
   finalizeReason: string | null;
   differsFromFinal: boolean | null;
-  isYearLocked: boolean;
   amounts: Amount[];
   foreignTaxCredit: Record<string, number | string>[] | null;
   changedCells: { cellId: string; value: string }[];
@@ -198,6 +197,17 @@ const setLedgerLock = (date: string | null) =>
       OWNER_ID,
       date,
     ]),
+  );
+
+/** Books another foreign tax beside the income of the seeded charge, which has 250 */
+const setTax = (amount: number) =>
+  withClient(client =>
+    client.query(
+      `UPDATE ${qualifyTable('ledger_records')}
+       SET debit_local_amount2 = $2, debit_local_amount1 = 1000 - $2::numeric
+       WHERE charge_id = $1`,
+      [CHARGE_ID, amount],
+    ),
   );
 
 async function removeForm() {
@@ -473,7 +483,6 @@ describe('the computed form', () => {
       taxRate: 23,
       hasContent: true,
       refundDeclared: null,
-      isYearLocked: false,
       differsFromFinal: null,
     });
     // after the tax, with no country: nothing ties the ledger record to an execution
@@ -572,15 +581,6 @@ describe('typed values', () => {
   });
 
   it('are flagged once the ledger under them changes', async () => {
-    const setTax = (amount: number) =>
-      withClient(client =>
-        client.query(
-          `UPDATE ${qualifyTable('ledger_records')}
-           SET debit_local_amount2 = $2, debit_local_amount1 = 1000 - $2::numeric
-           WHERE charge_id = $1`,
-          [CHARGE_ID, amount],
-        ),
-      );
     expect((await typed({ 'amount:404': '240' })).changedCells).toEqual([]);
     await setTax(150);
     try {
@@ -596,21 +596,24 @@ describe('typed values', () => {
     }
   });
 
-  it('are refused for a cell the form does not have, and in a locked year', async () => {
+  it('are refused for a cell the form does not have, and for what is not an amount', async () => {
     const change = (cellId: string, value: string) => ({
       year: YEAR,
       input: { cells: [{ cellId, value }] },
     });
     expect(await refusal(UPDATE, change('amount:426', '1'))).toContain('no cell "amount:426"');
     expect(await refusal(UPDATE, change('amount:494', '-1'))).toContain('is not an amount');
+  });
+
+  it('are taken in a year whose ledger is locked', async () => {
     await setLedgerLock('2025-12-31');
-    expect(await refusal(UPDATE, change('amount:494', '1'))).toContain('The year 2025 is locked');
-    expect(await draft()).toMatchObject({ isYearLocked: true });
+    expect(amountOf(await typed({ 'amount:494': '10' }), '494').amount).toBe(10);
+    expect(amountOf(await typed({ 'amount:494': null }), '494').amount).toBeNull();
   });
 });
 
 describe('finalizing', () => {
-  it('needs a reason when a check fails, stores a copy, and logs who finalized what', async () => {
+  it('needs a reason when a check fails, stores one copy, and logs who finalized what', async () => {
     expect(await read('FINAL')).toBeNull();
     expect(await refusal(FINALIZE, { year: YEAR })).toContain('refund-declaration');
 
@@ -618,17 +621,27 @@ describe('finalizing', () => {
     const final = await finalize('The accountant looked at the form');
     expect(final).toMatchObject({
       status: 'FINAL',
-      isYearLocked: true,
       finalizeReason: 'The accountant looked at the form',
       differsFromFinal: null,
     });
     expect(await draft()).toMatchObject({ status: 'DRAFT', differsFromFinal: false });
 
-    await setLedgerLock(null);
-    expect((await typed({ 'amount:494': '10' })).differsFromFinal).toBe(true);
-    expect(amountOf((await read('FINAL'))!, '494').amount).toBeNull();
+    const cells = [{ cellId: 'amount:494', value: '10' }];
+    expect(await refusal(UPDATE, { year: YEAR, input: { cells } })).toContain(
+      "is final, so its values can't be changed",
+    );
+    expect(await refusal(FINALIZE, { year: YEAR, reason: 'Again' })).toContain(
+      "is already final, and can't be finalized again",
+    );
+    // the books can still move; the final copy does not
+    await setTax(150);
+    try {
+      expect((await draft()).differsFromFinal).toBe(true);
+      expect(await read('FINAL')).toEqual(final);
+    } finally {
+      await setTax(250);
+    }
 
-    await finalize('Again');
     const { rows: logs } = await withClient(client =>
       client.query<{ action: string }>(
         `SELECT action FROM ${qualifyTable('audit_logs')}
@@ -636,10 +649,28 @@ describe('finalizing', () => {
         [OWNER_ID],
       ),
     );
-    expect(logs.map(log => log.action)).toEqual([
-      'REPORT_1323_FINALIZED',
-      'REPORT_1323_FINAL_REPLACED',
-    ]);
+    expect(logs.map(log => log.action)).toEqual(['REPORT_1323_FINALIZED']);
+  });
+
+  it('is refused when someone finalized the year after it was first looked at', async () => {
+    await finalize('The first one');
+    const getFinal = vi.spyOn(Report1323Provider.prototype, 'getFinal');
+    // what the second one saw before the first was stored
+    getFinal.mockResolvedValueOnce(undefined);
+    try {
+      expect(await refusal(FINALIZE, { year: YEAR, reason: 'The second one' })).toContain(
+        'changed or finalized by someone else meanwhile',
+      );
+    } finally {
+      getFinal.mockRestore();
+    }
+    expect((await read('FINAL'))!.finalizeReason).toBe('The first one');
+  });
+
+  it('is refused for a year with nothing on it', async () => {
+    expect(await refusal(FINALIZE, { year: 2024, reason: 'Nothing there' })).toContain(
+      'there is nothing to finalize',
+    );
   });
 });
 

@@ -41,22 +41,21 @@ export function useFormYear(): {
 
 export type FormVersion = 'DRAFT' | 'FINAL';
 
+type Copy = { readonly finalizedAt?: unknown } | null | undefined;
+
 /**
- * Which copy of a year's form to show. A finalized year has two: the stored one, and the draft as
- * computed now. The stored one is shown first unless the draft has moved on from it; the person's
- * choice wins.
+ * Which copy of a year's form to show. A finalized year shows the stored one, which is what was
+ * filed; the draft, as computed now, is there to compare it with. The stored copy alone says that
+ * the year is final too: it can be read when the draft cannot be computed.
  */
 export function useFormVersion(
   year: number,
-  draft:
-    | { readonly finalizedAt?: unknown; readonly differsFromFinal?: boolean | null }
-    | null
-    | undefined,
-): { view: FormVersion; chooseVersion: (version: FormVersion) => void } {
+  draft: Copy,
+  finalCopy: Copy,
+): { finalized: boolean; view: FormVersion; chooseVersion: (version: FormVersion) => void } {
   const [chosen, setChosen] = useState<{ year: number; version: FormVersion }>();
-  const finalized = draft?.finalizedAt != null;
-  const byDefault = finalized && draft?.differsFromFinal !== true ? 'FINAL' : 'DRAFT';
-  const wanted = chosen?.year === year ? chosen.version : byDefault;
+  const finalized = draft?.finalizedAt != null || finalCopy != null;
+  const draftChosen = !!draft && chosen?.year === year && chosen.version === 'DRAFT';
   const chooseVersion = useCallback((version: FormVersion) => setChosen({ year, version }), [year]);
-  return { view: finalized ? wanted : 'DRAFT', chooseVersion };
+  return { finalized, view: finalized && !draftChosen ? 'FINAL' : 'DRAFT', chooseVersion };
 }

@@ -344,16 +344,18 @@ and its detail sheet, form 1325 (נספח ג(1)). `report1322` computes them (se
   between the forms, so the fields 56 come to it to the shekel. A value typed in field 56 does not
   change code 029: a check fails until the two are equal, and the screen shows both. Code 029 has
   its own typed value, in the 1214 profile.
-- **A person can type over a computed cell**, until the year's ledger is locked. The value is stored
-  with the figure, and the number of units, it was typed over. When a later trade or another typed
-  value changes that figure, a check fails and names the cell; the typed value stays in use until a
-  person confirms it or goes back to the computed one. A typed value whose line or form is gone is
-  not used, and a check says so. So does a typed gain (field 13) that is not the total of its lines.
+- **A person can type over a computed cell**, also in a year whose ledger is locked: that lock
+  closes the books, not the form. The value is stored with the figure, and the number of units, it
+  was typed over. When a later trade or another typed value changes that figure, a check fails and
+  names the cell; the typed value stays in use until a person confirms it or goes back to the
+  computed one. A typed value whose line or form is gone is not used, and a check says so. So does a
+  typed gain (field 13) that is not the total of its lines.
 - **The price index**: a check fails when a line is linked by an older index than the one known on
   its days, because a month is missing in Accounter. A purchase from before the index table keeps
   its date and cost, and only its index is left to type.
-- **Finalizing** stores the forms as computed at that moment, as the financial statements do. A
-  failing check, or a year that has not ended, needs a reason.
+- **Finalizing** stores the forms as computed at that moment, once and for good: the server then
+  refuses every change of the year's values, and another finalizing. A failing check, or a year that
+  has not ended, needs a reason.
 - **Agents** can read the forms. The mutations are closed to them.
 
 The accountant is still to confirm these assumptions, each marked `TODO` in the code. Until then the
@@ -388,7 +390,7 @@ prints it.
   still counts all the tax booked there, Israeli tax included, as the year was reported. The form
   does not change it. Checks fail when the two count different tax or income, and the Checks tab
   names each cause.
-- Typed values, the locked year, finalizing and agents work as in forms 1322 and 1325.
+- Typed values, the ledger lock, finalizing and agents work as in forms 1322 and 1325.
 
 The accountant is still to confirm these assumptions, each marked `TODO` in `form-1323.helper.ts`:
 

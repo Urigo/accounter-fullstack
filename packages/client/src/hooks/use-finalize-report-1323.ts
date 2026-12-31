@@ -23,8 +23,7 @@ type UseFinalizeReport1323 = {
 
 /**
  * Finalizes a year's form 1323: the server stores it as computed at that moment. With
- * a failing check it needs a reason. Not deduped: finalizing again on purpose, after the books
- * changed, sends the same variables.
+ * a failing check it needs a reason. A year is finalized once: the server refuses a second time.
  */
 export const useFinalizeReport1323 = (): UseFinalizeReport1323 => {
   const { fetching, execute } = useApiMutation({

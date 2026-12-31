@@ -14,7 +14,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Changes what a person typed for a year's form 1323, over computed cells or in the rows Accounter does not fill. Only the cells that are sent change. Refused in a year whose ledger is locked. A finalized copy is not changed. Returns the form as computed with the change "
+    " Changes what a person typed for a year's form 1323, over computed cells or in the rows Accounter does not fill. Only the cells that are sent change. Allowed in a year whose ledger is locked. Refused once the year is finalized. Returns the form as computed with the change "
     updateReport1323(
       " the tax year, such as 2025 "
       year: Int!
@@ -23,7 +23,7 @@ export default gql`
       " what to change "
       input: UpdateReport1323Input!
     ): Report1323! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Finalizes a year's form 1323: computes it as report1323 does at that moment and stores it as the year's final copy, with who finalized it and when. The final copy no longer changes with the books or the typed values. Refused when a check of the form is FAIL, or the year has not ended, unless a reason is given; the reason is stored. Allowed in a locked year. Finalizing again stores a new final copy; earlier copies are kept in the server's records. Returns the final copy "
+    " Finalizes a year's form 1323: computes it as report1323 does at that moment and stores it as the year's final copy, with who finalized it and when. The final copy no longer changes with the books or the typed values. Refused for a form that states nothing. Also refused when a check of the form is FAIL, or the year has not ended, unless a reason is given; the reason is stored. Allowed in a year whose ledger is locked. A year is finalized once: after that its values cannot be changed, and finalizing again is refused. Returns the final copy "
     finalizeReport1323(
       " the tax year, such as 2025 "
       year: Int!
@@ -92,14 +92,15 @@ export default gql`
     year: Int!
     " DRAFT: computed now. FINAL: the stored copy of a finalized year "
     status: Report1323Version!
-    " when the year was last finalized, on the draft as on the final copy; null when it never was "
+    " when the year was finalized, on the draft as on the final copy; null when it never was "
     finalizedAt: DateTime
     " why the year was finalized although a check failed or it had not ended; null when no reason was given or the year is not finalized "
     finalizeReason: String
     " on a draft of a finalized year: whether the form as computed now prints differently from the final copy. Null when the year is not finalized, and on the final copy itself "
     differsFromFinal: Boolean
-    " whether the ledger of the year is locked: typed values can then not be changed "
+    " whether the ledger of the year is locked; values can be typed either way "
     isYearLocked: Boolean!
+      @deprecated(reason: "The lock of the ledger does not concern the values typed in the form")
     " the company's name as form 1214 prints it; empty when none is set "
     companyName: String!
     " the company's tax file number (מספר תיק); null when it has none "

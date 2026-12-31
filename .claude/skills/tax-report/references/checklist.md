@@ -158,8 +158,8 @@ this was written; see [existing-reports.md](existing-reports.md).
   check or a year that has not ended needs a typed reason.
 - Store what was filed: the model with a `version` number and a parser that refuses a shape it does
   not know, and the bytes of the file, so the PDF and the file can be produced again years later.
-- **Do not copy** the "finalize again" of the financial statements, the tax adjustment document and
-  forms 1322/1325/1323 (`*_FINAL_REPLACED`): the owner decided otherwise after they were written.
+- **Do not copy** the "finalize again" of the financial statements and the tax adjustment document
+  (`*_FINAL_REPLACED`): the owner decided otherwise after they were written.
 - Annual audit: the report's step shows the date of the last draft and a link to the locked version.
   Links go through `AUDIT_LINK_HREFS` and `AVAILABLE_AUDIT_LINKS` in
   `packages/client/src/components/screens/operations/annual-audit/audit-links.ts`. The list of

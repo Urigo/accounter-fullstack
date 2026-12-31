@@ -24,7 +24,6 @@ const reportFragment = graphql`
     finalizedAt
     finalizeReason
     differsFromFinal
-    isYearLocked
     hasContent
     checks {
       key
@@ -56,13 +55,13 @@ export type Report1323Read = {
 };
 
 /** Form 1323 of a year: the draft, computed now, or the copy stored at finalizing */
-export function useReport1323(year: number, version: FormVersion, pause = false): Report1323Read {
+export function useReport1323(year: number, version: FormVersion): Report1323Read {
   const [{ data, fetching, error }, refetch] = useSectionQuery<UseReport1323Query>(
     reportQuery,
     { year, version },
-    { pause, quiet: true },
+    { quiet: true },
   );
-  const answer = pause ? undefined : data?.report1323;
+  const answer = data?.report1323;
   const report = useFragment<UseReport1323_report$key>(reportFragment, answer ?? null);
   return {
     // another year's form is never shown as this one's

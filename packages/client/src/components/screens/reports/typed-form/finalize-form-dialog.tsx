@@ -31,8 +31,6 @@ type Props = {
   finalizing: boolean;
   /** The checks of the draft that fail: finalizing with any of them needs a typed reason */
   failedChecks: readonly { readonly key: string; readonly message: string }[];
-  /** The year already has a final copy */
-  again: boolean;
   onFinalized: () => void;
   /** Reads the draft and its checks again, when the dialog opens and after a refusal */
   onRefresh: () => unknown;
@@ -40,16 +38,15 @@ type Props = {
 };
 
 /**
- * The Finalize button of a computed form and the dialog it opens. It follows the dialog of the tax
- * adjustment document: what finalizing does, the checks that fail, and the reason the server
- * asks for when one fails or the year has not ended.
+ * The Finalize button of a computed form and the dialog it opens. A year is finalized once. The
+ * dialog says what finalizing does, the checks that fail, and the reason the server asks for when one
+ * fails or the year has not ended.
  */
 export function FinalizeFormDialog({
   texts,
   finalize,
   finalizing,
   failedChecks,
-  again,
   onFinalized,
   onRefresh,
   refreshing,
@@ -83,7 +80,7 @@ export function FinalizeFormDialog({
       <DialogTrigger asChild>
         <Button type="button" variant="outline" data-testid="open-finalize">
           <Stamp className="size-4" />
-          {again ? t('Finalize again') : t('Finalize')}
+          {t('Finalize')}
         </Button>
       </DialogTrigger>
       <DialogContent data-testid="finalize-dialog">
@@ -91,10 +88,10 @@ export function FinalizeFormDialog({
           <DialogTitle>{texts.title}</DialogTitle>
           <DialogDescription>{texts.description}</DialogDescription>
         </DialogHeader>
-        <p className="text-sm" data-testid="finalize-replaces">
-          {again
-            ? t('The year gets a new final copy. The earlier one is kept in the records.')
-            : t('Finalizing the year again later stores a new final copy.')}
+        <p className="text-sm font-medium" data-testid="finalize-once">
+          {t(
+            'This cannot be undone: the values of the year can then no longer be changed, and it cannot be finalized again.',
+          )}
         </p>
         {texts.notEnded !== null && (
           <p className="text-sm font-medium text-red-700" data-testid="finalize-not-ended">
@@ -153,7 +150,7 @@ export function FinalizeFormDialog({
             onClick={() => void confirm()}
           >
             {finalizing && <Spinner />}
-            {again ? t('Finalize again') : t('Finalize')}
+            {t('Finalize')}
           </Button>
         </DialogFooter>
       </DialogContent>

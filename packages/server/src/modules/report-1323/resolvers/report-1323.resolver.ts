@@ -165,15 +165,28 @@ export const report1323Resolvers: Report_1323Module.Resolvers = {
         );
         assertYear(year);
         const provider = injector.get(Report1323Provider);
-        // the form is computed before the transaction opens, and the typed values and the final copy
-        // it was computed beside are compared again inside it
+        // the form is computed before the transaction opens; inside it, the typed values must still
+        // be those it was computed with, and the year not finalized
         const [finalBefore, stored, data] = await Promise.all([
           provider.getFinal(ownerId, year),
           provider.getCells(ownerId, year),
           loadData(injector, ownerId, year),
         ]);
         const cells = stored ?? {};
+        if (finalBefore) {
+          throw new GraphQLError(
+            `The form 1323 of ${year} is already final, and can't be finalized again`,
+            { extensions: { code: 'REPORT_FINALIZED' } },
+          );
+        }
         const model = buildReport1323({ ...data, cells });
+        // an empty final copy would close the year to income that is read or typed later
+        if (!model.hasContent) {
+          throw new GraphQLError(
+            `The form 1323 of ${year} has no income, tax or loss from abroad, so there is nothing to finalize`,
+            { extensions: { code: 'BAD_USER_INPUT' } },
+          );
+        }
         const typedReason = reason?.trim() || null;
         const failed = model.checks.filter(check => check.status === 'FAIL').map(({ key }) => key);
         const beforeYearEnd = todayTimelessDate() <= endOfTimelessYear(year);
@@ -194,10 +207,9 @@ export const report1323Resolvers: Report_1323Module.Resolvers = {
         const final = await injector.get(TenantAwareDBClient).transaction(async client => {
           // the year's row of typed values is its lock: two finalizings of a year follow each other
           const locked = await provider.lockCells(ownerId, year, client);
-          const replaced = await provider.getFinal(ownerId, year, client);
           if (
             !isDeepStrictEqual(locked, cells) ||
-            (replaced?.id ?? null) !== (finalBefore?.id ?? null)
+            (await provider.getFinal(ownerId, year, client))
           ) {
             throw new GraphQLError(
               `The form 1323 of ${year} was changed or finalized by someone else meanwhile. Look at it again, then finalize`,
@@ -211,7 +223,7 @@ export const report1323Resolvers: Report_1323Module.Resolvers = {
             {
               ownerId,
               userId: userId ?? undefined,
-              action: replaced ? 'REPORT_1323_FINAL_REPLACED' : 'REPORT_1323_FINALIZED',
+              action: 'REPORT_1323_FINALIZED',
               entity: 'Report1323',
               entityId: `${ownerId}:${year}`,
               details: {
@@ -220,16 +232,6 @@ export const report1323Resolvers: Report_1323Module.Resolvers = {
                 failedChecks: failed,
                 ...(beforeYearEnd ? { beforeYearEnd: true } : {}),
                 ...(typedReason ? { reason: typedReason } : {}),
-                ...(replaced
-                  ? {
-                      replaced: {
-                        finalId: replaced.id,
-                        finalizedAt: replaced.finalized_at,
-                        finalizedBy: replaced.finalized_by,
-                        reason: replaced.finalize_reason,
-                      },
-                    }
-                  : {}),
               },
             },
             client,
