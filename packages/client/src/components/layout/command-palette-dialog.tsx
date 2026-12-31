@@ -66,7 +66,7 @@ export function CommandPaletteDialog({
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const { businesses } = useGetBusinesses();
-  const { features } = useWorkspaceFeatures();
+  const features = useWorkspaceFeatures();
   const pages = useMemo(() => navigablePages(sidelinksWith(features)), [features]);
   const text = search.trim();
 

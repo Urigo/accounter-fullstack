@@ -22,7 +22,7 @@ export function MobileSidebar(): JSX.Element {
   const [open, setOpen] = useState(false);
   const { viewer } = useSessionViewer();
   const { role } = usePayrollRole();
-  const { features } = useWorkspaceFeatures();
+  const features = useWorkspaceFeatures();
   const pageLoaded = useAfterPageLoad();
   const newAgentFeedback = useNewAgentFeedbackCount({
     pause: viewer?.isSuperAdmin !== true || !pageLoaded,

@@ -26,7 +26,7 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
   const { isMinimized, toggle } = useSidebar();
   const { viewer } = useSessionViewer();
   const { role } = usePayrollRole();
-  const { features } = useWorkspaceFeatures();
+  const features = useWorkspaceFeatures();
   const pageLoaded = useAfterPageLoad();
   const newAgentFeedback = useNewAgentFeedbackCount({
     pause: viewer?.isSuperAdmin !== true || !pageLoaded,

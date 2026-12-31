@@ -66,11 +66,12 @@ id.
   anew: what reached Accounter in between counts as uploaded by files, and only what comes from then
   on is sent late. A first day within the time it has read looks like an import of any other day, so
   the lines of a file from that time come in again.
-- **Failed imports, and several in one day.** NetSuite skips an account that was not updated on a
-  later day than the last one it asked for, even when that import failed. So Accounter says that
-  every account was updated today, and each import makes up for one that failed before it: NetSuite
-  asks for the days since the last one that worked. When lines came after an import of the same day,
-  Accounter says tomorrow, so that the next import brings them.
+- **Failed imports, and several in one day.** NetSuite skips an account that was not updated since
+  it last asked for it, even when that import failed, and then counts it as read up to that day. So
+  Accounter says that every account was updated just now, and each import makes up for one that
+  failed before it. When lines came after an import of the same day, Accounter says tomorrow, so
+  that the next import brings them. After more than a week of failed imports, compare Match Bank
+  Data with the bank once they work again, and upload a file for days that are missing.
 - **A sandbox and production.** The plug-in says which NetSuite account it runs in, and Accounter
   remembers for each one what it read. Trying the feed in a sandbox changes nothing for production.
 

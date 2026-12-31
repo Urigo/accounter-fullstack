@@ -33,7 +33,7 @@ vi.mock('../../../relay/relay-provider.js', () => ({
   RelayProvider: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('../../../hooks/use-workspace-features.js', () => ({
-  useWorkspaceFeatures: () => ({ features, loaded: true }),
+  useWorkspaceFeatures: () => features,
 }));
 vi.mock('../../../helpers/payroll.js', async importOriginal => ({
   ...(await importOriginal<object>()),

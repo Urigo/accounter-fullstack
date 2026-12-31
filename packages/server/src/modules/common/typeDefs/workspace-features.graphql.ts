@@ -5,9 +5,10 @@ export default gql`
     """
     The optional parts of Accounter that the business uses and the caller may open: employees'
     expenses, NetSuite, and the caller's own payroll and expenses. The web app builds its menu from
-    this, so a business that uses none of them sees nothing of them.
+    this, so a business that uses none of them sees nothing of them. It is asked for in the request
+    that opens the app, and can be null so that an error here costs the menu only.
     """
-    workspaceFeatures: WorkspaceFeatures! @requiresAuth
+    workspaceFeatures: WorkspaceFeatures @requiresAuth
   }
 
   """

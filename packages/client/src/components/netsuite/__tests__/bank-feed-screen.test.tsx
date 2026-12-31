@@ -19,7 +19,7 @@ vi.mock('../../../relay/relay-provider.js', () => ({
   RelayProvider: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('../../../hooks/use-workspace-features.js', () => ({
-  useWorkspaceFeatures: () => ({ features: { netSuite: true }, loaded: true }),
+  useWorkspaceFeatures: () => ({ netSuite: true }),
 }));
 vi.mock('../../../hooks/use-download-bank-statement.js', () => ({
   useDownloadBankStatement: () => ({ downloadingKey: null, downloadBankStatement }),

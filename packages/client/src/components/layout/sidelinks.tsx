@@ -53,8 +53,8 @@ import {
   Users,
   WalletCards,
 } from 'lucide-react';
-import type { WorkspaceFeatures } from '../../hooks/use-workspace-features.js';
 import { t } from '../../i18n/index.js';
+import type { WorkspaceFeatures } from '../../providers/user-context.js';
 import { ROUTES } from '../../router/routes.js';
 
 /** Identifies a link that opens a modal instead of navigating; the sidebars attach its `action` */

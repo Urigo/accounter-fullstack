@@ -9,8 +9,7 @@ export function NetSuitePage({
   headerActions,
   ...layout
 }: ComponentProps<typeof PageLayout>): ReactElement {
-  const { features, loaded } = useWorkspaceFeatures();
-  const isMissing = loaded && !features.netSuite;
+  const isMissing = !useWorkspaceFeatures().netSuite;
   return (
     <PageLayout {...layout} headerActions={isMissing ? undefined : headerActions}>
       {isMissing ? <NotConnected /> : children}

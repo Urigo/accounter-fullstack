@@ -1,6 +1,8 @@
 import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CloudinaryProvider } from '../modules/app-providers/cloudinary.js';
+import { TenantAwareDBClient } from '../modules/app-providers/tenant-db-client.js';
+import { ExpenseTypesProvider } from '../modules/employee-expenses/providers/expense-types.provider.js';
 import { payrollBusiness, type Reader } from './helpers/payroll-business.js';
 import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
@@ -470,6 +472,30 @@ describe('what the web app asks as it opens', () => {
     expect(await execute(reader, FEATURES)).toEqual({
       workspaceFeatures: { id: OWNER_ID, netSuite: false, ...features },
     });
+  });
+
+  it('opens without the parts of the menu when the database fails on them', async () => {
+    const getTypes = vi
+      .spyOn(ExpenseTypesProvider.prototype, 'getTypes')
+      .mockImplementation(async function (this: ExpenseTypesProvider) {
+        const { db } = this as unknown as { db: TenantAwareDBClient };
+        await db.query('SELECT no_such_column');
+        return [];
+      });
+    try {
+      const { data, errors } = await request(
+        OWNER,
+        `{ viewer { status } userContext { activeReadScope } workspaceFeatures { netSuite } }`,
+      );
+      expect(data).toEqual({
+        viewer: { status: 'ACTIVE' },
+        userContext: { activeReadScope: [OWNER_ID] },
+        workspaceFeatures: null,
+      });
+      expect(errors).toEqual([expect.objectContaining({ path: ['workspaceFeatures'] })]);
+    } finally {
+      getTypes.mockRestore();
+    }
   });
 
   it('tells an employee who they are, and nothing of the books', async () => {

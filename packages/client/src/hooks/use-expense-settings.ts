@@ -1,8 +1,10 @@
+import { useContext } from 'react';
 import { graphql } from 'react-relay';
 import type { EmployeeExpenseTypeInput, ExpenseTypesLanguage } from '../gql/schema-types.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { refusedWith } from '../helpers/refused-with.js';
 import { t } from '../i18n/index.js';
+import { UserContext } from '../providers/user-context.js';
 import type { UseExpenseSettingsAddEmployeeMutation } from '../relay/__generated__/UseExpenseSettingsAddEmployeeMutation.graphql.js';
 import type { UseExpenseSettingsAddNetSuiteTypesMutation } from '../relay/__generated__/UseExpenseSettingsAddNetSuiteTypesMutation.graphql.js';
 import type { UseExpenseSettingsInviteMutation } from '../relay/__generated__/UseExpenseSettingsInviteMutation.graphql.js';
@@ -12,7 +14,6 @@ import type { UseExpenseSettingsSetUpMutation } from '../relay/__generated__/Use
 import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 import type { InviteEmployeeOutcome } from './use-payroll-worker-mutations.js';
-import { refreshWorkspaceFeatures } from './use-workspace-features.js';
 
 /** Setting employee expenses up: what employees can choose from, and who they are. */
 
@@ -30,6 +31,7 @@ export function useSetUpEmployeeExpenses(): {
   fetching: boolean;
   setUpEmployeeExpenses: (language: ExpenseTypesLanguage) => Promise<boolean>;
 } {
+  const { refreshUserContext } = useContext(UserContext);
   const { fetching, execute } = useApiMutation({
     mutation: setUpMutation,
     notificationId: 'setUpEmployeeExpenses',
@@ -37,7 +39,7 @@ export function useSetUpEmployeeExpenses(): {
     errorMessage: t('Could not set up employee expenses'),
     select: () => true,
     successToast: { description: t('Employee expenses are set up. Now add the people.') },
-    onSuccess: () => void refreshWorkspaceFeatures(),
+    onSuccess: () => void refreshUserContext?.(),
     dedupe: DEDUPE,
   });
   return {
@@ -58,6 +60,7 @@ export function useAddExpenseTypesFromNetSuite(): {
   fetching: boolean;
   addExpenseTypesFromNetSuite: (categoryIds: readonly string[]) => Promise<boolean>;
 } {
+  const { refreshUserContext } = useContext(UserContext);
   const { fetching, execute } = useApiMutation({
     mutation: addNetSuiteTypesMutation,
     notificationId: 'addExpenseTypesFromNetSuite',
@@ -67,7 +70,7 @@ export function useAddExpenseTypesFromNetSuite(): {
     successToast: {
       description: t('The types were added. Check where each one can be used.'),
     },
-    onSuccess: () => void refreshWorkspaceFeatures(),
+    onSuccess: () => void refreshUserContext?.(),
     dedupe: DEDUPE,
   });
   return {

@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type ReactElement } from 'react';
+import { useContext, useState, type ChangeEvent, type ReactElement } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router';
 import { z } from 'zod';
@@ -50,9 +50,9 @@ import { useDeleteProviderCredentials } from '@/hooks/use-delete-provider-creden
 import { useNetSuiteConnection, type NetSuiteConnection } from '@/hooks/use-netsuite-connection.js';
 import type { ProviderCredentialStatus } from '@/hooks/use-provider-credentials.js';
 import { useSetNetSuiteCredentials } from '@/hooks/use-set-netsuite-credentials.js';
-import { refreshWorkspaceFeatures } from '@/hooks/use-workspace-features.js';
 import { requestErrorMessage } from '../../../helpers/response-error.js';
 import { numericDateLocale, t } from '../../../i18n/index.js';
+import { UserContext } from '../../../providers/user-context.js';
 import { ROUTES } from '../../../router/routes.js';
 
 /** The server validates the key by parsing it; this only catches a wrong paste early */
@@ -137,6 +137,8 @@ export function NetSuiteCard({
 }): ReactElement {
   const [connectOpen, setConnectOpen] = useState(false);
   const [checked, setChecked] = useState(false);
+  // the menu shows NetSuite's screens once it is connected
+  const { refreshUserContext } = useContext(UserContext);
 
   const { fetching: settingCredentials, setCredentials } = useSetNetSuiteCredentials();
   const { fetching: deletingCredentials, deleteCredentials } = useDeleteProviderCredentials();
@@ -159,7 +161,7 @@ export function NetSuiteCard({
       setConnectOpen(false);
       form.reset(EMPTY_FORM);
       onSuccess();
-      void refreshWorkspaceFeatures();
+      void refreshUserContext?.();
       // saving does not reach NetSuite, so check the new credentials right away
       checkConnection();
     }
@@ -170,7 +172,7 @@ export function NetSuiteCard({
     if (result) {
       setChecked(false);
       onSuccess();
-      void refreshWorkspaceFeatures();
+      void refreshUserContext?.();
     }
   }
 
