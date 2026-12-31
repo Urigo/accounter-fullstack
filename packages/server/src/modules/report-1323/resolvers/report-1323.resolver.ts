@@ -11,6 +11,7 @@ import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { isYearLocked } from '../../ledger/helpers/ledger-lock-date.helper.js';
+import { assertFileTakesForm1323 } from '../../report-1214/helpers/report-1214-finalize-guard.helper.js';
 import { loadAnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
 import { differsFromFinal, parseStoredReport1323 } from '../helpers/final-model.helper.js';
 import { loadReport1323Source } from '../helpers/report-1323-input.helper.js';
@@ -187,6 +188,8 @@ export const report1323Resolvers: Report_1323Module.Resolvers = {
             { extensions: { code: 'BAD_USER_INPUT' } },
           );
         }
+        // a final copy cannot be mended, so no reason lets such a form through
+        assertFileTakesForm1323(year, model.form);
         const typedReason = reason?.trim() || null;
         const failed = model.checks.filter(check => check.status === 'FAIL').map(({ key }) => key);
         const beforeYearEnd = todayTimelessDate() <= endOfTimelessYear(year);

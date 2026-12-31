@@ -738,6 +738,15 @@ describe('finalizing', () => {
     );
   });
 
+  it('is refused, whatever the reason, while the file of form 1214 cannot take a form', async () => {
+    // eleven digits, one more than the file has room for
+    await update({ cells: [{ cellId: 'form:LOCAL-H1:63', value: '10000000000' }] });
+    expect(await refusal(FINALIZE, { year: YEAR, reason: 'As it is' })).toContain(
+      "Form 1322 of assets in Israel, January to June of 2025 can't be finalized",
+    );
+    expect(await read('FINAL')).toBeNull();
+  });
+
   it('needs a reason when a check fails, and logs who finalized what', async () => {
     await update({ withholdingRule: 'ALL_WITHHELD' });
     expect(await refusal(FINALIZE, { year: YEAR })).toContain('withholding-forms');
