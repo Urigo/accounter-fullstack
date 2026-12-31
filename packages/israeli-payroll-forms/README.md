@@ -94,7 +94,8 @@ is not known whether there are any.
 
 Section ח prints the requests as they are passed, so leave out a credit that gives no points in the
 tax year. A sole parent (request 9) claims the children at home in both request 7 and request 8.
-Request 4 is for a new immigrant only: the form has no request for a returning resident.
+Request 4 is for a new immigrant only: the form has no request for a returning resident. Leave out
+`dischargedSoldier.serviceStart` when it is not known: request 14 then has a blank to write it in.
 
 Leave out `employee.healthFund` when it is not known: the field stays empty, for the employee to
 fill in. `{ member: false }` prints that the employee is not a member of a health fund.
@@ -213,6 +214,9 @@ a file before sending it with the Tax Authority's logical tests:
   employee, is fields 27, 30, 32 and 33 unless `allowances` is given. Field 77 is the credit points
   weighted over the year × 100. Record 30 field 22 is `44`, field 23 `בדיקה`, field 24א the number
   of records in the file.
+- Fields 80ב–80יז count the children by age. The children at home of a sole parent (הורה יחיד) are
+  in two groups: with those of a married woman or a recipient of the child allowance (80ב–80ז), and
+  again out of those as the children of one parent (80יג–80יז).
 - The totals of record 40 are sums of the amounts as the monthly records state them, rounded one by
   one. They have to agree with the employees' records: field 30ד is the difference.
 - Bituach Leumi takes the same file. `nationalInsuranceReport.period` says which of its reports it

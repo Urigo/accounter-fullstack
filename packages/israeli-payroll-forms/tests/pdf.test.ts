@@ -223,6 +223,28 @@ describe('renderForm101', () => {
     ]);
   });
 
+  it('leaves room to write a start of service that is not known', async () => {
+    const request14 = async (dischargedSoldier: { serviceStart?: string; serviceEnd: string }) =>
+      ticked(
+        await texts(buildForm101({ ...exampleForm101, exemptions: { dischargedSoldier } })),
+      ).find(label => label.startsWith('14. '));
+    expect(await request14({ serviceStart: '2023-01-31', serviceEnd: '2025-01-31' })).toBe(
+      '14. חייל/ת משוחרר/ת / שירות לאומי: מ-31/01/2023 עד 31/01/2025',
+    );
+    expect(await request14({ serviceEnd: '2025-01-31' })).toBe(
+      '14. חייל/ת משוחרר/ת / שירות לאומי: מ-____________ עד 31/01/2025',
+    );
+    const error = await rejection(
+      renderForm101({
+        ...exampleForm101,
+        exemptions: { dischargedSoldier: { serviceStart: '31/01/2023', serviceEnd: '2025-01-31' } },
+      }),
+    );
+    expect(error.issues.map(issue => issue.path)).toEqual([
+      'exemptions.dischargedSoldier.serviceStart',
+    ]);
+  });
+
   it('lists other payers for tax coordination', async () => {
     const drawn = await texts(
       buildForm101({

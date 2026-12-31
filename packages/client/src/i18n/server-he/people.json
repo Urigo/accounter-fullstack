@@ -102,6 +102,7 @@
   "The worker has no gender on file: credit points assume a man": "לא רשום מגדר לעובד: נקודות הזיכוי חושבו כמו לגבר",
   "The eligible-town credit ({0}) is not applied: its rate and ceiling are not on file": "הזיכוי בגין יישוב מזכה ({0}) אינו מיושם: השיעור והתקרה שלו אינם רשומים במערכת",
   "Returning-resident credit points are not calculated: enter them as the credit points the Tax Authority granted": "נקודות זיכוי לתושב חוזר אינן מחושבות: הזינו אותן כנקודות הזיכוי שהעניקה רשות המסים",
+  "Discharged-soldier credit points are not given: enter the months of service in the tax profile": "לא ניתנו נקודות זיכוי לחייל משוחרר: הזינו את חודשי השירות בפרופיל המס",
   "Alimony gives no credit point here: the law gives it only to an employee who has remarried, and the marital status is not married": "המזונות אינם מזכים כאן בנקודת זיכוי: החוק מעניק אותה רק לעובד שנישא מחדש, והמצב המשפחתי אינו נשוי",
   "The section 9(5) exemption of a disabled worker is not applied": "הפטור לעובד נכה לפי סעיף 9(5) אינו מיושם",
   "Net to pay {0} includes expense refunds of {1}. The salary records hold the net salary: link the refunded expenses on the salary charge": "הנטו לתשלום {0} כולל החזרי הוצאות בסך {1}. רשומות המשכורת מכילות את המשכורת נטו: קשרו את ההוצאות שהוחזרו בחיוב המשכורת",

@@ -116,6 +116,33 @@ describe('Tax profile tab', () => {
   });
 });
 
+describe('Army service', () => {
+  const hintOf = (container: HTMLElement) => {
+    const id = container.querySelector('#tax-militaryServiceMonths')!.getAttribute('aria-describedby');
+    return id && container.querySelector(`#${id}`)?.textContent;
+  };
+
+  it('says that the length is needed once there is a discharge date', () => {
+    const container = openForm([profile({})]);
+    expect(hintOf(container)).toBeNull();
+    type(container.querySelector('#tax-dischargedSoldierRelease')!, '2025-06-30');
+    expect(hintOf(container)).toContain('Without it, payroll gives none');
+  });
+
+  it('still opens and saves a profile without the length', async () => {
+    const container = openForm([profile({ dischargedSoldierRelease: '2025-06-30' })]);
+    expect(hintOf(container)).toContain('Without it, payroll gives none');
+    await act(async () => {
+      container
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(save.mock.calls[0][0]).toMatchObject({
+      input: { dischargedSoldierRelease: '2025-06-30', militaryServiceMonths: null },
+    });
+  });
+});
+
 describe('Share in the cost of children', () => {
   it('is asked only when a child lives with the other parent', () => {
     const children: TaxProfileVersion['children'] = [
