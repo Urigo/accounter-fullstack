@@ -7,6 +7,7 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { CorporateTaxesProvider } from '../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
+import { isForeignTaxAlone } from '../helpers/foreign-tax-withheld.helper.js';
 import {
   collectHalfDisposals,
   collectHalfSecuritiesExpenses,
@@ -40,6 +41,17 @@ function toCapitalLossOffsetSelection(
     });
   }
   return { rule: input.rule };
+}
+
+/** The selected item ids that name none of the records, by ledger record, charge or execution */
+function unmatchedItemIds(
+  itemIds: readonly string[],
+  records: readonly Pick<SemiAnnualIncomeItem, 'id' | 'chargeId' | 'executionId'>[],
+): string[] {
+  const known = new Set(
+    records.flatMap(record => [record.id, record.chargeId, record.executionId]).filter(id => !!id),
+  );
+  return [...new Set(itemIds)].filter(id => !known.has(id));
 }
 
 export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
@@ -91,13 +103,25 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
       const [disposals, securitiesIncome, securitiesExpenses, firstHalfDisposals, firstHalfIncome] =
         await Promise.all([
           collectHalfDisposals(injector, { ownerId, period, localCurrency }),
-          collectHalfSecuritiesIncome(injector, { ownerId, period, adminContext }),
+          // a withholding line edited down to the foreign tax is all foreign tax, as the annual
+          // computation reads it, so the default offset leaves out the same covered income
+          collectHalfSecuritiesIncome(injector, {
+            ownerId,
+            period,
+            adminContext,
+            isForeignTaxAlone,
+          }),
           collectHalfSecuritiesExpenses(injector, { ownerId, period, adminContext }),
           firstHalf
             ? collectHalfDisposals(injector, { ownerId, period: firstHalf, localCurrency })
             : null,
           firstHalf
-            ? collectHalfSecuritiesIncome(injector, { ownerId, period: firstHalf, adminContext })
+            ? collectHalfSecuritiesIncome(injector, {
+                ownerId,
+                period: firstHalf,
+                adminContext,
+                isForeignTaxAlone,
+              })
             : null,
         ]);
       // whole shekels per category, so the categories add up to the line
@@ -132,6 +156,27 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
       );
 
       const issues: SemiAnnualIssue[] = [];
+      if (lossOffsetSelection.rule === 'SELECTED_ITEMS') {
+        // the selection is the year's: an id may name a record of the other half
+        let unmatched = unmatchedItemIds(lossOffsetSelection.itemIds, [
+          ...securitiesIncome.income,
+          ...(firstHalfIncome?.income ?? []),
+        ]);
+        if (unmatched.length > 0 && half === 'H1') {
+          const secondHalfIncome = await collectHalfSecuritiesIncome(injector, {
+            ownerId,
+            period: getSemiAnnualPeriod(year, 'H2'),
+            adminContext,
+            isForeignTaxAlone,
+          });
+          unmatched = unmatchedItemIds(unmatched, secondHalfIncome.income);
+        }
+        if (unmatched.length > 0) {
+          issues.push({
+            message: `The capital loss offset selection names items that match no dividend or interest record of the year, so the loss offsets nothing for them; select them again in Appendix B: ${unmatched.join(', ')}`,
+          });
+        }
+      }
       const today = todayTimelessDate();
       if (compareTimelessDates(today, period.fromDate) < 0) {
         issues.push({ message: `The half has not started yet: there is nothing to report` });

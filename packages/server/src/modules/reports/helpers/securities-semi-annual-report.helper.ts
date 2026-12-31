@@ -331,6 +331,16 @@ function summarizeIncome(
       foreignTaxWithheld,
       israeliTaxWithheld: shekels(sum(records.map(record => record.israeliTaxWithheld))),
       taxable: isTaxableIncome(kind, locality),
+      /**
+       * The part of the bucket whose tax the foreign tax credit does not cover: an offset or a
+       * deduction there saves tax, one beyond it only spends foreign tax credit
+       */
+      uncovered: isTaxableIncome(kind, locality)
+        ? Math.max(
+            0,
+            shekels(gross - incomeCoveredByForeignTax(gross, foreignTaxWithheld, taxRate)),
+          )
+        : 0,
       /** The part of the bucket the year's capital loss may offset */
       offsettable: isTaxableIncome(kind, locality)
         ? Math.min(Math.max(0, gross), Math.max(0, shekels(selected)))
@@ -383,12 +393,16 @@ type IncomeBucketTotals = ReturnType<typeof summarizeIncome>[number];
 
 /**
  * Spreads a deduction over the taxable income, up to what is left of each bucket (`room`, which it
- * reduces). The buckets with the least foreign tax per shekel come first: a deduction from them
- * wastes the least foreign tax credit.
+ * reduces). It first takes the part of each bucket the foreign tax credit does not cover
+ * (`uncoveredRoom`, which it reduces too): every shekel there saves tax. Only then does it take the
+ * covered part, where a deduction saves no tax and spends foreign tax credit. Within each pass the
+ * buckets with the least foreign tax per shekel come first. Both are worked out on the buckets'
+ * totals, records the selection leaves out included, as the credit is.
  */
 function spreadOverIncome(
   buckets: readonly IncomeBucketTotals[],
   room: number[],
+  uncoveredRoom: number[],
   amount: number,
 ): { taken: number[]; left: number } {
   const foreignTaxShare = (bucket: IncomeBucketTotals) =>
@@ -398,11 +412,18 @@ function spreadOverIncome(
     .sort((a, b) => a.share - b.share || a.index - b.index);
   const taken = buckets.map(() => 0);
   let left = Math.max(0, amount);
-  for (const { index } of order) {
-    const take = Math.min(left, room[index]!);
-    taken[index] = take;
-    room[index]! -= take;
-    left -= take;
+  for (const uncoveredFirst of [true, false]) {
+    for (const { index } of order) {
+      const take = Math.min(
+        left,
+        room[index]!,
+        uncoveredFirst ? uncoveredRoom[index]! : Number.POSITIVE_INFINITY,
+      );
+      taken[index]! += take;
+      room[index]! -= take;
+      uncoveredRoom[index] = Math.max(0, uncoveredRoom[index]! - take);
+      left -= take;
+    }
   }
   return { taken, left };
 }
@@ -440,7 +461,8 @@ function settleHalf(params: {
   gain -= priorLossesOnGains;
 
   const lossRoom = params.buckets.map(bucket => (bucket.taxable ? bucket.offsettable : 0));
-  const lossOffset = spreadOverIncome(params.buckets, lossRoom, yearLoss);
+  const uncoveredRoom = params.buckets.map(bucket => bucket.uncovered);
+  const lossOffset = spreadOverIncome(params.buckets, lossRoom, uncoveredRoom, yearLoss);
   const room = params.buckets.map((bucket, index) =>
     bucket.taxable ? Math.max(0, bucket.gross) - lossOffset.taken[index]! : 0,
   );
@@ -451,7 +473,12 @@ function settleHalf(params: {
   const expenses = Math.max(0, params.expenses);
   const expensesOnGains = Math.min(expenses, gain);
   gain -= expensesOnGains;
-  const expensesOnIncome = spreadOverIncome(params.buckets, room, expenses - expensesOnGains);
+  const expensesOnIncome = spreadOverIncome(
+    params.buckets,
+    room,
+    uncoveredRoom,
+    expenses - expensesOnGains,
+  );
 
   return {
     lossesOnGains: yearLossOnGains + priorLossesOnGains,

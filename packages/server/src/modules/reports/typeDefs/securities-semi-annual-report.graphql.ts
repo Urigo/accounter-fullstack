@@ -12,7 +12,7 @@ export default gql`
       priorYearsLosses: Float
       " The company to report for, which must be within your read scope; the request's business when omitted "
       businessId: UUID
-      " Which dividends and interest the year's capital loss may offset (s.92(a)(4)); all taxable income when omitted. Applies to the whole year: in the second half it also decides what the first half's loss offset, and so what it carries "
+      " Which dividends and interest the year's capital loss may offset (s.92(a)(4)). When omitted, as in the annual tax computation: the taxable dividends and interest less the part whose tax the foreign tax credit covers (NOT_COVERED_BY_FOREIGN_TAX_CREDIT). Applies to the whole year: in the second half it also decides what the first half's loss offset, and so what it carries "
       capitalLossOffset: SecuritiesCapitalLossOffsetInput
     ): SecuritiesSemiAnnualReport!
       @requiresAuth

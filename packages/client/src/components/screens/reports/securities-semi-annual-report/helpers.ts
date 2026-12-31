@@ -25,7 +25,7 @@ export type SemiAnnualFilter = {
   /** Capital losses carried forward from prior years, as of 1 January, in ILS */
   priorYearsLosses?: number;
   businessId?: string;
-  /** Which dividends and interest the year's capital loss may offset; all taxable income when unset */
+  /** Which dividends and interest the year's capital loss may offset; when unset, the annual computation's rule: what the foreign tax credit does not cover */
   lossOffsetRule?: SecuritiesCapitalLossOffsetRule;
   /** For the SELECTED_ITEMS rule: the income records the loss may offset, by execution or charge id */
   lossOffsetItemIds?: string[];

@@ -483,6 +483,27 @@ describe('computeSemiAnnualDeclaration', () => {
       ]);
     });
 
+    it('offsets first the income the foreign tax credit does not cover, across buckets', () => {
+      // D1 selected with no foreign tax, D2 left out with 2500, interest selected with 1000
+      const declaration = declare({
+        sales: [sale(-10_000)],
+        income: [
+          income('DIVIDEND', 'FOREIGN', 10_000, { id: 'd1' }),
+          income('DIVIDEND', 'FOREIGN', 10_000, { id: 'd2', foreignTaxWithheld: 2500 }),
+          income('INTEREST', 'FOREIGN', 10_000, { id: 'i', foreignTaxWithheld: 1000 }),
+        ],
+        capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['d1', 'i'] },
+      });
+
+      // the interest's foreign tax covers the tax on 4348 of it, and D2's on 10,870 of the
+      // dividends: the loss goes to the 5652 and the 9130 left uncovered, interest first
+      expect(bucket(declaration, 'INTEREST', 'FOREIGN').capitalLossOffset).toBe(5652);
+      expect(bucket(declaration, 'DIVIDEND', 'FOREIGN').capitalLossOffset).toBe(4348);
+      // all the interest's foreign tax is credited; the dividends pay 3600 less 2500
+      expect(declaration.foreignTaxCredit).toBe(3500);
+      expect(declaration.taxLiability).toBe(1100);
+    });
+
     it('selects nothing from an empty selection, offsetting no income', () => {
       const declaration = declare({
         sales: [sale(-1000)],

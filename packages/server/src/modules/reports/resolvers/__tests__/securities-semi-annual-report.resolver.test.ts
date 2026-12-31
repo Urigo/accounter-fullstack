@@ -4,9 +4,11 @@ import { Currency } from '../../../../shared/enums.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
-import type {
-  SemiAnnualIncomeItem,
-  SemiAnnualSale,
+import { isForeignTaxAlone } from '../../helpers/foreign-tax-withheld.helper.js';
+import {
+  collectHalfSecuritiesIncome,
+  type SemiAnnualIncomeItem,
+  type SemiAnnualSale,
 } from '../../helpers/securities-semi-annual-report-data.helper.js';
 import { securitiesSemiAnnualReportResolvers } from '../securities-semi-annual-report.resolver.js';
 
@@ -52,6 +54,7 @@ const sale = (realGain: number): SemiAnnualSale =>
     realGain,
     inflationaryAmount: 0,
     israeliTaxWithheld: 0,
+    foreignTaxWithheld: null,
     error: null,
   }) as SemiAnnualSale;
 
@@ -67,6 +70,7 @@ const dividend = (
   executionId,
   date: `${YEAR}-04-01`,
   security: id,
+  issuerCountry: null,
   description: null,
   gross: 10_000,
   foreignTaxWithheld,
@@ -223,6 +227,51 @@ describe('securitiesSemiAnnualReport: the income the capital loss offsets', () =
     await expect(
       report({ capitalLossOffset: { rule: 'ALL_TAXABLE_INCOME', itemIds: ['a'] } }),
     ).rejects.toThrow('itemIds can only be given with the SELECTED_ITEMS rule');
+  });
+
+  it('names the selected items that match no record of the year', async () => {
+    data.income.H2 = [dividend('c', 0)];
+    const result = await report({
+      capitalLossOffset: {
+        rule: 'SELECTED_ITEMS',
+        // b is the first half's, c the second's; the other two are of no record
+        itemIds: ['charge-b', 'c', 'gone-record', 'gone-charge'],
+      },
+    });
+
+    const unmatched = result.issues.filter(issue =>
+      issue.message.includes('match no dividend or interest record'),
+    );
+    expect(unmatched).toHaveLength(1);
+    expect(unmatched[0]!.message).toMatch(/: gone-record, gone-charge$/);
+  });
+
+  it('finds a selected first-half record from the second half', async () => {
+    data.sales = { H1: [sale(-10_000)], H2: [] };
+    const result = await report({
+      half: 'H2',
+      capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['charge-b'] },
+    });
+
+    expect(
+      result.issues.some(issue => issue.message.includes('match no dividend or interest record')),
+    ).toBe(false);
+  });
+
+  it("reads the foreign tax as the annual computation does, in both halves", async () => {
+    // a withholding line edited down to the foreign tax alone must not be split again into
+    // foreign and Israeli tax, or the default would leave out other covered income than the annual
+    vi.mocked(collectHalfSecuritiesIncome).mockClear();
+    await report({ half: 'H2' });
+
+    const calls = vi.mocked(collectHalfSecuritiesIncome).mock.calls;
+    expect(calls.map(([, params]) => params.period.fromDate).sort()).toEqual([
+      `${YEAR}-01-01`,
+      `${YEAR}-07-01`,
+    ]);
+    for (const [, params] of calls) {
+      expect(params.isForeignTaxAlone).toBe(isForeignTaxAlone);
+    }
   });
 
   describe('second half', () => {
