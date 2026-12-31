@@ -187,6 +187,15 @@ jobs:
         if: matrix.shard == '1'
         run: yarn workspace @accounter/email-ingestion-gateway typecheck
 
+      # The scraper app compiles components of the web client from their source, so an edit to one
+      # of them can break it, and nothing else in CI compiles the app before a release. It resolves
+      # the scraper library through its `dist`, so that is built first.
+      - name: Typecheck scraper-app
+        if: matrix.shard == '1'
+        run: |
+          yarn workspace @accounter/modern-poalim-scraper build
+          yarn workspace @accounter/scraper-app typecheck
+
       # The key includes the migrations: pgtyped types carry the database's enums and column types,
       # so a migration that changes them (with no provider change) must not reuse a stale entry.
       - name: Cache PgTyped Generated Types

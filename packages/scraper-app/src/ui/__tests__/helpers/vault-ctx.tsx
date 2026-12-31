@@ -1,6 +1,15 @@
 import type { ReactElement, ReactNode } from 'react';
-import { vi } from 'vitest';
+import { render } from '@testing-library/react';
+import { toast } from 'sonner';
+import { afterEach, vi } from 'vitest';
+import { Toaster } from '../../components/accounter.js';
 import { VaultContext, type VaultContextValue } from '../../contexts/vault-context.js';
+import { VaultDataProvider } from '../../contexts/vault-data.js';
+
+// Toasts are kept outside React: the next test's `Toaster` would show them again.
+afterEach(() => {
+  toast.dismiss();
+});
 
 export function makeVaultCtx(overrides: Partial<VaultContextValue> = {}): VaultContextValue {
   return {
@@ -28,6 +37,7 @@ export function makeVaultCtx(overrides: Partial<VaultContextValue> = {}): VaultC
   };
 }
 
+/** The vault session, and the toasts that tell how an action went. */
 export function WithVault({
   ctx,
   children,
@@ -35,5 +45,22 @@ export function WithVault({
   ctx: VaultContextValue;
   children: ReactNode;
 }): ReactElement {
-  return <VaultContext.Provider value={ctx}>{children}</VaultContext.Provider>;
+  return (
+    <VaultContext.Provider value={ctx}>
+      {children}
+      <Toaster />
+    </VaultContext.Provider>
+  );
+}
+
+/** Renders a part of the app inside an open vault, whose contents come from `fakeApi`. */
+export function renderInVault(ui: ReactElement, overrides: Partial<VaultContextValue> = {}) {
+  const ctx = makeVaultCtx(overrides);
+  return render(ui, {
+    wrapper: ({ children }) => (
+      <WithVault ctx={ctx}>
+        <VaultDataProvider>{children}</VaultDataProvider>
+      </WithVault>
+    ),
+  });
 }

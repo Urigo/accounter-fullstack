@@ -9,7 +9,7 @@ import type { TaskResult } from '../task-result.js';
 import { GraphQLRequestError } from './http.js';
 
 /**
- * A failed upload to the Accounter server, with a message meant for the task row.
+ * A failed upload to the Accounter server, with a message meant for the user.
  *
  * It keeps the server's message and code, and nothing of the payload: no query and none of
  * the uploaded transactions (account numbers, amounts, balances, descriptions), which a log
@@ -149,7 +149,7 @@ function describeRequestError(
     const key = businessName ? `the API key of ${businessName}` : 'the API key';
     return new UploadError(
       `Accounter server rejected ${key} (HTTP ${status}) while running ${operation}`,
-      'Check the API key in the Businesses tab.',
+      'Check the API key in Businesses.',
     );
   }
 

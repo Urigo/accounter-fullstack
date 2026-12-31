@@ -201,9 +201,10 @@ describe('two bank accounts under one login', () => {
         { id: 'biz-2', name: 'Second Ltd', inserted: 1, skipped: 0 },
       ],
     });
-    expect(done.insertedTransactions?.map(t => [t.id, t.businessId])).toEqual([
-      ['new-key-1', 'biz-1'],
-      ['new-key-2', 'biz-2'],
+    // Each row tells where it went, and which account and kind of data it came from.
+    expect(done.insertedTransactions).toMatchObject([
+      { id: 'new-key-1', businessId: 'biz-1', accountId: '600-111', txnType: 'ils' },
+      { id: 'new-key-2', businessId: 'biz-2', accountId: '600-222', txnType: 'ils' },
     ]);
     expect(
       run.messages.flatMap(m =>
@@ -265,9 +266,14 @@ describe('two bank accounts under one login', () => {
       account('poalim', '600-222', SECOND),
     );
     const error = await run.next('task-error');
+    const partial = await run.next('task-partial');
     const complete = await run.next('run-complete');
     run.close();
     expect(error.message).toBe('the key was revoked');
+    expect(partial).toMatchObject({
+      inserted: 1,
+      insertedTransactions: [{ id: 'new-key-1', businessId: 'biz-1', accountId: '600-111' }],
+    });
     expect(complete).toMatchObject({ totalInserted: 1, errors: 1 });
   });
 });

@@ -5,10 +5,15 @@
     "lib": ["es2023", "dom"],
     "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/scraper-app.tsbuildinfo",
     "jsx": "react-jsx",
-    "rootDir": "src",
+    // `..` rather than `src`: the client's components are compiled from source (see `paths`).
+    "rootDir": "..",
     "outDir": "dist",
     "paths": {
-      "@accounter/modern-poalim-scraper": ["../modern-poalim-scraper/dist/index"]
+      "@accounter/modern-poalim-scraper": ["../modern-poalim-scraper/dist/index"],
+      // The web client's own alias, which its components import each other by. This app imports
+      // them in one place, `src/ui/components/accounter.ts`. Mirrored in `vite.config.ts` and
+      // `vitest.config.ts`.
+      "@/*": ["../client/src/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],

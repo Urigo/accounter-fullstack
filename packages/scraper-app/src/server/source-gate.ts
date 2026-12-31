@@ -11,13 +11,13 @@ import { groupByDestination, type Destination, type Destinations } from './desti
 import type { UploadClient } from './graphql/client.js';
 import { getVault } from './vault-store.js';
 
-/** Accounts a scrape found, as the Accounts tab knows them: by source type and payload. */
+/** Accounts a scrape found, as the vault knows them: by source type and payload. */
 export type FoundAccounts = { sourceType: SourceType; payload: ValidatedPayload }[];
 
 /**
  * An account to look up in Accounter before its transactions are fetched, with what the
  * "Create in Accounter" form is filled in with if it's missing. `sourceType` and `id` are what
- * the Accounts tab knows it by, which says whether it is ignored and which business it goes to.
+ * the vault knows it by, which says whether it is ignored and which business it goes to.
  */
 export type AccounterCandidate = { sourceType: SourceType; id: string; account: MissingAccount };
 
@@ -104,7 +104,7 @@ async function missingInAccounter(
   return answers.filter(answer => answer !== null);
 }
 
-/** Registers the accounts in the Accounts tab and reads their approval afresh. */
+/** Registers the accounts in the vault and reads afresh what the user chose for them. */
 export async function approvalCheck(
   sourceId: string,
   found: FoundAccounts,

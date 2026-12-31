@@ -357,7 +357,7 @@ Manual toggle chevron (`▾` / `▸`) always visible when `steps.length > 0`.
 
 ---
 
-## Later additions: warnings, source steps and restatements
+## Later additions: warnings, source steps, results and restatements
 
 The protocol in `src/shared/ws-protocol.ts` is the source of truth. These messages and fields came
 after the phases above.
@@ -369,8 +369,8 @@ after the phases above.
   uploaded.
 - `task-step-warning` (`sourceId`, `step`, `message`): the same, for a step of the source as a whole
   (a row of the steps table, below). A step can send several; each is shown.
-- The task row lists every warning, of accounts and of source steps, under the steps tables, so they
-  stay visible when the tables collapse.
+- The source's card lists every warning, of accounts and of source steps, apart from its steps, so
+  they stay visible while the steps are folded.
 
 ### Source steps
 
@@ -385,9 +385,9 @@ For a source that also has accounts, the table is labelled "Steps" rather than "
 
 ### Poalim securities
 
-With **Fetch securities portfolio** on, a Poalim scrape keeps the bank session open after reading
-its accounts (`scrapePoalimSession`). It uploads the accounts as before, then runs these steps, and
-closes the browser on every path:
+With **Read securities** on, a Poalim scrape keeps the bank session open after reading its accounts
+(`scrapePoalimSession`). It uploads the accounts as before, then runs these steps, and closes the
+browser on every path:
 
 1. **Holdings** (`txnType: 'securityBalances'`, one cell per account): the bank's holdings from the
    securities info (`View.Account`), uploaded with `uploadPoalimSecurityBalances`.
@@ -435,6 +435,18 @@ closes the browser on every path:
 Every failure in these steps (Accounter, the bank, an expired mytrade session, a refused upload) is
 a warning followed by the step's done event (`task-account-txns-done` or `task-month-uploaded`).
 None of them fails the task.
+
+### What a task brought
+
+- `task-done` carries what the task stored: `inserted`, `skipped`, the new rows
+  (`insertedTransactions`), the changed ones (`changedTransactions`), and `businesses` with the
+  totals of each business it uploaded to.
+- Every row has the `businessId` it went to. A source that reads its accounts step by step also
+  gives the row's `accountId` and `txnType`, as its steps name them, which is what the UI groups
+  changed rows by.
+- `task-partial` (the same fields) follows `task-error` or `task-blocked` when the task had stored
+  something before it stopped. The rows are in Accounter, so they are listed and counted in the
+  run's totals.
 
 ### Restatements
 

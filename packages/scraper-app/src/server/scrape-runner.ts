@@ -129,12 +129,20 @@ export async function startRun(
         });
         return { task, result, status: 'done' };
       } catch (e) {
+        // What went through before it stopped is in Accounter, and counts towards the run.
+        const partial = partialResultOf(e);
+        const result = partial ?? emptyTaskResult();
+        const emitPartial = () => {
+          if (!partial) return;
+          const { insertedIds: _ids, ...totals } = partial;
+          emit({ type: 'task-partial', sourceId: task.sourceId, ...totals });
+        };
         // task-blocked was already emitted by buildTask — skip task-done and task-error
         if (e instanceof BlockedError) {
+          emitPartial();
           return {
             task,
-            // Months uploaded as they were read may already be in Accounter.
-            result: partialResultOf(e) ?? emptyTaskResult(),
+            result,
             status: 'blocked',
             blockedAccounts: e.blockedAccounts,
           };
@@ -162,10 +170,10 @@ export async function startRun(
             technical: technicalDetails(e),
           });
         }
+        emitPartial();
         return {
           task,
-          // What went through before the failure still counts towards the run.
-          result: partialResultOf(e) ?? emptyTaskResult(),
+          result,
           status: 'error',
           error: message,
         };

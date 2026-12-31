@@ -1,4 +1,5 @@
-import type { ChangedTransaction } from './ws.js';
+import type { ChangedTransaction } from '../../shared/ws-protocol.js';
+import { formatBankDate } from './format.js';
 
 /**
  * How the scraper app sorts the rows a bank sent again with different values: a value date that
@@ -29,7 +30,8 @@ export function needsLedgerAttention(row: ChangedTransaction): boolean {
 export function describeValueDateRestatement(row: ChangedTransaction): string {
   const r = row.valueDateRestatement;
   if (!r) return '';
-  const moved = `Value date moved from ${r.oldValueDate ?? 'none'} to ${r.newValueDate ?? 'none'}`;
+  const day = (date: string | null | undefined) => (date ? formatBankDate(date) : 'none');
+  const moved = `Value date moved from ${day(r.oldValueDate)} to ${day(r.newValueDate)}`;
   const reasons = [
     r.ledgerBuilt ? 'the ledger was built with the old date' : null,
     r.inLockedPeriod ? 'the period is locked' : null,
@@ -40,25 +42,13 @@ export function describeValueDateRestatement(row: ChangedTransaction): string {
 /** A transfer's change of status, or null when its status did not change. */
 export function swiftStatusChange(
   row: ChangedTransaction,
-): { from: string; to: string; cancelled: boolean } | null {
+): { from: string; to: string; done: boolean; cancelled: boolean } | null {
   const field = row.changedFields.find(f => f.field === 'swift_status_code');
   if (!field) return null;
   return {
     from: swiftStatusLabel(field.oldValue),
     to: swiftStatusLabel(field.newValue),
+    done: field.newValue === '0Y',
     cancelled: field.newValue === '1C',
   };
-}
-
-export type ChangeKindCounts = { valueDate: number; transferStatus: number; other: number };
-
-/** How many changed rows restate a value date, change a transfer's status, or change anything else. */
-export function changeKindCounts(rows: readonly ChangedTransaction[]): ChangeKindCounts {
-  const counts: ChangeKindCounts = { valueDate: 0, transferStatus: 0, other: 0 };
-  for (const row of rows) {
-    if (row.changedFields.some(f => f.field === 'value_date')) counts.valueDate += 1;
-    else if (swiftStatusChange(row)) counts.transferStatus += 1;
-    else counts.other += 1;
-  }
-  return counts;
 }

@@ -8,6 +8,9 @@ paths:
 
 - Functional components with named exports and `ReactElement` return type.
 - Import shadcn/ui components from relative `./ui/<component>.js` paths.
+- The scraper app compiles some of `components/ui` from this source
+  (`packages/scraper-app/src/ui/components/accounter.ts` names them), so a change to one reaches it
+  too. After such a change, also run `yarn workspace @accounter/scraper-app typecheck`.
 - Prefer core Tailwind utility classes (`h-64`, `p-4`) over arbitrary values (`h-[500px]`,
   `p-[15px]`).
 

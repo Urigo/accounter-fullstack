@@ -6,7 +6,7 @@ import type { AccountRecord, Business } from '../vault.js';
 import { vaultOf } from './helpers/business.js';
 
 /**
- * An account ignored in the Accounts tab is not read at all: none of its transactions are
+ * An account the user ignored is not read at all: none of its transactions are
  * fetched, so a payload of its that fails validation can't fail the run either.
  */
 
@@ -63,7 +63,7 @@ beforeEach(() => {
   });
 });
 
-describe('Poalim and the Accounts tab', () => {
+describe('Poalim and the accounts of the vault', () => {
   it('reads only the accounts the gate does not report as ignored', async () => {
     const gate = vi.fn(async () => new Set(['600-222']));
 

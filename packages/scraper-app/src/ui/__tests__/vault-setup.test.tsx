@@ -1,184 +1,147 @@
 // @vitest-environment happy-dom
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { VaultContextValue } from '../contexts/vault-context.js';
 import { VaultSetup } from '../screens/vault-setup.js';
 import { makeVaultCtx, WithVault } from './helpers/vault-ctx.js';
 
-function makeCtx(
-  create: VaultContextValue['create'] = vi.fn().mockResolvedValue(true),
-  overrides: Partial<VaultContextValue> = {},
-) {
-  return makeVaultCtx({ phase: 'creating', origin: null, fileName: null, create, ...overrides });
-}
+const PASSWORD = 'made-up-1!';
 
-function renderSetup(ctx = makeCtx()) {
-  return render(
+function renderSetup(overrides: Partial<VaultContextValue> = {}) {
+  const ctx = makeVaultCtx({
+    phase: 'creating',
+    origin: null,
+    fileName: null,
+    saveMode: 'save-as',
+    changes: { dirty: true, neverSaved: true, items: [] },
+    ...overrides,
+  });
+  render(
     <WithVault ctx={ctx}>
       <VaultSetup />
     </WithVault>,
   );
+  return ctx;
 }
 
-async function completeWizard() {
-  await userEvent.type(screen.getByLabelText(/master password/i), 'securePwd1!');
-  await userEvent.type(screen.getByLabelText(/confirm password/i), 'securePwd1!');
-  await userEvent.click(screen.getByRole('button', { name: /next/i }));
-  await waitFor(() => screen.getByLabelText(/server url/i));
-  await userEvent.click(screen.getByRole('button', { name: /next/i }));
-  await waitFor(() => screen.getByText(/step 3/i));
-  await userEvent.click(screen.getByRole('button', { name: /create vault/i }));
+const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const press = (name: string) => userEvent.click(button(name));
+const currentStep = () =>
+  within(screen.getByRole('list', { name: 'Setup progress' }))
+    .getAllByRole('listitem')
+    .find(item => item.textContent?.includes('in progress'))?.textContent;
+
+async function givePassword(password = PASSWORD, confirmed = password) {
+  await userEvent.type(field('Master password'), password);
+  await userEvent.type(field('Confirm password'), confirmed);
+  await press('Next');
+}
+
+/** Creates the vault, up to its last step. */
+async function createVault() {
+  await givePassword();
+  await press('Create vault');
 }
 
 describe('VaultSetup', () => {
-  it('renders step 1 on mount', () => {
+  it('says what is wrong with a password, at the field it is about', async () => {
     renderSetup();
-    expect(screen.getByText(/step 1/i)).toBeTruthy();
-    expect(screen.getByLabelText(/master password/i)).toBeTruthy();
+    await givePassword('short');
+    expect(screen.getByRole('alert').textContent).toBe('The password needs at least 8 characters.');
+    expect(field('Master password').getAttribute('aria-invalid')).toBe('true');
+    expect(field('Confirm password').getAttribute('aria-invalid')).toBeNull();
+
+    await userEvent.type(field('Master password'), '-but-longer');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await press('Next');
+    expect(screen.getByRole('alert').textContent).toBe('The passwords do not match.');
+    expect(field('Confirm password').getAttribute('aria-invalid')).toBe('true');
+    expect(currentStep()).toContain('Password');
   });
 
-  it('shows error when passwords do not match', async () => {
-    renderSetup();
-    await userEvent.type(screen.getByLabelText(/master password/i), 'password1!');
-    await userEvent.type(screen.getByLabelText(/confirm password/i), 'different!');
-    await userEvent.click(screen.getByRole('button', { name: /next/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('do not match');
-    });
+  it('creates the vault with the password and the connection to Accounter', async () => {
+    const { create } = renderSetup();
+    await givePassword();
+    expect(currentStep()).toContain('Accounter');
+    await userEvent.type(field('Server address'), 'http://localhost:4000/graphql');
+    await userEvent.type(field('API key'), 'my-api-key');
+    await press('Create vault');
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      PASSWORD,
+      'http://localhost:4000/graphql',
+      'my-api-key',
+    );
+    expect(screen.getByRole('heading', { name: 'Your vault is ready' })).toBeTruthy();
+    expect(currentStep()).toContain('Save');
   });
 
-  it('shows error when password is too short', async () => {
+  it('can go back to the password, which is still there', async () => {
     renderSetup();
-    await userEvent.type(screen.getByLabelText(/master password/i), 'short');
-    await userEvent.type(screen.getByLabelText(/confirm password/i), 'short');
-    await userEvent.click(screen.getByRole('button', { name: /next/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('8 characters');
-    });
+    await givePassword();
+    await press('Back');
+    expect(field('Master password').value).toBe(PASSWORD);
   });
 
-  it('advances to step 2 after valid password', async () => {
-    renderSetup();
-    await userEvent.type(screen.getByLabelText(/master password/i), 'securePwd1!');
-    await userEvent.type(screen.getByLabelText(/confirm password/i), 'securePwd1!');
-    await userEvent.click(screen.getByRole('button', { name: /next/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/step 2/i)).toBeTruthy();
-    });
+  it('cannot be left while the vault is being created', async () => {
+    renderSetup({ create: vi.fn(() => new Promise<boolean>(() => {})) });
+    await createVault();
+    expect(button('Creating…').disabled).toBe(true);
+    expect(button('Back').disabled).toBe(true);
+    expect(button('Back to start').disabled).toBe(true);
   });
 
-  it('completes the full wizard and calls create', async () => {
-    const create = vi.fn().mockResolvedValue(undefined);
-    renderSetup(makeCtx(create));
+  it('says why the key was refused, until it is corrected', async () => {
+    const refusal = 'Accounter does not accept this API key.';
+    renderSetup({ create: vi.fn().mockResolvedValue(false), error: refusal });
+    await createVault();
+    expect(screen.getByRole('alert').textContent).toContain(refusal);
+    expect(currentStep()).toContain('Accounter');
 
-    // Step 1
-    await userEvent.type(screen.getByLabelText(/master password/i), 'securePwd1!');
-    await userEvent.type(screen.getByLabelText(/confirm password/i), 'securePwd1!');
-    await userEvent.click(screen.getByRole('button', { name: /next/i }));
-
-    // Step 2
-    await waitFor(() => screen.getByLabelText(/server url/i));
-    await userEvent.type(screen.getByLabelText(/server url/i), 'http://localhost:4000');
-    await userEvent.type(screen.getByLabelText(/api key/i), 'my-api-key');
-    await userEvent.click(screen.getByRole('button', { name: /next/i }));
-
-    // Step 3
-    await waitFor(() => screen.getByText(/step 3/i));
-    expect(screen.getByText(/http:\/\/localhost:4000/)).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: /create vault/i }));
-
-    await waitFor(() => {
-      expect(create).toHaveBeenCalledWith('securePwd1!', 'http://localhost:4000', 'my-api-key');
-    });
-  });
-
-  it('can navigate back from step 2 to step 1', async () => {
-    renderSetup();
-    await userEvent.type(screen.getByLabelText(/master password/i), 'securePwd1!');
-    await userEvent.type(screen.getByLabelText(/confirm password/i), 'securePwd1!');
-    await userEvent.click(screen.getByRole('button', { name: /next/i }));
-
-    await waitFor(() => screen.getByText(/step 2/i));
-    await userEvent.click(screen.getByRole('button', { name: /^back$/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/step 1/i)).toBeTruthy();
-    });
+    await userEvent.type(field('API key'), 'the-right-key');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
-describe('VaultSetup — save step', () => {
-  it('asks the user to save the new vault file after creating it', async () => {
-    renderSetup();
-    await completeWizard();
-    await waitFor(() => screen.getByText(/your vault is ready/i));
-    expect(screen.getByRole('button', { name: /save vault file/i })).toBeTruthy();
+describe('VaultSetup — saving the new vault', () => {
+  it('finishes once the file is saved', async () => {
+    const ctx = renderSetup();
+    await createVault();
+    await press('Save vault file…');
+    expect(ctx.save).toHaveBeenCalledOnce();
+    expect(ctx.finishSetup).toHaveBeenCalledOnce();
   });
 
-  it('finishes setup once the file is saved', async () => {
-    const ctx = makeCtx();
-    renderSetup(ctx);
-    await completeWizard();
-    await userEvent.click(await screen.findByRole('button', { name: /save vault file/i }));
-    expect(ctx.save).toHaveBeenCalled();
-    expect(ctx.finishSetup).toHaveBeenCalled();
-  });
-
-  it('stays on the save step when the save dialog is cancelled', async () => {
-    const ctx = makeCtx(undefined, { save: vi.fn().mockResolvedValue('cancelled') });
-    renderSetup(ctx);
-    await completeWizard();
-    await userEvent.click(await screen.findByRole('button', { name: /save vault file/i }));
+  it('stays when the save dialog was cancelled', async () => {
+    const ctx = renderSetup({ save: vi.fn().mockResolvedValue('cancelled') });
+    await createVault();
+    await press('Save vault file…');
     expect(ctx.finishSetup).not.toHaveBeenCalled();
-    expect(screen.getByText(/your vault is ready/i)).toBeTruthy();
-  });
-
-  it('lets the user skip saving for now', async () => {
-    const ctx = makeCtx();
-    renderSetup(ctx);
-    await completeWizard();
-    await userEvent.click(await screen.findByRole('button', { name: /do it later/i }));
-    expect(ctx.finishSetup).toHaveBeenCalled();
-  });
-
-  it('labels the button as a download when the browser cannot pick a save location', async () => {
-    renderSetup(makeCtx(undefined, { saveMode: 'download' }));
-    await completeWizard();
-    expect(await screen.findByRole('button', { name: /download vault file/i })).toBeTruthy();
-  });
-
-  it('keeps the wizard in place while the vault is being created', async () => {
-    renderSetup(makeCtx(vi.fn(() => new Promise<boolean>(() => undefined))));
-    await completeWizard();
-    expect(screen.getByRole('button', { name: /creating…/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /back to start/i }).hasAttribute('disabled')).toBe(
-      true,
-    );
-    expect(screen.getByRole('button', { name: /^back$/i }).hasAttribute('disabled')).toBe(true);
-  });
-
-  it('no longer shows a key as refused once the user went back to correct it', async () => {
-    const refusal = 'Accounter does not accept this API key.';
-    renderSetup(makeCtx(vi.fn().mockResolvedValue(false), { error: refusal }));
-    await completeWizard();
-    expect((await screen.findByRole('alert')).textContent).toContain(refusal);
-
-    await userEvent.click(screen.getByRole('button', { name: /^back$/i }));
-    await userEvent.type(screen.getByLabelText(/api key/i), 'the-right-key');
-    await userEvent.click(screen.getByRole('button', { name: /next/i }));
-    expect(await screen.findByRole('button', { name: /create vault/i })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(button('Save vault file…').disabled).toBe(false);
   });
 
-  it('does not advance when creating the vault fails', async () => {
-    renderSetup(makeCtx(vi.fn().mockResolvedValue(false)));
-    await completeWizard();
-    expect(screen.queryByText(/your vault is ready/i)).toBeNull();
+  it('stays, and says why, when the file could not be written', async () => {
+    const ctx = renderSetup({ save: vi.fn().mockResolvedValue('denied') });
+    await createVault();
+    await press('Save vault file…');
+    expect(screen.getByRole('alert').textContent).toContain('not allowed to write');
+    expect(ctx.finishSetup).not.toHaveBeenCalled();
+  });
+
+  it('can be left for later', async () => {
+    const ctx = renderSetup();
+    await createVault();
+    await press('I’ll do it later');
+    expect(ctx.finishSetup).toHaveBeenCalledOnce();
+    expect(ctx.save).not.toHaveBeenCalled();
+  });
+
+  it('is a download where the browser cannot pick a place', async () => {
+    renderSetup({ saveMode: 'download' });
+    await createVault();
+    expect(button('Download vault file')).toBeTruthy();
   });
 });

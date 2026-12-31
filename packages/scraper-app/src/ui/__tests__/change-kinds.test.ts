@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { ChangedTransaction } from '../../shared/ws-protocol.js';
 import {
-  changeKindCounts,
   describeValueDateRestatement,
   needsLedgerAttention,
   swiftStatusChange,
 } from '../lib/change-kinds.js';
-import type { ChangedTransaction } from '../lib/ws.js';
 
 const valueDate = (ledgerBuilt: boolean, inLockedPeriod: boolean): ChangedTransaction => ({
   id: 'v',
@@ -36,25 +35,24 @@ describe('change kinds', () => {
 
   it('says what moved and why it matters', () => {
     expect(describeValueDateRestatement(valueDate(true, true))).toBe(
-      'Value date moved from 2026-11-10 to 2026-11-12; the ledger was built with the old date and the period is locked.',
+      'Value date moved from 10 Nov 2026 to 12 Nov 2026; the ledger was built with the old date and the period is locked.',
     );
+    expect(describeValueDateRestatement(valueDate(false, false))).toBe(
+      'Value date moved from 10 Nov 2026 to 12 Nov 2026.',
+    );
+    expect(describeValueDateRestatement(other)).toBe('');
   });
 
-  it('tells a transfer status change in words, and marks a cancellation', () => {
+  it('tells a change of a transfer’s status in words, and marks how it ended', () => {
     expect(swiftStatusChange(transfer('0Y'))).toEqual({
       from: 'pending',
       to: 'done',
+      done: true,
       cancelled: false,
     });
-    expect(swiftStatusChange(transfer('1C'))?.cancelled).toBe(true);
-    expect(swiftStatusChange(other)).toBe(null);
-  });
-
-  it('counts the rows of each kind', () => {
-    expect(changeKindCounts([valueDate(true, false), transfer('0Y'), other, other])).toEqual({
-      valueDate: 1,
-      transferStatus: 1,
-      other: 2,
-    });
+    expect(swiftStatusChange(transfer('1C'))).toMatchObject({ done: false, cancelled: true });
+    // A code nobody has seen yet is shown as it is.
+    expect(swiftStatusChange(transfer('9Z'))).toMatchObject({ to: '9Z', done: false });
+    expect(swiftStatusChange(other)).toBeNull();
   });
 });

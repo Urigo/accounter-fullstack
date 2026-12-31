@@ -57,7 +57,7 @@ describe('vault-store', () => {
     expect(getChanges()).toEqual({ dirty: false, neverSaved: false, items: [] });
   });
 
-  it('moves the accepted/ignored lists of an older vault into the Accounts tab, as a change to save', async () => {
+  it('moves the accepted/ignored lists of an older vault into its account records, as a change to save', async () => {
     const vault = seeded();
     vault.maxAccounts[0]!.options = { ignoredCardNumbers: ['1234'] };
     expect(await openVault(await encryptVault(vault, PASSWORD), PASSWORD, 'old.vault')).toBe('ok');

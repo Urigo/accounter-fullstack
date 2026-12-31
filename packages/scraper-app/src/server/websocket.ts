@@ -7,7 +7,12 @@ import {
 } from '@accounter/modern-poalim-scraper';
 import { clampToSourceHistory } from '../shared/source-history.js';
 import type { SourceType } from '../shared/source-types.js';
-import { ClientMessageSchema, type ServerMessage, type TxnType } from '../shared/ws-protocol.js';
+import {
+  ClientMessageSchema,
+  type RowOrigin,
+  type ServerMessage,
+  type TxnType,
+} from '../shared/ws-protocol.js';
 import { AccountsGate } from './accounts-gate.js';
 import type { ValidatedPayload } from './check-accounts.js';
 import {
@@ -81,7 +86,7 @@ function collectSourceRefs(vault: Vault): SourceRef[] {
   ];
 }
 
-/** A Leumi scrape's accounts and cards, as the Accounts tab lists them. */
+/** A Leumi scrape's accounts and cards, as the vault lists them. */
 function leumiFoundAccounts(found: LeumiFound): FoundAccounts {
   return [
     {
@@ -112,17 +117,25 @@ function buildTask(
 ): ScrapeTask {
   /** What the task uploaded so far. A task that fails halfway still reports it. */
   const stored = emptyTaskResult();
-  const add = (to: Destination, result: ScraperUploadResult) =>
-    addTaskResult(stored, forBusiness(to, result));
+  const add = (to: Destination, result: ScraperUploadResult, origin?: RowOrigin) =>
+    addTaskResult(stored, forBusiness(to, result, origin));
   /** For an upload of anything but transactions, which only changes stored ones. */
-  const addChanges = (to: Destination, changedTransactions: ChangedTransaction[]) =>
-    add(to, {
-      inserted: 0,
-      skipped: 0,
-      insertedIds: [],
-      insertedTransactions: [],
-      changedTransactions,
-    });
+  const addChanges = (
+    to: Destination,
+    changedTransactions: ChangedTransaction[],
+    origin?: RowOrigin,
+  ) =>
+    add(
+      to,
+      {
+        inserted: 0,
+        skipped: 0,
+        insertedIds: [],
+        insertedTransactions: [],
+        changedTransactions,
+      },
+      origin,
+    );
 
   return {
     sourceId: src.id,
@@ -207,7 +220,7 @@ function buildTask(
               inserted: r.inserted,
               skipped: r.skipped,
             });
-            add(to, r);
+            add(to, r, { accountId, txnType: 'ils' });
           }
 
           for (const d of acceptedForeignData) {
@@ -230,7 +243,7 @@ function buildTask(
               inserted: rf.inserted,
               skipped: rf.skipped,
             });
-            add(to, rf);
+            add(to, rf, { accountId, txnType: 'foreign' });
           }
 
           if (acceptedCreditCardData.length > 0) {
@@ -413,7 +426,7 @@ function buildTask(
                 message: refusedUploadWarning(r),
               });
             } else {
-              add(to, r);
+              add(to, r, { accountId, txnType: 'ils' });
             }
           }
 
@@ -447,7 +460,7 @@ function buildTask(
                 message: refusedUploadWarning(r),
               });
             } else {
-              add(to, r);
+              add(to, r, { accountId, txnType: 'foreign' });
             }
           }
 
@@ -591,7 +604,11 @@ function buildTask(
                   inserted: r.inserted,
                   skipped: r.skipped + pendingIlsTxns.length,
                 });
-                add(to, { ...r, skipped: r.skipped + pendingIlsTxns.length });
+                add(
+                  to,
+                  { ...r, skipped: r.skipped + pendingIlsTxns.length },
+                  { accountId, txnType: 'ils' },
+                );
               } else {
                 // Nothing to upload (a statement that could not be read, with the warning saying
                 // why, or no statement at all): the step still has to end.
@@ -654,7 +671,11 @@ function buildTask(
                   inserted: rf.inserted,
                   skipped: rf.skipped + foreignPendingCount,
                 });
-                add(to, { ...rf, skipped: rf.skipped + foreignPendingCount });
+                add(
+                  to,
+                  { ...rf, skipped: rf.skipped + foreignPendingCount },
+                  { accountId, txnType: 'foreign' },
+                );
               } else {
                 endSkippedStep(accountId, 'foreign');
               }
@@ -689,7 +710,7 @@ function buildTask(
                   inserted: rs.inserted,
                   skipped: rs.skipped,
                 });
-                add(to, rs);
+                add(to, rs, { accountId, txnType: 'swift' });
               } else {
                 endSkippedStep(accountId, 'swift');
               }
@@ -747,7 +768,10 @@ function buildTask(
                   inserted: rto.inserted,
                   skipped: rto.skipped,
                 });
-                addChanges(to, rto.changedTransactions ?? []);
+                addChanges(to, rto.changedTransactions ?? [], {
+                  accountId,
+                  txnType: 'transferOrders',
+                });
               } else {
                 // An account that sent no transfer abroad has nothing to upload, but its step still
                 // has to end: without a done event the cell keeps showing it as in progress
@@ -794,7 +818,7 @@ function buildTask(
                   inserted: rsec.inserted,
                   skipped: rsec.skipped,
                 });
-                add(to, rsec);
+                add(to, rsec, { accountId, txnType: 'securitiesInfo' });
               } else if (creds.options?.fetchSecurities) {
                 // Fetched, but nothing to upload (an empty response, or one skipped because it could
                 // not be read or fetched): the step still has to end, or its cell keeps showing it as
@@ -898,7 +922,7 @@ function buildTask(
                   inserted: rsectxn.inserted,
                   skipped: rsectxn.skipped,
                 });
-                add(to, rsectxn);
+                add(to, rsectxn, { accountId, txnType: 'securitiesTransactions' });
               } else if (creds.options?.fetchSecurities) {
                 // Fetched, but nothing to upload (no executions in the range, or skipped with a
                 // warning): the step still has to end, as the securities info's does.
@@ -945,7 +969,7 @@ function buildTask(
                   inserted: rdep.inserted,
                   skipped: rdep.skipped,
                 });
-                add(to, rdep);
+                add(to, rdep, { accountId, txnType: 'depositTaxEvents' });
               } else if (creds.options?.fetchDepositsTaxEvents) {
                 // Fetched, but nothing to upload (no events in the range, or skipped with a
                 // warning): the step still has to end.
