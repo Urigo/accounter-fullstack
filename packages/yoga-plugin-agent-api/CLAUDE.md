@@ -6,8 +6,8 @@ GraphQL Yoga plugins that make a GraphQL API usable by AI agents: schema search,
 
 - **Nothing here may know about Accounter.** No import from another workspace package, no name of a
   charge, a business or a provider in code, messages or defaults. What an application decides
-  (catalog, closed queries, how to open a transaction, who the caller is, wording of advice) is an
-  option. The server wires its own in `packages/server/src/plugins/agent-plugins.ts`.
+  (catalog, closed queries and fields, how to open a transaction, who the caller is, wording of
+  advice) is an option. The server wires its own in `packages/server/src/plugins/agent-plugins.ts`.
 - `graphql` and `graphql-yoga` are peer dependencies. Do not add a runtime dependency without a
   reason a user of the package would accept.
 - Tests live in `tests/`, outside `src`, so the build does not emit them. They use the fixture

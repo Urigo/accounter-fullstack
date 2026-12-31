@@ -3,13 +3,15 @@ import {
   isEnumType,
   isInputObjectType,
   isInterfaceType,
+  isIntrospectionType,
   isObjectType,
   isUnionType,
   type GraphQLSchema,
 } from 'graphql';
 import { describe, expect, it } from 'vitest';
+import { agentAccess } from '../../src/agent-access.js';
 import { agentDirectiveOf } from '../../src/agent-directive.js';
-import { buildSchemaGraph } from '../../src/schema-search/graph.js';
+import { buildSchemaGraph, type SchemaGraph } from '../../src/schema-search/graph.js';
 import { coordinateOf } from '../../src/schema-search/schema-search.js';
 import {
   buildSlice,
@@ -37,6 +39,22 @@ import {
 
 const schema = buildFixtureSchema();
 const graph = buildSchemaGraph(schema, agentVisibility(schema));
+
+/** Fields below the roots that a slice has to do without, one for each part they can play in it. */
+const CLOSED_FIELDS = [
+  'Transaction.sourceDescription', // one of many
+  'Employee.name', // an identity field
+  'Tag.name', // the only field of its type that is not a type again
+  'Money.formatted', // a small type, shown whole
+  'Document.file', // a field of an interface, so of every type implementing it
+  'Business.name', // an identity field its interface has too
+  'Charge.ledger', // the only way to a type
+  'WideReport.column01', // the first of more fields than a slice shows
+];
+const withClosedFields = buildSchemaGraph(
+  schema,
+  agentAccess(schema, { closedFields: new Set(CLOSED_FIELDS) }),
+);
 
 const field = (typeName: string, fieldName: string): SliceHit => ({
   kind: 'field',
@@ -102,8 +120,12 @@ const mentions = (sdl: string, name: string) => new RegExp(`\\b${name}\\b`).test
  * 4. nothing hidden is in it;
  * 5. it starts from a root field, and defines nothing a root field of the slice does not lead to.
  */
-function problemsOf(hits: readonly SliceHit[], options: SliceOptions): string[] {
-  const result = buildSlice(schema, graph, hits, options);
+function problemsOf(
+  hits: readonly SliceHit[],
+  options: SliceOptions,
+  shown: SchemaGraph = graph,
+): string[] {
+  const result = buildSlice(schema, shown, hits, options);
   const problems: string[] = [];
   if ((result.sdl === '') !== (result.included.length === 0)) {
     problems.push('sdl and included disagree about whether there is a slice');
@@ -117,6 +139,15 @@ function problemsOf(hits: readonly SliceHit[], options: SliceOptions): string[] 
     if (!invalid.length) {
       const sliceSchema = buildSchema(result.sdl);
       problems.push(...subsetProblems(sliceSchema, schema));
+      for (const defined of Object.values(sliceSchema.getTypeMap())) {
+        if ((isObjectType(defined) || isInterfaceType(defined)) && !isIntrospectionType(defined)) {
+          for (const name of Object.keys(defined.getFields())) {
+            if (!shown.isFieldVisible(defined.name, name)) {
+              problems.push(`shows ${defined.name}.${name}, which is hidden`);
+            }
+          }
+        }
+      }
       if (!sliceSchema.getQueryType() && !sliceSchema.getMutationType()) {
         problems.push('no root type: nothing says how to reach what the slice shows');
       }
@@ -215,6 +246,28 @@ describe('buildSlice', () => {
       expect(distinct(problems)).toEqual([]);
     }, 60_000);
 
+    it('holds when fields below the roots are hidden as well', () => {
+      const random = seededRandom(20_261_231);
+      const problems: string[] = [];
+      for (const hit of ALL_HITS) {
+        for (const budget of [500, 3000, 60_000]) {
+          problems.push(...problemsOf([hit], { budget }, withClosedFields));
+        }
+      }
+      for (let round = 0; round < 1000; round += 1) {
+        const hits = Array.from({ length: 2 + Math.floor(random() * 4) }, () =>
+          pick(random, ALL_HITS),
+        );
+        const options = {
+          budget: pick(random, [700, 1500, 4000, 20_000, 60_000]),
+          deepen: random() < 0.75,
+          maxFields: pick(random, [undefined, 250, 60]),
+        };
+        problems.push(...problemsOf(hits, options, withClosedFields));
+      }
+      expect(distinct(problems)).toEqual([]);
+    }, 60_000);
+
     it('holds for pairs of an interface or union and the types that belong to it', () => {
       // The combinations where one definition constrains another: an implementer has to carry
       // what its interface shows.
@@ -259,6 +312,55 @@ describe('buildSlice', () => {
       const first = slice(hits);
       expect(slice(hits)).toEqual(first);
       expect(first.included).toEqual(hits);
+    });
+  });
+
+  describe('a field that is hidden below the roots', () => {
+    const closedSlice = (hits: readonly SliceHit[], options: Partial<SliceOptions> = {}) =>
+      buildSlice(schema, withClosedFields, hits, { budget: 60_000, ...options });
+
+    it('is not among the fields of its type, nor named with those left out', () => {
+      const whole = closedSlice([type('Transaction')]);
+      const capped = closedSlice([type('Transaction')], { maxFields: 2 });
+
+      expect(fieldNames(built(whole), 'Transaction')).toEqual(
+        fieldNames(schema, 'Transaction').filter(name => name !== 'sourceDescription'),
+      );
+      expect(capped.sdl).toContain('# 4 more fields (');
+      expect(mentions(whole.sdl + capped.sdl, 'sourceDescription')).toBe(false);
+    });
+
+    it('cannot be asked for', () => {
+      expect(closedSlice([field('Transaction', 'sourceDescription')])).toMatchObject({
+        sdl: '',
+        omitted: [field('Transaction', 'sourceDescription')],
+      });
+    });
+
+    it('does not stand for its type where the type is only mentioned', () => {
+      const mentioned = [field('Charge', 'owner')];
+
+      // A type that is only mentioned is shown by its id and its name.
+      expect(fieldNames(built(slice(mentioned, { deepen: false })), 'Business')).toEqual([
+        'id',
+        'name',
+      ]);
+      expect(fieldNames(built(closedSlice(mentioned, { deepen: false })), 'Business')).toEqual([
+        'id',
+      ]);
+    });
+
+    it('stays when its type has no other: a type without fields is not valid SDL', () => {
+      const noCountry = buildSchemaGraph(
+        schema,
+        agentAccess(schema, { closedFields: new Set(['Country.code', 'Country.name']) }),
+      );
+
+      for (const hit of [type('Country'), field('Business', 'country')]) {
+        const { sdl } = buildSlice(schema, noCountry, [hit], { budget: 8000 });
+        expect(sliceProblemsBesidesMissingQuery(sdl)).toEqual([]);
+        expect(fieldNames(buildSchema(sdl), 'Country')).toEqual(['code']);
+      }
     });
   });
 

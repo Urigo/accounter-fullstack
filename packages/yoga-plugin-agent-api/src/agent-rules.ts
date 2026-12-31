@@ -1,24 +1,20 @@
 import {
   getOperationAST,
   GraphQLError,
-  Kind,
-  type DocumentNode,
+  type ExecutionArgs,
   type ExecutionResult,
+  type GraphQLSchema,
 } from 'graphql';
 import { isAsyncIterable, type Plugin } from 'graphql-yoga';
 import { mapAsyncIterator } from '@whatwg-node/promise-helpers';
-import { agentClientOf, agentDirectiveOfMutation } from './agent-directive.js';
+import { agentAccess, type AgentAccessOptions } from './agent-access.js';
+import { agentClientOf } from './agent-directive.js';
+import type { FieldVisibility } from './schema-search/graph.js';
+import { selectedFields } from './selected-fields.js';
 
-export interface AgentRulesOptions {
+export interface AgentRulesOptions extends AgentAccessOptions {
   /** The definition of a schema coordinate as a small SDL document, for an error hint. */
   hintFor?(coordinate: string): string | null;
-  /**
-   * Root query fields an agent may not run. None by default: what a caller may read is decided
-   * by authentication, the same for an agent as for the user it acts for. List a query that
-   * returns text other agents or outsiders wrote, which would reach this agent as if it were
-   * instructions.
-   */
-  closedQueries?: ReadonlySet<string>;
   /**
    * What an agent should do instead, added to the error for a field it may not use. For example
    * where to report that the task needed it.
@@ -36,12 +32,61 @@ const MAX_HINTS = 2;
  *   authentication and roles as always. So there is nothing to gain by leaving it out, and an
  *   agent cannot leave it out anyway when its client (an MCP server) sets it, not the model.
  * - A query runs unless it is one of the few closed to agents (`closedQueries`).
+ * - An operation that selects a field closed to agents (`closedFields`) does not run, whatever it
+ *   gets to the field through. All of it is refused, before anything runs: a mutation is not
+ *   applied and then reported as failed for what it was asked to return.
  * - A validation or input error comes with the definition of the type it is about
  *   (`extensions.hint`), so the caller can fix the operation without another round trip.
  */
 export function useAgentRules(options: AgentRulesOptions = {}): Plugin {
-  const closedQueries = options.closedQueries ?? new Set<string>();
   const advice = options.refusalAdvice ? ` ${options.refusalAdvice.trim()}` : '';
+  /** What is open to agents, worked out once for each schema the server executes. */
+  const accessBySchema = new WeakMap<GraphQLSchema, FieldVisibility>();
+  const accessTo = (schema: GraphQLSchema): FieldVisibility => {
+    let access = accessBySchema.get(schema);
+    if (!access) {
+      access = agentAccess(schema, options);
+      accessBySchema.set(schema, access);
+    }
+    return access;
+  };
+
+  /** Stops an agent's operation when it selects what is closed, with an error for each field. */
+  const refuse = ({
+    args,
+    setResultAndStopExecution,
+  }: {
+    args: ExecutionArgs;
+    setResultAndStopExecution(result: ExecutionResult): void;
+  }): void => {
+    const request = (args.contextValue as { request?: Request }).request;
+    if (!agentClientOf(request)) {
+      return;
+    }
+    const operation = getOperationAST(args.document, args.operationName);
+    if (!operation) {
+      return;
+    }
+    const isOpen = accessTo(args.schema);
+    const rootTypeName = args.schema.getRootType(operation.operation)?.name;
+    const errors = selectedFields(args.schema, args.document, operation)
+      .filter(field => !isOpen(field))
+      .map(({ typeName, fieldName }) => {
+        const coordinate = `${typeName}.${fieldName}`;
+        // Without a root field there may be nothing left to send. Any other can be left out.
+        const remedy =
+          typeName === rootTypeName
+            ? ''
+            : ' Nothing was run: leave the field out and send the operation again.';
+        return new GraphQLError(`${coordinate} is not available to agents.${remedy}${advice}`, {
+          extensions: { code: 'AGENT_FORBIDDEN', coordinate },
+        });
+      });
+    if (errors.length) {
+      setResultAndStopExecution({ errors });
+    }
+  };
+
   const addHints = (errors: readonly GraphQLError[]): GraphQLError[] => {
     const hinted = new Set<string>();
     return errors.map(error => {
@@ -78,60 +123,8 @@ export function useAgentRules(options: AgentRulesOptions = {}): Plugin {
   };
 
   return {
-    onExecute({ args, setResultAndStopExecution }) {
-      const request = (args.contextValue as { request?: Request }).request;
-      if (!agentClientOf(request)) {
-        return;
-      }
-      const operation = getOperationAST(args.document, args.operationName);
-      if (!operation || operation.operation === 'subscription') {
-        return;
-      }
-      // A mutation is open only when it is marked. A query is open unless it is listed as closed.
-      const rootType = operation.operation === 'mutation' ? 'Mutation' : 'Query';
-      const isClosed =
-        operation.operation === 'mutation'
-          ? (name: string) => !agentDirectiveOfMutation(args.schema, name)
-          : (name: string) => closedQueries.has(name);
-      const refused: string[] = [];
-      const fragments = new Map(
-        (args.document as DocumentNode).definitions.flatMap(definition =>
-          definition.kind === Kind.FRAGMENT_DEFINITION
-            ? [[definition.name.value, definition] as const]
-            : [],
-        ),
-      );
-      const seenFragments = new Set<string>();
-      const walk = (selections: typeof operation.selectionSet.selections) => {
-        for (const selection of selections) {
-          if (selection.kind === Kind.FIELD) {
-            const name = selection.name.value;
-            if (!name.startsWith('__') && isClosed(name)) {
-              refused.push(name);
-            }
-          } else if (selection.kind === Kind.INLINE_FRAGMENT) {
-            walk(selection.selectionSet.selections);
-          } else if (!seenFragments.has(selection.name.value)) {
-            seenFragments.add(selection.name.value);
-            const fragment = fragments.get(selection.name.value);
-            if (fragment) {
-              walk(fragment.selectionSet.selections);
-            }
-          }
-        }
-      };
-      walk(operation.selectionSet.selections);
-      if (refused.length) {
-        setResultAndStopExecution({
-          errors: [...new Set(refused)].map(
-            name =>
-              new GraphQLError(`${rootType}.${name} is not available to agents.${advice}`, {
-                extensions: { code: 'AGENT_FORBIDDEN', coordinate: `${rootType}.${name}` },
-              }),
-          ),
-        });
-      }
-    },
+    onExecute: refuse,
+    onSubscribe: refuse,
     /**
      * Hints go on the finished result of an operation, whichever stage it failed at: validation,
      * or execution, where variable coercion fails, the error an agent hits most (a filter field

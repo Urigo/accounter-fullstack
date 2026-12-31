@@ -135,10 +135,11 @@ the `X-Agent-Client` header. What that means for server code:
   lock): an agent then gets a preview and a confirmation token instead of the change. Use
   `@agent(external: true)` for effects outside the database (Green Invoice, file storage, email): a
   rollback cannot undo those, so a dry run is refused. Read the resolver end to end before choosing.
-- **A query is open to agents unless it is listed** in `QUERIES_CLOSED_TO_AGENTS`
-  (`src/agent/closed-queries.ts`). List a query that returns text other agents or outsiders wrote:
-  read by an agent, that text arrives as if it were instructions. `documentFilePages` is the one
-  deliberate exception (reading the invoice is the task), and its description says so.
+- **A query is open to agents unless it is in `QUERIES_CLOSED_TO_AGENTS`, and a field unless it is
+  in `FIELDS_CLOSED_TO_AGENTS`** (both in `src/agent/`). Close text that other agents or outsiders
+  wrote: an agent reads it as if it were instructions. Close a note as a field: a closed query
+  leaves other ways to its record open. A mutation that replaces the record keeps a note its input
+  leaves out. `documentFilePages` is open on purpose: reading the invoice is the task.
 - **A change that deletes as a side effect needs the same care as a delete.** A move that empties a
   charge deletes it, so the resolvers that move a transaction, document or misc expense call
   `refuseAgentMoveThatEmptiesCharge` (`src/modules/charges/helpers/delete-empty-charges.helper.ts`)
@@ -158,10 +159,10 @@ the `X-Agent-Client` header. What that means for server code:
 - **The rules are generic, the wiring is ours.** Schema search, the `@agent` rule, `@dryRun` /
   `@atomic`, confirmation tokens and operation limits live in `packages/yoga-plugin-agent-api`,
   which must not import anything of Accounter. `src/plugins/agent-plugins.ts` wires them to this
-  application: the catalog, the closed queries, the request's database client and the caller's
-  identity. A rule every GraphQL server could use goes in the package; anything that names a charge,
-  a business or a provider stays here. The feedback agents send (`submitAgentFeedback`) is the
-  `agent` module.
+  application: the catalog, the closed queries and fields, the request's database client and the
+  caller's identity. A rule every GraphQL server could use goes in the package; anything that names
+  a charge, a business or a provider stays here. The feedback agents send (`submitAgentFeedback`) is
+  the `agent` module.
 
 ## Accountant approval
 

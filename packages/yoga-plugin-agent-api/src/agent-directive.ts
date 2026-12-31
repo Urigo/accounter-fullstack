@@ -24,7 +24,8 @@ export const agentApiDirectives = /* GraphQL */ `
   """
   Marks a mutation as available to AI agents (requests that declare themselves with the
   X-Agent-Client header). A mutation without it is refused for those requests; other callers are
-  not affected. Queries need no marker: an agent reads what its user may read.
+  not affected. Queries need no marker: an agent reads what its user may read, apart from the
+  queries and fields the server closes to agents.
   """
   directive @agent(
     """

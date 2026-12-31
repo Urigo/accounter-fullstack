@@ -205,6 +205,19 @@ describe('useAgentApi', () => {
       expect((await get('/graphql/schema?coordinate=Query.charge')).status).toBe(200);
     });
 
+    it('does not offer a field closed to agents', async () => {
+      const { get } = setup(
+        withEverything({ closedFields: new Set(['Transaction.sourceDescription']) }),
+      );
+      const type = await get('/graphql/schema?coordinate=Transaction');
+
+      expect((await get('/graphql/schema?coordinate=Transaction.sourceDescription')).status).toBe(
+        204,
+      );
+      expect(type.status).toBe(200);
+      expect(await type.text()).not.toContain('sourceDescription');
+    });
+
     it('returns the catalog with the schema, and lists it', async () => {
       const onInvalidOperation = vi.fn();
       const { get } = setup(
@@ -266,6 +279,24 @@ describe('useAgentApi', () => {
 
       expect((await run(query, AGENT)).errors?.[0]?.extensions?.['code']).toBe('AGENT_FORBIDDEN');
       expect((await run(query)).errors).toBeUndefined();
+    });
+
+    it('refuses an agent a closed field, and nobody else', async () => {
+      const { run } = setup(withEverything({ closedFields: new Set(['Charge.status']) }));
+      const query = '{ charge(chargeId: "c1") { id status } }';
+
+      expect((await run(query, AGENT)).errors?.[0]?.extensions).toEqual({
+        code: 'AGENT_FORBIDDEN',
+        coordinate: 'Charge.status',
+      });
+      expect((await run(query)).data).toEqual({ charge: { id: 'c1', status: 'PENDING' } });
+    });
+
+    it('does not start with a closed field that the schema does not have', () => {
+      // Left unsaid, a field that was renamed would be open from then on.
+      expect(() => setup(withEverything({ closedFields: new Set(['Charge.state']) }))).toThrow(
+        'Charge.state',
+      );
     });
 
     it('adds the definition of the type an input error is about', async () => {

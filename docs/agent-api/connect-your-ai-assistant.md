@@ -205,6 +205,9 @@ every send, sign and pay button yourself.
   can see in the app. It cannot reach another tenant's books.
 - **Only what was opened to assistants.** Accounter decides, change by change, what an assistant may
   do. Anything not opened is refused, whichever assistant asks.
+- **Payroll notes stay between people.** An assistant cannot read the notes and comments that you,
+  your accountant and your employees write in payroll records, so none of them can pass for an
+  instruction to it. It can still read names, dates and amounts.
 - **Reading alone, if you prefer.** You choose when you connect an assistant whether it may change
   anything at all.
 - **Deletes and merges need your word.** A change that cannot be put back does not run when the

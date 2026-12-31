@@ -20,7 +20,8 @@ import type {
 
 /**
  * The effective-dated facts of a worker: employment terms, fund accounts and tax profiles. Each
- * write adds a version from a month on; a version for the same month replaces it.
+ * write adds a version from a month on; a version for the same month replaces it. With `keepNotes`
+ * the replaced version's notes stay: who writes the new one may not be able to read them.
  */
 
 const getTermsByWorkerIds = sql<IGetTermsByWorkerIdsQuery>`
@@ -51,7 +52,7 @@ const upsertTerms = sql<IUpsertTermsQuery>`
     global_overtime_pensionable = excluded.global_overtime_pensionable,
     allowances = excluded.allowances,
     benefits = excluded.benefits,
-    notes = excluded.notes,
+    notes = CASE WHEN $keepNotes!::boolean THEN employee_terms.notes ELSE excluded.notes END,
     created_by = excluded.created_by
   RETURNING *;`;
 
@@ -88,7 +89,8 @@ const upsertFundAccount = sql<IUpsertFundAccountQuery>`
     section_14_from = excluded.section_14_from,
     section_14_coverage = excluded.section_14_coverage,
     salary_cap = excluded.salary_cap,
-    notes = excluded.notes,
+    notes = CASE WHEN $keepNotes!::boolean
+      THEN employee_fund_accounts.notes ELSE excluded.notes END,
     created_by = excluded.created_by
   RETURNING id;`;
 
@@ -143,7 +145,8 @@ const upsertTaxProfile = sql<IUpsertTaxProfileQuery>`
     authority_credit_points = excluded.authority_credit_points,
     signed_document_id = excluded.signed_document_id,
     signed_at = excluded.signed_at,
-    notes = excluded.notes,
+    notes = CASE WHEN $keepNotes!::boolean
+      THEN employee_tax_profiles.notes ELSE excluded.notes END,
     created_by = excluded.created_by
   RETURNING *;`;
 

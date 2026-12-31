@@ -15,13 +15,13 @@ the benchmark are in that document.
 
 ## What it adds to a server
 
-| Plugin                      | What a caller gets                                                                                                                                          |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `useSchemaSearch`           | `GET /graphql/schema?q=<intent>`: the slice of the schema that covers a task, as SDL, with ready-made operations and domain notes. No intent: the whole SDL |
-| `useAgentRules`             | For requests with an `X-Agent-Client` header: only mutations marked `@agent` run, and an input error carries the definition of the type it is about         |
-| `useTransactionalMutations` | `mutation @dryRun { … }` runs and rolls back. `mutation @atomic { … }` commits only if no field failed                                                      |
-| preview, then confirm       | A mutation marked `@agent(destructive: true)` sent by an agent returns a preview and a token. The same operation with the token is applied                  |
-| `useOperationLimits`        | An operation that is too deep or too large is rejected in validation, before anything is authenticated or resolved                                          |
+| Plugin                      | What a caller gets                                                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useSchemaSearch`           | `GET /graphql/schema?q=<intent>`: the slice of the schema that covers a task, as SDL, with ready-made operations and domain notes. No intent: the whole SDL                                       |
+| `useAgentRules`             | For requests with an `X-Agent-Client` header: only mutations marked `@agent` run, the queries and fields you close are refused, and an input error carries the definition of the type it is about |
+| `useTransactionalMutations` | `mutation @dryRun { … }` runs and rolls back. `mutation @atomic { … }` commits only if no field failed                                                                                            |
+| preview, then confirm       | A mutation marked `@agent(destructive: true)` sent by an agent returns a preview and a token. The same operation with the token is applied                                                        |
+| `useOperationLimits`        | An operation that is too deep or too large is rejected in validation, before anything is authenticated or resolved                                                                                |
 
 `useAgentApi` is the first four wired together. `useOperationLimits` stands on its own, because it
 applies to every caller.
@@ -76,7 +76,8 @@ const yoga = createYoga({
         principalOf: context => `${context.user.id}|${context.tenant.id}`
       },
       catalog: { operations, notes, synonyms },
-      closedQueries: new Set(['agentFeedback'])
+      closedQueries: new Set(['agentFeedback']),
+      closedFields: new Set(['Customer.notes'])
     })
     // ...the plugins that build per-operation state (useGraphQLModules, your database plugin)
   ]
@@ -102,6 +103,13 @@ context the resolvers run with.
 - **`closedQueries`**: queries an agent may not run. Every other query is open: what a caller may
   read is decided by authentication, the same for an agent as for the user it acts for. Close a
   query that returns text other agents or outsiders wrote.
+- **`closedFields`**: fields an agent may not select, as schema coordinates (`Customer.notes`),
+  whatever leads to them. Use it for such text on a type that open queries and mutations return as
+  well. An operation that selects one is refused before anything runs, and search does not offer the
+  field. A coordinate the schema does not have is an error when the server starts, so a renamed
+  field does not open unnoticed. To close a whole type, close the fields that return it. An agent
+  cannot send back what it may not read: let a mutation that replaces a record keep such a field
+  when the input leaves it out.
 
 ## What a client does
 
@@ -123,6 +131,7 @@ prove that a person saw it: that is up to the client.
 
 Everything `useAgentApi` uses is exported: `useSchemaSearch`, `useAgentRules`,
 `useTransactionalMutations`, `createAgentSupport`, `createConfirmations`, `SchemaSearch`,
+`agentAccess` (whether a field is open to agents, as the rules and the search see it),
 `agentApiPlugins` (the list `useAgentApi` adds, for a server that wants to place or replace one),
 `measureOperation` and `operationLimitsRule`.
 

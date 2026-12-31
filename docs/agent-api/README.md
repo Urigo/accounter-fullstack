@@ -147,6 +147,12 @@ The MCP server holds no rule that matters. It forwards the user's token and adds
   agent's whatever its value, an empty one included.
 - **A few queries are closed to agents too.** The feedback other agents sent is one: read by an
   agent, it would be text from a stranger arriving as if it were data to act on.
+- **So are single fields, whatever leads to them.** The notes and comments in payroll records are
+  what the owner, the accountant and the employees write to one another. A month's payroll, a salary
+  charge and the result of a change all return those records, so closing the queries about them is
+  not enough. An operation that selects a closed field is refused before anything runs: a change is
+  never applied and then reported as failed. Schema search does not offer the field. The names,
+  dates and amounts around it stay open.
 - **`@dryRun`** runs a mutation inside a transaction, returns what it would return, and rolls back.
   It is how an agent, or the person behind it, sees the effect of a change before making it.
 - **`@atomic`** makes an operation all or nothing, including a result that reports an error without
@@ -322,14 +328,15 @@ the errors.
 | Wiring to this application                                         | `packages/server/src/plugins/agent-plugins.ts` |
 | Catalog: operations, notes, synonyms                               | `packages/server/src/agent/catalog/`           |
 | Queries closed to agents                                           | `packages/server/src/agent/closed-queries.ts`  |
+| Fields closed to agents                                            | `packages/server/src/agent/closed-fields.ts`   |
 | `@agent`, `@dryRun`, `@atomic`, feedback: schema and resolvers     | `packages/server/src/modules/agent/`           |
 | The four tools, result encoding, `reduce`, `each`, files, pictures | `packages/mcp-server/src/native/`              |
 | Benchmark                                                          | `packages/mcp-server/bench/agent/`             |
 
 The server half is a package of its own, `@accounter/yoga-plugin-agent-api`: GraphQL Yoga plugins
 with no import from Accounter. What this application adds is its catalog, the `@agent` marks on its
-mutations, the list of closed queries, and four functions: how to open a transaction on the
-request's database client, who the caller is, and two hooks for the request log.
+mutations, the lists of closed queries and fields, and four functions: how to open a transaction on
+the request's database client, who the caller is, and two hooks for the request log.
 
 ## Using it from another GraphQL server
 

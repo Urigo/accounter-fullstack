@@ -1,7 +1,7 @@
 import { gql } from 'graphql-modules';
 
 export default gql`
-  " Marks a mutation as available to AI agents (requests that declare themselves with the X-Agent-Client header, such as the MCP server). A mutation without it is refused for those requests; other callers are not affected. Queries need no marker: an agent reads what its user may read "
+  " Marks a mutation as available to AI agents (requests that declare themselves with the X-Agent-Client header, such as the MCP server). A mutation without it is refused for those requests; other callers are not affected. Queries need no marker: an agent reads what its user may read, apart from the queries and fields the server closes to agents "
   directive @agent(
     " Removes records, or data the API cannot put back: a delete, a merge, an irreversible lock, close or issue. For an agent request the server does not apply it the first time: it returns a preview (see @dryRun) and a confirmation token, and applies the same operation when it is sent again with the token in the X-Agent-Confirm header. A plain overwrite of a field or a list is not marked; preview it with @dryRun when unsure "
     destructive: Boolean! = false

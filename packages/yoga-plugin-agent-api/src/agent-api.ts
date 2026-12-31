@@ -1,5 +1,6 @@
 import { GraphQLError, type GraphQLSchema } from 'graphql';
 import type { Plugin } from 'graphql-yoga';
+import type { AgentAccessOptions } from './agent-access.js';
 import {
   AGENT_CONFIRM_HEADER,
   agentClientOf,
@@ -52,15 +53,13 @@ export interface AgentApiConfirmation<Context> {
   onConfirmed?(context: Context): void;
 }
 
-export interface AgentApiOptions<Context> {
+export interface AgentApiOptions<Context> extends AgentAccessOptions {
   /** The schema the server executes. Search and the SDL endpoint are built from it. */
   schema: GraphQLSchema;
   /** Path of the schema search endpoint. `/graphql/schema` by default. */
   searchPath?: string;
   /** Ready-made operations, domain notes and synonyms that search returns with the schema. */
   catalog?: AgentCatalog;
-  /** Root query fields an agent may not run. See `AgentRulesOptions.closedQueries`. */
-  closedQueries?: ReadonlySet<string>;
   /** See `AgentRulesOptions.refusalAdvice`. */
   refusalAdvice?: string;
   /**
@@ -87,8 +86,9 @@ const NO_TRANSACTIONS =
  * - **Schema search** over HTTP (`useSchemaSearch`): an agent describes what it needs and gets
  *   the part of the schema that covers it, with the catalog's operations and notes.
  * - **The `@agent` rule** (`useAgentRules`) for requests that declare an agent client with the
- *   `X-Agent-Client` header: a mutation runs only if it is marked, and an input error comes with
- *   the definition of the type it is about.
+ *   `X-Agent-Client` header: a mutation runs only if it is marked, the queries and fields the
+ *   application closes are refused, and an input error comes with the definition of the type it
+ *   is about.
  * - **`@dryRun` and `@atomic`** (`useTransactionalMutations`) for mutation operations.
  * - **Preview, then confirm**: a mutation marked `@agent(destructive: true)` sent by an agent is
  *   not applied the first time. The agent gets a dry run and a token, and the same operation is
@@ -149,6 +149,7 @@ export function agentApiPlugins<Context = unknown>(
     useAgentRules({
       hintFor: coordinate => support.hintFor(coordinate),
       closedQueries: options.closedQueries,
+      closedFields: options.closedFields,
       refusalAdvice: options.refusalAdvice,
     }),
     useTransactionalMutations<Context>({

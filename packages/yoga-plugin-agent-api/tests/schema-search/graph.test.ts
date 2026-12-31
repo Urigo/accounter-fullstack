@@ -30,6 +30,11 @@ const everything = buildSchemaGraph(schema);
 const forAgents = buildSchemaGraph(schema, agentVisibility(schema));
 
 const step = (typeName: string, fieldName: string): PathStep => ({ typeName, fieldName });
+/** Shows everything but the fields named, as `Type.field`. */
+const without =
+  (...coordinates: string[]): FieldVisibility =>
+  ({ typeName, fieldName }) =>
+    !coordinates.includes(`${typeName}.${fieldName}`);
 
 /**
  * Whether `path` is a real chain of fields from a root type to `target`: each step is a field of
@@ -130,15 +135,19 @@ describe('buildSchemaGraph', () => {
   });
 
   describe('visibility of fields', () => {
-    it('asks the predicate about root fields only', () => {
+    it('asks the predicate about the fields of every type it comes to, and of no input type', () => {
       const isVisible = vi.fn<FieldVisibility>(() => true);
-      buildSchemaGraph(schema, isVisible);
+      const graph = buildSchemaGraph(schema, isVisible);
 
-      const asked = isVisible.mock.calls.map(([coordinate]) => coordinate.typeName);
-      expect(new Set(asked)).toEqual(new Set(['Query', 'Mutation']));
+      const asked = new Set(isVisible.mock.calls.map(([coordinate]) => coordinate.typeName));
+      const withFields = [...graph.visibleTypes].filter(name => {
+        const type = schema.getType(name);
+        return isObjectType(type) || isInterfaceType(type);
+      });
+      expect([...asked].sort()).toEqual(withFields.sort());
     });
 
-    it('hides what the predicate rejects, and nothing below the roots', () => {
+    it('hides what the predicate rejects, at the root and below it', () => {
       for (const name of HIDDEN_MUTATIONS) {
         expect(forAgents.isFieldVisible('Mutation', name)).toBe(false);
         expect(everything.isFieldVisible('Mutation', name)).toBe(true);
@@ -150,7 +159,10 @@ describe('buildSchemaGraph', () => {
 
       const nothing = buildSchemaGraph(schema, () => false);
       expect(nothing.isFieldVisible('Query', 'allCharges')).toBe(false);
-      expect(nothing.isFieldVisible('Charge', 'tags')).toBe(true);
+
+      const someTags = buildSchemaGraph(schema, without('Charge.tags'));
+      expect(someTags.isFieldVisible('Charge', 'tags')).toBe(false);
+      expect(someTags.isFieldVisible('Charge', 'status')).toBe(true);
     });
 
     it('never shows introspection fields', () => {
@@ -235,6 +247,18 @@ describe('buildSchemaGraph', () => {
         expect(forAgents.usage.has(name), name).toBe(false);
         expect(everything.visibleTypes.has(name), name).toBe(true);
       }
+    });
+
+    it('leaves out the types only a hidden field below the roots reaches', () => {
+      const graph = buildSchemaGraph(schema, without('Charge.ledger', 'Charge.validation'));
+
+      for (const name of ['Ledger', 'LedgerBalance', 'ChargeValidation', 'ValidationRule']) {
+        expect(everything.visibleTypes.has(name), name).toBe(true);
+        expect(graph.visibleTypes.has(name), name).toBe(false);
+        expect(graph.usage.has(name), name).toBe(false);
+      }
+      // Ledger.records returns it too, but so does Query.ledgerRecords.
+      expect(graph.visibleTypes.has('LedgerRecord')).toBe(true);
     });
 
     it('keeps a type a hidden mutation returns when a visible field returns it too', () => {
@@ -333,6 +357,13 @@ describe('buildSchemaGraph', () => {
     it('reaches an interface where a type implementing it is reached', () => {
       expect(forAgents.pathTo.get('CommonError')).toEqual([step('Mutation', 'updateCharge')]);
       expect(forAgents.pathTo.get('Error')).toEqual([step('Mutation', 'updateCharge')]);
+    });
+
+    it('goes round a hidden field to a type that another field returns', () => {
+      const graph = buildSchemaGraph(schema, without('Charge.totalAmount'));
+
+      expect(forAgents.pathTo.get('Money')).toContainEqual(step('Charge', 'totalAmount'));
+      expect(pathProblem(schema, graph, 'Money', graph.pathTo.get('Money')!)).toBeNull();
     });
 
     it('never goes through a hidden root field', () => {

@@ -7,6 +7,7 @@ export {
   type AgentApiOptions,
   type AgentApiTransactions,
 } from './agent-api.js';
+export { agentAccess, type AgentAccessOptions } from './agent-access.js';
 export {
   AGENT_CLIENT_HEADER,
   AGENT_CONFIRM_HEADER,

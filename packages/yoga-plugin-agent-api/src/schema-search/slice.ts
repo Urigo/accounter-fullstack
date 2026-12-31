@@ -380,6 +380,18 @@ class Slicer {
     }
   }
 
+  /**
+   * The fields a slice may show of a type. One with none left keeps its first, because a type
+   * without fields is not valid SDL. Not a root type: there the field would be an operation.
+   */
+  private fieldsOf(
+    type: GraphQLObjectType | GraphQLInterfaceType,
+  ): GraphQLField<unknown, unknown>[] {
+    const all = Object.values(type.getFields());
+    const visible = all.filter(field => this.graph.isFieldVisible(type.name, field.name));
+    return visible.length || this.graph.isRootType(type.name) ? visible : all.slice(0, 1);
+  }
+
   private isTransparent(type: GraphQLNamedType): boolean {
     if (isUnionType(type)) {
       return true;
@@ -497,7 +509,7 @@ class Slicer {
     if (!(isObjectType(type) || isInterfaceType(type))) {
       return;
     }
-    const fields = Object.values(type.getFields());
+    const fields = this.fieldsOf(type);
     const usable = fields.filter(field => !field.deprecationReason);
     const leaves = usable.filter(field => isLeafType(getNamedType(field.type)));
     const identity = leaves.filter(field => IDENTITY_FIELDS.includes(field.name));
@@ -533,11 +545,9 @@ class Slicer {
     if (!(isObjectType(type) || isInterfaceType(type))) {
       return;
     }
-    const fields = Object.values(type.getFields()).filter(
-      field =>
-        // A root type asked for as a type shows what a field hit could show, and no more.
-        this.graph.isFieldVisible(type.name, field.name) &&
-        (!field.deprecationReason || entry.hitMembers.has(field.name)),
+    // A type asked for as a type shows what a field hit could show, and no more.
+    const fields = this.fieldsOf(type).filter(
+      field => !field.deprecationReason || entry.hitMembers.has(field.name),
     );
     const transparent = this.isTransparent(type);
     for (const field of fields.slice(0, this.maxFields)) {

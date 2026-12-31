@@ -16,8 +16,8 @@ import {
   type GraphQLNamedType,
   type GraphQLSchema,
   type OperationDefinitionNode,
-  type SelectionSetNode,
 } from 'graphql';
+import { selectedFields } from '../selected-fields.js';
 import { Bm25Index, queryTerms, type FieldConfig } from './bm25.js';
 import { buildSchemaGraph, type FieldVisibility, type SchemaGraph } from './graph.js';
 import { buildSlice, type SliceHit } from './slice.js';
@@ -48,7 +48,10 @@ export interface Note {
 }
 
 export interface SchemaSearchOptions {
-  /** Hides root fields (and with them every type only they reach). */
+  /**
+   * Hides fields, and with them every type only they reach. An operation that selects one is left
+   * out of the catalog.
+   */
   isVisible?: FieldVisibility;
   /** Words a caller may use for a schema word, e.g. `invoice → document`. Keys and values are plain words. */
   synonyms?: Record<string, readonly string[]>;
@@ -558,7 +561,7 @@ export class SchemaSearch {
           fields: {
             name: type.name,
             description: type.description ?? '',
-            context: memberNames(type).join(' '),
+            context: memberNames(type, this.graph).join(' '),
           },
           meta: { kind: 'type', typeName: type.name } as SchemaDoc,
         };
@@ -578,7 +581,7 @@ export class SchemaSearch {
             context.push(arg.name, arg.description ?? '', argType.name);
             if (isRoot && isInputObjectType(argType)) {
               // A root field is found by what its filter can do: `allCharges` by `byTags`.
-              context.push(...memberNames(argType));
+              context.push(...memberNames(argType, this.graph));
             }
           }
           if (isRoot) {
@@ -661,18 +664,15 @@ export class SchemaSearch {
       );
       return null;
     }
-    const rootTypeName =
-      operation.operation === 'mutation'
-        ? this.schema.getMutationType()?.name
-        : this.schema.getQueryType()?.name;
     const rootFields: string[] = [];
-    if (rootTypeName) {
-      for (const fieldName of rootFieldNamesOf(document, operation)) {
-        if (!this.graph.isFieldVisible(rootTypeName, fieldName)) {
-          onInvalid?.(name, [`${rootTypeName}.${fieldName} is not visible`]);
-          return null;
-        }
-        pushUnique(rootFields, `${rootTypeName}.${fieldName}`);
+    for (const { typeName, fieldName } of selectedFields(this.schema, document, operation)) {
+      const coordinate = `${typeName}.${fieldName}`;
+      if (!this.graph.isFieldVisible(typeName, fieldName)) {
+        onInvalid?.(name, [`${coordinate} is not visible`]);
+        return null;
+      }
+      if (this.graph.isRootType(typeName)) {
+        rootFields.push(coordinate);
       }
     }
     return {
@@ -686,11 +686,6 @@ export class SchemaSearch {
   }
 }
 
-/**
- * Names of the root fields an operation selects, through fragments as well as directly: a hidden
- * mutation spread in from a fragment is still a hidden mutation. `__typename` is not a root field
- * of the schema and is left out.
- */
 /**
  * The root fields the operations call, as `Query.charges`. Read before the operations are
  * validated (which needs the graph these fields order), so a document that does not parse or
@@ -712,42 +707,15 @@ function rootFieldsCalledBy(
       if (definition.kind !== Kind.OPERATION_DEFINITION) {
         continue;
       }
-      const root =
-        definition.operation === 'mutation' ? schema.getMutationType() : schema.getQueryType();
-      for (const fieldName of root ? rootFieldNamesOf(document, definition) : []) {
-        called.add(`${root!.name}.${fieldName}`);
+      const root = schema.getRootType(definition.operation);
+      for (const { typeName, fieldName } of selectedFields(schema, document, definition)) {
+        if (typeName === root?.name) {
+          called.add(`${typeName}.${fieldName}`);
+        }
       }
     }
   }
   return called;
-}
-
-function rootFieldNamesOf(document: DocumentNode, operation: OperationDefinitionNode): string[] {
-  const names: string[] = [];
-  const seenFragments = new Set<string>();
-  const walk = (selectionSet: SelectionSetNode) => {
-    for (const selection of selectionSet.selections) {
-      if (selection.kind === Kind.FIELD) {
-        if (!selection.name.value.startsWith('__')) {
-          names.push(selection.name.value);
-        }
-      } else if (selection.kind === Kind.INLINE_FRAGMENT) {
-        walk(selection.selectionSet);
-      } else if (!seenFragments.has(selection.name.value)) {
-        seenFragments.add(selection.name.value);
-        for (const definition of document.definitions) {
-          if (
-            definition.kind === Kind.FRAGMENT_DEFINITION &&
-            definition.name.value === selection.name.value
-          ) {
-            walk(definition.selectionSet);
-          }
-        }
-      }
-    }
-  };
-  walk(operation.selectionSet);
-  return names;
 }
 
 /** The description of an executable definition (September 2025 GraphQL), when the parser kept it. */
@@ -756,9 +724,14 @@ function descriptionOf(operation: OperationDefinitionNode): string {
   return described.description?.value ?? '';
 }
 
-/** The names a type is found by: its members, without the deprecated ones. */
-function memberNames(type: GraphQLNamedType): string[] {
-  if (isObjectType(type) || isInterfaceType(type) || isInputObjectType(type)) {
+/** The names a type is found by: its members, without the hidden and the deprecated ones. */
+function memberNames(type: GraphQLNamedType, graph: SchemaGraph): string[] {
+  if (isObjectType(type) || isInterfaceType(type)) {
+    return Object.values(type.getFields())
+      .filter(field => !field.deprecationReason && graph.isFieldVisible(type.name, field.name))
+      .map(field => field.name);
+  }
+  if (isInputObjectType(type)) {
     return Object.values(type.getFields())
       .filter(field => !field.deprecationReason)
       .map(field => field.name);

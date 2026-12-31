@@ -25,13 +25,14 @@ import {
   taxProfileInMonth,
   workerName,
 } from '../helpers/payroll-calculation.helper.js';
+import type { TaxCoordinationCertificate } from '../helpers/payroll-engine.js';
 import { healthFundOf } from '../helpers/payroll-forms.js';
 import {
   addPensionTotals,
   buildPensionOverview,
   emptyPensionTotals,
 } from '../helpers/pension-overview.helper.js';
-import { EmployeeFactsProvider } from '../providers/employee-facts.provider.js';
+import { EmployeeFactsProvider, type TaxProfileRow } from '../providers/employee-facts.provider.js';
 import { MonthInputsProvider } from '../providers/month-inputs.provider.js';
 import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
 import { PayrollRunsProvider, payslipOfRow } from '../providers/payroll-runs.provider.js';
@@ -127,6 +128,23 @@ function checkedNationalId(
 
 const numberOrNull = (value: string | number | null) => (value == null ? null : Number(value));
 const jsonArray = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+/**
+ * The notes a certificate has in the tax profile version that is being replaced. Certificates have
+ * no id: one with the same reference and dates is the same one.
+ */
+function storedCertificateNotes(
+  { reference, validFrom, validTo }: TaxCoordinationCertificate,
+  replaced: TaxProfileRow | undefined,
+): string | null {
+  const stored = jsonArray<TaxCoordinationCertificate>(replaced?.coordination_certificates).find(
+    certificate =>
+      (certificate.reference ?? null) === (reference ?? null) &&
+      certificate.validFrom === validFrom &&
+      certificate.validTo === validTo,
+  );
+  return stored?.notes ?? null;
+}
 
 /** Whether the worker was employed on any day of the year. */
 function employedInYear(worker: WorkerRow, year: number) {
@@ -416,6 +434,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
           })),
         ),
         notes: blankToNull(input.notes),
+        keepNotes: input.notes === undefined,
         createdBy: caller.userId,
       });
     },
@@ -463,6 +482,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
         section14Coverage: input.section14Coverage ?? null,
         salaryCap: input.salaryCap ?? null,
         notes: blankToNull(input.notes),
+        keepNotes: input.notes === undefined,
         createdBy: caller.userId,
       });
     },
@@ -485,7 +505,10 @@ export const workersResolvers: PayrollModule.Resolvers = {
           extensions: { code: 'BAD_USER_INPUT' },
         });
       }
-      return injector.get(EmployeeFactsProvider).upsertTaxProfile({
+      const facts = injector.get(EmployeeFactsProvider);
+      const versions = await facts.taxProfilesByWorkerLoader(ownerId).load(workerId);
+      const replaced = versions.find(version => version.effective_from === effectiveFrom);
+      return facts.upsertTaxProfile({
         ownerId,
         workerId,
         taxYear: input.taxYear,
@@ -529,13 +552,17 @@ export const workersResolvers: PayrollModule.Resolvers = {
             taxRate: certificate.taxRate ?? null,
             creditPointsHere: certificate.creditPointsHere ?? null,
             ceilingAmount: certificate.ceilingAmount ?? null,
-            notes: certificate.notes ?? null,
+            notes:
+              certificate.notes === undefined
+                ? storedCertificateNotes(certificate, replaced)
+                : certificate.notes,
           })),
         ),
         authorityCreditPoints: input.authorityCreditPoints ?? null,
         signedDocumentId: input.signedDocumentId ?? null,
         signedAt: input.signedAt ?? null,
         notes: blankToNull(input.notes),
+        keepNotes: input.notes === undefined,
         createdBy: caller.userId,
       });
     },
