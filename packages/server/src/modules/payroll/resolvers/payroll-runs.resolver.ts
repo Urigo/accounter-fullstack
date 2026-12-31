@@ -674,6 +674,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
             year,
             payslips,
             recordedMonths,
+            taxProfile: toEngineTaxProfile(taxProfileInMonth(taxProfiles, toYearMonth(year, 12))),
           };
           warnings = form106Warnings({
             year,

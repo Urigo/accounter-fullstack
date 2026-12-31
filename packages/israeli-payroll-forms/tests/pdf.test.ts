@@ -14,6 +14,8 @@ import { buildForm126Summary } from '../src/forms/form126-summary.js';
 import { buildPayslip } from '../src/forms/payslip.js';
 import {
   form102Totals,
+  form106DeductionLines,
+  form106PaymentLines,
   PayrollFormValidationError,
   payslipTotalDeductions,
   renderForm101,
@@ -22,6 +24,8 @@ import {
   renderForm106,
   renderForm126Summary,
   renderPayslip,
+  validateForm106,
+  type Form106Data,
   type PayslipData,
 } from '../src/index.js';
 
@@ -189,6 +193,115 @@ describe('renderForm106', () => {
     expect(drawn).toContain('41,250.50');
     expect(drawn).toContain('7.5% / 16,200.00');
     expect(drawn).toContain('5.25');
+  });
+
+  /** The lines from 8 on, and 1.9: number, label, code. */
+  const linesFrom8 = (year: number) =>
+    [...form106PaymentLines(year), ...form106DeductionLines(year)]
+      .map(({ number, label, code, includedInLine1 }) =>
+        [number, includedInLine1 ? `${label} *` : label, code].join(' | '),
+      )
+      .filter(line => /^(1\.9|[89]|1\d) /.test(line));
+
+  it('has the lines of the 12.2026 edition from tax year 2026 on', async () => {
+    const lines = [
+      '1.9 | סעיף 102 – מסלול הוני: ההטבה החייבת כהכנסת עבודה * | ',
+      '8 | הכנסה פטורה לפי סעיף 2(2) מישראל לעולה חדש / תושב חוזר ותיק | 039/047',
+      '9 | תשלום אחר פטור ממס | 209',
+      '14 | מס הכנסה שנוכה (כולל מס נוסף לפי סעיף 121ב) | 042',
+      '15 | ניכויים שאושרו על ידי פקיד השומה | ',
+      '16 | קופת גמל לקצבה כעמית עצמאי – ניכוי (סעיף 47) | 135/180',
+    ];
+    expect(linesFrom8(2026)).toEqual(lines);
+    expect(linesFrom8(2027)).toEqual(lines);
+
+    const drawn = await texts(buildForm106(exampleForm106));
+    const days = drawn.indexOf('מספר ימי מילואים בשנה הקודמת');
+    expect(drawn.slice(days, days + 3)).toEqual(['מספר ימי מילואים בשנה הקודמת', '003/027', '34']);
+    expect(drawn).not.toContain('מחיר יום הבראה שהופחת מהשכר');
+    expect(drawn).toContain('17. מספר נקודות זיכוי שניתנו');
+    expect(drawn).toContain('19. זיכויים שאושרו על ידי פקיד השומה');
+  });
+
+  it('keeps the lines of an earlier year, which may be printed again', async () => {
+    expect(linesFrom8(2025)).toEqual([
+      '1.9 | סעיף 102 – מסלול הוני | ',
+      '8 | תשלום אחר פטור ממס | 209',
+      '13 | מס הכנסה שנוכה (כולל מס נוסף לפי סעיף 121ב) | 042',
+      '14 | ניכויים שאושרו על ידי פקיד השומה | ',
+      '15 | קופת גמל לקצבה כעמית עצמאי – ניכוי (סעיף 47) | 135/180',
+    ]);
+
+    const drawn = await texts(
+      buildForm106({
+        ...exampleForm106,
+        taxYear: 2025,
+        deductions: { incomeTaxWithheld: 41_250.5, recuperationReduction: 418 },
+      }),
+    );
+    const day = drawn.indexOf('מחיר יום הבראה שהופחת מהשכר');
+    expect(drawn.slice(day, day + 3)).toEqual(['מחיר יום הבראה שהופחת מהשכר', '011/012', '418.00']);
+    for (const code of ['039/047', '003/027']) expect(drawn).not.toContain(code);
+    expect(drawn).toContain('16. מספר נקודות זיכוי שניתנו');
+    expect(drawn).toContain('18. זיכויים שאושרו על ידי פקיד השומה');
+  });
+
+  it('leaves the new lines empty when nothing is given for them', async () => {
+    const { reserveDaysPreviousYear: _, ...deductions } = exampleForm106.deductions;
+    const drawn = await texts(buildForm106({ ...exampleForm106, deductions }));
+    // the next text is the next line
+    expect(drawn[drawn.indexOf('039/047') + 1]).toBe('9');
+    expect(drawn[drawn.indexOf('003/027') + 1]).toBe('הפחתת שכר בהוראת שעה');
+  });
+
+  it('refuses an amount that the form of the year has no line for', () => {
+    const paths = (data: Partial<Form106Data>) =>
+      errorOf(() => validateForm106({ ...exampleForm106, ...data })).issues.map(
+        issue => `${issue.path} ${issue.message}`,
+      );
+    expect(
+      paths({
+        taxYear: 2025,
+        payments: { exemptSection2_2: 90_000 },
+        deductions: { incomeTaxWithheld: 0, reserveDaysPreviousYear: 34 },
+      }),
+    ).toEqual([
+      'payments.exemptSection2_2 has no line on the form of 2025',
+      'deductions.reserveDaysPreviousYear has no line on the form of 2025',
+    ]);
+    expect(
+      paths({ previousYearDeductions: { recuperationReduction: 418, donations: 100 } }),
+    ).toEqual(['previousYearDeductions.recuperationReduction has no line on the form of 2026']);
+    // with no year there is no form to compare with
+    expect(paths({ taxYear: undefined as never })).toEqual([
+      'taxYear must be a year between 2000 and 2099',
+    ]);
+
+    // nothing goes missing with a zero
+    expect(() =>
+      validateForm106({
+        ...exampleForm106,
+        deductions: { incomeTaxWithheld: 0, recuperationReduction: 0 },
+      }),
+    ).not.toThrow();
+  });
+
+  it('takes a whole number of reserve days, up to a year of them', () => {
+    for (const reserveDaysPreviousYear of [12.5, -1, 367]) {
+      const { issues } = errorOf(() =>
+        validateForm106({
+          ...exampleForm106,
+          deductions: { ...exampleForm106.deductions, reserveDaysPreviousYear },
+        }),
+      );
+      expect(issues.map(issue => issue.path)).toEqual(['deductions.reserveDaysPreviousYear']);
+    }
+  });
+
+  it('keeps the heading of the deductions on the page of their table', async () => {
+    const { trace } = await buildForm106(exampleForm106);
+    const pageOf = (text: string) => trace.find(entry => entry.text === text)?.page;
+    expect(pageOf('ב. ניכויים')).toBe(pageOf('מס הכנסה שנוכה (כולל מס נוסף לפי סעיף 121ב)'));
   });
 
   it('rejects bad months and a negative amount', async () => {

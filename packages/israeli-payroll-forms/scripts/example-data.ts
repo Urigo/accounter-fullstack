@@ -106,6 +106,7 @@ export const exampleForm106: Form106Data = {
     nationalInsurance: 15_360.25,
     healthInsurance: 11_520.75,
     donations: 1_200,
+    reserveDaysPreviousYear: 34,
   },
   credits: { creditPoints: 5.25, otherCredits: 0 },
   signer: { name: 'מנהלת השכר', role: 'חשבת שכר', date: '2027-01-20' },

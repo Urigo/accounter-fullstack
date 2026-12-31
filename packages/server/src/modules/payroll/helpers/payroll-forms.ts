@@ -694,8 +694,10 @@ export function form106FormData(params: {
   year: number;
   payslips: readonly PayslipResult[];
   recordedMonths?: readonly RecordedFormMonth[];
+  /** the tax profile (Form 101) of the year, as it was at its end; null when there is none */
+  taxProfile?: EngineTaxProfile | null;
 }): Form106Data {
-  const { worker, year, payslips, recordedMonths = [] } = params;
+  const { worker, year, payslips, recordedMonths = [], taxProfile } = params;
   if (!payslips.length && !recordedMonths.length) {
     throw invalid(`There is no Form 106 for ${year}: no pay is recorded in that year.`);
   }
@@ -759,6 +761,11 @@ export function form106FormData(params: {
       ),
       nationalInsurance: withRecords(other.nationalInsurance, m => m.nationalInsurance),
       healthInsurance: withRecords(other.healthInsurance, m => m.health),
+      // On the form from 2026. The profile counts only combat duty, the kind that gives credit
+      // points, so 0 does not say that the worker did no reserve duty: the line stays empty.
+      ...(taxProfile?.combatReserveDaysPreviousYear && year >= 2026
+        ? { reserveDaysPreviousYear: taxProfile.combatReserveDaysPreviousYear }
+        : {}),
       ...(values.convalescenceReduction
         ? { recuperationReduction: values.convalescenceReduction }
         : {}),
@@ -1304,6 +1311,8 @@ export type PayrollFormRequest =
       payslips: readonly PayslipResult[];
       /** the months paid outside payroll runs, from their salary records */
       recordedMonths: readonly RecordedFormMonth[];
+      /** the tax profile of the year, as it was at its end; null when there is none */
+      taxProfile: EngineTaxProfile | null;
     }
   | {
       form: 'FORM_102';

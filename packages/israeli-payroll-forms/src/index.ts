@@ -38,8 +38,8 @@ export {
   type Form102NationalInsuranceColumn,
 } from './forms/form102.js';
 export {
-  FORM_106_DEDUCTION_LINES,
-  FORM_106_PAYMENT_LINES,
+  form106DeductionLines,
+  form106PaymentLines,
   renderForm106,
   validateForm106,
   type Form106Data,
