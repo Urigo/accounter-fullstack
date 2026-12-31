@@ -367,6 +367,8 @@ describe('Form1214AmountsSection', () => {
     render(SAVED, 2025);
     expect(row('086')!.querySelector('p')!.textContent).toBe('From form 1344');
     const source = container().querySelector('[data-testid="form-1344-source"]')!;
+    // 299 is in the same group and comes from form 1323
+    expect(source.textContent).toContain('except 299');
     expect(source.querySelector('a')!.getAttribute('href')).toBe('/reports/1344?year=2025');
     // other computed lines do not come from it
     expect(row('030')!.querySelector('p')!.textContent).toBe('Computed by Accounter');

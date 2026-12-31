@@ -663,7 +663,7 @@ function hintSource(line: Form1214Line, hint: ReportAmountHint): string {
 function Form1344Source({ year }: { year: number }): ReactElement {
   return (
     <p className="text-xs text-muted-foreground" dir="auto" data-testid="form-1344-source">
-      {t('Losses entered on form 1344 fill these lines, unless you fill them in here.')}{' '}
+      {t('Losses entered on form 1344 fill these lines, except 299, unless you fill them in here.')}{' '}
       <Link to={ROUTES.REPORTS.FORM_1344(year)} className="underline">
         {t('Open form 1344')}
       </Link>

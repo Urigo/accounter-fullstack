@@ -863,7 +863,7 @@
   "Add code": "הוספת קוד",
   "Not filled in": "לא מולא",
   "From form 1344": "מטופס 1344",
-  "Losses entered on form 1344 fill these lines, unless you fill them in here.": "ההפסדים שהוזנו בטופס 1344 ממלאים את השורות האלה, אלא אם מילאתם אותן כאן.",
+  "Losses entered on form 1344 fill these lines, except 299, unless you fill them in here.": "ההפסדים שהוזנו בטופס 1344 ממלאים את השורות האלה, חוץ מ-299, אלא אם מילאתם אותן כאן.",
   "Open form 1344": "פתיחת טופס 1344",
   "Computed by Accounter": "מחושב על ידי Accounter",
   "From the R&D investments": "מתוך ההשקעות במו\"פ",
