@@ -108,7 +108,7 @@ export function typedTaxDetails(row: ForeignTaxCreditRow): string[] {
     ...(row.carriedTax === 0 ? [] : [describeCarriedTax(kind, row.carriedTax)]),
     ...(row.typedTax === 0
       ? []
-      : [describeTypedTax(kind, row.taxInBooks + row.typedTax, row.taxInBooks)]),
+      : [describeTypedTax(kind, row.taxOnForm - row.carriedTax, row.taxInBooks)]),
   ];
 }
 

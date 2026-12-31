@@ -30,11 +30,9 @@ const computationOf = (
       income: dividend.income ?? 1000,
       foreignTax: dividend.foreignTax ?? 150,
       withholdingTaxCategoryId: DIVIDENDS,
+      credited: dividend.credited ?? 150,
     },
-    { kind: 'INTEREST', income: 0, foreignTax: 0, withholdingTaxCategoryId: INTEREST },
-  ],
-  foreignTaxCreditByTaxCategory: [
-    { taxCategoryId: DIVIDENDS, amount: dividend.credited ?? 150 },
+    { kind: 'INTEREST', income: 0, foreignTax: 0, withholdingTaxCategoryId: INTEREST, credited: 0 },
   ],
   capitalLossOffset,
 });
@@ -249,6 +247,17 @@ describe('the foreign tax credit', () => {
         expect.stringContaining('Dividends: 100 on the withholding tax category'),
       ],
     });
+  });
+
+  it('agrees on foreign tax that refunds bring below zero', () => {
+    const report = build({
+      input: {
+        books: { ...books, dividends: { ...books.dividends, foreignTax: new Map([['US', -50]]) } },
+      },
+      taxComputation: computationOf({ foreignTax: -50, credited: 0 }),
+    });
+    expect(checkOf(report, 'foreign-tax-credit')?.status).toBe('PASS');
+    expect(report.foreignTaxCredit?.[0]).toMatchObject({ typedTax: 0, unused: 0 });
   });
 
   it('does not take tax booked by hand in an open year for Israeli tax', () => {

@@ -80,7 +80,18 @@ describe('foreignIncomeIssues', () => {
     expect(rulesOf(YEAR, totals, [row('290', 'COMPUTED', 1300)])).toEqual([
       ['foreignIncomeUnchecked', '290', 'warning'],
     ]);
-    expect(rulesOf(YEAR, totals, [row('290', 'OVERRIDE', 1300)])).toEqual([]);
+    const byHand = [row('290', 'OVERRIDE', 1300), row('299', 'OVERRIDE', 0)];
+    expect(rulesOf(YEAR, totals, byHand)).toEqual([]);
+  });
+
+  it('warns when failed checks leave both codes without an amount', () => {
+    const totals = totalsOf({ failedChecks: 1, income: null, loss: null });
+    expect(rulesOf(YEAR, totals, [])).toEqual([['foreignIncomeMissing', '290', 'warning']]);
+    expect(rulesOf(YEAR, totals, [row('290', 'OVERRIDE', 5)])).toEqual([
+      ['foreignIncomeMissing', '299', 'warning'],
+    ]);
+    // a business with nothing from abroad
+    expect(rulesOf(YEAR, { ...totals, failedChecks: 0 }, [])).toEqual([]);
   });
 
   it('warns of a loss that form 1344 can have too', () => {

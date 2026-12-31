@@ -16,10 +16,7 @@ import type { Report1323Input } from './report-1323-input.helper.js';
 /** The part of the year's tax computation the form is compared with */
 export type TaxComputation = Pick<
   Awaited<ReturnType<typeof calculateTaxAmounts>>,
-  | 'securitiesIncomeForeignTax'
-  | 'creditsAllWithheldTax'
-  | 'foreignTaxCreditByTaxCategory'
-  | 'capitalLossOffset'
+  'securitiesIncomeForeignTax' | 'creditsAllWithheldTax' | 'capitalLossOffset'
 >;
 
 /** One kind of income, in whole shekels */
@@ -37,7 +34,7 @@ export type ForeignTaxCreditRow = {
   israeliTax: number;
   /** Any other tax the computation counts: booked by hand, or of a redemption in a locked year */
   otherTax: number;
-  /** The foreign tax of the year in the books, which the tax computation should count */
+  /** The foreign tax of the year in the books, which the tax computation should count; can be negative */
   taxInBooks: number;
   /** Unused credit of earlier years that a person typed on the form */
   carriedTax: number;
@@ -74,14 +71,11 @@ export function compareForeignTaxCredit(
   ] as const;
   return kinds.map(({ kind, field, gross, foreignTax }) => {
     const counted = computation.securitiesIncomeForeignTax.find(income => income.kind === kind);
-    const credited = whole(
-      computation.foreignTaxCreditByTaxCategory.find(
-        credit => credit.taxCategoryId === counted?.withholdingTaxCategoryId,
-      )?.amount ?? 0,
-    );
+    const credited = whole(counted?.credited ?? 0);
     const onForm = form.amounts.find(amount => amount.field === field);
     const taxOnForm = onForm?.amount ?? 0;
-    const taxInBooks = Math.max(0, whole(foreignTax));
+    // refunds can bring it below zero, which the form states as nothing
+    const taxInBooks = whole(foreignTax);
     // a typed amount replaces the whole field, earlier years' credit included
     const carriedTax = onForm?.typed ? 0 : (onForm?.carried ?? 0);
     const taxCounted = counted?.foreignTax ?? 0;
@@ -100,7 +94,7 @@ export function compareForeignTaxCredit(
       otherTax: whole(beyondForeignTax - israeliTaxCounted),
       taxInBooks,
       carriedTax,
-      typedTax: taxOnForm - taxInBooks - carriedTax,
+      typedTax: taxOnForm - Math.max(0, taxInBooks) - carriedTax,
       credited,
       unused: Math.max(0, taxInBooks - credited),
     };

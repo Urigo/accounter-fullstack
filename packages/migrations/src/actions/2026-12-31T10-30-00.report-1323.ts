@@ -24,7 +24,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `DROP TABLE IF EXISTS accounter_schema.report_1323_profiles;`
  */
 export default {
-  name: '2026-12-30T00-30-00.report-1323.sql',
+  name: '2026-12-31T10-30-00.report-1323.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.report_1323_profiles (
       owner_id       UUID        NOT NULL

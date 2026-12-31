@@ -23,6 +23,8 @@ export const REPORT_1214_FOREIGN_INCOME_RULES = {
   foreignIncomeFailed: 'accounter.amounts.foreignIncomeFailed',
   /** warning: the amounts are used although checks of form 1323 fail. */
   foreignIncomeUnchecked: 'accounter.amounts.foreignIncomeUnchecked',
+  /** warning: form 1323 gives neither code an amount, and checks of it fail. */
+  foreignIncomeMissing: 'accounter.amounts.foreignIncomeMissing',
   /** warning: an amount is used although the accountant has not confirmed how the form states it. */
   foreignIncomeUnconfirmed: 'accounter.amounts.foreignIncomeUnconfirmed',
   /** warning: the loss from abroad may be stated in form 1344 too. */
@@ -120,6 +122,8 @@ export async function loadReport1214ForeignIncome(
  *   it. One for each code, on every report that has it: a year whose report had no such code before
  *   the form existed must not get one unnoticed.
  * - warning: a computed amount is used although checks of form 1323 fail.
+ * - warning: neither code has an amount, checks of form 1323 fail, and not both codes are set by
+ *   hand: income that the form could not state would otherwise be missing without a word.
  * - warning: there is a loss from abroad, which form 1344 can have in its securities losses too.
  * - info: a stored override replaces a different total of form 1323.
  */
@@ -157,6 +161,19 @@ export function foreignIncomeIssues(
         REPORT_1214_FOREIGN_INCOME_RULES.foreignIncomeUnchecked,
         'warning',
         `The amounts from abroad (codes 290 and 299) come from form 1323 of ${year}, and some of its checks fail (${totals.failedChecks}). Look at the Checks tab of form 1323`,
+      ),
+    );
+  }
+  const codeNotSet = [FOREIGN_INCOME_CODE, FOREIGN_LOSS_CODE].find(
+    code => rowOf(code)?.source !== 'OVERRIDE',
+  );
+  if (!computedRow && codeNotSet && totals.failedChecks > 0) {
+    issues.push(
+      foreignIncomeIssue(
+        codeNotSet,
+        REPORT_1214_FOREIGN_INCOME_RULES.foreignIncomeMissing,
+        'warning',
+        `Form 1323 of ${year} gives no computed amounts for codes 290 and 299, and some of its checks fail (${totals.failedChecks}), so income or a loss from abroad may be missing. Look at the Checks tab of form 1323, or set both codes in the 1214 profile: 0 leaves a code out`,
       ),
     );
   }
