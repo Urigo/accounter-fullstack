@@ -51,7 +51,7 @@ function makeMaxPayload(accounts: string[]): MaxPayload {
   return accounts.map(accountNumber => makeMaxAccount(accountNumber, [{ uid: `${accountNumber}-uid` }]));
 }
 
-// ── dropIgnored (the Accounts tab) ────────────────────────────────────────────
+// ── dropIgnored ─────────────────────────────────────────────────────────────
 
 describe('dropIgnored', () => {
   it('drops ignored Isracard and Amex cards', () => {

@@ -399,7 +399,7 @@ export async function scrapePoalimSession(
       }
       ignored = new Set(allIgnored);
     }
-    // An account ignored in the Accounts tab is not read at all.
+    // An account the user ignored is not read at all.
     const acceptedAccounts: HapoalimAccountData = [];
     for (const account of accounts) {
       const isIgnored = ignored.has(accountId(account));

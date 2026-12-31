@@ -1,3 +1,4 @@
+import type { RowOrigin } from '../shared/ws-protocol.js';
 import { businessName, businessOf } from './businesses.js';
 import {
   extractAccountIdentifiers,
@@ -26,7 +27,7 @@ const accountKey = (sourceType: SourceType, accountNumber: string) =>
 /**
  * Which business each account of one run is uploaded to. One per run, shared by its sources.
  *
- * The user chooses the business in the Accounts tab. The accounts gate reads that choice and
+ * The user chooses the business on the Sources screen. The accounts gate reads that choice and
  * `settle`s it once nothing is left to ask, and it then holds until the run ends: a card uploaded
  * month by month never ends up split between two businesses because it was changed meanwhile.
  */
@@ -137,9 +138,13 @@ export function uploadsOf<T>(
   );
 }
 
-/** One upload's result, marked with the business it went to. */
-export function forBusiness({ business }: Destination, result: ScraperUploadResult): TaskResult {
-  const mark = <R extends object>(row: R) => ({ ...row, businessId: business.id });
+/** One upload's result, each row marked with the business it went to and where it came from. */
+export function forBusiness(
+  { business }: Destination,
+  result: ScraperUploadResult,
+  origin: RowOrigin = {},
+): TaskResult {
+  const mark = <R extends object>(row: R) => ({ ...row, ...origin, businessId: business.id });
   return {
     inserted: result.inserted,
     skipped: result.skipped,

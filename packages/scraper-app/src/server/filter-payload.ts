@@ -30,8 +30,8 @@ function dropIgnoredIsracardAmex(
 }
 
 /**
- * Drops the accounts and cards the user ignored in the Accounts tab from a card source's
- * payload, by the same identifiers the Accounts tab knows them by (`extractAccountIdentifiers`).
+ * Drops the accounts and cards the user ignored from a card source's payload, by the same
+ * identifiers the vault knows them by (`extractAccountIdentifiers`).
  * Those sources read every card in one call, so an ignored card is read but never uploaded.
  *
  * Isracard and Amex also lose any card index whose `cardNumberList` entry has no card number,

@@ -1,16 +1,20 @@
 import type { BusinessTotals } from '../shared/types.js';
+import type { RowOrigin } from '../shared/ws-protocol.js';
 import type { ScraperUploadResult } from './graphql/client.js';
 
 type InsertedRow = ScraperUploadResult['insertedTransactions'][number];
 type ChangedRow = ScraperUploadResult['changedTransactions'][number];
 
-/** What a task stored: the results of all its uploads, with the business each row went to. */
+/** Where a row went, and where it came from. */
+type RowMarks = RowOrigin & { businessId?: string };
+
+/** What a task stored: the results of all its uploads, each row marked with its business. */
 export type TaskResult = {
   inserted: number;
   skipped: number;
   insertedIds: string[];
-  insertedTransactions: (InsertedRow & { businessId?: string })[];
-  changedTransactions: (ChangedRow & { businessId?: string })[];
+  insertedTransactions: (InsertedRow & RowMarks)[];
+  changedTransactions: (ChangedRow & RowMarks)[];
   businesses: BusinessTotals[];
 };
 
@@ -54,7 +58,7 @@ export function partialResultOf(error: unknown): TaskResult | undefined {
  * Puts `result`, what a task stored before `error` ended it, on `error` and returns it to
  * rethrow, unless nothing was stored or `error` carries a result already. The run's totals and
  * history count those rows, which are in Accounter; the error keeps its own name and message, so
- * the task row says what went wrong.
+ * the UI says what went wrong.
  */
 export function withPartialResult<E>(error: E, result: TaskResult): E {
   if (result.businesses.length > 0 && error instanceof Error && !partialResultOf(error)) {

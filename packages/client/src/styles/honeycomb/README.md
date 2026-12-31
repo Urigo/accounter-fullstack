@@ -10,7 +10,7 @@ Accounter and Hive are both maintained by The Guild; this folder lets Accounter 
 | `fonts/`     | Instrument Sans, JetBrains Mono and Redaction, with their OFL licences  | `sync-honeycomb.ts` |
 | `theme.css`  | Names the tokens for Tailwind (`bg-hc-canvas`, `hc-voice-display`, ...) | hand                |
 | `scales.css` | Tailwind's own colour scales (`gray-*`, `red-*`, ...) in Hive's hues    | hand                |
-| `index.css`  | The tokens and the fonts, Hebrew included; imported by `src/index.css`  | hand                |
+| `index.css`  | The tokens and the fonts, Hebrew included; imported by `../shared.css`  | hand                |
 
 ## Updating the copied files
 
@@ -40,8 +40,10 @@ with Tailwind from the same tokens, following the components' styles.
 
 ## Using it
 
-- The app's `src/index.css` imports `index.css` (tokens and fonts) and `theme.css` (their Tailwind
-  names), so both are on every screen. The font files download only when text uses them.
+- `src/styles/shared.css` imports `index.css` (tokens and fonts) and `theme.css` (their Tailwind
+  names), and the app's `src/index.css` imports it, so both are on every screen. The font files
+  download only when text uses them. The scraper app imports the same `shared.css`, so a change
+  there reaches it too.
 - The same file points the shadcn colour tokens (`bg-card`, `text-muted-foreground`, `border-border`
   …) and Tailwind's `gray` scale at Honeycomb, which is how screens that were never edited take the
   look. `primary` is the pollen fill, with dark text on it: use it as a background, never as a text

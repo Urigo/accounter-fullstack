@@ -303,6 +303,42 @@ describe('task error handling', () => {
     expect(record.sources[0]).toMatchObject({ status: 'blocked', inserted: 3 });
   });
 
+  it('sends what a task stored before it stopped, right after what stopped it', async () => {
+    const events: ServerMessage[] = [];
+    const totals = {
+      inserted: 1,
+      skipped: 4,
+      insertedTransactions: [
+        { id: 'a', date: null, description: 'Coffee', amount: '-12', account: null, chargeId: null },
+      ],
+      changedTransactions: [],
+      businesses: [{ id: 'biz-1', name: 'Example Ltd', inserted: 1, skipped: 4 }],
+    };
+    const partialResult: TaskResult = { ...totals, insertedIds: ['a'] };
+    const stopped = (sourceId: string, error: Error) =>
+      makeTask(sourceId, async () => {
+        throw error;
+      });
+
+    await startRun(
+      [
+        stopped('failed', Object.assign(new Error('browser closed'), { partialResult })),
+        stopped('blocked', Object.assign(new BlockedError(['1234']), { partialResult })),
+        stopped('nothing-stored', new Error('browser closed')),
+      ],
+      false,
+      msg => events.push(msg),
+    );
+
+    const ends = events.filter(e => e.type === 'task-error' || e.type === 'task-partial');
+    expect(ends).toMatchObject([
+      { type: 'task-error', sourceId: 'failed' },
+      { type: 'task-partial', sourceId: 'failed', ...totals },
+      { type: 'task-partial', sourceId: 'blocked', ...totals },
+      { type: 'task-error', sourceId: 'nothing-stored' },
+    ]);
+  });
+
   it('run-complete totals reflect only the successful task', async () => {
     const record = await startRun(
       [

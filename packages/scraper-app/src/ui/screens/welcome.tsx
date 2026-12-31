@@ -1,5 +1,8 @@
-import { useRef, useState, type DragEvent, type ReactElement } from 'react';
-import { ArrowRight, FolderOpen, Info, Lock, Sparkles } from 'lucide-react';
+import { useRef, useState, type ChangeEvent, type DragEvent, type ReactElement } from 'react';
+import { ArrowRight, FolderOpen, KeyRound } from 'lucide-react';
+import { Button, Card, cn } from '../components/accounter.js';
+import { Banner } from '../components/honeycomb.js';
+import { OnboardingFrame } from '../components/onboarding-frame.js';
 import { useVault } from '../contexts/vault-context.js';
 import { fileFromDrop, pickVaultFile, supportsOpenPicker } from '../lib/vault-file.js';
 
@@ -24,103 +27,98 @@ export function Welcome(): ReactElement {
     }
   }
 
-  function handleInputChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+  function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
     if (file) vault.chooseFile({ file, handle: null });
   }
 
-  async function handleDrop(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault();
+  async function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
     setDragging(false);
-    const picked = await fileFromDrop(e.dataTransfer);
+    const picked = await fileFromDrop(event.dataTransfer);
     if (picked) vault.chooseFile(picked);
     else setPickError('Drop a single vault file.');
   }
 
   return (
-    <main className="onboarding">
-      <div className="onboarding-inner">
-        <header className="brand">
-          <div className="brand-mark">
-            <Lock size={26} />
-          </div>
-          <h1>Accounter Scraper</h1>
-          <p>
-            Your bank credentials live in an encrypted vault file that you keep. This app never
-            stores it. It is unlocked in memory for this session only.
-          </p>
-        </header>
-
-        <div className="choice-grid">
-          <section className="card choice" aria-labelledby="open-vault-title">
-            <div className="choice-icon">
-              <FolderOpen size={18} />
-            </div>
-            <h2 id="open-vault-title">Open my vault</h2>
-            <p>I already have a vault file and its master password.</p>
-            <div
-              className="dropzone"
-              data-active={dragging}
-              onDragOver={e => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={e => void handleDrop(e)}
-            >
-              <span>Drop your vault file here</span>
-              <span className="small">or</span>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void handleChooseFile()}
-              >
-                Choose file…
-              </button>
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              className="visually-hidden"
-              tabIndex={-1}
-              aria-label="Vault file"
-              onChange={handleInputChange}
-            />
-            {pickError && (
-              <p role="alert" className="field-error">
-                {pickError}
-              </p>
-            )}
-          </section>
-
-          <section className="card choice" aria-labelledby="create-vault-title">
-            <div className="choice-icon">
-              <Sparkles size={18} />
-            </div>
-            <h2 id="create-vault-title">Create a new vault</h2>
-            <p>
-              First time here? Choose a master password and connect to your Accounter server. You’ll
-              add bank credentials next.
-            </p>
-            <div className="choice-action">
-              <button type="button" className="btn btn-lg btn-block" onClick={vault.startCreate}>
-                Get started <ArrowRight size={16} />
-              </button>
-            </div>
-          </section>
-        </div>
-
-        <aside className="note">
-          <Info size={18} style={{ flex: 'none', marginTop: 2 }} />
+    <OnboardingFrame
+      wide
+      title="Your bank logins, in a file only you keep"
+      description="The vault file holds the logins this app reads your banks and cards with. It is encrypted with your master password, unlocked in memory for this session only, and never stored by the app."
+    >
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card
+          role="region"
+          aria-labelledby="open-vault-title"
+          className="flex flex-col gap-4 rounded-hc-lg p-5"
+        >
           <div>
-            <strong>How saving works.</strong> Anything you change while working (new credentials,
-            discovered accounts, settings) is kept for this session. Save it back to your vault file
-            before you close the app, or it is lost. The app reminds you when there is something to
-            save.
+            <FolderOpen className="mb-3 size-5 text-hc-fg-2" aria-hidden="true" />
+            <h2 id="open-vault-title" className="hc-heading">
+              Open my vault
+            </h2>
+            <p className="mt-1 text-sm text-hc-fg-2">
+              I already have a vault file and its master password.
+            </p>
           </div>
-        </aside>
+          <div
+            className={cn(
+              'flex flex-1 flex-col items-center justify-center gap-3 rounded-hc-md border border-dashed border-hc-line-emphasis px-4 py-6 text-sm text-hc-fg-2 transition-colors',
+              dragging && 'border-hc-accent-line bg-hc-selected',
+            )}
+            onDragOver={event => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={event => void handleDrop(event)}
+          >
+            Drop the file here, or
+            <Button onClick={() => void handleChooseFile()}>Choose file…</Button>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label="Vault file"
+            onChange={handleInputChange}
+          />
+          {pickError && (
+            <p role="alert" className="text-sm text-hc-danger">
+              {pickError}
+            </p>
+          )}
+        </Card>
+
+        <Card
+          role="region"
+          aria-labelledby="create-vault-title"
+          className="flex flex-col gap-4 rounded-hc-lg p-5"
+        >
+          <div className="flex-1">
+            <KeyRound className="mb-3 size-5 text-hc-fg-2" aria-hidden="true" />
+            <h2 id="create-vault-title" className="hc-heading">
+              Create a new vault
+            </h2>
+            <p className="mt-1 text-sm text-hc-fg-2">
+              First time here? Choose a master password and connect to Accounter. You add your banks
+              and cards after that.
+            </p>
+          </div>
+          <Button variant="outline" onClick={vault.startCreate}>
+            Get started
+            <ArrowRight className="rtl:rotate-180" aria-hidden="true" />
+          </Button>
+        </Card>
       </div>
-    </main>
+
+      <Banner tone="neutral" className="mt-4" title="How saving works">
+        What you change while working (a login, where an account goes, a setting) is kept for this
+        session. Save it to your vault file before you close the app, or it is lost. The app reminds
+        you while there is something to save.
+      </Banner>
+    </OnboardingFrame>
   );
 }

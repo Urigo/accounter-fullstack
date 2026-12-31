@@ -8,7 +8,7 @@ export const ACCOUNTS_GATE_TIMEOUT_MS = 15 * 60_000;
 
 /** One look at the accounts a scrape found so far. */
 export type GateResult = {
-  /** Accounts the user hasn't decided on in the Accounts tab yet (new, or with no business). */
+  /** Accounts the user hasn't decided on yet (new, or with no business). */
   unknown: string[];
   /** Accounts the user chose to ignore: not fetched where that can be avoided, never uploaded. */
   ignored: string[];
@@ -39,8 +39,8 @@ type Pending = {
 };
 
 /**
- * Holds a task while the accounts it found need the user: approving them in the Accounts tab,
- * creating them in Accounter, or both. Like the OTP prompt, the task's browser session stays
+ * Holds a task while the accounts it found need the user: choosing where they go, creating them
+ * in Accounter, or both. Like the OTP prompt, the task's browser session stays
  * open, so once the user clicks "Check again" with everything resolved the scrape continues
  * where it stopped, with no second sign-in. One gate per run, shared by its tasks.
  */

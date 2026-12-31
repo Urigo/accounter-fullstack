@@ -13,7 +13,7 @@ import type {
 import { UploadError } from './graphql/upload-error.js';
 import type { RestatementsGate } from './restatements-gate.js';
 
-/** The source-level step of the routine price fetch and upload, as the task row names it. */
+/** The source-level step of the routine price fetch and upload, as the UI names it. */
 export const SECURITY_PRICES_STEP = 'security prices';
 /** The source-level step of applying the rewritten histories the user approved. */
 export const SECURITY_PRICE_RESTATEMENTS_STEP = 'security price restatements';

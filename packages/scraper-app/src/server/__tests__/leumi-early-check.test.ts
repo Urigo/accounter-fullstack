@@ -252,7 +252,7 @@ describe('Leumi run that checks its accounts early', () => {
       record('111', 'leumi', 'pending'),
       record('222', 'leumi', 'ignored'),
       record('333', 'leumi', 'accepted'),
-      // The card is new: not in the Accounts tab at all.
+      // The card is new: not in the vault at all.
     ];
     const run = await startLeumi();
 
@@ -264,7 +264,7 @@ describe('Leumi run that checks its accounts early', () => {
       { accountNumber: '1111', accountType: 'CREDIT_CARD' },
     ]);
 
-    // The user approves both in the Accounts tab.
+    // The user chooses where both go.
     vault.accountRecords = [
       record('111', 'leumi', 'accepted'),
       record('222', 'leumi', 'ignored'),
