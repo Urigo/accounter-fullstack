@@ -256,15 +256,17 @@ export async function calculateTaxAmounts(
     priorPeriodChargeIds: ReadonlySet<string>,
   ) => {
     const summary = await businessTripSummary(injector, trip);
+    const { excess, uncheckedRefund } = await tripExcessWithoutPriorPeriods(
+      injector,
+      trip.id,
+      summary,
+      priorPeriodChargeIds,
+      ownerAdminContext,
+    );
     return {
       name: trip.name ?? trip.id,
-      excessExpenses: await tripExcessWithoutPriorPeriods(
-        injector,
-        trip.id,
-        summary,
-        priorPeriodChargeIds,
-        ownerAdminContext,
-      ),
+      excessExpenses: excess,
+      uncheckedRefund,
       hasErrors: !!summary.errors?.length,
     };
   };
@@ -302,7 +304,7 @@ export async function calculateTaxAmounts(
     })
     .then(trips =>
       Promise.all(
-        trips.map(async (trip): Promise<YearEndBusinessTrip> => {
+        trips.map(async (trip): Promise<YearEndBusinessTrip & { uncheckedRefund: boolean }> => {
           const [summarized, attendees] = await Promise.all([
             summarizeTrip(trip as BusinessTripProto, chargesOfPriorPeriods),
             injector
@@ -499,9 +501,12 @@ export async function calculateTaxAmounts(
   // Each charge on its own: a refund on one must not hide what another gives up
   const givenUp = (relief: keyof PriorPeriodReliefs) =>
     reliefsByCharge.reduce((sum, reliefs) => sum + Math.max(reliefs[relief], 0), 0);
+  // Tax withheld and its reversal are two charges, and leave nothing to give up
+  const netWithheld = (relief: 'foreignTax' | 'israeliTax') =>
+    reliefsByCharge.reduce((sum, reliefs) => sum + reliefs[relief], 0);
   const priorPeriodReliefs: PriorPeriodReliefs = {
-    foreignTax: givenUp('foreignTax'),
-    israeliTax: givenUp('israeliTax'),
+    foreignTax: netWithheld('foreignTax'),
+    israeliTax: netWithheld('israeliTax'),
     donations: givenUp('donations'),
     researchAndDevelopment: givenUp('researchAndDevelopment'),
     securitiesLoss: givenUp('securitiesLoss'),
@@ -529,6 +534,15 @@ export async function calculateTaxAmounts(
   const yearEnd = yearEndBusinessTripParts(yearEndBusinessTrips, year, yearLocked);
   businessTripsExcessExpensesAmount += yearEnd.amount;
   unsummarisedBusinessTrips.push(...yearEnd.unsummarised);
+
+  const tripsWithUncheckedRefunds = [
+    ...businessTrips,
+    ...yearEndBusinessTrips.filter(
+      trip => !yearLocked && businessTripDaysShareInYear(trip.attendees, year) > 0,
+    ),
+  ]
+    .filter(trip => trip.uncheckedRefund)
+    .map(trip => trip.name);
 
   const businessTripsExcludedFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
@@ -677,6 +691,8 @@ export async function calculateTaxAmounts(
     businessTripsExcessExpensesAmount,
     unsummarisedBusinessTrips,
     yearEndBusinessTripsLeftOut: yearEnd.leftOut,
+    /** Trips whose excess is not computed without a marked refund of accommodation */
+    tripsWithUncheckedRefunds,
     salaryExcessExpensesAmount,
     reserves,
     nontaxableLinkage,
@@ -821,6 +837,16 @@ export function yearEndBusinessTripsLeftOutWarning(
   return `The excess expenses of ${year} leave out ${total} of business trips that cross the year end: ${names}. This is the trips' excess expenses for their days in ${year}. The ledger of ${year} is locked, so the year stays as it was reported: decide with the accountant whether to amend it`;
 }
 
+/** The warning about trips with a refund of accommodation that is a prior-period adjustment */
+function uncheckedTripRefundsWarning(
+  year: number,
+  names: readonly string[] | undefined,
+): string | null {
+  return names?.length
+    ? `The excess expenses of ${year} may be too low: a refund of accommodation in these business trips is marked as belonging to an earlier year, and their excess expenses are not computed again without it: ${names.join(', ')}. Check the trips' excess expenses by hand`
+    : null;
+}
+
 /** Every warning about the business trips behind a year's excess expenses, for the reports. */
 export function businessTripsExcessExpensesWarnings(
   year: number,
@@ -828,12 +854,14 @@ export function businessTripsExcessExpensesWarnings(
     | {
         unsummarisedBusinessTrips?: readonly string[];
         yearEndBusinessTripsLeftOut?: ReadonlyArray<{ name: string; amount: number }>;
+        tripsWithUncheckedRefunds?: readonly string[];
       }
     | undefined,
 ): string[] {
   return [
     unsummarisedBusinessTripsWarning(year, taxAmounts?.unsummarisedBusinessTrips),
     yearEndBusinessTripsLeftOutWarning(year, taxAmounts?.yearEndBusinessTripsLeftOut),
+    uncheckedTripRefundsWarning(year, taxAmounts?.tripsWithUncheckedRefunds),
   ].filter(warning => warning !== null);
 }
 
@@ -877,7 +905,7 @@ export function priorPeriodReliefWarnings(year: number, reliefs: PriorPeriodReli
   }
   if (securitiesLoss > 0) {
     warnings.push(
-      `The prior-period adjustments of ${year} include ${securitiesLoss} of losses on securities, which are offset against no gain and carried forward to no year: decide with the accountant whether to amend the year they belong to`,
+      `The prior-period adjustments of ${year} include ${securitiesLoss} of losses and expenses of securities, which are offset against no gain and carried forward to no year: decide with the accountant whether to amend the year they belong to`,
     );
   }
   return warnings;

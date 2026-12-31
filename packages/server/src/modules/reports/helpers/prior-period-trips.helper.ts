@@ -14,6 +14,12 @@ import { TransactionsProvider } from '../../transactions/providers/transactions.
 
 type TripExpense = Parameters<typeof getExpenseAmountsData>[1];
 
+export type TripExcess = {
+  excess: number;
+  /** A refund of accommodation belongs to an earlier year: the excess may be too low */
+  uncheckedRefund: boolean;
+};
+
 /**
  * The excess expenses of a trip that count in a tax year, given the charges that belong to an
  * earlier one. The computation takes those out of the year whole (`splitPriorPeriodRecords`).
@@ -24,7 +30,9 @@ type TripExpense = Parameters<typeof getExpenseAmountsData>[1];
  * excess is not of any one expense. It is divided between them by their amounts, as the excess of a
  * trip that crosses the year end is divided by days: the ceilings stay those of the whole trip. An
  * expense paid by several charges is divided between them by what each paid. A refund of an earlier
- * year is the other way round: the excess is what it would be without it.
+ * year is the other way round: the excess is what it would be without it. Not for accommodation,
+ * whose ceiling is per attendee and night: its excess stays as it is, and is to be checked by hand
+ * (`uncheckedRefund`).
  */
 export async function tripExcessWithoutPriorPeriods(
   injector: Injector,
@@ -33,10 +41,10 @@ export async function tripExcessWithoutPriorPeriods(
   priorPeriodChargeIds: ReadonlySet<string>,
   /** Those of the trip's owner, as the summary's */
   currencies: DefaultCurrencies,
-): Promise<number> {
+): Promise<TripExcess> {
   const totalExcess = summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0;
   if (summary.rows.length === 0 || priorPeriodChargeIds.size === 0) {
-    return totalExcess;
+    return { excess: totalExcess, uncheckedRefund: false };
   }
 
   const expenses = await injector
@@ -51,6 +59,7 @@ export async function tripExcessWithoutPriorPeriods(
   };
 
   let change = 0;
+  let uncheckedRefund = false;
   for (const row of summary.rows) {
     const ofPriorPeriods = (expensesByCategory[row.type] ?? []).filter(
       ({ charge_ids }) => !!charge_ids?.some(chargeId => priorPeriodChargeIds.has(chargeId)),
@@ -69,17 +78,19 @@ export async function tripExcessWithoutPriorPeriods(
         }),
       ),
     );
+    uncheckedRefund ||= row.type === 'ACCOMMODATION' && amounts.some(isRefund);
     change += categoryExcessWithout(row, amounts) - (row.excessExpenditure?.raw ?? 0);
   }
-  return Math.max(totalExcess + change, 0);
+  return { excess: Math.max(totalExcess + change, 0), uncheckedRefund };
 }
 
 /** In the two currencies of the trip's owner. Negative is an expense, positive a refund of one */
 type TripAmount = { local: number; foreign: number };
 
-/** The categories the trip summary has a ceiling for */
-const CATEGORIES_WITH_CEILING: ReadonlySet<BusinessTripSummaryCategories> = new Set([
-  'ACCOMMODATION',
+const isRefund = ({ local }: TripAmount) => local > 0;
+
+/** The categories the trip summary compares, whole, with one ceiling in the foreign currency */
+const CATEGORIES_WITH_ONE_CEILING: ReadonlySet<BusinessTripSummaryCategories> = new Set([
   'TRAVEL_AND_SUBSISTENCE',
   'CAR_RENTAL',
 ]);
@@ -92,23 +103,17 @@ function categoryExcessWithout(
   let excess = row.excessExpenditure?.raw ?? 0;
   let spent = -(row.totalLocalCurrency?.raw ?? 0);
 
-  // A refund of an earlier year lowered what the trip spent, and with it the excess: without it
-  // the category is over its ceiling by that much more, or is over it at all
-  const refunds = takenOut.filter(({ local }) => local > 0);
-  const refunded = refunds.reduce((sum, { local }) => sum + local, 0);
-  if (refunded > 0) {
-    spent += refunded;
-    if (excess > 0) {
-      excess += refunded;
-    } else if (CATEGORIES_WITH_CEILING.has(row.type)) {
-      const totalForeign = row.totalForeignCurrency?.raw ?? 0;
-      const rate = totalForeign
-        ? (row.totalLocalCurrency?.raw ?? 0) / totalForeign
-        : refunded / refunds.reduce((sum, { foreign }) => sum + foreign, 0);
-      // the summary has the ceiling in the foreign currency only
-      const ceiling = -(row.maxTaxableForeignCurrency?.raw ?? 0) * rate;
-      excess = Math.max(spent - ceiling, 0);
-    }
+  // A refund of an earlier year lowered what the trip spent, and with it the excess. The excess is
+  // computed again without it, as the summary does: over the ceiling, at the average rate of what
+  // was spent
+  const refunds = takenOut.filter(isRefund);
+  if (refunds.length > 0 && CATEGORIES_WITH_ONE_CEILING.has(row.type)) {
+    spent += refunds.reduce((sum, { local }) => sum + local, 0);
+    const spentForeign =
+      -(row.totalForeignCurrency?.raw ?? 0) +
+      refunds.reduce((sum, { foreign }) => sum + foreign, 0);
+    const ceilingForeign = -(row.maxTaxableForeignCurrency?.raw ?? 0);
+    excess = spentForeign > 0 ? Math.max(spent - ceilingForeign * (spent / spentForeign), 0) : 0;
   }
 
   if (excess === 0 || spent <= 0) {

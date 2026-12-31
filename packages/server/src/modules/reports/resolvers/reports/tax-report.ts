@@ -86,6 +86,7 @@ export const taxReport: ResolverFn<
       businessTripsExcessExpensesAmount,
       unsummarisedBusinessTrips,
       yearEndBusinessTripsLeftOut,
+      tripsWithUncheckedRefunds,
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
@@ -132,6 +133,7 @@ export const taxReport: ResolverFn<
         ...businessTripsExcessExpensesWarnings(year, {
           unsummarisedBusinessTrips,
           yearEndBusinessTripsLeftOut,
+          tripsWithUncheckedRefunds,
         }),
         ...donationsTaxCredit.warnings,
         ...priorPeriodReliefWarnings(year, priorPeriodReliefs),

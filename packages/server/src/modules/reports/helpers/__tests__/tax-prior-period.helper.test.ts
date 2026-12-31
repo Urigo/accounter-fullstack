@@ -19,7 +19,7 @@ import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.prov
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { getProfitLossReportAmounts } from '../profit-and-loss.helper.js';
-import { calculateTaxAmounts, calculateYearTax, priorPeriodReliefWarnings } from '../tax.helper.js';
+import { businessTripsExcessExpensesWarnings, calculateTaxAmounts, calculateYearTax, priorPeriodReliefWarnings } from '../tax.helper.js';
 
 /*
  * Charges marked as belonging to an earlier tax year: what they book later is taken out of the
@@ -288,6 +288,13 @@ describe('a marked charge of a business trip', () => {
       crossing = false,
       year = 2025,
       meals = [expense('meals', 400), expense('taxi', 100)],
+      hotels = [] as ReturnType<typeof expense>[],
+      payments = [
+        { transaction_id: 'meals', amount: '-400' },
+        { transaction_id: 'taxi', amount: '-100' },
+      ],
+      /** Shekels to the dollar, by day */
+      rates = {} as Record<string, number>,
     } = {},
   ) {
     const adminContext = {
@@ -302,7 +309,13 @@ describe('a marked charge of a business trip', () => {
           adminContextByOwnerIdLoader: { load: async () => adminContext },
         },
       ],
-      [ExchangeProvider, { getExchangeRates: async () => 1 }],
+      [
+        ExchangeProvider,
+        {
+          getExchangeRates: async (from: string, to: string, day: string) =>
+            from === to ? 1 : from === 'USD' ? (rates[day] ?? 1) : 1 / (rates[day] ?? 1),
+        },
+      ],
       [
         BusinessTripsProvider,
         {
@@ -314,6 +327,7 @@ describe('a marked charge of a business trip', () => {
       [
         BusinessTripAttendeesProvider,
         {
+          getLastFlightByDateAndAttendeeId: async () => [],
           getBusinessTripsAttendeesByBusinessTripIdLoader: {
             load: async () => [
               {
@@ -331,10 +345,7 @@ describe('a marked charge of a business trip', () => {
         BusinessTripExpensesTransactionsMatchProvider,
         {
           getBusinessTripsExpenseMatchesByExpenseIdLoader: {
-            load: async () => [
-              { transaction_id: 'meals', amount: '-400' },
-              { transaction_id: 'taxi', amount: '-100' },
-            ],
+            load: async () => payments,
           },
         },
       ],
@@ -370,7 +381,7 @@ describe('a marked charge of a business trip', () => {
         {
           getBusinessTripExtendedExpensesByBusinessTripId: vi.fn(async () => ({
             flightExpenses: [expense('flight', 1000, { class: 'ECONOMY' })],
-            accommodationsExpenses: [],
+            accommodationsExpenses: hotels,
             travelAndSubsistenceExpenses: meals,
             otherExpenses: [],
             carRentalExpenses: [],
@@ -386,7 +397,7 @@ describe('a marked charge of a business trip', () => {
           record('flight', 'rent', BANK, 1000),
           record('meals', 'rent', BANK, 400),
           record('taxi', 'rent', BANK, 100),
-          ...(meals.some(({ id }) => id === 'expense-refund')
+          ...([...meals, ...hotels].some(({ charge_ids }) => charge_ids.includes('refund'))
             ? [record('refund', BANK, 'rent', 100)]
             : []),
         ],
@@ -398,6 +409,7 @@ describe('a marked charge of a business trip', () => {
       priorPeriod: result.priorPeriodAdjustments.amount,
       taxable: result.taxableIncomeAmount,
       unsummarised: result.unsummarisedBusinessTrips,
+      tripWarnings: businessTripsExcessExpensesWarnings(year, result),
     };
   }
 
@@ -407,6 +419,7 @@ describe('a marked charge of a business trip', () => {
       priorPeriod: 0,
       taxable: 8800,
       unsummarised: [],
+      tripWarnings: [],
     });
   });
 
@@ -447,6 +460,48 @@ describe('a marked charge of a business trip', () => {
       150,
       6,
     );
+  });
+
+  it('takes the exchange rate of what was spent, not of the refund', async () => {
+    const usd = (chargeId: string, amount: number, day: string) =>
+      expense(chargeId, amount, { currency: 'USD', value_date: day });
+    const excessOf = async (spent: number, refundRate: number) =>
+      (
+        await computeTrip(
+          { refund: 2024 },
+          {
+            meals: [usd('meals', spent, '2025-01-20'), usd('refund', -100, '2025-01-25')],
+            rates: { '2025-01-20': 3, '2025-01-25': refundRate },
+          },
+        )
+      ).excess;
+    // ceiling 200 dollars, which is 600 shekels at the rate of the expense
+    expect(await excessOf(101, 3.7)).toBeCloseTo(0, 6);
+    expect(await excessOf(150, 3.7)).toBeCloseTo(0, 6);
+    expect(await excessOf(500, 4)).toBeCloseTo(900, 6);
+  });
+
+  it('leaves the excess of accommodation with a marked refund, and says so', async () => {
+    // 400 were paid and 100 of them refunded, on one expense
+    const hotels = [
+      expense('hotel', 300, {
+        charge_ids: ['hotel', 'refund'],
+        nights_count: 1,
+        attendees_stay: [{ attendeeId: 'attendee', nightsCount: 1 }],
+      }),
+    ];
+    const payments = [
+      { transaction_id: 'hotel', amount: '-400' },
+      { transaction_id: 'refund', amount: '100' },
+    ];
+    const unmarked = await computeTrip({}, { hotels, payments });
+    const marked = await computeTrip({ refund: 2024 }, { hotels, payments });
+    expect(unmarked.excess).toBeGreaterThan(300);
+    expect(marked.excess).toBeCloseTo(unmarked.excess, 6);
+    expect(unmarked.tripWarnings).toEqual([]);
+    expect(marked.tripWarnings).toEqual([
+      expect.stringMatching(/refund of accommodation.*Example trip/),
+    ]);
   });
 
   it('finds the excess that a marked refund had hidden', async () => {
@@ -554,10 +609,20 @@ describe('reliefs a marked charge gives up', () => {
     ).toEqual([expect.stringContaining('include 50 of donations')]);
   });
 
+  it('are none for tax withheld and reversed on another marked charge', async () => {
+    const reversal = {
+      ...record('dividend-reversal', 'income', WITHHOLDING, 150),
+      reference1: 'reversal-key',
+    };
+    expect(
+      await warningsOf({ 'late-dividend': 2024, 'dividend-reversal': 2024 }, undefined, [reversal]),
+    ).toEqual([]);
+  });
+
   it('are warned of for a loss on securities', async () => {
     const loss = record('late-loss', 'securities-loss', BANK, 60);
     expect(await warningsOf({ 'late-loss': 2024 }, undefined, [loss])).toEqual([
-      expect.stringContaining('include 60 of losses on securities'),
+      expect.stringContaining('include 60 of losses and expenses of securities'),
     ]);
   });
 
