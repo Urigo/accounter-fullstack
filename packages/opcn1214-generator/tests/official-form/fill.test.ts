@@ -116,6 +116,10 @@ function compareWithFile(file: Uint8Array, layout: YearLayout, placed: readonly 
         type === '1000' ? ticks?.find(({ value }) => value === String(Number(text))) : undefined;
       if (tick) {
         expect(shown.get(ref), ref).toMatchObject({ text: 'X', box: tick.box });
+        if (tick.item) {
+          expect(textOf(`${ref}:item`), ref).toBe('X');
+          expect(shown.get(`${ref}:item`)!.box).toEqual(tick.item);
+        }
       } else if (kind === 'flag' || kind === 'yesNo') {
         const yes = Number(text) === 1;
         const inTable = type === '1020' && index < 4;
@@ -208,7 +212,10 @@ describe('the boxes of the official form', () => {
       ...Object.entries(boxes.codes),
       ...Object.entries(boxes.fields),
       ...Object.entries(boxes.ticks).flatMap(([key, ticks]) =>
-        ticks.map(({ value, box }) => [`${key}=${value}`, box] as const),
+        ticks.flatMap(({ value, box, item }) => [
+          [`${key}=${value}`, box] as const,
+          ...(item ? [[`${key}:item`, item] as const] : []),
+        ]),
       ),
     ];
     for (const [index, [name, a]] of all.entries()) {
@@ -226,6 +233,23 @@ describe('the boxes of the official form', () => {
 });
 
 describe('fillOfficial1214', () => {
+  it('ticks the box of items 4 and 5 of 2025 with a yes, and leaves it empty with a no', async () => {
+    // the sample answers no to item 4 and yes to item 5
+    const { placed } = await fill(golden('main-2025.opcn'), await blankPages());
+    const { ticks } = form1214Boxes(2025)!;
+    const ticked = (key: string) =>
+      placed.filter(({ ref }) => ref.startsWith(`1000:0:${key}`)).map(({ box }) => box);
+
+    const [, no] = ticks['declarations.fewMembersCompany62A']!;
+    expect(ticked('declarations.fewMembersCompany62A')).toEqual([no!.box]);
+    const [yes] = ticks['declarations.undistributedProfitsSection6Applies']!;
+    expect(yes!.item).toBeDefined();
+    expect(ticked('declarations.undistributedProfitsSection6Applies')).toEqual([
+      yes!.box,
+      yes!.item,
+    ]);
+  });
+
   it('writes the first signatory on the form, and gives the others a place to sign', async () => {
     const file = golden('main-2025.opcn');
     const template = await blankPages();

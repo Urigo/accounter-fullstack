@@ -159,6 +159,15 @@ class Placement {
       const ticked = ticks?.find(tick => tick.value === value);
       if (ticked) {
         this.values.push({ ref, label: nameHe, text: TICK, box: ticked.box, size: 8 });
+        if (ticked.item) {
+          this.values.push({
+            ref: `${ref}:item`,
+            label: nameHe,
+            text: TICK,
+            box: ticked.item,
+            size: 8,
+          });
+        }
       } else {
         this.notOnForm.push({ ref, label: nameHe, text: fieldText(field) });
       }

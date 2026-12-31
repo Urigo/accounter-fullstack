@@ -15,6 +15,8 @@ export interface Tick {
   /** The value of the field that ticks the box */
   value: string;
   box: FormBox;
+  /** The box beside the item's number, ticked as well: a yes to an item that also asks yes or no */
+  item?: FormBox;
 }
 
 export interface Form1214Boxes {
@@ -61,6 +63,11 @@ const yesNo = (top: number, yes: number, no: number): readonly Tick[] => [
 /** The boxes of the items in the form's right column stand in one line */
 const ITEM_X = 524.2;
 const item = (top: number): readonly Tick[] => [tick('1', top, ITEM_X)];
+/** An item that has its own box and asks yes or no: a yes ticks both, a no only its own */
+const itemYesNo = (top: number, yes: number, no: number): readonly Tick[] => [
+  { ...tick('1', top, yes), item: tick('1', top, ITEM_X).box },
+  tick('2', top, no),
+];
 
 const slashed = (
   [left, first, second, right]: readonly [number, number, number, number],
@@ -370,8 +377,8 @@ const BOXES: Readonly<Record<number, Form1214Boxes>> = {
       'declarations.financialStatementsAttached': item(93.9),
       'declarations.familyCompany.isFamilyCompany': item(106.1),
       'declarations.isHouseCompany': item(120.5),
-      'declarations.fewMembersCompany62A': yesNo(131.2, 336.3, 306.5),
-      'declarations.undistributedProfitsSection6Applies': yesNo(140.4, 306.4, 276.7),
+      'declarations.fewMembersCompany62A': itemYesNo(131.2, 336.3, 306.5),
+      'declarations.undistributedProfitsSection6Applies': itemYesNo(140.4, 306.4, 276.7),
       'declarations.form1343Attached': item(150),
       'declarations.form1344Attached': item(159.9),
       'declarations.consolidatedReport': [tick('1', 169.8, ITEM_X), tick('2', 179.4, ITEM_X)],

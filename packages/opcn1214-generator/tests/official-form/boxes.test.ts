@@ -220,6 +220,20 @@ for (const year of official1214Years()) {
           piece.x1 > box.x0 - 8,
       );
 
+    /** The rest of a line of page 1 from its first words on, within their column */
+    const lineFrom = (first: Printed): string =>
+      printed
+        .filter(
+          piece =>
+            piece.page === 1 &&
+            Math.abs(piece.baseline - first.baseline) < 1 &&
+            piece.x1 <= first.x1 &&
+            piece.x0 > (first.x1 > 250 ? 250 : 0),
+        )
+        .sort((a, b) => b.x0 - a.x0)
+        .map(({ text }) => text)
+        .join('');
+
     it.each(Object.entries(year === 2024 ? LABELS_2024 : LABELS))(
       '%s is under its label',
       (key, label) => {
@@ -302,18 +316,7 @@ for (const year of official1214Years()) {
         const [words] = beside;
         const isQuestion = ticks.length === 2 && key in QUESTIONS;
         if (!isQuestion) {
-          const row = printed
-            .filter(
-              piece =>
-                piece.page === 1 &&
-                Math.abs(piece.baseline - words!.baseline) < 1 &&
-                piece.x1 <= words!.x1 &&
-                piece.x0 > (words!.x1 > 250 ? 250 : 0),
-            )
-            .sort((a, b) => b.x0 - a.x0)
-            .map(({ text }) => text)
-            .join('');
-          expect(row, `${key}=${value}`).toContain(squeeze(STATEMENTS[key]![value]!));
+          expect(lineFrom(words!), `${key}=${value}`).toContain(squeeze(STATEMENTS[key]![value]!));
           continue;
         }
         // the answer, and the question it answers: the last one printed above it in its column
@@ -322,6 +325,25 @@ for (const year of official1214Years()) {
           .filter(piece => piece.x1 > 250 === box.x0 > 250 && piece.baseline < words!.baseline + 1)
           .sort((a, b) => b.baseline - a.baseline)[0]!;
         expect(question.text, `${key}=${value}`).toContain(squeeze(QUESTIONS[key]!));
+      }
+    });
+
+    it('an item that also asks yes or no has its own box beside its number', () => {
+      const items = Object.entries(boxes.ticks).flatMap(([key, ticks]) =>
+        ticks.flatMap(({ value, item }) => (item ? [{ key, value, item }] : [])),
+      );
+      expect(items.map(({ key, value }) => [key, value])).toEqual(
+        year === 2024
+          ? []
+          : [
+              ['declarations.fewMembersCompany62A', '1'],
+              ['declarations.undistributedProfitsSection6Applies', '1'],
+            ],
+      );
+      for (const { key, item } of items) {
+        const words = after(item, item.top + 6.8);
+        expect(words, key).toHaveLength(1);
+        expect(lineFrom(words[0]!), key).toContain(squeeze(QUESTIONS[key]!));
       }
     });
 
