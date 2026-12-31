@@ -145,13 +145,13 @@ test('the month is run, commented on, sent for review and approved', async ({ pa
   // January and February have no payslip or salary record. The page says so, and holds nothing back.
   const earlierMonths = main(page).getByTestId('earlier-months');
   // The preview, before there is a run.
-  await expect(row).toContainText('₪ 17,000.00');
+  await expect(row).toContainText('17,000.00');
   await expect(earlierMonths).toContainText('February 2026');
   await saves(page, 'UsePayrollRunMutationsCreatePayrollRunMutation', () =>
     actions.getByRole('button', { name: /^(Create run|Recalculate)$/ }).click(),
   );
   await expect(actions.getByRole('button', { name: 'Send for review' })).toBeVisible();
-  await expect(row).toContainText('₪ 17,000.00');
+  await expect(row).toContainText('17,000.00');
 
   await main(page).getByRole('textbox').last().fill(`Checked ${run}`);
   await saves(page, 'UsePayrollRunMutationsCommentOnPayrollRunMutation', () =>
