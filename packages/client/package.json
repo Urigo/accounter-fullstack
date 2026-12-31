@@ -41,7 +41,7 @@
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "3.0.1",
     "@fontsource-variable/frank-ruhl-libre": "6.0.0",
     "@fontsource-variable/noto-sans-hebrew": "6.0.1",
-    "@hookform/resolvers": "7.0.29",
+    "@hookform/resolvers": "7.1.0",
     "@simplewebauthn/browser": "14.2.0",
     "@tanstack/react-table": "9.3.8",
     "@urql/exchange-auth": "3.0.0",
