@@ -452,6 +452,7 @@ export default gql`
     provider: WorkerProvider
     deelContractId: String
     currency: Currency
+    " replaces the stored notes. Agents cannot read those: ask the user before replacing them "
     notes: String
     bankNumber: Int
     branchNumber: Int
