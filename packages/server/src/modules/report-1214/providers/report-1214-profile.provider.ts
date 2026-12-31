@@ -1,7 +1,10 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { TaxFormsProvider } from '../../tax-forms/providers/tax-forms.provider.js';
 import {
   translateReport1214ProfileWriteError,
   type Report1214ProfilePatch,
@@ -9,6 +12,7 @@ import {
 import type {
   IGetReport1214ProfilesByOwnerAndYearsQuery,
   IGetReport1214ProfilesByOwnerAndYearsResult,
+  IGetReport1214TypedStateQuery,
   IUpsertReport1214ProfileQuery,
 } from '../types.js';
 
@@ -69,6 +73,15 @@ const upsertReport1214Profile = sql<IUpsertReport1214ProfileQuery>`
     amount_overrides = COALESCE($amountOverrides::jsonb, report_1214_profiles.amount_overrides)
   RETURNING *;`;
 
+const getReport1214TypedState = sql<IGetReport1214TypedStateQuery>`
+  SELECT
+    (SELECT p.updated_at::text
+     FROM accounter_schema.report_1214_profiles p
+     WHERE p.owner_id = $ownerId! AND p.year = $year!) AS profile,
+    (SELECT string_agg(s.id::text, ',' ORDER BY s.id)
+     FROM accounter_schema.shareholders s
+     WHERE s.owner_id = $ownerId! AND s.year = $year!) AS shareholders;`;
+
 type OwnerYearKey = { ownerId: string; year: number };
 
 /** Serializes a block for its JSONB parameter; `undefined` (keep the stored block) is NULL. */
@@ -81,7 +94,10 @@ function toJsonParam(value: unknown): string | null {
   global: true,
 })
 export class Report1214ProfileProvider {
-  constructor(private db: TenantAwareDBClient) {}
+  constructor(
+    private db: TenantAwareDBClient,
+    private taxFormsProvider: TaxFormsProvider,
+  ) {}
 
   private async batchProfilesByOwnerAndYears(keys: readonly OwnerYearKey[]) {
     const rows = await getReport1214ProfilesByOwnerAndYears.run(
@@ -106,7 +122,8 @@ export class Report1214ProfileProvider {
   /**
    * Creates or updates the owner's profile of a tax year. Each block of `patch` that is
    * `undefined` is kept as stored; any other value replaces the stored block (`{}` / `[]` clear
-   * it). The patch must already be validated and normalized (`normalizeReport1214ProfileInput`).
+   * it). Refused once the year's form is final. The patch must already be validated and normalized
+   * (`normalizeReport1214ProfileInput`).
    */
   public async upsertProfile(
     ownerId: string,
@@ -114,30 +131,42 @@ export class Report1214ProfileProvider {
     patch: Report1214ProfilePatch,
   ): Promise<IGetReport1214ProfilesByOwnerAndYearsResult> {
     try {
-      const [row] = await upsertReport1214Profile.run(
-        {
-          ownerId,
-          year,
-          company: toJsonParam(patch.company),
-          declarations: toJsonParam(patch.declarations),
-          preparer: toJsonParam(patch.preparer),
-          attachments: toJsonParam(patch.attachments),
-          bankAccount: toJsonParam(patch.bankAccount),
-          otherTaxableIncome: toJsonParam(patch.otherTaxableIncome),
-          capitalGainsSummary: toJsonParam(patch.capitalGainsSummary),
-          qualifyingCompany: toJsonParam(patch.qualifyingCompany),
-          relatedCompanies: toJsonParam(patch.relatedCompanies),
-          rdInvestments: toJsonParam(patch.rdInvestments),
-          amountOverrides: toJsonParam(patch.amountOverrides),
-        },
-        this.db,
-      );
-      return row;
+      return await this.db.transaction(async client => {
+        await this.taxFormsProvider.lockForChange({ ownerId, form: '1214', year }, client);
+        const [row] = await upsertReport1214Profile.run(
+          {
+            ownerId,
+            year,
+            company: toJsonParam(patch.company),
+            declarations: toJsonParam(patch.declarations),
+            preparer: toJsonParam(patch.preparer),
+            attachments: toJsonParam(patch.attachments),
+            bankAccount: toJsonParam(patch.bankAccount),
+            otherTaxableIncome: toJsonParam(patch.otherTaxableIncome),
+            capitalGainsSummary: toJsonParam(patch.capitalGainsSummary),
+            qualifyingCompany: toJsonParam(patch.qualifyingCompany),
+            relatedCompanies: toJsonParam(patch.relatedCompanies),
+            rdInvestments: toJsonParam(patch.rdInvestments),
+            amountOverrides: toJsonParam(patch.amountOverrides),
+          },
+          client,
+        );
+        return row;
+      });
     } catch (error) {
       throw translateReport1214ProfileWriteError(error, ownerId, year);
     } finally {
       this.clearCache();
     }
+  }
+
+  /**
+   * Another text after every save of what a person typed for the year's form: the profile's time of
+   * update, and the shareholders' ids, which are new whenever their list is saved.
+   */
+  public async getTypedState(ownerId: string, year: number, client?: PoolClient): Promise<string> {
+    const [row] = await getReport1214TypedState.run({ ownerId, year }, client ?? this.db);
+    return JSON.stringify(row);
   }
 
   public clearCache() {

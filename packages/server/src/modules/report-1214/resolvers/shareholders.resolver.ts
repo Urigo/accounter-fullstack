@@ -44,6 +44,9 @@ async function assertLinkedBusinessesBelongToOwner(
  * one row only; both loads are cached for the operation.
  */
 async function payrollSalaryOf(injector: Injector, shareholder: ShareholderProto) {
+  if (shareholder.payrollSalary !== undefined) {
+    return shareholder.payrollSalary;
+  }
   const { ownerId, year } = shareholder;
   const [rows, payroll] = await Promise.all([
     injector.get(ShareholdersProvider).getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),

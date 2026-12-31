@@ -17,7 +17,7 @@ in the same PR.
 
 | Form                    | Code                                                                                                   | Copy                                                                                                                                                                            | Do not copy                                                                                                                                   |
 | ----------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1214                    | `packages/opcn1214-generator`, `server/report-1214`, `reports-ui/form-1214-report`                     | The library package. One `once` build shared by amounts, validation and file. Each amount with its value, computed value and source. `form-layout.ts`                           | The profile has no draft and no final version                                                                                                 |
+| 1214                    | `packages/opcn1214-generator`, `server/report-1214`, `reports-ui/form-1214-report`                     | The library package. One `once` build shared by amounts, validation and file. Each amount with its value, computed value and source. `form-layout.ts`                           | The screen shows no draft and no final version yet                                                                                            |
 | 6111                    | `packages/shaam6111-generator`, `server/reports/helpers/shaam6111*.ts`, `reports-ui/shaam-6111-report` | The rounding rules. Validation messages that name the accounts to fix                                                                                                           | The header's own mapping of the company details                                                                                               |
 | 901א                    | `server/tax-incentives`, `reports-ui/form-901a-report`                                                 | The reference screen for the print kit. The cross-check against form 6111                                                                                                       | Not in `taxes:replay`                                                                                                                         |
 | 973                     | `server/report-973` (`domain/`), `reports-ui/form-973-report`, `docs/form-973`                         | The pure `domain/` folder with layout versions, cell kinds and rules. `cell-marker.tsx`: different marks for an override, a profile answer and an issue. The knowledge document | Not in `taxes:replay`                                                                                                                         |
@@ -27,10 +27,9 @@ in the same PR.
 | 1322, 1325 (PR #6159)   | `server/report-1322` on `claude/forms-1322-1325`                                                       | Changing settings in a transaction that locks the row, `final-model.helper.ts`, a reason for finalizing with failed checks                                                      | One final row per year is kept by code, under the lock of the year's row, and not by a unique constraint; the official PDFs are not filled in |
 | 1323                    | `server/report-1323` on `claude/form-1323`, stacked on the 1322 branch                                 | The shared versions of the above: `server/reports/helpers/typed-cells.helper.ts` and `reports-ui/typed-form/`. Its entry in `taxes:replay`                                      | The same as 1322                                                                                                                              |
 
-## Being built: the filled official PDF and the shared draft
+## The filled official PDF and the shared draft
 
-**Official PDF of form 1214** (PR #6178, branch `claude/form-1214-signature-sheet`): open when this
-was written, so names may change until it is merged. This is the code to follow for requirement 7:
+**Official PDF of form 1214**: the code to follow for requirement 7:
 
 - `packages/tax-form-pdf`, for any form: `fillForm` (`src/fill.ts`), `OfficialTemplate`,
   `loadTemplate` and `TemplateUnavailableError` (`src/templates.ts`), `findMismatches`
@@ -47,15 +46,26 @@ was written, so names may change until it is merged. This is the code to follow 
 - Do not copy `claude/form-6111-signature-sheet`: it draws a look-alike of the official form in
   HTML, and is to be replaced.
 
-**Shared draft and final version** (task T153): **planned, with no branch**. The plan, whose names
-are not final, so do not write code against them:
+**Shared draft and final version**: the server part is in, for form 1214. The screens, form 6111 and
+the annual audit step follow.
 
-- one draft per business, form and year, saved over the one before it, with the shown values, the
-  computed values at the time, who and when;
-- a value is "changed since the draft" when its stored computed value differs from today's, and
-  "overridden" when a person typed it, equal or not, so that both can be true;
-- a final version that the database lets nobody update or delete, one per business, form and year,
-  with the values, the bytes of the file and of the PDF, their hashes and the year of the blank.
+- `server/tax-forms`: tables `tax_form_drafts` and `tax_form_finals`, and the mutations
+  `saveTaxFormDraft` and `finalizeTaxForm`. A form joins with a `TaxFormAdapter` (`types.ts`), a
+  value of the `TaxForm` enum and its number in the two CHECK constraints. Form 1214's is
+  `server/report-1214/helpers/report-1214-tax-form.helper.ts`.
+- `TaxFormsProvider.lockForChange` opens a form for a change and refuses a final one
+  (`REPORT_FINALIZED`). Every write of a value that only the form uses calls it first, in the same
+  transaction.
+- `tax-form-cells.helper.ts`: `markCells` gives a cell its two marks. "Overridden" is that a person
+  stored a value, equal to the computed one or not; "changed since the draft" compares computed
+  values. Both can be true.
+- The final copy: one per business, form and year, with the model, the bytes of the file and of the
+  PDF, their hashes and the year of the blank. A trigger refuses an update or a delete. A test that
+  finalizes removes it under `session_replication_role = 'replica'`
+  (`tax-forms.integration.test.ts`).
+- A file that states the day it was generated keeps the day of the draft while the form is
+  unchanged, so the file that was transmitted can be made final on a later day
+  (`report-1214-file.helper.ts`).
 
 **The date of the last draft and the list of locked reports in the annual audit**: planned with
 T153.
