@@ -191,7 +191,12 @@ const DepreciationReportScreen = (): ReactElement => {
                         </TableCell>
                         <TableCell colSpan={5} />
                         <TableCell>
-                          <Ltr>{formatStringifyAmount(category.category.percentage, 1)}%</Ltr>
+                          <Ltr>
+                            <bdi dir="ltr">
+                              {formatStringifyAmount(category.category.percentage, 1)}
+                            </bdi>
+                            %
+                          </Ltr>
                         </TableCell>
                         <TableCell colSpan={7} />
                         <TableCell className="print:hidden" />

@@ -4,7 +4,7 @@ import { Card } from '@/components/ui/card.js';
 import type { Currency } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import type { MonthComparison_report$key } from '../../../relay/__generated__/MonthComparison_report.graphql.js';
 import type { MonthComparisonPreviousQuery } from '../../../relay/__generated__/MonthComparisonPreviousQuery.graphql.js';
 import type { VatReportFilter } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
@@ -100,7 +100,9 @@ export function MonthComparison({
           <p className="text-sm text-muted-foreground">{t('Paid or refunded for this month')}</p>
           {vatPayments.length ? (
             <>
-              <p className="text-2xl font-bold">{format(paid, currency)}</p>
+              <p className="text-2xl font-bold">
+                <bdi dir="ltr">{format(paid, currency)}</bdi>
+              </p>
               <ul className="space-y-0.5 text-xs">
                 {vatPayments.map(charge => (
                   <li key={charge.id}>
@@ -127,7 +129,7 @@ export function MonthComparison({
                 Math.abs(difference) > ROUNDING_TOLERANCE ? 'text-destructive' : ''
               }`}
             >
-              {format(difference, currency)}
+              <bdi dir="ltr">{format(difference, currency)}</bdi>
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">—</p>
@@ -138,10 +140,12 @@ export function MonthComparison({
           {previousTotal ? (
             <>
               <p className="text-2xl font-bold">
-                {format(previousTotal.raw, previousTotal.currency)}
+                <bdi dir="ltr">{format(previousTotal.raw, previousTotal.currency)}</bdi>
               </p>
               <p className="text-xs text-muted-foreground">
-                {t('Change: {amount}', { amount: format(totalVat - previousTotal.raw, currency) })}
+                {t('Change: {amount}', {
+                  amount: ltr(format(totalVat - previousTotal.raw, currency)),
+                })}
               </p>
             </>
           ) : (

@@ -77,6 +77,7 @@ const adminContext = (ownerId: string) => ({
       salaryExcessExpensesTaxCategoryId: 'salary-excess',
     },
   },
+  authorities: { taxBusinessId: 'tax-authority' },
   foreignSecurities: { taxCategories: {} },
 });
 

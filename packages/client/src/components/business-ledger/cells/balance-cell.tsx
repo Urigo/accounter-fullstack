@@ -22,7 +22,7 @@ export const BalanceCell = ({ balance, currency }: Props): ReactElement => {
         balance > 0 ? 'text-green-700' : 'text-red-600',
       )}
     >
-      {formattedBalance}
+      <bdi dir="ltr">{formattedBalance}</bdi>
     </span>
   );
 };

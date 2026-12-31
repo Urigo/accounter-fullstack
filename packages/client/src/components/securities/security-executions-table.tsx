@@ -5,7 +5,7 @@ import {
   type SecurityExecutionFieldsFragment,
 } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
-import { t } from '../../i18n/index.js';
+import { ltr, t } from '../../i18n/index.js';
 import { ChargeNavigateButton } from '../common/buttons/charge-navigate-button.js';
 import { Badge } from '../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
@@ -92,12 +92,14 @@ export function formatCostOfHolding(
     return '—';
   }
   if (costBasis.unknownCostQuantity <= 0) {
-    return costBasis.amount.formatted;
+    return ltr(costBasis.amount.formatted);
   }
   const unknown = t('{quantity} units at unknown cost', {
     quantity: formatSecurityDecimal(costBasis.unknownCostQuantity),
   });
-  return costBasis.coveredQuantity > 0 ? `${costBasis.amount.formatted} + ${unknown}` : unknown;
+  return costBasis.coveredQuantity > 0
+    ? `${ltr(costBasis.amount.formatted)} + ${unknown}`
+    : unknown;
 }
 
 /** `YYYY-MM-DD` and nothing else, as a `TimelessDate` field hands it over. */
@@ -253,11 +255,15 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
               <TableCell>{formatSecurityDecimal(execution.tradePrice)}</TableCell>
               {/* A stock distribution's value is its gross value; its net value is only the commission. */}
               <TableCell className="whitespace-nowrap">
-                {execution.tradeGrossValue?.formatted}
+                <bdi dir="ltr">{execution.tradeGrossValue?.formatted}</bdi>
               </TableCell>
-              <TableCell className="whitespace-nowrap">{execution.netValue?.formatted}</TableCell>
               <TableCell className="whitespace-nowrap">
-                {(execution.tradeCommission ?? execution.managementFees)?.formatted}
+                <bdi dir="ltr">{execution.netValue?.formatted}</bdi>
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                <bdi dir="ltr">
+                  {(execution.tradeCommission ?? execution.managementFees)?.formatted}
+                </bdi>
               </TableCell>
               <TableCell className="whitespace-nowrap">
                 {securityTaxLines(execution).map(line => (
@@ -267,7 +273,7 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
                     title={line.label ? undefined : t('Israeli tax as the bank reports it')}
                   >
                     {line.label && <span className="text-gray-500">{line.label} </span>}
-                    {line.formatted}
+                    <bdi dir="ltr">{line.formatted}</bdi>
                   </div>
                 ))}
               </TableCell>

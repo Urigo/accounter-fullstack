@@ -187,7 +187,7 @@ const SecurityHeaderStrip = ({
             security.netAmount.raw > 0 && 'text-green-700',
           )}
         >
-          {security.netAmount.formatted}
+          <bdi dir="ltr">{security.netAmount.formatted}</bdi>
         </span>
       </span>
     )}

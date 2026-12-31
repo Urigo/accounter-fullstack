@@ -28,7 +28,7 @@
     "seed:admin-context": "tsx scripts/seed-admin-context.ts",
     "seed:super-admin": "tsx scripts/seed-super-admin.ts",
     "server:build": "yarn build",
-    "server:build:prod": "yarn generate && yarn workspaces foreach --all --parallel --include @accounter/green-invoice-graphql --include @accounter/israeli-payroll --include @accounter/israeli-payroll-forms --include @accounter/masav-generator --include @accounter/opcn1214-generator --include @accounter/pcn874-generator --include @accounter/shaam-uniform-format-generator --include @accounter/shaam6111-generator --include @accounter/yoga-plugin-agent-api run build && yarn build",
+    "server:build:prod": "yarn generate && yarn workspaces foreach --all --parallel --topological --include @accounter/green-invoice-graphql --include @accounter/israeli-payroll --include @accounter/israeli-payroll-forms --include @accounter/masav-generator --include @accounter/opcn1214-generator --include @accounter/pcn874-generator --include @accounter/shaam-uniform-format-generator --include @accounter/shaam6111-generator --include @accounter/tax-form-pdf --include @accounter/yoga-plugin-agent-api run build && yarn build",
     "server:dev": "yarn dev",
     "start": "node --import ./dist/bootstrap-telemetry.js dist/index.js",
     "typecheck": "tsc --noEmit",

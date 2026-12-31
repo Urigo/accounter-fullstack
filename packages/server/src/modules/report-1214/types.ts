@@ -7,6 +7,7 @@ import type {
   RelatedCompany,
   Report1214Input,
 } from '@accounter/opcn1214-generator';
+import type { Report1214Issue, Report1214OmittedZeroCode } from '../../__generated__/types.js';
 import type { Report1214BookAnswers } from './helpers/report-1214-book-declarations.helper.js';
 
 export type * from './__generated__/types.js';
@@ -144,4 +145,16 @@ export interface Report1214Proto {
   ownerId: string;
   year: number;
   build: () => Promise<Report1214BuildResult>;
+}
+
+/** GraphQL `Report1214File` parent: a generated file, with its bytes for the form that is filled from it. */
+export interface Report1214FileProto {
+  ownerId: string;
+  year: number;
+  bytes: Uint8Array;
+  fileName: string;
+  contentHash: string;
+  generatedAt: Date;
+  warnings: Report1214Issue[];
+  omittedZeroCodes: Report1214OmittedZeroCode[];
 }

@@ -22,7 +22,7 @@ import {
   reconcileUniformFormat,
   toDebitPositiveBalance,
   UNIFORM_FORMAT_NOT_BALANCED,
-  uniformFormatNotBalancedError,
+  uniformFormatRefusedError,
 } from '../uniform-format.helper.js';
 
 /*
@@ -202,7 +202,7 @@ const SECOND_HALF: Period = { fromDate: '2025-07-01', toDate: '2025-12-31' };
 const FIRST_YEAR: Period = { fromDate: '2023-01-01', toDate: '2023-12-31' };
 
 async function accountsById(period: Period = YEAR, retainedEarningsTaxCategoryId?: string | null) {
-  const accounts = await accountsForUniformFormat(
+  const { accounts } = await accountsForUniformFormat(
     makeContext(retainedEarningsTaxCategoryId),
     {} as never,
     period.fromDate,
@@ -372,16 +372,30 @@ describe('accountsForUniformFormat: a period that starts after 1 January', () =>
 });
 
 describe('accountsForUniformFormat: the retained earnings setting', () => {
-  it('stops when the earlier years have a result and no account is set', async () => {
-    await expect(accountsById(YEAR, null)).rejects.toThrow(
-      /no retained earnings account is set to carry it/,
-    );
+  const problemsWith = async (retainedEarningsTaxCategoryId: string | null) =>
+    (
+      await accountsForUniformFormat(
+        makeContext(retainedEarningsTaxCategoryId),
+        {} as never,
+        YEAR.fromDate,
+        YEAR.toDate,
+      )
+    ).problems;
+
+  it('is a problem when the earlier years have a result and no account is set', async () => {
+    expect(await problemsWith(null)).toEqual([
+      expect.stringMatching(/no retained earnings account is set to carry it/),
+    ]);
   });
 
-  it('stops when the account set has a profit and loss sort code', async () => {
-    await expect(accountsById(YEAR, 'revenue')).rejects.toThrow(
-      /has a profit and loss sort code \(800 to 999\)/,
-    );
+  it('is a problem when the account set has a profit and loss sort code', async () => {
+    expect(await problemsWith('revenue')).toEqual([
+      expect.stringMatching(/has a profit and loss sort code \(800 to 999\)/),
+    ]);
+  });
+
+  it('is no problem when the account is set', async () => {
+    expect(await problemsWith('retained')).toEqual([]);
   });
 });
 
@@ -454,7 +468,7 @@ const customerInvoice = () =>
 async function exportOf(records: IGetLedgerRecordsByChargesIdsResult[], period: Period = YEAR) {
   const context = makeContext('retained', records);
   const { injector } = context as { injector: never };
-  const [journal, ledgerAccounts] = await Promise.all([
+  const [journal, { accounts: ledgerAccounts }] = await Promise.all([
     journalEntriesForUniformFormat(injector, period.fromDate, period.toDate),
     accountsForUniformFormat(context, {} as never, period.fromDate, period.toDate),
   ]);
@@ -1013,11 +1027,11 @@ describe('reconcileUniformFormat: what refuses an export', () => {
   });
 });
 
-describe('uniformFormatNotBalancedError', () => {
+describe('uniformFormatRefusedError', () => {
   const problems = Array.from({ length: 23 }, (_, index) => `Problem ${index + 1}`);
 
   it('is a GraphQLError, which reaches the user as written, with a code', () => {
-    const error = uniformFormatNotBalancedError(problems.slice(0, 2));
+    const error = uniformFormatRefusedError(UNIFORM_FORMAT_NOT_BALANCED, problems.slice(0, 2));
     expect(error).toBeInstanceOf(GraphQLError);
     expect(error.extensions.code).toBe(UNIFORM_FORMAT_NOT_BALANCED);
     expect(error.message).toBe(
@@ -1026,7 +1040,7 @@ describe('uniformFormatNotBalancedError', () => {
   });
 
   it('lists the first 20 problems in the message, counts the rest and carries them all', () => {
-    const error = uniformFormatNotBalancedError(problems);
+    const error = uniformFormatRefusedError(UNIFORM_FORMAT_NOT_BALANCED, problems);
     const lines = error.message.split('\n');
     expect(lines[0]).toContain('Problems to fix first: 23');
     expect(lines.slice(1, 21)).toEqual(problems.slice(0, 20));

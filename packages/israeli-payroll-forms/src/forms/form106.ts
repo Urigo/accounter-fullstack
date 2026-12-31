@@ -12,10 +12,14 @@ import { Validator } from '../validate.js';
 
 /**
  * Part א (payments) of Form 106. Amounts in shekels. Keys follow the lines of the Tax Authority's
- * form (updated 1.2026); the field code of each line is in `FORM_106_PAYMENT_LINES`.
+ * form, numbered here as in the edition of 12.2026. `form106PaymentLines` gives the lines of a tax
+ * year's form with their field codes.
  */
 export interface Form106Payments {
-  /** 1. Salary and other payments taxed at regular rates. Code 158/172. */
+  /**
+   * 1. Salary and other payments taxed at regular rates. Code 158/172. After the expenses of part
+   * ד, and without industrial shift pay (line 2).
+   */
   taxableSalary?: number;
   /** 1.1 Salary for training-fund (קרן השתלמות) deposits. Code 218/219. */
   trainingFundSalary?: number;
@@ -48,7 +52,7 @@ export interface Form106Payments {
   carBenefit?: number;
   /** 1.8 Section 102, work-income track (included in line 1). */
   section102WorkIncome?: number;
-  /** 1.9 Section 102, capital track. */
+  /** 1.9 Section 102, capital track: the benefit taxed as work income (included in line 1). */
   section102CapitalTrack?: number;
   /** 1.10 Loss-of-work-capacity insurance paid by the employer. */
   disabilityInsuranceEmployer?: number;
@@ -76,17 +80,22 @@ export interface Form106Payments {
   taxableDeathGrant?: number;
   /** 7. Income exempt under section 9(5). Code 109/309. */
   exemptSection9_5?: number;
-  /** 8. Other exempt payment. Code 209. */
+  /**
+   * 8. Income exempt under section 2(2), of a new immigrant or a veteran returning resident. Not
+   * part of line 1. Code 039/047. From tax year 2026.
+   */
+  exemptSection2_2?: number;
+  /** 9. Other exempt payment (line 8 until 2025). Code 209. */
   otherExempt?: number;
 }
 
-/** Part ב (deductions). Amounts in shekels. */
+/** Part ב (deductions). Amounts in shekels, apart from the days of reserve duty. */
 export interface Form106Deductions {
-  /** 13. Income tax withheld. Code 042. */
+  /** 14. Income tax withheld (line 13 until 2025). Code 042. */
   incomeTaxWithheld: number;
-  /** 14. Deductions approved by the assessing officer. */
+  /** 15. Deductions approved by the assessing officer (line 14 until 2025). */
   approvedDeductions?: number;
-  /** Self-employed member pension, deduction (section 47). Code 135/180. */
+  /** 16. Self-employed member pension, deduction (section 47; line 15 until 2025). Code 135/180. */
   selfEmployedPensionDeduction?: number;
   /** Self-employed member pension, credit (section 45א(ה)). Code 268/269. */
   selfEmployedPensionCredit?: number;
@@ -96,11 +105,18 @@ export interface Form106Deductions {
   survivorsInsurance?: number;
   /** Employee pension contribution as "עמית שכיר". Code 045/086. */
   employeePensionContribution?: number;
+  /** Union dues. Line 1 is after the half of them that is deductible. */
   unionDues?: number;
+  /** Professional liability insurance deducted from salary. Line 1 is after it. */
   professionalLiabilityInsurance?: number;
   /** Donations to public institutions (section 46). Code 037/237. */
   donations?: number;
-  /** Recuperation-day price deducted from salary. Code 011/012. */
+  /**
+   * The number of days of reserve duty in the year before, which gives a combat soldier credit
+   * points (section 39ב). Code 003/027. From tax year 2026.
+   */
+  reserveDaysPreviousYear?: number;
+  /** Recuperation-day price deducted from salary. Code 011/012. Until tax year 2025. */
   recuperationReduction?: number;
   /** Temporary-order salary cut. Code 011/012. */
   temporarySalaryCut?: number;
@@ -146,24 +162,31 @@ export interface Form106Data {
   signer?: { name?: string; role?: string; date?: string };
 }
 
-type LineValue = (data: Form106Payments | undefined) => string;
-interface Line<K> {
+interface Line<T> {
   number: string;
   label: string;
   code: string;
-  key?: K;
-  value?: LineValue;
+  key?: keyof T;
+  /** What the line prints, when that is not the amount of `key`. */
+  value?: (data: Partial<T> | undefined) => string;
   /** Included in line 1 (marked * on the form). */
   includedInLine1?: boolean;
+  /**
+   * The first and the last tax year whose form has the line. Statements of 2026 on follow the
+   * edition of 12.2026. Those of earlier years stay on the edition of 1.2026 when they are printed
+   * again: what the new one added is about benefits that began in 2026.
+   */
+  from?: number;
+  until?: number;
 }
 
-const amount =
-  <K extends keyof Form106Payments>(key: K): LineValue =>
-  data =>
-    money(data?.[key] as number | undefined);
+/** A line that moved down by one in 2026, below the new line 8. */
+const movedDown = <T>(number: number, line: Omit<Line<T>, 'number'>): Line<T>[] => [
+  { ...line, number: String(number), until: 2025 },
+  { ...line, number: String(number + 1), from: 2026 },
+];
 
-/** The payment lines in the form's order, with their field codes (registered spouse first). */
-export const FORM_106_PAYMENT_LINES: readonly Line<keyof Form106Payments>[] = [
+const PAYMENT_LINES: readonly Line<Form106Payments>[] = [
   {
     number: '1',
     label: 'משכורת ותשלומים אחרים החייבים בשיעורי מס רגילים',
@@ -245,7 +268,21 @@ export const FORM_106_PAYMENT_LINES: readonly Line<keyof Form106Payments>[] = [
     key: 'section102WorkIncome',
     includedInLine1: true,
   },
-  { number: '1.9', label: 'סעיף 102 – מסלול הוני', code: '', key: 'section102CapitalTrack' },
+  {
+    number: '1.9',
+    label: 'סעיף 102 – מסלול הוני',
+    code: '',
+    key: 'section102CapitalTrack',
+    until: 2025,
+  },
+  {
+    number: '1.9',
+    label: 'סעיף 102 – מסלול הוני: ההטבה החייבת כהכנסת עבודה',
+    code: '',
+    key: 'section102CapitalTrack',
+    includedInLine1: true,
+    from: 2026,
+  },
   {
     number: '1.10',
     label: 'ביטוח אובדן כושר עבודה: מעסיק / מזה חייב / עובד',
@@ -298,24 +335,36 @@ export const FORM_106_PAYMENT_LINES: readonly Line<keyof Form106Payments>[] = [
     value: d => joinPair(d?.incomeAfterDeath, d?.taxableDeathGrant),
   },
   { number: '7', label: 'הכנסה פטורה לפי סעיף 9(5)', code: '109/309', key: 'exemptSection9_5' },
-  { number: '8', label: 'תשלום אחר פטור ממס', code: '209', key: 'otherExempt' },
+  {
+    number: '8',
+    label: 'הכנסה פטורה לפי סעיף 2(2) מישראל לעולה חדש / תושב חוזר ותיק',
+    code: '039/047',
+    key: 'exemptSection2_2',
+    from: 2026,
+  },
+  ...movedDown<Form106Payments>(8, {
+    label: 'תשלום אחר פטור ממס',
+    code: '209',
+    key: 'otherExempt',
+  }),
 ];
 
-/** The deduction lines in the form's order, with their field codes (registered spouse first). */
-export const FORM_106_DEDUCTION_LINES: readonly Line<keyof Form106Deductions>[] = [
-  {
-    number: '13',
+const DEDUCTION_LINES: readonly Line<Form106Deductions>[] = [
+  ...movedDown<Form106Deductions>(13, {
     label: 'מס הכנסה שנוכה (כולל מס נוסף לפי סעיף 121ב)',
     code: '042',
     key: 'incomeTaxWithheld',
-  },
-  { number: '14', label: 'ניכויים שאושרו על ידי פקיד השומה', code: '', key: 'approvedDeductions' },
-  {
-    number: '15',
+  }),
+  ...movedDown<Form106Deductions>(14, {
+    label: 'ניכויים שאושרו על ידי פקיד השומה',
+    code: '',
+    key: 'approvedDeductions',
+  }),
+  ...movedDown<Form106Deductions>(15, {
     label: 'קופת גמל לקצבה כעמית עצמאי – ניכוי (סעיף 47)',
     code: '135/180',
     key: 'selfEmployedPensionDeduction',
-  },
+  }),
   {
     number: '',
     label: 'קופת גמל לקצבה כעמית עצמאי – זיכוי (סעיף 45א(ה))',
@@ -340,9 +389,18 @@ export const FORM_106_DEDUCTION_LINES: readonly Line<keyof Form106Deductions>[] 
   { number: '', label: 'תרומות למוסדות ציבור', code: '037/237', key: 'donations' },
   {
     number: '',
+    label: 'מספר ימי מילואים בשנה הקודמת',
+    code: '003/027',
+    key: 'reserveDaysPreviousYear',
+    value: d => plainNumber(d?.reserveDaysPreviousYear),
+    from: 2026,
+  },
+  {
+    number: '',
     label: 'מחיר יום הבראה שהופחת מהשכר',
     code: '011/012',
     key: 'recuperationReduction',
+    until: 2025,
   },
   { number: '', label: 'הפחתת שכר בהוראת שעה', code: '011/012', key: 'temporarySalaryCut' },
   {
@@ -359,6 +417,26 @@ export const FORM_106_DEDUCTION_LINES: readonly Line<keyof Form106Deductions>[] 
   },
   { number: '', label: 'דמי ביטוח בריאות', code: '', key: 'healthInsurance' },
 ];
+
+const linesOfYear = <T>(lines: readonly Line<T>[], taxYear: number): Line<T>[] =>
+  lines.filter(
+    ({ from, until }) =>
+      (from === undefined || taxYear >= from) && (until === undefined || taxYear <= until),
+  );
+
+/**
+ * The payment lines of a tax year's form, in its order, with their field codes (registered spouse
+ * first).
+ */
+export const form106PaymentLines = (taxYear: number): readonly Line<Form106Payments>[] =>
+  linesOfYear(PAYMENT_LINES, taxYear);
+
+/** The deduction lines of a tax year's form, as `form106PaymentLines`. */
+export const form106DeductionLines = (taxYear: number): readonly Line<Form106Deductions>[] =>
+  linesOfYear(DEDUCTION_LINES, taxYear);
+
+const printed = <T>({ key, value }: Line<T>, data: Partial<T> | undefined): string =>
+  value ? value(data) : money(data?.[key!] as number | undefined);
 
 function joinRate(rate: number | undefined, value: number | undefined): string {
   if (rate === undefined && value === undefined) return '';
@@ -406,8 +484,25 @@ const PAYMENT_KEYS: readonly (keyof Form106Payments)[] = [
   'incomeAfterDeath',
   'taxableDeathGrant',
   'exemptSection9_5',
+  'exemptSection2_2',
   'otherExempt',
 ];
+
+/** Refuses an amount that the form of the year has no line for, which would go missing on the page. */
+function checkHasLine<T>(
+  v: Validator,
+  lines: readonly Line<T>[],
+  taxYear: number,
+  data: Partial<T> | undefined,
+  path: string,
+): void {
+  if (!Number.isInteger(taxYear)) return; // an issue of its own
+  const ofYear = new Set(linesOfYear(lines, taxYear).map(line => line.key));
+  for (const key of new Set(lines.map(line => line.key))) {
+    if (key && data?.[key] && !ofYear.has(key))
+      v.add(`${path}.${String(key)}`, `has no line on the form of ${taxYear}`);
+  }
+}
 
 export function validateForm106(data: Form106Data): void {
   const v = new Validator('Form 106');
@@ -438,14 +533,26 @@ export function validateForm106(data: Form106Data): void {
     v.percent(payments.trainingFundEmployerRatePercent, `${name}.trainingFundEmployerRatePercent`);
     v.percent(payments.pensionEmployerRatePercent, `${name}.pensionEmployerRatePercent`);
     v.percent(payments.pensionExemptPercent, `${name}.pensionExemptPercent`);
+    checkHasLine(v, PAYMENT_LINES, data.taxYear, payments, name);
   }
   if (v.object(data.deductions, 'deductions')) {
-    for (const line of FORM_106_DEDUCTION_LINES) {
-      v.amount(data.deductions[line.key!], `deductions.${line.key}`, {
-        required: line.key === 'incomeTaxWithheld',
-      });
+    for (const { key } of form106DeductionLines(data.taxYear)) {
+      const value = data.deductions[key!];
+      if (key === 'reserveDaysPreviousYear') {
+        v.integer(value, `deductions.${key}`, { required: false, max: 366 });
+      } else {
+        v.amount(value, `deductions.${key}`, { required: key === 'incomeTaxWithheld' });
+      }
     }
+    checkHasLine(v, DEDUCTION_LINES, data.taxYear, data.deductions, 'deductions');
   }
+  checkHasLine(
+    v,
+    DEDUCTION_LINES,
+    data.taxYear,
+    data.previousYearDeductions,
+    'previousYearDeductions',
+  );
   if (v.object(data.credits, 'credits')) {
     v.amount(data.credits.creditPoints, 'credits.creditPoints', { required: true });
     v.amount(data.credits.otherCredits, 'credits.otherCredits');
@@ -527,44 +634,43 @@ export async function buildForm106(
   doc.section('א', 'תשלומים', '* כלול בסעיף 1');
   doc.table(
     columns,
-    FORM_106_PAYMENT_LINES.map(line => {
-      const value = line.value ?? amount(line.key!);
-      return [
-        line.number,
-        line.includedInLine1 ? `${line.label} *` : line.label,
-        line.code,
-        { text: value(data.payments), bold: line.number === '1' },
-        value(data.previousYearPayments),
-      ];
-    }),
+    form106PaymentLines(data.taxYear).map(line => [
+      line.number,
+      line.includedInLine1 ? `${line.label} *` : line.label,
+      line.code,
+      { text: printed(line, data.payments), bold: line.number === '1' },
+      printed(line, data.previousYearPayments),
+    ]),
   );
   doc.spacer(6);
   doc.section('ב', 'ניכויים');
   doc.table(
     columns,
-    FORM_106_DEDUCTION_LINES.map(line => [
+    form106DeductionLines(data.taxYear).map(line => [
       line.number,
       line.label,
       line.code,
-      { text: money(data.deductions[line.key!]), bold: line.key === 'incomeTaxWithheld' },
-      money(data.previousYearDeductions?.[line.key!]),
+      { text: printed(line, data.deductions), bold: line.key === 'incomeTaxWithheld' },
+      printed(line, data.previousYearDeductions),
     ]),
   );
   doc.spacer(6);
   doc.section('ג', 'זיכויים');
+  // one lower until 2025, as the lines before them
+  const [points, other, approved] = data.taxYear >= 2026 ? [17, 18, 19] : [16, 17, 18];
   doc.fields([
     {
-      label: '16. מספר נקודות זיכוי שניתנו',
+      label: `${points}. מספר נקודות זיכוי שניתנו`,
       value: plainNumber(data.credits.creditPoints),
       valueAlign: 'left',
     },
     {
-      label: '17. זיכויים אחרים שניתנו על ידי המעסיק',
+      label: `${other}. זיכויים אחרים שניתנו על ידי המעסיק`,
       value: money(data.credits.otherCredits),
       valueAlign: 'left',
     },
     {
-      label: '18. זיכויים שאושרו על ידי פקיד השומה',
+      label: `${approved}. זיכויים שאושרו על ידי פקיד השומה`,
       value: money(data.credits.assessingOfficerCredits),
       valueAlign: 'left',
     },

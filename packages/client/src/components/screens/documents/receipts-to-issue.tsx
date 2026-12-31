@@ -5,7 +5,7 @@ import { useQuery } from 'urql';
 import { ReceiptsToIssueDocument } from '../../../gql/graphql.js';
 import { formatTimelessDate, formatTimelessDateString } from '../../../helpers/dates.js';
 import { useOnDocumentIssued } from '../../../hooks/use-on-document-issued.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PreviewDocumentModal } from '../../common/modals/preview-document-modal.js';
@@ -163,7 +163,7 @@ export function ReceiptsToIssuePage(): ReactElement {
                 {severalBusinesses && <TableHead>{t('Business')}</TableHead>}
                 <TableHead>{t('Client')}</TableHead>
                 <TableHead>{t('Description')}</TableHead>
-                <TableHead className="text-end">{t('Amount')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Amount')}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -192,16 +192,20 @@ export function ReceiptsToIssuePage(): ReactElement {
                         {description || t('Open charge')}
                       </Link>
                     </TableCell>
-                    <TableCell className="text-end whitespace-nowrap">
+                    <TableCell className="text-end rtl:text-start whitespace-nowrap">
                       {partlyReceipted ? (
                         <>
-                          {awaiting.map(payment => payment.amount.formatted).join(' + ')}
+                          <bdi dir="ltr">
+                            {awaiting.map(payment => payment.amount.formatted).join(' + ')}
+                          </bdi>
                           <div className="text-xs text-muted-foreground">
-                            {t('left of {total}', { total: charge.totalAmount?.formatted ?? '—' })}
+                            {t('left of {total}', {
+                              total: ltr(charge.totalAmount?.formatted ?? '—'),
+                            })}
                           </div>
                         </>
                       ) : (
-                        (charge.totalAmount?.formatted ?? '—')
+                        <bdi dir="ltr">{charge.totalAmount?.formatted ?? '—'}</bdi>
                       )}
                     </TableCell>
                     <TableCell className="text-end whitespace-nowrap">

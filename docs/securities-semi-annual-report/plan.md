@@ -317,7 +317,55 @@ only.
 - It is before commissions, like the half-year turnover. The commissions of the same sales are shown
   next to it, because form 1325 states each sale's consideration after them. The accountant is still
   to confirm which one code 029 takes, and that money-market fund redemptions count.
+- It leaves out the sales of securities in the Long-Term Investments group (`is_tradable` false), as
+  sales of securities that are not traded, and says how many and how much. The half-year reports
+  still count them. The group is set by hand for the balance sheet, so a listed security can be in
+  it; the accountant is to confirm that such sales belong outside code 029 and form 1322. A sale of
+  a security with no security business is counted, with a warning.
 - Form 1214 uses it as the computed amount of code 029; an amount set by hand wins.
+
+## Follow-up: forms 1322 and 1325
+
+The gains and losses behind that turnover are attached to the annual return on form 1322 (נספח ג)
+and its detail sheet, form 1325 (נספח ג(1)). `report1322` computes them (server module
+`report-1322`) and the screen `/reports/1322` prints them.
+
+- **One form 1322 per kind of sale**: tax withheld at source or not (then one per half-year), each
+  for securities in Israel and abroad. Two rules of the year say which sales are which, and a single
+  sale can be moved by hand. The note numbers below are those of the official form.
+- **One line of form 1325 per purchase a sale drew on**, first in, first out, in whole shekels. Each
+  column is worked out from the rounded ones before it, so the printed form adds up. The purchase
+  price is linked to the known index from purchase to sale; a fall of the index counts as no rise,
+  and a loss is not linked.
+- **The year's losses** are offset against its gains: a form's own first, then forms of the same
+  kind of asset (note 10), then the rest. What is left is shown as losses to carry forward. Which
+  code of form 1214 they go in belongs to form 1344.
+- **Field 56 is a part of code 029.** Code 029 is rounded first, half by half, and is then split
+  between the forms, so the fields 56 come to it to the shekel. A value typed in field 56 does not
+  change code 029: a check fails until the two are equal, and the screen shows both. Code 029 has
+  its own typed value, in the 1214 profile.
+- **A person can type over a computed cell**, until the year's ledger is locked. The value is stored
+  with the figure, and the number of units, it was typed over. When a later trade or another typed
+  value changes that figure, a check fails and names the cell; the typed value stays in use until a
+  person confirms it or goes back to the computed one. A typed value whose line or form is gone is
+  not used, and a check says so. So does a typed gain (field 13) that is not the total of its lines.
+- **The price index**: a check fails when a line is linked by an older index than the one known on
+  its days, because a month is missing in Accounter. A purchase from before the index table keeps
+  its date and cost, and only its index is left to type.
+- **Finalizing** stores the forms as computed at that moment, as the financial statements do. A
+  failing check, or a year that has not ended, needs a reason.
+- **Agents** can read the forms. The mutations are closed to them.
+
+The accountant is still to confirm these assumptions, each marked `TODO` in the code. Until then the
+screen says that the figures are not to be filed:
+
+| Assumption                                                                                            | Where                                  |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Commissions count in the prices of form 1325, and field 56 (code 029) is before them                  | `form-1325.helper.ts`                  |
+| Tax was withheld on the sales the bank withheld Israeli tax on                                        | the withholding rule, `BY_SALE`        |
+| A security of a foreign issuer is an asset abroad, also when it is held at an Israeli bank            | the foreign rule, `BY_ISSUER`          |
+| A loss is not reduced by dividends of the 24 months before the sale (s.94ג); a check names such sales | `form-1325.helper.ts`                  |
+| Sales of securities marked as Long-Term Investments are left out of the forms and of code 029         | `securities-annual-turnover.helper.ts` |
 
 ## 4. Verification
 

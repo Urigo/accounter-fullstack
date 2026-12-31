@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { direction, language, t, tc } from '../index.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { direction, language, ltr, t, tc } from '../index.js';
 
 // Tests run in English, the default: `t` then hands the sentence back, with its values filled in.
 describe('t', () => {
@@ -27,5 +27,24 @@ describe('tc', () => {
   it('returns the English word, whatever the context', () => {
     expect(tc('action', 'Open')).toBe('Open');
     expect(tc('pay', 'Rate: {rate}', { rate: 3 })).toBe('Rate: 3');
+  });
+});
+
+describe('ltr', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('leaves the text as it is in English', () => {
+    expect(ltr('$ -468.00')).toBe('$ -468.00');
+  });
+
+  it('isolates it in Hebrew, so the sign and the symbol stay on the left', async () => {
+    vi.resetModules();
+    vi.stubGlobal('localStorage', { getItem: () => 'he' });
+    vi.stubGlobal('__accounterHebrew', {});
+    const hebrew = await import('../index.js');
+    expect(hebrew.ltr('$ -468.00')).toBe('\u2066$ -468.00\u2069');
   });
 });

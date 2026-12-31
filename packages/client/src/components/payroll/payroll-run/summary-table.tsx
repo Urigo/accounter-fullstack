@@ -5,9 +5,10 @@ import { Link } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import { PayrollFormKind } from '../../../gql/schema-types.js';
+import { formatStringifyAmount } from '../../../helpers/numbers.js';
 import { formatIls, NOTABLE_CHANGE, relativeChange, splitMonth } from '../../../helpers/payroll.js';
 import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
 import type {
@@ -89,8 +90,13 @@ type Props = {
   previousMonth: SummaryTable_previousMonth$key;
 };
 
+/** Without the ₪, which the table's corner has: twelve columns of them do not fit a laptop. */
 function Money({ value }: { value: number }): ReactElement {
-  return <span className="tabular-nums">{formatIls(value)}</span>;
+  return (
+    <span className="tabular-nums">
+      <bdi dir="ltr">{formatStringifyAmount(value)}</bdi>
+    </span>
+  );
 }
 
 /** The change in gross against the previous month; new workers and big changes stand out. */
@@ -109,15 +115,17 @@ function GrossChange({ row }: { row: SummaryRow }): ReactElement {
   const notable = Math.abs(change) >= NOTABLE_CHANGE;
   return (
     <span
-      title={t('Previous month: {amount}', { amount: formatIls(row.previousGross) })}
+      title={t('Previous month: {amount}', { amount: ltr(formatIls(row.previousGross)) })}
       className={cn(
         'tabular-nums',
         notable ? 'rounded bg-amber-100 px-1 font-medium text-amber-900' : 'text-gray-600',
       )}
       data-testid={notable ? 'notable-change' : undefined}
     >
-      {change > 0 ? '+' : ''}
-      {(change * 100).toFixed(1)}%
+      <bdi dir="ltr">
+        {change > 0 ? '+' : ''}
+        {(change * 100).toFixed(1)}%
+      </bdi>
     </span>
   );
 }
@@ -239,19 +247,20 @@ export function PayrollSummaryTable({
   const [year, monthNumber] = splitMonth(month);
 
   return (
-    <div className="rounded-md border">
-      <Table>
+    <div className="@container rounded-md border">
+      {/* Only this table's own cells, not those of a payslip opened in it */}
+      <Table className="[&>*>tr>*]:px-1.5 [&>thead>tr>th]:whitespace-normal">
         <TableHeader>
           {table.getHeaderGroups().map(headerGroup => (
             <TableRow key={headerGroup.id}>
-              <TableHead className="w-8" />
+              <TableHead className="w-8 text-center">₪</TableHead>
               {headerGroup.headers.map(header => (
                 <TableHead
                   key={header.id}
                   className={cn(
                     'cursor-pointer select-none',
                     (header.column.columnDef.meta as { numeric?: boolean } | undefined)?.numeric &&
-                      'text-end',
+                      'text-end rtl:text-start',
                   )}
                   onClick={header.column.getToggleSortingHandler()}
                 >
@@ -306,7 +315,7 @@ export function PayrollSummaryTable({
                         key={cell.id}
                         className={cn(
                           (cell.column.columnDef.meta as { numeric?: boolean } | undefined)
-                            ?.numeric && 'text-end',
+                            ?.numeric && 'text-end rtl:text-start',
                           cell.column.id === 'netToPay' && 'font-medium',
                         )}
                       >
@@ -317,27 +326,30 @@ export function PayrollSummaryTable({
                   {isOpen && (
                     <TableRow>
                       <TableCell colSpan={columns.length + 1} className="whitespace-normal">
-                        <PayslipView
-                          payslip={row.original}
-                          actions={
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={downloading}
-                              onClick={() =>
-                                downloadForm({
-                                  workerId: row.original.workerId,
-                                  form: PayrollFormKind.Payslip,
-                                  year,
-                                  month: monthNumber,
-                                })
-                              }
-                            >
-                              <FileDown className="size-4" />
-                              {t('Payslip PDF')}
-                            </Button>
-                          }
-                        />
+                        {/* As wide as what is in view, also where the table is wider */}
+                        <div className="sticky start-1.5 w-[calc(100cqw-0.75rem)]">
+                          <PayslipView
+                            payslip={row.original}
+                            actions={
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={downloading}
+                                onClick={() =>
+                                  downloadForm({
+                                    workerId: row.original.workerId,
+                                    form: PayrollFormKind.Payslip,
+                                    year,
+                                    month: monthNumber,
+                                  })
+                                }
+                              >
+                                <FileDown className="size-4" />
+                                {t('Payslip PDF')}
+                              </Button>
+                            }
+                          />
+                        </div>
                       </TableCell>
                     </TableRow>
                   )}
@@ -351,8 +363,8 @@ export function PayrollSummaryTable({
             <TableCell />
             <TableCell>{t('Total ({count})', { count: totals.workerCount })}</TableCell>
             {columns.slice(1).map(column => (
-              <TableCell key={column.id} className="text-end tabular-nums">
-                {column.id && column.id in footer ? formatIls(footer[column.id]) : ''}
+              <TableCell key={column.id} className="text-end rtl:text-start tabular-nums">
+                {column.id && column.id in footer && <Money value={footer[column.id]} />}
               </TableCell>
             ))}
           </TableRow>

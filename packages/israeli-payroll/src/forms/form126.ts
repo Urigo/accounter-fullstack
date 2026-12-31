@@ -23,8 +23,12 @@ export interface Form126 {
   months: Array<{
     month: number;
     employeeCount: number;
+    /** Gross pay, without benefits in kind and other imputed income. */
     totalSalaries: number;
+    /** The month's taxable salaries, imputed income included: what record 50 and Form 102 report. */
+    taxableSalaries: number;
     taxWithheld: number;
+    /** What the month's Form 102 pays: the employees' deductions and the employer's share. */
     nationalInsuranceAndHealth: number;
   }>;
   /** Record 30. */
@@ -74,12 +78,20 @@ export function buildForm126(input: {
         slips.reduce((a, s) => a + s.gross, 0),
         2,
       ),
+      taxableSalaries: roundTo(
+        slips.reduce((a, s) => a + s.taxableIncome + s.reserveDutyPay, 0),
+        2,
+      ),
       taxWithheld: roundTo(
         slips.reduce((a, s) => a + s.incomeTax.amount, 0),
         2,
       ),
       nationalInsuranceAndHealth: roundTo(
-        slips.reduce((a, s) => a + s.bituachLeumi.nationalInsurance + s.bituachLeumi.health, 0),
+        slips.reduce(
+          (a, s) =>
+            a + s.bituachLeumi.nationalInsurance + s.bituachLeumi.health + s.bituachLeumi.employer,
+          0,
+        ),
         2,
       ),
     });

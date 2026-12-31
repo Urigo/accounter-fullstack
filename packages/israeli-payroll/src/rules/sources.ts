@@ -53,7 +53,7 @@ export const SOURCES = {
     kind: 'official',
   },
   ita_form_106: {
-    title: 'Tax Authority, Form 106 (accessible version, updated 1.2026)',
+    title: 'Tax Authority, Form 106 (accessible version, updated 12.2026)',
     url: 'https://www.gov.il/BlobFolder/service/itc-106/he/Service_Pages_Income_tax_itc106-acc.pdf',
     kind: 'official',
   },

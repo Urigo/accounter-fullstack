@@ -89,6 +89,7 @@ export interface PayrollPreviewProto {
   missingMonths: PayrollEarlierMonthProto[];
   lateMonths: PayrollEarlierMonthProto[];
   unapprovedInputs: MonthInputsRow[];
+  unreportedWorkerIds: string[];
   previousMonthDiff: WorkerDiff[];
 }
 

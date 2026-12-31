@@ -81,7 +81,7 @@ export const Score = ({ value, size = 'xl' }: ScoreProps): ReactElement => {
         />
       </svg>
 
-      <div className="absolute top-1/2 start-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center">
+      <div className="absolute inset-0 flex items-center justify-center">
         <span className={'font-bold ' + getTextClasses(size)} style={{ color }}>
           {value.toFixed(0)}
         </span>

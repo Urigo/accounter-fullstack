@@ -266,10 +266,14 @@ const ProfitAndLossReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableHead>{t('Revenue')}</TableHead>
-                      <TableHead>{report.revenue.amount.formatted}</TableHead>
+                      <TableHead>
+                        <bdi dir="ltr">{report.revenue.amount.formatted}</bdi>
+                      </TableHead>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
-                        <TableHead key={report.year}>{report.revenue.amount.formatted}</TableHead>
+                        <TableHead key={report.year}>
+                          <bdi dir="ltr">{report.revenue.amount.formatted}</bdi>
+                        </TableHead>
                       ))}
                     </TableRow>
                   )}
@@ -279,11 +283,13 @@ const ProfitAndLossReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Cost of Sales')}</TableCell>
-                      <TableCell>{report.costOfSales.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.costOfSales.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.costOfSales.amount.formatted}
+                          <bdi dir="ltr">{report.costOfSales.amount.formatted}</bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -292,10 +298,14 @@ const ProfitAndLossReportScreen = (): ReactElement => {
                 />
                 <TableRow>
                   <TableHead>{t('Gross Profit')}</TableHead>
-                  <TableHead>{report.grossProfit.formatted}</TableHead>
+                  <TableHead>
+                    <bdi dir="ltr">{report.grossProfit.formatted}</bdi>
+                  </TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>{report.grossProfit.formatted}</TableHead>
+                    <TableHead key={report.year}>
+                      <bdi dir="ltr">{report.grossProfit.formatted}</bdi>
+                    </TableHead>
                   ))}
                 </TableRow>
                 <ReportCommentaryRow
@@ -303,12 +313,16 @@ const ProfitAndLossReportScreen = (): ReactElement => {
                     <TableRow>
                       <TableCell>{t('R&D Expenses')}</TableCell>
                       <TableCell>
-                        {report.researchAndDevelopmentExpenses.amount.formatted}
+                        <bdi dir="ltr">
+                          {report.researchAndDevelopmentExpenses.amount.formatted}
+                        </bdi>
                       </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.researchAndDevelopmentExpenses.amount.formatted}
+                          <bdi dir="ltr">
+                            {report.researchAndDevelopmentExpenses.amount.formatted}
+                          </bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -319,11 +333,13 @@ const ProfitAndLossReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Marketing Expenses')}</TableCell>
-                      <TableCell>{report.marketingExpenses.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.marketingExpenses.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.marketingExpenses.amount.formatted}
+                          <bdi dir="ltr">{report.marketingExpenses.amount.formatted}</bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -334,11 +350,15 @@ const ProfitAndLossReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Management and General Expenses')}</TableCell>
-                      <TableCell>{report.managementAndGeneralExpenses.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.managementAndGeneralExpenses.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.managementAndGeneralExpenses.amount.formatted}
+                          <bdi dir="ltr">
+                            {report.managementAndGeneralExpenses.amount.formatted}
+                          </bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -347,21 +367,27 @@ const ProfitAndLossReportScreen = (): ReactElement => {
                 />
                 <TableRow>
                   <TableHead>{t('Operating Profit')}</TableHead>
-                  <TableHead>{report.operatingProfit.formatted}</TableHead>
+                  <TableHead>
+                    <bdi dir="ltr">{report.operatingProfit.formatted}</bdi>
+                  </TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>{report.operatingProfit.formatted}</TableHead>
+                    <TableHead key={report.year}>
+                      <bdi dir="ltr">{report.operatingProfit.formatted}</bdi>
+                    </TableHead>
                   ))}
                 </TableRow>
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Financial Expenses')}</TableCell>
-                      <TableCell>{report.financialExpenses.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.financialExpenses.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.financialExpenses.amount.formatted}
+                          <bdi dir="ltr">{report.financialExpenses.amount.formatted}</bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -372,11 +398,13 @@ const ProfitAndLossReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Other Income')}</TableCell>
-                      <TableCell>{report.otherIncome.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.otherIncome.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.otherIncome.amount.formatted}
+                          <bdi dir="ltr">{report.otherIncome.amount.formatted}</bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -385,28 +413,40 @@ const ProfitAndLossReportScreen = (): ReactElement => {
                 />
                 <TableRow>
                   <TableHead>{t('Profit Before Tax')}</TableHead>
-                  <TableHead>{report.profitBeforeTax.formatted}</TableHead>
+                  <TableHead>
+                    <bdi dir="ltr">{report.profitBeforeTax.formatted}</bdi>
+                  </TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>{report.profitBeforeTax.formatted}</TableHead>
+                    <TableHead key={report.year}>
+                      <bdi dir="ltr">{report.profitBeforeTax.formatted}</bdi>
+                    </TableHead>
                   ))}
                 </TableRow>
                 <TableRow>
                   <TableCell>{t('Tax')}</TableCell>
-                  <TableCell>{report.tax.formatted}</TableCell>
+                  <TableCell>
+                    <bdi dir="ltr">{report.tax.formatted}</bdi>
+                  </TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
-                    <TableCell key={report.year}>{report.tax.formatted}</TableCell>
+                    <TableCell key={report.year}>
+                      <bdi dir="ltr">{report.tax.formatted}</bdi>
+                    </TableCell>
                   ))}
                 </TableRow>
               </TableBody>
               <tfoot>
                 <TableRow>
                   <TableHead>{t('Net Profit')}</TableHead>
-                  <TableHead>{report.netProfit.formatted}</TableHead>
+                  <TableHead>
+                    <bdi dir="ltr">{report.netProfit.formatted}</bdi>
+                  </TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>{report.netProfit.formatted}</TableHead>
+                    <TableHead key={report.year}>
+                      <bdi dir="ltr">{report.netProfit.formatted}</bdi>
+                    </TableHead>
                   ))}
                 </TableRow>
               </tfoot>

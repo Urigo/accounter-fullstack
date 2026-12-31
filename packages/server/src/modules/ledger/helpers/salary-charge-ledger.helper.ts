@@ -3,6 +3,7 @@ import { endOfTimelessMonth } from '../../../shared/helpers/index.js';
 import type { LedgerProto, TimelessDateString } from '../../../shared/types/index.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
+import { RECONCILIATION_TOLERANCE } from '../../payroll/helpers/reconciliation.helper.js';
 import { employerCostBreakdownOfSalaryRecord } from '../../salaries/helpers/employer-cost.helper.js';
 import type { IGetSalaryRecordsByChargeIdsResult } from '../../salaries/types.js';
 import { LedgerError } from './utils.helper.js';
@@ -48,6 +49,21 @@ function getTotalTrainingFund(salaryRecord: IGetSalaryRecordsByChargeIdsResult) 
   const totalTrainingFund = trainingFundEmployeeAmount + trainingFundEmployerAmount;
 
   return totalTrainingFund;
+}
+
+/**
+ * The net salary of a record: its pay less what was withheld from it. Below zero when that comes to
+ * more than the pay, as in a month on unpaid leave whose deposits went on.
+ */
+function getNetSalary(salaryRecord: IGetSalaryRecordsByChargeIdsResult): number {
+  return (
+    employerCostBreakdownOfSalaryRecord(salaryRecord).salaryExpense -
+    Number(salaryRecord.social_security_amount_employee ?? '0') -
+    Number(salaryRecord.health_payment_amount ?? '0') -
+    Number(salaryRecord.tax_amount ?? '0') -
+    Number(salaryRecord.pension_employee_amount ?? '0') -
+    Number(salaryRecord.training_fund_employee_amount ?? '0')
+  );
 }
 
 type MonthlyLedgerProto = { taxCategoryId: string; amount: number; isCredit: boolean };
@@ -122,15 +138,16 @@ export function generateEntriesFromSalaryRecords(
     const employerCost = employerCostBreakdownOfSalaryRecord(salaryRecord);
     const { salaryExpense } = employerCost;
 
-    const directPayment =
-      salaryExpense -
-      Number(salaryRecord.social_security_amount_employee ?? '0') -
-      Number(salaryRecord.health_payment_amount ?? '0') -
-      Number(salaryRecord.tax_amount ?? '0') -
-      Number(salaryRecord.pension_employee_amount ?? '0') -
-      Number(salaryRecord.training_fund_employee_amount ?? '0');
+    // a net below zero is what the employee owes: a debit
+    const netSalary = getNetSalary(salaryRecord);
     entries.push(
-      generateEntry(charge.id, salaryRecord.employee_id, directPayment, salaryRecord.month),
+      generateEntry(
+        charge.id,
+        salaryRecord.employee_id,
+        Math.abs(netSalary),
+        salaryRecord.month,
+        netSalary >= 0,
+      ),
     );
 
     // salary expenses handling
@@ -330,27 +347,121 @@ export function salaryRefundBatchEntries(params: {
     }));
 }
 
+/** How the transfer to an employee differs from the net salaries of a charge's records. */
+export interface EmployeeTransfer {
+  /** what is held back of the credits to the employee, to settle what they owe */
+  withheld: number;
+  /** what the transfer leaves on the employee's account; below zero when they owe it */
+  balance: number;
+}
+
 /**
- * Which refunded employees the salary ledger may leave open: an employee paid more than their
- * salary records by exactly the expenses refunded to them (the charges of the expenses owe it).
- * Any other gap of a refunded employee is an error.
+ * How a salary charge pays each of its employees. The records credit them their net salaries, and
+ * the transfers can differ from that:
+ *
+ * - voluntary deductions (the repayment of an advance) are held back. They stay on the employee's
+ *   account, to settle the debt that another charge booked;
+ * - a net below zero is not transferred. The employee owes it, until a later salary deducts it;
+ * - expenses refunded with the salary are transferred on top. The charges of the expenses owe them.
  */
-export function salaryRefundBalances(
+export function salaryTransfers(
+  salaryRecords: readonly IGetSalaryRecordsByChargeIdsResult[],
+  refunds: ReadonlyMap<string, number>,
+): Map<string, EmployeeTransfer> {
+  const transfers = new Map<string, EmployeeTransfer>();
+  const employeeIds = new Set([
+    ...salaryRecords.map(record => record.employee_id),
+    ...refunds.keys(),
+  ]);
+  for (const employeeId of employeeIds) {
+    let net = 0;
+    let withheld = 0;
+    let deductions = 0;
+    for (const record of salaryRecords) {
+      if (record.employee_id !== employeeId) {
+        continue;
+      }
+      const recordNet = getNetSalary(record);
+      net += recordNet;
+      deductions += Number(record.voluntary_deductions ?? '0');
+      withheld += Math.max(0, -recordNet);
+    }
+    const transferred = Math.max(0, net - deductions + (refunds.get(employeeId) ?? 0));
+    transfers.set(employeeId, { withheld: withheld + deductions, balance: net - transferred });
+  }
+  return transfers;
+}
+
+/**
+ * The credits to employees as a salary batch transfers them: less what is held back of them (see
+ * `salaryTransfers`), and without those that nothing is left of.
+ */
+export function withholdFromCredits(
+  credits: readonly LedgerProto[],
+  transfers: ReadonlyMap<string, EmployeeTransfer>,
+): LedgerProto[] {
+  const left = new Map<string, number>();
+  return credits.flatMap(credit => {
+    const employeeId = credit.creditAccountID1;
+    const toWithhold = employeeId
+      ? (left.get(employeeId) ?? transfers.get(employeeId)?.withheld ?? 0)
+      : 0;
+    if (!employeeId || toWithhold <= 0) {
+      return [credit];
+    }
+    const withheld = Math.min(toWithhold, credit.localCurrencyCreditAmount1);
+    left.set(employeeId, toWithhold - withheld);
+    const amount = credit.localCurrencyCreditAmount1 - withheld;
+    return amount < 0.005
+      ? []
+      : [{ ...credit, localCurrencyCreditAmount1: amount, localCurrencyDebitAmount1: amount }];
+  });
+}
+
+/**
+ * Which employees the salary ledger may leave open: those left with exactly the balance that their
+ * transfer leaves (see `salaryTransfers`). A refunded employee with any other balance is an error.
+ */
+export function employeeOpenBalances(
+  transfers: ReadonlyMap<string, EmployeeTransfer>,
   refunds: ReadonlyMap<string, number>,
   ledgerBalance: ReadonlyMap<string, { amount: number }>,
 ): { allowed: string[]; errors: string[] } {
   const allowed: string[] = [];
   const errors: string[] = [];
-  for (const [employeeId, refund] of refunds) {
+  for (const [employeeId, { balance: expected }] of transfers) {
     const balance = ledgerBalance.get(employeeId)?.amount ?? 0;
-    if (Math.abs(Math.abs(balance) - refund) < 0.005) {
+    const refund = refunds.get(employeeId);
+    if (Math.abs(balance - expected) < 0.005) {
       allowed.push(employeeId);
-    } else {
-      const gap = Math.round(Math.abs(balance) * 100) / 100;
+    } else if (refund !== undefined) {
+      const gap = Math.round(Math.abs(expected + refund - balance) * 100) / 100;
       errors.push(
         `Employee ID="${employeeId}" was paid ${gap} besides their salary records, but the expenses recorded as refunded to them with this salary come to ${refund}`,
       );
     }
   }
   return { allowed, errors };
+}
+
+/**
+ * Whether what a salary charge leaves on the account of Bituach Leumi is only rounding. Every payslip
+ * rounds its own contributions, and the monthly report (form 102) the total of them, so the payment
+ * can be a shekel or two away from the salary records.
+ */
+export function isSocialSecurityRounding(params: {
+  socialSecurityBusinessId: string;
+  ledgerBalance: ReadonlyMap<string, { amount: number }>;
+  salaryRecordsCount: number;
+  /** the charge's entries of payments to a single counterparty */
+  paymentEntries: readonly LedgerProto[];
+}): boolean {
+  const { socialSecurityBusinessId, ledgerBalance, salaryRecordsCount, paymentEntries } = params;
+  const balance = ledgerBalance.get(socialSecurityBusinessId)?.amount ?? 0;
+  const difference = Math.round(Math.abs(balance) * 100) / 100;
+  return (
+    difference > 0 &&
+    difference <= RECONCILIATION_TOLERANCE * salaryRecordsCount &&
+    paymentEntries.some(entry => entry.debitAccountID1 === socialSecurityBusinessId)
+  );
 }

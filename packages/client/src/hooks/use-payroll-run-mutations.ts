@@ -75,8 +75,15 @@ const generatePayrollRunFilesMutation: MutationNode<UsePayrollRunMutationsGenera
   mutation UsePayrollRunMutationsGeneratePayrollRunFilesMutation(
     $month: String!
     $paymentDate: TimelessDate
+    $fundsPaymentDate: TimelessDate
+    $fundsPaymentReference: String
   ) {
-    generatePayrollRunFiles(month: $month, paymentDate: $paymentDate) {
+    generatePayrollRunFiles(
+      month: $month
+      paymentDate: $paymentDate
+      fundsPaymentDate: $fundsPaymentDate
+      fundsPaymentReference: $fundsPaymentReference
+    ) {
       files {
         id
         kind
@@ -204,7 +211,7 @@ export function useFinalizePayrollRun(): Mutation<
 export type GeneratedRunFiles =
   UsePayrollRunMutationsGeneratePayrollRunFilesMutation['response']['generatePayrollRunFiles'];
 
-/** Produces a finalized run's files again; resolves to what was produced and what was skipped. */
+/** Produces the files of a run; resolves to what was produced and what was skipped. */
 export function useGeneratePayrollRunFiles(): {
   fetching: boolean;
   execute: (

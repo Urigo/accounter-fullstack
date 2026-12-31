@@ -107,6 +107,11 @@ export type Form101TaxCoordination =
 
 export interface Form101Data {
   taxYear: number;
+  /**
+   * The tax year the family details, other income and requests for credit were given for, when it is
+   * before `taxYear`. The form says so, and asks the employee to check them.
+   */
+  factsFromYear?: number;
   /** Section א. */
   employer: EmployerDetails;
   /** Section ב. */
@@ -127,19 +132,29 @@ export interface Form101Data {
     phone?: string;
     mobile?: string;
   };
-  /** Section ג: children under 19 in the tax year. */
+  /**
+   * Section ג: the children who have not turned 19 in the tax year. A name or an ID number that is
+   * left out prints as an empty cell. An empty list prints as "no children to report"; leave
+   * `children` out when it is not known whether there are any, and the form says so.
+   */
   children?: {
-    name: string;
-    id: string;
+    name?: string;
+    id?: string;
     birthDate: IsoDate;
     inCustody: boolean;
     receivesChildAllowance: boolean;
   }[];
-  /** Section ד. */
+  /**
+   * Section ד. `startDate` is the start of work in the tax year: 1 January for an employee who
+   * started in an earlier year.
+   */
   incomeFromThisEmployer: { type: Form101IncomeType; startDate?: IsoDate };
-  /** Section ה. */
+  /**
+   * Section ה. What is left out is not known: its boxes stay empty, for the employee to tick. All
+   * the fields after `hasOtherIncome` are only for an employee who has other income.
+   */
   otherIncome: {
-    hasOtherIncome: boolean;
+    hasOtherIncome?: boolean;
     types?: Form101IncomeType[];
     /** Where credit points and tax brackets are claimed. */
     creditPointsAgainst?: 'this-employer' | 'other-income';
@@ -162,7 +177,7 @@ export interface Form101Data {
   exemptions: Form101Exemptions;
   /** Section ט. */
   taxCoordination?: Form101TaxCoordination;
-  /** Section י: the date is pre-filled; the employee signs. */
+  /** Section י: the date can be pre-filled. The signature never is. */
   declaration?: { date?: IsoDate };
 }
 
@@ -179,6 +194,11 @@ export function validateForm101(data: Form101Data): void {
   const v = new Validator('Form 101');
   if (!v.object(data, 'data')) v.done();
   v.year(data.taxYear, 'taxYear');
+  v.integer(data.factsFromYear, 'factsFromYear', {
+    required: false,
+    min: 2000,
+    max: data.taxYear - 1,
+  });
   validateEmployer(v, data.employer);
   const employee = data.employee;
   if (v.object(employee, 'employee')) {
@@ -203,8 +223,8 @@ export function validateForm101(data: Form101Data): void {
     }
   }
   for (const [i, child] of (data.children ?? []).entries()) {
-    v.text(child.name, `children[${i}].name`);
-    v.israeliId(child.id, `children[${i}].id`);
+    v.text(child.name, `children[${i}].name`, { required: false });
+    v.israeliId(child.id, `children[${i}].id`, { required: false });
     v.date(child.birthDate, `children[${i}].birthDate`);
   }
   if (v.object(data.incomeFromThisEmployer, 'incomeFromThisEmployer')) {
@@ -218,10 +238,9 @@ export function validateForm101(data: Form101Data): void {
     });
   }
   if (v.object(data.otherIncome, 'otherIncome')) {
-    v.oneOf(data.otherIncome.hasOtherIncome, 'otherIncome.hasOtherIncome', [true, false]);
-    if (data.otherIncome.hasOtherIncome && !data.otherIncome.types?.length) {
-      v.add('otherIncome.types', 'list the other income types when hasOtherIncome is true');
-    }
+    v.oneOf(data.otherIncome.hasOtherIncome, 'otherIncome.hasOtherIncome', [true, false], {
+      required: false,
+    });
     for (const [i, type] of (data.otherIncome.types ?? []).entries()) {
       v.oneOf(type, `otherIncome.types[${i}]`, Object.keys(FORM_101_INCOME_TYPE_LABELS));
     }
@@ -312,7 +331,10 @@ function counts(c: Form101ChildCounts | undefined, withAge18: boolean): string {
   return parts.map(([label, value]) => `${label}: ${value ?? 0}`).join(' · ');
 }
 
-/** Renders Form 101, pre-filled for the employee to review and sign, as a PDF. */
+/**
+ * Renders Form 101 as a PDF: a pre-filled draft in our own layout. The employee checks it, copies it
+ * to the Tax Authority's official form and signs that one.
+ */
 export async function renderForm101(
   data: Form101Data,
   options: { creationDate?: Date } = {},
@@ -342,9 +364,17 @@ export async function buildForm101(
     title: 'כרטיס עובד ובקשה להקלה ולתיאום מס',
     subtitle: `לשנת המס ${data.taxYear} · יש למלא עם תחילת העבודה, בתחילת כל שנת מס ובכל שינוי`,
     meta: [
-      'הטופס מולא מראש לפי פרטי העובד במערכת השכר. יש לבדוק כל פרט, לתקן בכתב יד את מה שאינו נכון ולחתום בסעיף י.',
+      'טיוטה, לא הטופס הרשמי. הפרטים מולאו מראש לפי מערכת השכר, ויש לבדוק ולתקן כל פרט שאינו נכון.',
+      'יש להעתיק את הפרטים לטופס 101 הרשמי של רשות המסים ולחתום על הטופס הרשמי.',
     ],
   });
+  if (data.factsFromYear !== undefined) {
+    doc.paragraph(
+      `המצב המשפחתי, הילדים, ההכנסות האחרות והבקשות לזיכוי הם לפי הפרטים של שנת המס ${data.factsFromYear}, כי לשנת ${data.taxYear} אין עדיין פרטים במערכת. יש לבדוק שהם נכונים גם לשנת ${data.taxYear}, ולהוסיף בטופס הרשמי מה שחדש, כגון ימי מילואים או אישור תיאום מס.`,
+      { bold: true },
+    );
+    doc.spacer(5);
+  }
 
   doc.section('א', 'פרטי המעסיק');
   doc.fields([
@@ -417,13 +447,17 @@ export async function buildForm101(
       { header: 'מקבל/ת קצבת ילדים בגינו', width: 2, align: 'center' },
     ],
     (data.children ?? []).map(child => [
-      child.name,
-      child.id,
+      child.name ?? '',
+      child.id ?? '',
       date(child.birthDate),
       child.inCustody ? 'כן' : '',
       child.receivesChildAllowance ? 'כן' : '',
     ]),
-    { emptyText: 'אין ילדים לדיווח' },
+    {
+      emptyText: data.children
+        ? 'אין ילדים לדיווח'
+        : 'אין במערכת פרטי ילדים לשנת מס זו. אם יש ילדים, יש לרשום אותם בטופס הרשמי.',
+    },
   );
   doc.spacer(3);
 
@@ -442,15 +476,17 @@ export async function buildForm101(
   doc.spacer(3);
 
   doc.section('ה', 'פרטים על הכנסות אחרות');
-  const other = data.otherIncome;
+  const { hasOtherIncome } = data.otherIncome;
+  // the rest of the section is only for who has other income
+  const other = hasOtherIncome ? data.otherIncome : {};
   doc.checkboxes(
     [
-      { label: 'אין לי הכנסות אחרות לרבות מלגות', checked: !other.hasOtherIncome },
-      { label: 'יש לי הכנסות נוספות כמפורט להלן:', checked: other.hasOtherIncome },
+      { label: 'אין לי הכנסות אחרות לרבות מלגות', checked: hasOtherIncome === false },
+      { label: 'יש לי הכנסות נוספות כמפורט להלן:', checked: hasOtherIncome === true },
     ],
     { columns: 2 },
   );
-  if (other.hasOtherIncome) {
+  if (hasOtherIncome !== false) {
     doc.checkboxes(
       (Object.keys(FORM_101_INCOME_TYPE_LABELS) as Form101IncomeType[]).map(type => ({
         label: FORM_101_INCOME_TYPE_LABELS[type],
@@ -459,11 +495,12 @@ export async function buildForm101(
       { columns: 6 },
     );
   }
+  doc.paragraph('למי שיש הכנסה אחרת:');
   doc.checkboxes(
     [
       {
         label: 'אבקש לקבל נקודות זיכוי ומדרגות מס כנגד הכנסתי זו',
-        checked: other.creditPointsAgainst !== 'other-income',
+        checked: other.creditPointsAgainst === 'this-employer',
       },
       {
         label: 'אני מקבל/ת נקודות זיכוי ומדרגות מס בהכנסה אחרת',
@@ -632,6 +669,8 @@ export async function buildForm101(
     'אני מצהיר/ה כי הפרטים שמסרתי בטופס זה הינם מלאים ונכונים. ידוע לי שהשמטה או מסירת פרטים לא נכונים הינה עבירה על פקודת מס הכנסה. אני מתחייב/ת להודיע למעסיק על כל שינוי שיחול בפרטיי האישיים ובפרטים שלעיל תוך שבוע ימים מתאריך השינוי.',
   );
   doc.spacer(2);
-  doc.signatures(['תאריך', 'חתימת המבקש/ת'], { values: [date(data.declaration?.date), ''] });
+  doc.signatures(['תאריך', 'חתימת המבקש/ת'], {
+    values: [date(data.declaration?.date), 'יש לחתום על הטופס הרשמי'],
+  });
   return doc;
 }

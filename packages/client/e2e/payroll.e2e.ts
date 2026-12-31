@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   errorToasts,
   graphqlOperation,
@@ -29,6 +29,24 @@ async function saves(page: Page, mutation: string, save: () => Promise<void>): P
   await save();
   const { errors } = (await (await answer).json()) as { errors?: unknown };
   expect(errors, mutation).toBeUndefined();
+}
+
+/** Picks a month (YYYY-MM) in the month picker that `field` opens. */
+async function pickMonth(page: Page, field: Locator, month: string): Promise<void> {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const picker = page.locator('[data-slot="month-picker"]');
+  await field.click();
+  const shownYear = picker.locator('[aria-live="polite"]');
+  let shown = Number(await shownYear.textContent());
+  while (shown !== year) {
+    const next = shown < year;
+    await picker.getByRole('button', { name: next ? 'Next year' : 'Previous year' }).click();
+    shown += next ? 1 : -1;
+    await expect(shownYear).toHaveText(String(shown));
+  }
+  const name = new Date(year, monthNumber - 1, 1).toLocaleString('en-US', { month: 'short' });
+  await picker.getByRole('button', { name, exact: true }).click();
+  await expect(picker).toBeHidden();
 }
 
 let sent: ReturnType<typeof trackUrqlOperations>;
@@ -63,7 +81,7 @@ test('a worker is added, with terms, days of a month and a leave balance', async
 
   await openWorker(page, 'Employment terms');
   await main(page).getByRole('button', { name: 'New version' }).click();
-  await main(page).getByLabel('Effective from').fill('2026-01');
+  await pickMonth(page, main(page).getByLabel('Effective from'), '2026-01');
   await main(page).getByLabel('Base salary (₪)').fill('17000');
   await saves(page, 'UsePayrollWorkerMutationsAddEmployeeTermsMutation', () =>
     main(page).getByRole('button', { name: /^Save/ }).click(),
@@ -73,7 +91,7 @@ test('a worker is added, with terms, days of a month and a leave balance', async
 
   await main(page).getByRole('tab', { name: 'Monthly inputs' }).click();
   await main(page).getByRole('button', { name: 'Enter a month' }).click();
-  await dialog(page).getByLabel('Month', { exact: true }).fill(MONTH);
+  await pickMonth(page, dialog(page).getByLabel('Month', { exact: true }), MONTH);
   await dialog(page).getByLabel('Vacation days').fill('2');
   await dialog(page).getByLabel('Note', { exact: true }).fill('A long weekend');
   await saves(page, 'UsePayrollRunMutationsSetPayrollMonthInputsMutation', () =>
@@ -83,7 +101,7 @@ test('a worker is added, with terms, days of a month and a leave balance', async
 
   await main(page).getByRole('tab', { name: 'Leave balances' }).click();
   await main(page).getByRole('button', { name: 'Add a balance' }).click();
-  await dialog(page).getByLabel('End of month').fill('2026-02');
+  await pickMonth(page, dialog(page).getByLabel('End of month'), '2026-02');
   await dialog(page).getByLabel('Vacation days').fill('6.5');
   await dialog(page).getByLabel('Sick days').fill('18');
   await saves(page, 'UseEmployeeLeaveBalancesSetEmployeeLeaveBalanceMutation', () =>
@@ -127,13 +145,13 @@ test('the month is run, commented on, sent for review and approved', async ({ pa
   // January and February have no payslip or salary record. The page says so, and holds nothing back.
   const earlierMonths = main(page).getByTestId('earlier-months');
   // The preview, before there is a run.
-  await expect(row).toContainText('₪ 17,000.00');
+  await expect(row).toContainText('17,000.00');
   await expect(earlierMonths).toContainText('February 2026');
   await saves(page, 'UsePayrollRunMutationsCreatePayrollRunMutation', () =>
     actions.getByRole('button', { name: /^(Create run|Recalculate)$/ }).click(),
   );
   await expect(actions.getByRole('button', { name: 'Send for review' })).toBeVisible();
-  await expect(row).toContainText('₪ 17,000.00');
+  await expect(row).toContainText('17,000.00');
 
   await main(page).getByRole('textbox').last().fill(`Checked ${run}`);
   await saves(page, 'UsePayrollRunMutationsCommentOnPayrollRunMutation', () =>

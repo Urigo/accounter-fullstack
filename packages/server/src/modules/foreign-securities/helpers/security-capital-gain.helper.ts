@@ -35,29 +35,31 @@ export class SecurityCapitalGainError extends Error {
   }
 }
 
+/** A disposal and the FIFO lots it draws on, priced in both currencies, before any index */
+export type PricedDisposal = Omit<
+  SecurityCapitalGainProto,
+  'inflationaryAmount' | 'realGain' | 'lots'
+> & {
+  lots: Pick<
+    SecurityCapitalGainProto['lots'][number],
+    | 'purchaseExecutionId'
+    | 'purchaseDate'
+    | 'quantity'
+    | 'cost'
+    | 'costLocal'
+    | 'purchaseRate'
+    | 'consideration'
+  >[];
+};
+
 /**
- * The capital gain of a sale or a redemption, from the FIFO lots of the account it was made in;
- * lots moved in from another of the owner's accounts keep their cost, and so do lots a fund series
- * exchange brought over from the old series (`resolveSeriesExchanges`). Null for any other execution,
- * and for a cancelled one: the cancellation row, or the sale it cancels.
- *
- * Everything is in the local currency at the Bank of Israel representative rate of the event dates
- * (`securityExecutionEventDate`) — the disposal's (a sale's trade date, a redemption's redemption
- * date) and each lot's acquisition's (a buy's trade date, a dividend in kind's distribution date),
- * or a corrected date entered by hand — the same rates the ledger books them at. Split two ways:
- * - price vs. exchange rate, as the ledger books it;
- * - real vs. inflationary under s.88 of the Income Tax Ordinance, with the CPI known on the trade
- *   dates as the index: a company's split (an individual's foreign-currency securities take the
- *   exchange rate as the index instead, which is what the bank reports).
- *
- * Commissions are left out: the ledger books them as fees when they are paid, which the accountant
- * confirmed — it only brings the expense forward from the disposal to the purchase. The bank adds
- * the purchase commission to the cost instead; adding it here as well would deduct it twice.
+ * What a sale or a redemption fetched and what its lots cost, as `getSecurityCapitalGain` takes
+ * them. It needs no price index, so it also answers for a purchase from before the index table.
  */
-export async function getSecurityCapitalGain(
+export async function priceSecurityDisposal(
   injector: Injector,
   execution: SecurityExecutionRow,
-): Promise<SecurityCapitalGainProto | null> {
+): Promise<PricedDisposal | null> {
   if (!isDisposalExecution(execution) || isCancelledExecution(execution)) {
     return null;
   }
@@ -123,24 +125,6 @@ export async function getSecurityCapitalGain(
     lots: costBasis.lots.map((lot, index) => ({ ...lot, rate: purchaseRates[index]! })),
   });
 
-  const priceIndexes = injector.get(PriceIndexesProvider);
-  const linkages = await Promise.all(
-    pnl.lots.map((lot, index) =>
-      priceIndexes.linkAmount(
-        lot.costLocal,
-        { date: costBasis.lots[index]!.tradeDate },
-        { date: execution.trade_date },
-      ),
-    ),
-  );
-  const cpi = calculateCpiCapitalGain(
-    pnl.lots.map((lot, index) => ({
-      originalLocal: lot.costLocal,
-      considerationLocal: lot.proceedsForeign * saleRate!,
-      indexRatio: linkages[index]!.ratio,
-    })),
-  );
-
   return {
     id: execution.id,
     currency,
@@ -153,19 +137,74 @@ export async function getSecurityCapitalGain(
     nominalGain: pnl.localPnL,
     priceGain: pnl.pricePnL,
     exchangeRateGain: pnl.ratePnL,
-    inflationaryAmount: cpi.inflationaryAmount,
-    realGain: cpi.realGain,
+    acquisitions,
     lots: costBasis.lots.map((lot, index) => ({
-      id: `${execution.id}:${lot.executionId}:${index}`,
       purchaseExecutionId: lot.executionId,
       purchaseDate: lot.tradeDate,
       quantity: lot.units,
-      currency,
-      localCurrency: defaultLocalCurrency,
       cost: lot.costForeign,
       costLocal: pnl.lots[index]!.costLocal,
       purchaseRate: purchaseRates[index]!,
-      consideration: cpi.lots[index]!.considerationLocal,
+      consideration: pnl.lots[index]!.proceedsForeign * saleRate!,
+    })),
+  };
+}
+
+/**
+ * The capital gain of a sale or a redemption, from the FIFO lots of the account it was made in;
+ * lots moved in from another of the owner's accounts keep their cost, and so do lots a fund series
+ * exchange brought over from the old series (`resolveSeriesExchanges`). Null for any other execution,
+ * and for a cancelled one: the cancellation row, or the sale it cancels.
+ *
+ * Everything is in the local currency at the Bank of Israel representative rate of the event dates
+ * (`securityExecutionEventDate`) — the disposal's (a sale's trade date, a redemption's redemption
+ * date) and each lot's acquisition's (a buy's trade date, a dividend in kind's distribution date),
+ * or a corrected date entered by hand — the same rates the ledger books them at. Split two ways:
+ * - price vs. exchange rate, as the ledger books it;
+ * - real vs. inflationary under s.88 of the Income Tax Ordinance, with the CPI known on the trade
+ *   dates as the index: a company's split (an individual's foreign-currency securities take the
+ *   exchange rate as the index instead, which is what the bank reports).
+ *
+ * Commissions are left out: the ledger books them as fees when they are paid, which the accountant
+ * confirmed — it only brings the expense forward from the disposal to the purchase. The bank adds
+ * the purchase commission to the cost instead; adding it here as well would deduct it twice.
+ */
+export async function getSecurityCapitalGain(
+  injector: Injector,
+  execution: SecurityExecutionRow,
+): Promise<SecurityCapitalGainProto | null> {
+  const disposal = await priceSecurityDisposal(injector, execution);
+  if (!disposal) {
+    return null;
+  }
+  const { currency, localCurrency, lots } = disposal;
+  const priceIndexes = injector.get(PriceIndexesProvider);
+  const linkages = await Promise.all(
+    lots.map(lot =>
+      priceIndexes.linkAmount(
+        lot.costLocal,
+        { date: lot.purchaseDate },
+        { date: execution.trade_date },
+      ),
+    ),
+  );
+  const cpi = calculateCpiCapitalGain(
+    lots.map((lot, index) => ({
+      originalLocal: lot.costLocal,
+      considerationLocal: lot.consideration,
+      indexRatio: linkages[index]!.ratio,
+    })),
+  );
+
+  return {
+    ...disposal,
+    inflationaryAmount: cpi.inflationaryAmount,
+    realGain: cpi.realGain,
+    lots: lots.map((lot, index) => ({
+      ...lot,
+      id: `${execution.id}:${lot.purchaseExecutionId}:${index}`,
+      currency,
+      localCurrency,
       purchaseIndexPeriod: periodToYearMonth(linkages[index]!.fromIndex.period),
       saleIndexPeriod: periodToYearMonth(linkages[index]!.toIndex.period),
       indexRatio: linkages[index]!.ratio,

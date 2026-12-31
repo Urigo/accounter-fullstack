@@ -14,7 +14,7 @@ import {
 import { useGetFunds } from '../../../hooks/use-get-funds.js';
 import { useAddEmployeeFundAccount } from '../../../hooks/use-payroll-worker-mutations.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import type {
   FundsTab_worker$data,
@@ -28,6 +28,7 @@ import { Label } from '../../ui/label.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { Switch } from '../../ui/switch.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
+import { PayrollMonthInput } from '../period-pickers.js';
 
 const workerFragment = graphql`
   fragment FundsTab_worker on Worker {
@@ -48,6 +49,7 @@ const workerFragment = graphql`
       disabilityRate
       section14
       section14Coverage
+      section14From
       salaryCap
     }
   }
@@ -59,6 +61,19 @@ const KIND_LABELS: Record<PayrollFundKind, string> = {
   [PayrollFundKind.Pension]: t('Pension'),
   [PayrollFundKind.TrainingFund]: t('Training fund'),
 };
+
+/** Section 14 of one version: whether it applies, since when, and how much of the severance. */
+function section14Text(version: FundAccountVersion): string {
+  if (!version.section14) {
+    return t('No');
+  }
+  const applies = version.section14From
+    ? t('Yes, from {date}', { date: ltr(version.section14From) })
+    : t('Yes');
+  return version.section14Coverage == null
+    ? applies
+    : `${applies} (${formatPercent(version.section14Coverage)})`;
+}
 
 type Props = {
   worker: FundsTab_worker$key;
@@ -119,16 +134,16 @@ export function FundsTab({ worker, canEdit, onChange }: Props): ReactElement {
                     <TableHead>{t('From')}</TableHead>
                     <TableHead>{t('Fund')}</TableHead>
                     <TableHead>{t('Policy / member')}</TableHead>
-                    <TableHead className="text-end">{t('Employee')}</TableHead>
-                    <TableHead className="text-end">{t('Employer')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Employee')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Employer')}</TableHead>
                     {kind === PayrollFundKind.Pension && (
                       <>
-                        <TableHead className="text-end">{t('Severance')}</TableHead>
-                        <TableHead className="text-end">{t('Disability')}</TableHead>
+                        <TableHead className="text-end rtl:text-start">{t('Severance')}</TableHead>
+                        <TableHead className="text-end rtl:text-start">{t('Disability')}</TableHead>
                         <TableHead>{t('Section 14')}</TableHead>
                       </>
                     )}
-                    <TableHead className="text-end">{t('Salary cap')}</TableHead>
+                    <TableHead className="text-end rtl:text-start">{t('Salary cap')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -152,29 +167,27 @@ export function FundsTab({ worker, canEdit, onChange }: Props): ReactElement {
                         {version.policyNumber ?? '—'}
                         {version.memberId ? ` / ${version.memberId}` : ''}
                       </TableCell>
-                      <TableCell className="text-end tabular-nums">
+                      <TableCell className="text-end rtl:text-start tabular-nums">
                         {formatPercent(version.employeeRate)}
                       </TableCell>
-                      <TableCell className="text-end tabular-nums">
+                      <TableCell className="text-end rtl:text-start tabular-nums">
                         {formatPercent(version.employerRate)}
                       </TableCell>
                       {kind === PayrollFundKind.Pension && (
                         <>
-                          <TableCell className="text-end tabular-nums">
+                          <TableCell className="text-end rtl:text-start tabular-nums">
                             {formatPercent(version.severanceRate)}
                           </TableCell>
-                          <TableCell className="text-end tabular-nums">
+                          <TableCell className="text-end rtl:text-start tabular-nums">
                             {formatPercent(version.disabilityRate)}
                           </TableCell>
-                          <TableCell>
-                            {version.section14
-                              ? `${t('Yes')}${version.section14Coverage == null ? '' : ` (${formatPercent(version.section14Coverage)})`}`
-                              : t('No')}
-                          </TableCell>
+                          <TableCell>{section14Text(version)}</TableCell>
                         </>
                       )}
-                      <TableCell className="text-end tabular-nums">
-                        {version.salaryCap == null ? '—' : formatIls(version.salaryCap, 0)}
+                      <TableCell className="text-end rtl:text-start tabular-nums">
+                        <bdi dir="ltr">
+                          {version.salaryCap == null ? '—' : formatIls(version.salaryCap, 0)}
+                        </bdi>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -201,6 +214,7 @@ type FormState = {
   disabilityRate: string;
   section14: boolean;
   section14Coverage: string;
+  section14From: string;
   salaryCap: string;
 };
 
@@ -223,6 +237,7 @@ function fromVersion(kind: PayrollFundKind, version: FundAccountVersion | undefi
     disabilityRate: version ? String(version.disabilityRate) : '0',
     section14: version?.section14 ?? kind === PayrollFundKind.Pension,
     section14Coverage: version?.section14Coverage == null ? '' : String(version.section14Coverage),
+    section14From: version?.section14From ?? '',
     salaryCap: version?.salaryCap == null ? '' : String(version.salaryCap),
   };
 }
@@ -249,6 +264,7 @@ function FundForm({
     t('You have an unsaved new fund account version. Discard it and leave?'),
   );
   const { fetching, execute } = useAddEmployeeFundAccount();
+  const section14 = kind === PayrollFundKind.Pension && form.section14;
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
     setForm(previous => ({ ...previous, [key]: value }));
   const employeeRate = parseOptionalNumber(form.employeeRate);
@@ -274,8 +290,10 @@ function FundForm({
         employerRate,
         severanceRate: parseOptionalNumber(form.severanceRate),
         disabilityRate: parseOptionalNumber(form.disabilityRate),
-        section14: kind === PayrollFundKind.Pension && form.section14,
+        section14,
         section14Coverage: parseOptionalNumber(form.section14Coverage),
+        // A date left in the hidden field when section 14 was switched off does not count
+        section14From: section14 ? toTimelessDate(form.section14From) : null,
         salaryCap: parseOptionalNumber(form.salaryCap),
       },
     });
@@ -326,12 +344,11 @@ function FundForm({
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="fund-from">{t('Effective from')}</Label>
-              <Input
+              <PayrollMonthInput
                 id="fund-from"
-                type="month"
-                value={form.effectiveFrom}
-                onChange={event => set('effectiveFrom', event.target.value)}
-                required
+                className="w-full"
+                month={isPayrollMonth(form.effectiveFrom) ? form.effectiveFrom : null}
+                onChange={month => set('effectiveFrom', month)}
               />
             </div>
             <div className="flex items-center gap-2 self-end pb-2">
@@ -382,7 +399,24 @@ function FundForm({
                   />
                   <Label htmlFor="fund-section14">{t('Section 14')}</Label>
                 </div>
-                {form.section14 && numberField('section14Coverage', t('Section 14 coverage %'))}
+                {form.section14 && (
+                  <>
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="fund-section14-from">{t('Section 14 applies from')}</Label>
+                      <Input
+                        id="fund-section14-from"
+                        type="date"
+                        aria-describedby="fund-section14-from-hint"
+                        value={form.section14From}
+                        onChange={event => set('section14From', event.target.value)}
+                      />
+                      <p id="fund-section14-from-hint" className="text-xs text-gray-500">
+                        {t('Leave empty if it applies from the first day of work.')}
+                      </p>
+                    </div>
+                    {numberField('section14Coverage', t('Section 14 coverage %'))}
+                  </>
+                )}
               </>
             )}
           </div>

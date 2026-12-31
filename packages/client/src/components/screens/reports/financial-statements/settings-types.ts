@@ -49,6 +49,8 @@ export type StatementSumRow = {
   labelWhenNegative?: string;
   side: StatementSide;
   terms: { key: string; sign: 1 | -1 }[];
+  /** Only on a subtotal: it prints when more than one of the rows it adds up prints */
+  onlyWithSeveralRows?: boolean;
 };
 
 export type StatementRow = StatementHeadingRow | StatementItemRow | StatementSumRow;

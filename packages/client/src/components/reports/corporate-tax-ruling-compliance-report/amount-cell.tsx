@@ -8,14 +8,24 @@ type Props = {
 
 export const AmountCell = ({ originalAmount, diffAmount }: Props): ReactElement => {
   if (!diffAmount || originalAmount === diffAmount) {
-    return <TableCell>{originalAmount}</TableCell>;
+    return (
+      <TableCell>
+        <bdi dir="ltr">{originalAmount}</bdi>
+      </TableCell>
+    );
   }
 
   return (
     <TableCell>
       <div className="flex flex-col">
-        <p className={diffAmount ? 'line-through' : ''}>{originalAmount}</p>
-        {diffAmount && <div className="border-2 border-yellow-500 rounded-md">{diffAmount}</div>}
+        <p className={diffAmount ? 'line-through' : ''}>
+          <bdi dir="ltr">{originalAmount}</bdi>
+        </p>
+        {diffAmount && (
+          <div className="border-2 border-yellow-500 rounded-md">
+            <bdi dir="ltr">{diffAmount}</bdi>
+          </div>
+        )}
       </div>
     </TableCell>
   );

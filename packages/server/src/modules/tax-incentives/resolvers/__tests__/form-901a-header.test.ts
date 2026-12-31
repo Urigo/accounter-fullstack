@@ -19,8 +19,9 @@ const YEAR = 2024;
 
 vi.mock('../../../auth/helpers/report-owner.helper.js', () => ({
   resolveReportOwner: async (_injector: unknown, ownerId: string) => ownerId,
-  // never the active business: the 6111 cross-check is skipped
-  isActiveReportOwner: async () => false,
+}));
+vi.mock('../../helpers/form-901a-6111-cross-check.helper.js', () => ({
+  form6111DomesticRevenue: async () => ({ amount: 0, lineCount: 0 }),
 }));
 vi.mock('../../../reports/helpers/annual-revenue-data.helper.js', () => ({
   getAnnualRevenueRecords: async () => [],

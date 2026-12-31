@@ -6,11 +6,13 @@ import { MonthPickerInput } from '../common/inputs/month-picker-input.js';
 import { Button } from '../ui/button.js';
 
 type PayrollMonthInputProps = {
-  month: PayrollMonth;
+  /** Null while no month is picked yet. */
+  month: PayrollMonth | null;
   onChange: (month: PayrollMonth) => void;
   label?: string;
   id?: string;
   className?: string;
+  disabled?: boolean;
 };
 
 /**
@@ -23,14 +25,16 @@ export function PayrollMonthInput({
   label,
   id,
   className = 'w-40',
+  disabled,
 }: PayrollMonthInputProps): ReactElement {
-  const [year, monthNumber] = month.split('-').map(Number);
+  const [year, monthNumber] = month?.split('-').map(Number) ?? [];
   return (
     <MonthPickerInput
       id={id}
       label={label}
       className={className}
-      value={new Date(year, monthNumber - 1, 1)}
+      disabled={disabled}
+      value={month ? new Date(year, monthNumber - 1, 1) : null}
       onChange={date => {
         if (date) {
           onChange(toPayrollMonth(date));

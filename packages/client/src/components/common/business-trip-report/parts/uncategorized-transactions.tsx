@@ -9,7 +9,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
-import { t } from '../../../../i18n/index.js';
+import { ltr, t } from '../../../../i18n/index.js';
 import { serverText } from '../../../../i18n/server-text.js';
 import {
   Account,
@@ -176,21 +176,23 @@ export const Amount = ({ data }: AmountProps): ReactElement => {
         }}
       >
         <div className="flex gap-1">
-          {amount?.formatted}
+          <bdi dir="ltr">{amount?.formatted}</bdi>
           {errors.length > 0 && <ErrorsPopover errors={errors} />}
         </div>
         {categorizedAmountDiff && (
           <div className="text-gray-500 ms-2">
-            {t('{amount} categorized', { amount: categorizedAmount.formatted })}
+            {t('{amount} categorized', { amount: ltr(categorizedAmount.formatted) })}
           </div>
         )}
         {transaction.cryptoExchangeRate && (
           <div className="text-gray-500 ms-2">
             {t('(Rate: {rate})', { rate: transaction.cryptoExchangeRate.rate })}
             <br />
-            {amount?.raw
-              ? `${formatStringifyAmount(amount.raw * transaction.cryptoExchangeRate.rate)}$`
-              : null}
+            <bdi dir="ltr">
+              {amount?.raw
+                ? `${formatStringifyAmount(amount.raw * transaction.cryptoExchangeRate.rate)}$`
+                : null}
+            </bdi>
           </div>
         )}
       </div>

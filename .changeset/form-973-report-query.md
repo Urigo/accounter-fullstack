@@ -11,7 +11,7 @@ profile (group figures, field 5 and 7 answers, the declaration and the cell over
 901א competitiveness test (field 5, "ישיר") and the tax report's taxable income (Part F, reconciled
 with the books). Cells come with their stable ID, Hebrew label, footnote, source (computed,
 override or input) and computed value, and every finding is an issue with a stable rule ID. The
-books are only read for the active business; a skipped or failed read is reported as an issue. A
+books are read for any business the user can read; a failed read is reported as an issue. A
 year the regimes do not require the form for returns `required: false`, with the form still built.
 The months of each Part E year that have a salary record are passed to the form, which warns when a
 year's figures cover only part of it (`973.partE.partialYear`). Field 3 is left blank, with a

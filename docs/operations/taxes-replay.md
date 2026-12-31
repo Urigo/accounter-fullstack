@@ -69,6 +69,7 @@ record or a document, within `--from-year` and `--to-year`.
 | `profit-and-loss`      | Profit and loss (`profitAndLossReport`) | year  | Every section, down to sort code and account                                                                              |
 | `form-6111`            | Form 6111 (`shaam6111`)                 | year  | The header, every line of the three parts by code, overrides, validation issues, and the file's lines                     |
 | `form-1214`            | Form 1214 (`report1214`)                | year  | Every amount by code with its source, shareholders, validation errors and warnings, and the file's lines                  |
+| `forms-1322`           | Forms 1322 and 1325 (`report1322`)      | year  | Each form's fields and the lines of its form 1325, the year's totals and the checks                                       |
 | `depreciation`         | Depreciation report and form 1342       | year  | Categories, asset rows, summaries, and the form's header and rows                                                         |
 | `financial-statements` | Financial statements, draft             | year  | Balance sheet, profit and loss and retained earnings rows, notes, footnotes and check results                             |
 | `trial-balance`        | Trial balance                           | year  | Each account's opening balance, debit, credit, total and closing balance, with foreign currency sums                      |
@@ -76,9 +77,9 @@ record or a document, within `--from-year` and `--to-year`.
 
 Left out, on purpose:
 
-- **Stored outputs**: final (signed) versions of the financial statements and of the tax adjustment
-  document, saved report views and the stored first PCN874 file. They are data, the same on both
-  sides, not something the code computes again.
+- **Stored outputs**: final (signed) versions of the financial statements, of the tax adjustment
+  document and of forms 1322 and 1325, saved report views and the stored first PCN874 file. They are
+  data, the same on both sides, not something the code computes again.
 - **Settings a person typed**: the form 1214 profile, the statements' and the document's texts and
   signatories.
 - **Excel exports**: they render the reports above.
@@ -172,7 +173,9 @@ clone is made.
 
 - An error the server does not spell out reaches the replay as `Unexpected error.`. The cause is in
   that side's log (`base.log`, `head.log`). Two different causes behind that same message read as
-  `fails on both, the same way`.
+  `fails on both, the same way`. The uniform format export spells its refusals out: each names the
+  accounts, charges or settings to fix, so those lines hold real names and ids like the rest of the
+  output.
 - Reports that depend on the day they are made are made on the same day by both sides, minutes
   apart. A replay that runs across midnight can show a difference that is only the date.
 - A year with nothing set up for it (no tax rate, no financial statements settings) fails or comes

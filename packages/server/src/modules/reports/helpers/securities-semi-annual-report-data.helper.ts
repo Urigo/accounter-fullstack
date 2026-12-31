@@ -138,7 +138,7 @@ async function rateOn(
  * than a failure to read it. Only those make a sale an issue; anything else fails the report rather
  * than quietly leaving the sale's gain out of it.
  */
-const isDataError = (error: unknown): error is Error =>
+export const isDataError = (error: unknown): error is Error =>
   error instanceof SecurityCapitalGainError ||
   error instanceof PriceIndexNotAvailableError ||
   error instanceof ExchangeRateNotAvailableError;
@@ -540,7 +540,7 @@ export async function collectHalfSecuritiesExpenses(
 }
 
 /** The execution behind an income ledger record, or null when it cannot be traced */
-async function findRecordExecution(
+export async function findRecordExecution(
   injector: Injector,
   record: { charge_id: string; reference1: string | null },
   ownerId: string,
@@ -550,7 +550,11 @@ async function findRecordExecution(
     const transactions = await injector
       .get(TransactionsProvider)
       .transactionsByChargeIDLoader.load(record.charge_id);
-    const transaction = transactions.find(candidate => candidate.origin_key === record.reference1);
+    const transaction = transactions.find(
+      candidate =>
+        // a fee is never the cash leg of an execution
+        candidate.origin_key === record.reference1 && !candidate.is_fee,
+    );
     if (transaction) {
       const executions = await securities.getChargeExecutionsByTransactionId(
         record.charge_id,

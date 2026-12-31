@@ -16,7 +16,7 @@ import { ManualAutomationStep, ManualAutomationStepState } from '../../gql/graph
 import { useIgnoreBusinessAddressSuggestion } from '../../hooks/use-ignore-business-address-suggestion.js';
 import { useRunManualAutomations } from '../../hooks/use-run-manual-automations.js';
 import { useUpdateBusiness } from '../../hooks/use-update-business.js';
-import { t, tc } from '../../i18n/index.js';
+import { ltr, t, tc } from '../../i18n/index.js';
 import { serverText } from '../../i18n/server-text.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
@@ -208,14 +208,20 @@ function MergedChargesTable({
               )}
             </TableCell>
             <TableCell>{formatDate(baseCharge.minEventDate)}</TableCell>
-            <TableCell>{baseCharge.totalAmount?.formatted}</TableCell>
+            <TableCell>
+              <bdi dir="ltr">{baseCharge.totalAmount?.formatted}</bdi>
+            </TableCell>
             <TableCell>
               <Tooltip
                 content={
                   <ul>
                     {mergedCharges.map(charge => (
                       <li key={charge.id}>
-                        {[formatDate(charge.date), charge.amount?.formatted, charge.description]
+                        {[
+                          formatDate(charge.date),
+                          charge.amount && ltr(charge.amount.formatted),
+                          charge.description,
+                        ]
                           .filter(Boolean)
                           .join(' · ') || charge.id}
                       </li>
@@ -259,7 +265,9 @@ function DeelChargesTable({ charges }: { charges: DeelCharge[] }): ReactElement 
               )}
             </TableCell>
             <TableCell>{formatDate(charge.minDocumentsDate)}</TableCell>
-            <TableCell>{charge.totalAmount?.formatted}</TableCell>
+            <TableCell>
+              <bdi dir="ltr">{charge.totalAmount?.formatted}</bdi>
+            </TableCell>
             <TableCell>{invoiceCount}</TableCell>
             <TableCell>
               <Badge variant={isNew ? 'default' : 'outline'}>
@@ -299,7 +307,9 @@ function AssignedCounterpartiesTable({ rows }: { rows: AssignedCounterparty[] })
         {rows.map(row => (
           <TableRow key={row.transaction.id}>
             <TableCell>{formatDate(row.transaction.eventDate)}</TableCell>
-            <TableCell>{row.transaction.amount.formatted}</TableCell>
+            <TableCell>
+              <bdi dir="ltr">{row.transaction.amount.formatted}</bdi>
+            </TableCell>
             <TableCell className="max-w-80 truncate" title={row.beneficiaryName}>
               {row.beneficiaryName}
             </TableCell>
@@ -476,7 +486,9 @@ function TransactionsTable({
           <TableRow key={row.transaction.id}>
             <TableCell>{formatDate(row.transaction.eventDate)}</TableCell>
             <TableCell>{row.transaction.account.name}</TableCell>
-            <TableCell>{row.transaction.amount.formatted}</TableCell>
+            <TableCell>
+              <bdi dir="ltr">{row.transaction.amount.formatted}</bdi>
+            </TableCell>
             <TableCell className="max-w-80 truncate" title={row.transaction.sourceDescription}>
               {row.transaction.sourceDescription}
             </TableCell>

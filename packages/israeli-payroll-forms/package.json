@@ -26,7 +26,6 @@
   },
   "types": "dist/index.d.ts",
   "files": [
-    "assets/OFL.txt",
     "dist",
     "!dist/.tsbuildinfo"
   ],
@@ -44,13 +43,13 @@
   ],
   "scripts": {
     "build": "yarn lint && tsc",
-    "embed-fonts": "tsx scripts/embed-fonts.ts",
     "examples": "tsx scripts/examples.ts",
     "lint": "oxlint --quiet --fix src",
     "test": "vitest",
     "typecheck": "tsc -p tsconfig.typecheck.json"
   },
   "dependencies": {
+    "@accounter/tax-form-pdf": "workspace:^",
     "@pdf-lib/fontkit": "1.1.1",
     "pdf-lib": "1.17.1"
   },

@@ -26,7 +26,6 @@ import type {
   IGetPayrollRunsResult,
   IGetPayslipsByRunIdsQuery,
   IGetPayslipsByRunIdsResult,
-  IGetSalaryMonthsByWorkerIdsQuery,
   IInsertRunFilesQuery,
   IInsertRunPayslipsQuery,
   ISetPayrollRunStatusQuery,
@@ -122,14 +121,6 @@ const getFinalizedPayslipsByWorkerIds = sql<IGetFinalizedPayslipsByWorkerIdsQuer
     AND p.owner_id = $ownerId
     AND r.status = 'FINALIZED'
   ORDER BY p.month DESC;`;
-
-/** The months a worker has salary records in, whoever wrote them: a run, an import or by hand. */
-const getSalaryMonthsByWorkerIds = sql<IGetSalaryMonthsByWorkerIdsQuery>`
-  SELECT DISTINCT s.employee_id, s.month
-  FROM accounter_schema.salaries s
-  WHERE s.employee_id IN $$workerIds
-    AND s.owner_id = $ownerId
-  ORDER BY s.month;`;
 
 const getPayrollRunFilesByRunIds = sql<IGetPayrollRunFilesByRunIdsQuery>`
   SELECT *
@@ -243,16 +234,6 @@ export class PayrollRunsProvider {
     });
   }
 
-  /** Months in which a worker has salary records (owner-scoped), as `YYYY-MM`. */
-  public salaryMonthsByWorkerLoader(ownerId: string) {
-    return this.loaderFor<string[]>(`salary-months|${ownerId}`, async workerIds => {
-      const rows = await getSalaryMonthsByWorkerIds.run({ workerIds, ownerId }, this.db);
-      return filterByKeys(workerIds, rows, row => row.employee_id).map(workerRows =>
-        workerRows.map(row => row.month),
-      );
-    });
-  }
-
   public filesByRunLoader(ownerId: string) {
     return this.loaderFor<PayrollRunFileRow[]>(`files|${ownerId}`, async runIds => {
       const rows = await getPayrollRunFilesByRunIds.run({ runIds, ownerId }, this.db);
@@ -262,7 +243,8 @@ export class PayrollRunsProvider {
 
   /**
    * Stores a calculated month as a draft run, replacing the payslips of a run of the month that
-   * is not finalized. One transaction: a failure leaves the previous draft as it was.
+   * is not finalized. The files generated from the earlier payslips go with them, so that nobody
+   * sends their amounts. One transaction: a failure leaves the previous draft as it was.
    */
   public async storeDraftRun(params: {
     ownerId: string;
@@ -290,6 +272,7 @@ export class PayrollRunsProvider {
         });
       }
       await deleteRunPayslips.run({ runId: stored.id, ownerId }, client);
+      await deleteGeneratedRunFiles.run({ runId: stored.id, ownerId }, client);
       if (params.payslips.length) {
         await insertRunPayslips.run(
           {

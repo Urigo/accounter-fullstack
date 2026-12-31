@@ -20,7 +20,7 @@ export const AmountCell = ({ amount }: Props): ReactElement => {
         amount.raw > 0 ? 'text-green-700' : 'text-red-600',
       )}
     >
-      {amount.formatted}
+      <bdi dir="ltr">{amount.formatted}</bdi>
     </span>
   );
 };

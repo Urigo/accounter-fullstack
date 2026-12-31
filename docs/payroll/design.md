@@ -46,7 +46,8 @@ past month can be recalculated exactly as it was:
   salary, global overtime, recurring allowances and benefits (car, phone, meals, travel), which
   components are pensionable, work days per week.
 - **Funds** (`employee_fund_accounts` + terms): pension fund and policy, training fund and policy,
-  employee / employer / severance percentages, section 14, fund start dates.
+  employee / employer / severance percentages, section 14 and the day it starts to apply, fund start
+  dates.
 - **Tax profile per year** (`employee_tax_profiles`, Form 101 facts): marital status, children with
   birth dates and custody, disabled children, single parent, sole parent, share in the cost of
   children who live with the other parent, combat reserve days in the previous year, alimony to a
@@ -206,31 +207,141 @@ Two lines of a payslip have columns of their own on a salary record:
   employee owes the employer, such as an advance repaid. The record's net (`direct_payment_amount`)
   is still the net salary; the payroll check expects the transfer to be the net less these
   deductions. The ledger credits the employee the full net, so the smaller transfer leaves the
-  deduction to close the debit of the advance, which the advance's own charge booked.
+  deduction to close the debit of the advance, which the advance's own charge booked. The employee
+  may stay open by exactly that.
 
 A payroll run's finalized payslips fill both columns.
+
+### A net below zero
+
+A month on unpaid leave can have deductions and no pay: the pension deposits go on, and the
+employee's share of them comes to a net below zero. Nothing is transferred for it. The salary ledger
+debits the employee, who stays open by it, and the payroll check does not lower a salary batch by
+it. A later salary collects it with a voluntary deduction, which closes the debit.
+
+### Rounding of the Bituach Leumi payment
+
+Every payslip rounds its own contributions to whole shekels, and Form 102 the total of them, so the
+payment can differ by a shekel or two from the salary records. The payroll check accepts up to a
+shekel per salary record, and the salary ledger closes the same difference to the balance
+cancellation tax category. More than that stays open as an error.
 
 ## Reports to authorities and funds
 
 - **Uniform pension file** (ממשק אחיד, mandatory for every employer since 1 February 2025): the
-  monthly deposit file per fund, generated from the finalized run.
+  monthly deposit file per fund, generated from the approved or finalized run. Accounter does not
+  send it: the employer uploads it to the fund's employer site or to a clearing house.
+  - The file names the fund by its approval number and its managing company number, which the owner
+    enters on the page of the pension and training funds. A fund without them gets no file.
+  - It states the transfer that paid the fund: the date and bank reference entered when the files
+    are generated, or else those of the transfer on the run's salary charge (to the fund itself, or
+    to all the funds together). Before either is known it has the last day to pay, the 15th, and a
+    reference made of the employer, the fund and that day.
+  - The employer's contact person, with a mobile number, and bank account come from the payroll
+    settings; the email, mobile number and birth date of each employee from their worker page. The
+    file is not produced without them.
 - **Bituach Leumi online report** (section 355): the monthly Form 102 plus the per-employee file,
   controlling shareholders listed in their own column.
 - **MASAV salary file** (`@accounter/masav-generator`) for the net salaries.
 
 ## Forms
 
-Form 101 is generated as a pre-filled form for the employee to check and sign. Issuing an electronic
-Form 101 needs Tax Authority approval of the software, which this project does not have, so the
-signed form stays the record.
+Form 101 is a draft. Accounter prints what it stores, in its own layout. The employee checks it,
+copies it to the [official form](https://www.gov.il/he/service/itc101) and signs that one by hand.
+An electronic Form 101 needs Tax Authority approval of the software, which this project does not
+have, so the signed official form is the record.
 
-From stored data: Form 101 (pre-filled for the employee to sign), Form 106 (annual statement per
-employee), Form 126 (employer annual report: data file and summary PDF), Form 102 (monthly), and the
-payslip itself. Rendering is in `@accounter/israeli-payroll-forms` with pdf-lib and an embedded
-Hebrew font.
+Section ג of the draft lists the children who have not turned 19 in the tax year, with their birth
+date, custody and child allowance. Accounter does not store their names or ID numbers, so the
+employee writes those.
 
-Form 106 covers months that were not paid through a payroll run from their salary records, as
-recorded. Form 126 still covers finalized payroll runs only, and says which months it leaves out.
+The marital status, children, other income and requests for credit come from the tax profile of the
+form's year. Employees need the draft in January, often before that year has a profile. The draft
+then takes the latest earlier profile, says on the page which year the facts are of, and asks the
+employee to check them. It leaves out:
+
+- what is given for one year only: reserve days in the previous year and tax coordination
+  certificates;
+- a request for credit that has run out by the form's year, by the calculator's rules: a degree, a
+  discharge from the army, immigration.
+
+Without any profile up to that year the draft says nothing about children or other income. Only the
+draft goes back a year: a payroll calculation still needs a profile of its own year.
+
+Section ד asks for the start of work in the tax year, so an employee who started in an earlier year
+gets 1 January.
+
+Accounter does not print on the official forms:
+
+- The [terms of use of gov.il](https://www.gov.il/he/pages/gov_terms_of_use) ask for written consent
+  to publish copies, so the blanks are not in this public repository. They are flat PDFs, without
+  fields to fill in.
+- The official Form 106 says that it is not meant for an employer who calculates salaries with a
+  computerised system. Accounter is such a system, so its Form 106 has a layout of its own.
+
+From stored data: Form 101 (pre-filled draft), Form 106 (annual statement per employee), Form 126
+(employer annual report: data file and summary PDF), Form 102 (monthly), and the payslip itself.
+Rendering is in `@accounter/israeli-payroll-forms` with pdf-lib and an embedded Hebrew font.
+
+Forms 106 and 126 cover months that were not paid through a payroll run from their salary records,
+as recorded, so a year gives the same form whether it was paid by payroll runs, outside them, or
+both. Form 126 follows the Tax Authority's layout for tax year 2025, the latest published, and is
+written in the bytes both authorities take: visual Hebrew in code page 862.
+
+Form 106 covers the months that have a finalized payslip or a salary record. When it is downloaded,
+the screen names the months it leaves out: those that are over, that the worker was employed in, and
+that have no recorded pay. In early January that is often December. A year with no recorded pay has
+no Form 106.
+
+Its lines are those of the official edition that came out for its tax year, so a statement of an
+earlier year stays the same when it is printed again. The form for 2026 has two new lines: the
+number of reserve-duty days in the year before, which comes from the year's tax profile, and the
+income that is exempt for a new immigrant or a veteran returning resident (section 2(2)). Accounter
+does not record that exemption: the second line stays empty, and such pay is counted in line 1.
+
+One file format serves three reports, chosen on the screen. Each has its own code in the file, and
+another code when it corrects a report that was already sent. Accounter makes the file; a person
+uploads it.
+
+| Report                    | Goes to                         | Covers          | Due                       |
+| ------------------------- | ------------------------------- | --------------- | ------------------------- |
+| `ANNUAL`                  | Tax Authority and Bituach Leumi | the whole year  | April 30 of the next year |
+| `BITUACH_LEUMI_YEAR`      | Bituach Leumi                   | the whole year  | January 18                |
+| `BITUACH_LEUMI_HALF_YEAR` | Bituach Leumi                   | January to June | July 18 of the same year  |
+
+The authorities compare the monthly Form 102 reports with the employees' records of Form 126. Both
+count the imputed income in the taxable wages, and Form 126 adds up whole shekels month by month, so
+its yearly and monthly totals agree.
+
+A salary record holds less than a payslip, so in those months Form 126 cannot tell apart or does not
+know some fields. It does not guess them: the file comes with a warning per field, naming the
+workers and months to check, and the screen shows the warnings under the download buttons.
+
+| Field of the employee record                | From a salary record                                 | Otherwise                                                       |
+| ------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------- |
+| 24, 25 months worked                        | the months with a record                             |                                                                 |
+| 26 regular pay                              | gross pay and the imputed income, less 32, 33, 40א   |                                                                 |
+| 27 car use value                            |                                                      | unknown: part of the one total of imputed income, so in 26      |
+| 32, 33, 40א taxed deposits                  | worked out from the deposits and the yearly ceilings |                                                                 |
+| 85, 86, 89 to 93, 99א deposits, their wages | the deposits, and their rates for the wages          |                                                                 |
+| 95 disability insurance                     |                                                      | unknown: part of the pension deposit, so in 86                  |
+| 116 income tax, 124 and 125 deductions      | as recorded                                          |                                                                 |
+| 117 surtax                                  |                                                      | unknown when the pay passes the threshold                       |
+| 126, 127 pay up to and above the ceiling    | gross pay and the imputed income, month by month     | a bonus counts in its own month, not where it was spread        |
+| 133א the employer's Bituach Leumi           | as recorded                                          |                                                                 |
+| 5 to 18, 23 and 131 personal details        |                                                      | the worker; without them a worker with only records is left out |
+| 19 to 21 the spouse                         |                                                      | stored nowhere, so a warning names the married workers          |
+| 40ב all the imputed income                  | the taxable salary less the gross pay                |                                                                 |
+| 52 to 72, 80 what credit points are for     |                                                      | the tax profile                                                 |
+| 87 number of pension funds                  | the funds of the deposits                            |                                                                 |
+| 130 main or secondary employer              |                                                      | the tax profile; from a payslip, the rate it used               |
+| 134 extra pay (bonus, convalescence)        | as recorded                                          |                                                                 |
+| 22 job type, 115 coordination, 122ה         |                                                      | the tax profile                                                 |
+| 77, 78 credit points                        |                                                      | what the tax profile entitles to, not what was given            |
+| 50, 51ב convalescence reduction             |                                                      | stored nowhere                                                  |
+
+The records of the months (type 50) come from the same sources: gross pay with the imputed income,
+income tax, and Bituach Leumi and health with the employer's share.
 
 ## Market comparison
 
@@ -244,6 +355,16 @@ An owner invites an employee (`employee` role) linked to their own worker record
 `employees.user_id`). The employee sees only their own profile, payslips, forms and fund deposits,
 and enters their vacation and sickness days for the month. Every payroll query checks the link on
 the server; nothing relies on the client hiding data.
+
+An employee without days off reports that too, with one click, so the owner can tell "none" from
+"not reported yet". A month counts as reported once the employee logged a day, typed totals, said
+that there were none, or confirmed the days that the owner entered (`submitted_at` of the month
+inputs). What the owner enters is not the employee's report, and neither is the removal of the last
+logged day. A report that equals the approved days keeps the approval; any other goes back to the
+owner. The payroll month lists who has not reported (`unreportedWorkers` of `payrollPreview`): the
+employees on that month's payroll, without those already paid for it.
+
+The preview and a run count submitted days before they are approved, and the payslip warns of it.
 
 The invitation is emailed if the server has an email provider. If it has none, the invite dialog
 shows the link once, to copy and send; the server keeps only a hash of the token. When the email

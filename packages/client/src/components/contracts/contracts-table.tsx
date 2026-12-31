@@ -212,9 +212,11 @@ export function ContractsTable({
               by="value"
               sort={sort}
               onSort={onSort}
-              className="text-end"
+              className="text-end rtl:text-start"
             />
-            <TableHead className={cn('text-end', WIDE_ONLY)}>{t('Operations / month')}</TableHead>
+            <TableHead className={cn('text-end rtl:text-start', WIDE_ONLY)}>
+              {t('Operations / month')}
+            </TableHead>
             <TableHead className={WIDE_ONLY}>{t('Purchase Order')}</TableHead>
             <TableHead className={WIDE_ONLY}>{t('Status')}</TableHead>
             <TableHead className="w-8 p-0 md:w-10" />
@@ -323,7 +325,7 @@ function ContractRow({
           {termNote(item, today)}
         </span>
       </TableCell>
-      <TableCell className="text-end">
+      <TableCell className="text-end rtl:text-start">
         <span dir="ltr" className="font-medium">
           {wholeAmount(contract.amount)}
         </span>
@@ -336,7 +338,7 @@ function ContractRow({
         </span>
       </TableCell>
       <TableCell
-        className={cn('text-end', WIDE_ONLY)}
+        className={cn('text-end rtl:text-start', WIDE_ONLY)}
         title={BigInt(contract.operationsLimit).toLocaleString('en-US')}
       >
         {BigInt(contract.operationsLimit) > 0n

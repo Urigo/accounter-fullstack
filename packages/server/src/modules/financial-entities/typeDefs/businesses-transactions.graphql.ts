@@ -18,7 +18,7 @@ export default gql`
   input BusinessTransactionsFilter {
     " report only these financial entities (businesses or tax categories), from the ledger records that name them "
     businessIDs: [UUID!]
-    " only ledger records of charges owned by these businesses "
+    " only ledger records of charges owned by these businesses. When omitted, every business the caller can read; but a trial balance (includeOpeningBalances with fromDate, or afterIncomeTransfer) then covers the active business of the request alone, as yearlyLedgerReport does "
     ownerIds: [UUID!]
     " only businesses or only tax categories. In businessTransactionsFromLedgerRecords it has an effect only together with businessIDs "
     type: FinancialEntityType
@@ -55,7 +55,7 @@ export default gql`
     priorYearsResult: FinancialAmount
     " the result of the period that the income transfer moved from the profit and loss accounts to retained earnings: profit positive, loss negative, local currency. When retainedEarningsAccount is set it is already in that account's credit (debit in a loss), total and closingBalance, so do not add it again; otherwise it is a line of its own. Null unless afterIncomeTransfer was set "
     periodResult: FinancialAmount
-    " the retained earnings account (יתרת עודפים) of the business, when its row carries priorYearsResult and periodResult: the account chosen in the business settings (retainedEarningsTaxCategory). Null when neither amount was asked for, when no account is chosen or it has a profit and loss sort code, when the records summed are not those of that one business (ownerIds names another business or several, or is omitted while the caller can read several), and when businessIDs or type narrow the report to some accounts; the amounts are then lines of their own "
+    " the retained earnings account (יתרת עודפים) of the business, when its row carries priorYearsResult and periodResult: the account chosen in the business settings (retainedEarningsTaxCategory). Null when neither amount was asked for, when no account is chosen or it has a profit and loss sort code, when the records summed are not those of that one business (ownerIds names several businesses, or one whose settings cannot be read), and when businessIDs or type narrow the report to some accounts; the amounts are then lines of their own "
     retainedEarningsAccount: FinancialEntity
   }
 

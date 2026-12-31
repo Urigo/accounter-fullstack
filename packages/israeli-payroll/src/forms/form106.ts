@@ -3,7 +3,7 @@ import { roundTo } from '../money.js';
 import type { Employee, PayslipResult } from '../types.js';
 
 /**
- * Form 106 field codes (Tax Authority Form 106, updated 1.2026). Each pair is the Form 1301 field
+ * Form 106 field codes (Tax Authority Form 106, updated 12.2026). Each pair is the Form 1301 field
  * for the registered spouse / the other spouse.
  */
 export const FORM_106_CODES = {

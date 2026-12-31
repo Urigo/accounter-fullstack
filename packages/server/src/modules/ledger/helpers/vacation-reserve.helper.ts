@@ -259,13 +259,13 @@ export function vacationDailyWage(params: {
  *   the base salary when the record has no rate.
  * - Severance only under section 14: without it, severance is a liability of its own on the final
  *   salary, and adding it here would count it twice. Taken as section 14 unless the employee's
- *   pension fund account says otherwise.
+ *   pension fund account says otherwise: none, or only from a later month.
  * Health tax is the employee's alone.
  */
 export function employerCostRate(params: {
   decemberRow: SalaryRow | undefined;
   /** The pension fund account in force in December, when recorded. */
-  pensionAccount?: Pick<IGetFundAccountsByWorkerIdsResult, 'section_14'> | null;
+  pensionAccount?: Pick<IGetFundAccountsByWorkerIdsResult, 'section_14' | 'section_14_from'> | null;
   settings?: Pick<VacationReserveSettings, 'employerCostRate'>;
 }): { rate: number; basis: string; warnings: string[] } | null {
   const { decemberRow, pensionAccount, settings } = params;
@@ -293,7 +293,10 @@ export function employerCostRate(params: {
     decemberRow.pension_employer_amount,
     decemberRow.pension_employer_percentage,
   );
-  const section14 = pensionAccount?.section_14 !== false;
+  const december = decemberRow.month.slice(0, 7);
+  const section14 =
+    pensionAccount?.section_14 !== false &&
+    (pensionAccount?.section_14_from ?? '').slice(0, 7) <= december;
   const severance = section14
     ? rateOf(
         decemberRow.compensations_employer_amount,
@@ -313,11 +316,11 @@ export function employerCostRate(params: {
   ];
   return {
     rate,
-    basis: `employer contributions of ${decemberRow.month.slice(0, 7)}: ${parts.join(', ')}`,
+    basis: `employer contributions of ${december}: ${parts.join(', ')}`,
     warnings:
       rate === 0
         ? [
-            `the salary record of ${decemberRow.month.slice(0, 7)} has no employer contributions: no employer costs are added`,
+            `the salary record of ${december} has no employer contributions: no employer costs are added`,
           ]
         : [],
   };

@@ -106,10 +106,9 @@ As built (PR 11), beyond the list above:
   migration comment.
 - Field 4 from `vc_investment_year` (replaces the stage 1 "none" stub).
 - Loading (`report-973-input.helper.ts`): revenue and R&D for Y-4..Y from `profitLossByYears` on the
-  books already loaded through `withActiveOwnerBooks`; headcount for Y-4..Y from the salaries with
-  `weightedHeadcount`, on the same Israeli-employee rows as Part E row 31 (the worker-kind filter of
-  the fix stack); R&D employees for Y = weighted headcount of rows whose worker has
-  `rnd_employee = true`.
+  books already loaded for Part F; headcount for Y-4..Y from the salaries with `weightedHeadcount`,
+  on the same Israeli-employee rows as Part E row 31 (the worker-kind filter of the fix stack); R&D
+  employees for Y = weighted headcount of rows whose worker has `rnd_employee = true`.
   - When no worker of the year states `rnd_employee` and the salary expense posts to an R&D sort
     code (check how the admin context stores the salary tax category), count every employee as R&D
     with INFO `973.partB.rdEmployeesDerived`; otherwise `null` with a WARNING.

@@ -116,12 +116,24 @@ export const Summary = ({ data }: Props): ReactElement => {
           {summary.rows.map(row => (
             <TableRow key={row.type}>
               <TableCell>{normalizeSnakeCase(row.type)}</TableCell>
-              <TableCell>{row.totalForeignCurrency?.formatted}</TableCell>
-              <TableCell>{row.totalLocalCurrency?.formatted}</TableCell>
-              <TableCell>{row.maxTaxableForeignCurrency?.formatted}</TableCell>
-              <TableCell>{row.taxableForeignCurrency?.formatted}</TableCell>
-              <TableCell>{row.taxableLocalCurrency?.formatted}</TableCell>
-              <TableCell>{row.excessExpenditure?.formatted}</TableCell>
+              <TableCell>
+                <bdi dir="ltr">{row.totalForeignCurrency?.formatted}</bdi>
+              </TableCell>
+              <TableCell>
+                <bdi dir="ltr">{row.totalLocalCurrency?.formatted}</bdi>
+              </TableCell>
+              <TableCell>
+                <bdi dir="ltr">{row.maxTaxableForeignCurrency?.formatted}</bdi>
+              </TableCell>
+              <TableCell>
+                <bdi dir="ltr">{row.taxableForeignCurrency?.formatted}</bdi>
+              </TableCell>
+              <TableCell>
+                <bdi dir="ltr">{row.taxableLocalCurrency?.formatted}</bdi>
+              </TableCell>
+              <TableCell>
+                <bdi dir="ltr">{row.excessExpenditure?.formatted}</bdi>
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -138,7 +150,9 @@ export const Summary = ({ data }: Props): ReactElement => {
           <div className="text-lg">{summary.excessTax ?? '0'}%</div>
         </div>
         <div className="col-span-12 col-start-1 flex flex-col justify-end min-[992px]:col-span-3 min-[992px]:col-start-10 min-[1200px]:col-span-2 min-[1200px]:col-start-11">
-          <div className="text-lg">{summary.excessExpenditure?.formatted ?? '0.00'}</div>
+          <div className="text-lg">
+            <bdi dir="ltr">{summary.excessExpenditure?.formatted ?? '0.00'}</bdi>
+          </div>
         </div>
       </div>
     </div>

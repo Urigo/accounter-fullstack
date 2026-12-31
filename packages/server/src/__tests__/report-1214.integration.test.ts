@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -502,6 +503,55 @@ describe('report1214', () => {
       `,
     );
     expect(data.report1214SupportedYears).toContain(2024);
+  });
+
+  it("fills in the tax authority's form from the file it returns", async () => {
+    await updateProfile(completeProfile);
+    await setShareholders(shareholdersInput);
+    const query = /* GraphQL */ `
+      query Report1214ForSignature($ownerId: UUID, $year: Int!) {
+        report1214(ownerId: $ownerId, year: $year) {
+          file {
+            id
+            fileName
+            encodedContent
+            contentHash
+            generatedAt
+            formForSignature {
+              fileName
+              encodedContent
+              pages
+            }
+          }
+        }
+      }
+    `;
+    type File = {
+      id: string;
+      fileName: string;
+      encodedContent: string;
+      contentHash: string;
+      generatedAt: string;
+      formForSignature: { fileName: string; encodedContent: string; pages: number } | null;
+    };
+    const { data, errors } = await executeRaw<{ report1214: { file: File } }>(query, {
+      ownerId: OWNER_ID,
+      year: YEAR,
+    });
+    const { file } = data!.report1214;
+    const bytes = Buffer.from(file.encodedContent, 'base64');
+    expect(file.contentHash).toBe(createHash('sha256').update(bytes).digest('hex'));
+    // a client that caches by id keeps the hash and the form with their own bytes
+    expect(file.id).toContain(file.contentHash);
+    expect(Number.isNaN(Date.parse(file.generatedAt))).toBe(false);
+    expect(parse1214(new Uint8Array(bytes)).report.company.fileNumber).toBeTruthy();
+
+    // what the form shows is tested in the generator
+    expect(errors).toBeUndefined();
+    expect(file.formForSignature!.fileName).toBe(file.fileName.replace('.txt', '.pdf'));
+    expect(file.formForSignature!.pages).toBeGreaterThanOrEqual(3);
+    const pdf = Buffer.from(file.formForSignature!.encodedContent, 'base64');
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   });
 
   it('generates the file from the books, the profile and the shareholders', async () => {

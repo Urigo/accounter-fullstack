@@ -305,6 +305,22 @@ export function setAlwaysShow(
   });
 }
 
+/** Whether a subtotal prints only when more than one of the rows it adds up prints. */
+export function setOnlyWithSeveralRows(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  subtotalKey: string,
+  onlyWithSeveralRows: boolean,
+): StatementsSettings {
+  return mapRows(settings, statement, row => {
+    if (row.kind !== 'subtotal' || row.key !== subtotalKey) {
+      return row;
+    }
+    const { onlyWithSeveralRows: _dropped, ...rest } = row;
+    return onlyWithSeveralRows ? { ...rest, onlyWithSeveralRows: true } : rest;
+  });
+}
+
 /** The note that details an item, whose number prints beside it; null for none. */
 export function setNoteKey(
   settings: StatementsSettings,

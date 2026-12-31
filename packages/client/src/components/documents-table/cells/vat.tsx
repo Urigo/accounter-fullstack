@@ -125,7 +125,7 @@ export const Vat = ({ document }: Props): ReactElement => {
               whiteSpace: 'nowrap',
             }}
           >
-            {shown?.formatted}
+            <bdi dir="ltr">{shown?.formatted}</bdi>
           </div>
         </Indicator>
       </div>

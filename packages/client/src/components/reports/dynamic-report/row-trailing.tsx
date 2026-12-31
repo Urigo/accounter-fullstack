@@ -72,7 +72,7 @@ export function RowTrailing({
         value >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800',
       )}
     >
-      {formatCurrency(value)}
+      <bdi dir="ltr">{formatCurrency(value)}</bdi>
     </Badge>
   );
 

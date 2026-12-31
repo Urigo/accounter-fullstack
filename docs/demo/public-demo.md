@@ -49,7 +49,7 @@ read:
 | Validating the ledger of a salary charge             | Attaches the month's payroll when it matches the payments |
 | `myPayroll` of an invited employee                   | Links their worker record to their login                  |
 | Green Invoice fields of a document or a business     | Call Green Invoice                                        |
-| The business page's company lookup                   | Calls the Israeli Corporations Registry                   |
+| The business page's company lookup                   | Calls Israel's open data (data.gov.il)                    |
 
 **Agents.** The MCP server forwards the user's own token, so the same roles apply. On top of them a
 mutation is closed to an agent until its field is marked `@agent`, and the MCP server limits each

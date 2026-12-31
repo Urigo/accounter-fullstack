@@ -31,8 +31,8 @@ of past runs) in a private personal skill on top of this one, never in this repo
 ## 0. Where the month's numbers come from
 
 Ask which of the two the business uses. Accounter has the month's payroll when
-`payrollPreview(month: "2026-10")` lists payslips; `payrollRunFiles` has files once the run is
-finalized.
+`payrollPreview(month: "2026-10")` lists payslips; `payrollRunFiles` has files once the owner has
+generated them, which needs an approved run.
 
 - **A. Payroll in Accounter.** Accounter calculates the month, the payroll provider reviews and
   approves it there, and the finalized run writes the salary records of the month's salary charge.
@@ -94,9 +94,10 @@ query PayrollIds($id: UUID!) {
 The agent can read a month's payroll but cannot run, approve or finalize it: those stay with the
 owner and the payroll provider, in the app's Payroll screens.
 
-1. **Month inputs.** Employees with a login enter their own vacation, sickness and reserve days; the
-   owner enters the rest (one-off pay, benefit values) and approves the inputs. `unapprovedInputs`
-   below lists what is still waiting.
+1. **Month inputs.** Employees with a login enter their own vacation, sickness and reserve days, or
+   report that they had none; the owner enters the rest (one-off pay, benefit values) and approves
+   the inputs. Below, `unreportedWorkers` lists who has not reported yet and `unapprovedInputs` what
+   is still waiting for approval.
 2. **Preview.** Read the calculated month and every warning:
 
    ```graphql
@@ -135,6 +136,9 @@ owner and the payroll provider, in the app's Payroll screens.
            name
          }
        }
+       unreportedWorkers {
+         name
+       }
        missingMonths {
          month
          workers {
@@ -170,10 +174,14 @@ owner and the payroll provider, in the app's Payroll screens.
 3. **Review and finalize.** The owner creates the run and sends it to review; the payroll provider
    approves it; the owner finalizes it onto the month's salary charge. After that the numbers are
    fixed: if the preview and the run screen ever disagree, the run is right.
-4. **Files.** `payrollRunFiles(month)` lists the run's files with their content (base64) or document
-   id. `payrollForm(form: FORM_102, year, month)` returns the Form 102 PDF. Send each fund its
-   uniform pension file the way the business does (through the payroll provider or the fund's
-   employer portal).
+4. **Files.** Once the run is approved, the owner generates its files on the month's run screen
+   ("Generate files"); `payrollRunFiles(month)` then lists them with their content (base64) or
+   document id. `payrollForm(form: FORM_102, year, month)` returns the Form 102 PDF. Send each fund
+   its uniform pension file the way the business does (through the payroll provider or the fund's
+   employer portal). The pension file states the transfer that paid the fund, so have the owner
+   generate the files after that transfer, with its date and bank reference. A skipped file comes
+   with the reason, such as a fund without its approval number on the page of the pension and
+   training funds.
 
 ## 3. Reconcile, then get the user's approval
 
@@ -228,13 +236,12 @@ file (קובץ זיכויים). Use it only when all of these hold; otherwise du
 
 Where the file comes from:
 
-- **A. Payroll in Accounter.** Finalizing the run produces a MASAV file among its run files
-  (`payrollRunFiles(month)`, kind `MASAV`): each worker's `netToPay` to the bank account on the
-  worker's record, with the MASAV codes from the payroll employer settings, all entered by the
-  owner. The payment date is the 9th of the next month, or the day the file was made if that has
-  passed. A worker with no bank account on file is left out of the file (the generate dialog lists
-  who), and so is a worker with nothing to pay. The owner can regenerate the files from the month's
-  run screen with another payment date.
+- **A. Payroll in Accounter.** The run's files include a MASAV file (`payrollRunFiles(month)`, kind
+  `MASAV`): each worker's `netToPay` to the bank account on the worker's record, with the MASAV
+  codes from the payroll employer settings, all entered by the owner. The payment date is the 9th of
+  the next month, or the day the file was made if that has passed. A worker with no bank account on
+  file is left out of the file (the generate dialog lists who), and so is a worker with nothing to
+  pay. The owner can regenerate the files from the month's run screen with another payment date.
 - **B. An outside payroll accountant.** Write a short script around `generateMasavCreditFile` from
   [`@accounter/masav-generator`](https://github.com/Urigo/accounter-fullstack/tree/main/packages/masav-generator)
   (its README has an example): one payment per employee with the amount from the approved table in

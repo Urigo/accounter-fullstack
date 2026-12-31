@@ -201,7 +201,9 @@ export const CoreExpenseRow = ({
             )}
           />
         ) : (
-          <div>{businessTripExpense.amount?.formatted}</div>
+          <div>
+            <bdi dir="ltr">{businessTripExpense.amount?.formatted}</bdi>
+          </div>
         )}
       </TableCell>
       <TableCell>

@@ -186,11 +186,21 @@ export function DepreciationDisposalsList({
                 {assetCell(disposal)}
                 <TableCell>{formatTimelessDate(disposal.disposalDate, 'dd/MM/yyyy')}</TableCell>
                 {labelCell(disposal, TYPE_LABELS[disposal.type])}
-                <TableCell>{amount(disposal.disposedCost.raw)}</TableCell>
-                <TableCell>{amount(disposal.accumulatedDepreciation.raw)}</TableCell>
-                <TableCell>{amount(disposal.netBookValue.raw)}</TableCell>
-                <TableCell>{amount(disposal.proceeds.raw)}</TableCell>
-                <TableCell>{amount(disposal.gainLoss.raw)}</TableCell>
+                <TableCell>
+                  <bdi dir="ltr">{amount(disposal.disposedCost.raw)}</bdi>
+                </TableCell>
+                <TableCell>
+                  <bdi dir="ltr">{amount(disposal.accumulatedDepreciation.raw)}</bdi>
+                </TableCell>
+                <TableCell>
+                  <bdi dir="ltr">{amount(disposal.netBookValue.raw)}</bdi>
+                </TableCell>
+                <TableCell>
+                  <bdi dir="ltr">{amount(disposal.proceeds.raw)}</bdi>
+                </TableCell>
+                <TableCell>
+                  <bdi dir="ltr">{amount(disposal.gainLoss.raw)}</bdi>
+                </TableCell>
                 {actionsCell(disposal, t('disposal'))}
               </TableRow>
             ))}
@@ -216,14 +226,16 @@ export function DepreciationDisposalsList({
                 <TableCell>{formatTimelessDate(refund.disposalDate, 'dd/MM/yyyy')}</TableCell>
                 {labelCell(refund, REFUND_MODE_LABELS[refund.refundMode ?? 'FROM_ACTIVATION'])}
                 <TableCell>
-                  {amount(refund.costReduction.raw)}
+                  <bdi dir="ltr">{amount(refund.costReduction.raw)}</bdi>
                   {refund.originalAmount && (
                     <span className="ms-1 text-xs text-muted-foreground">
-                      ({refund.originalAmount.formatted})
+                      (<bdi dir="ltr">{refund.originalAmount.formatted}</bdi>)
                     </span>
                   )}
                 </TableCell>
-                <TableCell>{amount(refund.depreciationCorrection.raw)}</TableCell>
+                <TableCell>
+                  <bdi dir="ltr">{amount(refund.depreciationCorrection.raw)}</bdi>
+                </TableCell>
                 {actionsCell(refund, t('cost refund'))}
               </TableRow>
             ))}

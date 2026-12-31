@@ -10,6 +10,13 @@ vi.mock('react-relay', async importOriginal => ({
   useFragment: (_fragment: unknown, key: unknown) => key,
 }));
 
+// one made-up line has Hebrew, which starts with a Latin name set apart by direction marks
+vi.mock('../../../../../i18n/server-text.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../i18n/server-text.js')>()),
+  serverText: (message: string) =>
+    message === 'MOCK, sold 2025-03-12' ? '\u2068MOCK\u2069, נמכר \u20682025-03-12\u2069' : message,
+}));
+
 const renderChecks = (checks: CheckFixture[]) =>
   render(<StatementsChecks data={fragmentKey<StatementsChecks_statements$key>({ checks })} />);
 
@@ -61,6 +68,19 @@ describe('StatementsChecks', () => {
     expect([...passed.querySelectorAll('ul li')].map(li => li.textContent)).toEqual([
       'Made-up detail: the ledger differs by 0.40, under a shekel.',
     ]);
+  });
+
+  it('lays a translated detail out in the direction of the page, whatever it starts with', async () => {
+    const el = await renderChecks([
+      {
+        key: 'sales-read',
+        status: 'FAIL',
+        message: 'Made-up sentence.',
+        details: ['MOCK, sold 2025-03-12', 'A detail with no Hebrew'],
+      },
+    ]);
+    const items = [...byTestId(el, 'check-sales-read').querySelectorAll('ul li')];
+    expect(items.map(li => li.getAttribute('dir'))).toEqual([null, 'auto']);
   });
 
   it('sums the outcome up in one line', async () => {

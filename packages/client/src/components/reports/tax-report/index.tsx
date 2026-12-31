@@ -409,11 +409,13 @@ const TaxReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableHead>{t('Profit Before Tax')}</TableHead>
-                      <TableHead>{report.profitBeforeTax.amount.formatted}</TableHead>
+                      <TableHead>
+                        <bdi dir="ltr">{report.profitBeforeTax.amount.formatted}</bdi>
+                      </TableHead>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableHead key={report.year}>
-                          {report.profitBeforeTax.amount.formatted}
+                          <bdi dir="ltr">{report.profitBeforeTax.amount.formatted}</bdi>
                         </TableHead>
                       ))}
                     </TableRow>
@@ -425,12 +427,16 @@ const TaxReportScreen = (): ReactElement => {
                     <TableRow>
                       <TableCell>{t('R&D Expenses By Records')}</TableCell>
                       <TableCell>
-                        {report.researchAndDevelopmentExpensesByRecords.amount.formatted}
+                        <bdi dir="ltr">
+                          {report.researchAndDevelopmentExpensesByRecords.amount.formatted}
+                        </bdi>
                       </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.researchAndDevelopmentExpensesByRecords.amount.formatted}
+                          <bdi dir="ltr">
+                            {report.researchAndDevelopmentExpensesByRecords.amount.formatted}
+                          </bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -439,11 +445,13 @@ const TaxReportScreen = (): ReactElement => {
                 />
                 <TableRow>
                   <TableCell>{t('R&D Expenses For Tax')}</TableCell>
-                  <TableCell>{report.researchAndDevelopmentExpensesForTax.formatted}</TableCell>
+                  <TableCell>
+                    <bdi dir="ltr">{report.researchAndDevelopmentExpensesForTax.formatted}</bdi>
+                  </TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
                     <TableCell key={report.year}>
-                      {report.researchAndDevelopmentExpensesForTax.formatted}
+                      <bdi dir="ltr">{report.researchAndDevelopmentExpensesForTax.formatted}</bdi>
                     </TableCell>
                   ))}
                   <TableCell />
@@ -452,10 +460,14 @@ const TaxReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Fines')}</TableCell>
-                      <TableCell>{report.fines.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.fines.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>{report.fines.amount.formatted}</TableCell>
+                        <TableCell key={report.year}>
+                          <bdi dir="ltr">{report.fines.amount.formatted}</bdi>
+                        </TableCell>
                       ))}
                     </TableRow>
                   )}
@@ -465,11 +477,13 @@ const TaxReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Untaxable Gifts')}</TableCell>
-                      <TableCell>{report.untaxableGifts.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.untaxableGifts.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.untaxableGifts.amount.formatted}
+                          <bdi dir="ltr">{report.untaxableGifts.amount.formatted}</bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -478,22 +492,26 @@ const TaxReportScreen = (): ReactElement => {
                 />
                 <TableRow>
                   <TableCell>{t('Business Trips Excess Expenses')}</TableCell>
-                  <TableCell>{report.businessTripsExcessExpensesAmount.formatted}</TableCell>
+                  <TableCell>
+                    <bdi dir="ltr">{report.businessTripsExcessExpensesAmount.formatted}</bdi>
+                  </TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
                     <TableCell key={report.year}>
-                      {report.businessTripsExcessExpensesAmount.formatted}
+                      <bdi dir="ltr">{report.businessTripsExcessExpensesAmount.formatted}</bdi>
                     </TableCell>
                   ))}
                   <TableCell />
                 </TableRow>
                 <TableRow>
                   <TableCell>{t('Salary Excess Expenses')}</TableCell>
-                  <TableCell>{report.salaryExcessExpensesAmount.formatted}</TableCell>
+                  <TableCell>
+                    <bdi dir="ltr">{report.salaryExcessExpensesAmount.formatted}</bdi>
+                  </TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
                     <TableCell key={report.year}>
-                      {report.salaryExcessExpensesAmount.formatted}
+                      <bdi dir="ltr">{report.salaryExcessExpensesAmount.formatted}</bdi>
                     </TableCell>
                   ))}
                   <TableCell />
@@ -502,10 +520,14 @@ const TaxReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Reserves')}</TableCell>
-                      <TableCell>{report.reserves.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.reserves.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>{report.reserves.amount.formatted}</TableCell>
+                        <TableCell key={report.year}>
+                          <bdi dir="ltr">{report.reserves.amount.formatted}</bdi>
+                        </TableCell>
                       ))}
                     </TableRow>
                   )}
@@ -515,11 +537,13 @@ const TaxReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Nontaxable Linkage')}</TableCell>
-                      <TableCell>{report.nontaxableLinkage.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.nontaxableLinkage.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.nontaxableLinkage.amount.formatted}
+                          <bdi dir="ltr">{report.nontaxableLinkage.amount.formatted}</bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -531,11 +555,13 @@ const TaxReportScreen = (): ReactElement => {
                     dataRow={button => (
                       <TableRow data-testid="tax-report-donations">
                         <TableCell>{t('Donations')}</TableCell>
-                        <TableCell>{report.donations.amount.formatted}</TableCell>
+                        <TableCell>
+                          <bdi dir="ltr">{report.donations.amount.formatted}</bdi>
+                        </TableCell>
                         <TableHead>{button}</TableHead>
                         {referenceYearsData.map(report => (
                           <TableCell key={report.year}>
-                            {report.donations.amount.formatted}
+                            <bdi dir="ltr">{report.donations.amount.formatted}</bdi>
                           </TableCell>
                         ))}
                       </TableRow>
@@ -549,11 +575,13 @@ const TaxReportScreen = (): ReactElement => {
                       <TableCell>
                         {t('Securities fair value and currency revaluation (unrealized)')}
                       </TableCell>
-                      <TableCell>{report.securitiesFairValue.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.securitiesFairValue.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.securitiesFairValue.amount.formatted}
+                          <bdi dir="ltr">{report.securitiesFairValue.amount.formatted}</bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -562,19 +590,27 @@ const TaxReportScreen = (): ReactElement => {
                 />
                 <TableRow>
                   <TableHead>{t('Adjusted Profit for Tax Purposes')}</TableHead>
-                  <TableHead>{report.adjustedProfit.formatted}</TableHead>
+                  <TableHead>
+                    <bdi dir="ltr">{report.adjustedProfit.formatted}</bdi>
+                  </TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>{report.adjustedProfit.formatted}</TableHead>
+                    <TableHead key={report.year}>
+                      <bdi dir="ltr">{report.adjustedProfit.formatted}</bdi>
+                    </TableHead>
                   ))}
                   <TableCell />
                 </TableRow>
                 <TableRow>
                   <TableHead>{t('Taxable Income')}</TableHead>
-                  <TableHead>{report.taxableIncome.formatted}</TableHead>
+                  <TableHead>
+                    <bdi dir="ltr">{report.taxableIncome.formatted}</bdi>
+                  </TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>{report.taxableIncome.formatted}</TableHead>
+                    <TableHead key={report.year}>
+                      <bdi dir="ltr">{report.taxableIncome.formatted}</bdi>
+                    </TableHead>
                   ))}
                   <TableCell />
                 </TableRow>
@@ -592,11 +628,13 @@ const TaxReportScreen = (): ReactElement => {
                   dataRow={button => (
                     <TableRow>
                       <TableCell>{t('Income with Special Tax Rate')}</TableCell>
-                      <TableCell>{report.specialTaxableIncome.amount.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.specialTaxableIncome.amount.formatted}</bdi>
+                      </TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.specialTaxableIncome.amount.formatted}
+                          <bdi dir="ltr">{report.specialTaxableIncome.amount.formatted}</bdi>
                         </TableCell>
                       ))}
                     </TableRow>
@@ -621,10 +659,14 @@ const TaxReportScreen = (): ReactElement => {
                 ) && (
                   <TableRow>
                     <TableHead>{t('Taxable Loss')}</TableHead>
-                    <TableHead>{report.taxableLoss.formatted}</TableHead>
+                    <TableHead>
+                      <bdi dir="ltr">{report.taxableLoss.formatted}</bdi>
+                    </TableHead>
                     <TableHead />
                     {referenceYearsData.map(report => (
-                      <TableHead key={report.year}>{report.taxableLoss.formatted}</TableHead>
+                      <TableHead key={report.year}>
+                        <bdi dir="ltr">{report.taxableLoss.formatted}</bdi>
+                      </TableHead>
                     ))}
                     <TableCell />
                   </TableRow>
@@ -638,22 +680,26 @@ const TaxReportScreen = (): ReactElement => {
                   <>
                     <TableRow>
                       <TableCell>{t('Of it, at the Tax Rate')}</TableCell>
-                      <TableCell>{report.taxableIncomeLoss.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.taxableIncomeLoss.formatted}</bdi>
+                      </TableCell>
                       <TableCell />
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.taxableIncomeLoss.formatted}
+                          <bdi dir="ltr">{report.taxableIncomeLoss.formatted}</bdi>
                         </TableCell>
                       ))}
                       <TableCell />
                     </TableRow>
                     <TableRow>
                       <TableCell>{t('Of it, at the Special Tax Rate')}</TableCell>
-                      <TableCell>{report.specialTaxableIncomeLoss.formatted}</TableCell>
+                      <TableCell>
+                        <bdi dir="ltr">{report.specialTaxableIncomeLoss.formatted}</bdi>
+                      </TableCell>
                       <TableCell />
                       {referenceYearsData.map(report => (
                         <TableCell key={report.year}>
-                          {report.specialTaxableIncomeLoss.formatted}
+                          <bdi dir="ltr">{report.specialTaxableIncomeLoss.formatted}</bdi>
                         </TableCell>
                       ))}
                       <TableCell />
@@ -667,10 +713,14 @@ const TaxReportScreen = (): ReactElement => {
                     <TableCell>
                       {t('Of it, Capital Loss (carried against capital gains only)')}
                     </TableCell>
-                    <TableCell>{report.capitalLoss.formatted}</TableCell>
+                    <TableCell>
+                      <bdi dir="ltr">{report.capitalLoss.formatted}</bdi>
+                    </TableCell>
                     <TableCell />
                     {referenceYearsData.map(report => (
-                      <TableCell key={report.year}>{report.capitalLoss.formatted}</TableCell>
+                      <TableCell key={report.year}>
+                        <bdi dir="ltr">{report.capitalLoss.formatted}</bdi>
+                      </TableCell>
                     ))}
                     <TableCell />
                   </TableRow>
@@ -682,10 +732,14 @@ const TaxReportScreen = (): ReactElement => {
                     <TableCell>
                       {t('Capital Loss Offset Against Securities Dividends and Interest')}
                     </TableCell>
-                    <TableCell>{report.capitalLossOffset.formatted}</TableCell>
+                    <TableCell>
+                      <bdi dir="ltr">{report.capitalLossOffset.formatted}</bdi>
+                    </TableCell>
                     <TableCell />
                     {referenceYearsData.map(report => (
-                      <TableCell key={report.year}>{report.capitalLossOffset.formatted}</TableCell>
+                      <TableCell key={report.year}>
+                        <bdi dir="ltr">{report.capitalLossOffset.formatted}</bdi>
+                      </TableCell>
                     ))}
                     <TableCell />
                   </TableRow>
@@ -703,10 +757,14 @@ const TaxReportScreen = (): ReactElement => {
                         )}
                       </div>
                     </TableCell>
-                    <TableCell>{report.donationsTaxCredit.formatted}</TableCell>
+                    <TableCell>
+                      <bdi dir="ltr">{report.donationsTaxCredit.formatted}</bdi>
+                    </TableCell>
                     <TableCell />
                     {referenceYearsData.map(report => (
-                      <TableCell key={report.year}>{report.donationsTaxCredit.formatted}</TableCell>
+                      <TableCell key={report.year}>
+                        <bdi dir="ltr">{report.donationsTaxCredit.formatted}</bdi>
+                      </TableCell>
                     ))}
                     <TableCell />
                   </TableRow>
@@ -716,11 +774,13 @@ const TaxReportScreen = (): ReactElement => {
                 ) && (
                   <TableRow data-testid="tax-report-uncredited-donations">
                     <TableCell>{t('Donations With No Tax Credit This Year')}</TableCell>
-                    <TableCell>{report.uncreditedDonations.formatted}</TableCell>
+                    <TableCell>
+                      <bdi dir="ltr">{report.uncreditedDonations.formatted}</bdi>
+                    </TableCell>
                     <TableCell />
                     {referenceYearsData.map(report => (
                       <TableCell key={report.year}>
-                        {report.uncreditedDonations.formatted}
+                        <bdi dir="ltr">{report.uncreditedDonations.formatted}</bdi>
                       </TableCell>
                     ))}
                     <TableCell />
@@ -728,10 +788,14 @@ const TaxReportScreen = (): ReactElement => {
                 )}
                 <TableRow>
                   <TableHead>{t('Annual Tax Expense')}</TableHead>
-                  <TableHead>{report.annualTaxExpense.formatted}</TableHead>
+                  <TableHead>
+                    <bdi dir="ltr">{report.annualTaxExpense.formatted}</bdi>
+                  </TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>{report.annualTaxExpense.formatted}</TableHead>
+                    <TableHead key={report.year}>
+                      <bdi dir="ltr">{report.annualTaxExpense.formatted}</bdi>
+                    </TableHead>
                   ))}
                   <TableCell />
                 </TableRow>
@@ -740,10 +804,14 @@ const TaxReportScreen = (): ReactElement => {
                 ) && (
                   <TableRow>
                     <TableCell>{t('Of it, Covered by Foreign Tax Credit')}</TableCell>
-                    <TableCell>{report.foreignTaxCredit.formatted}</TableCell>
+                    <TableCell>
+                      <bdi dir="ltr">{report.foreignTaxCredit.formatted}</bdi>
+                    </TableCell>
                     <TableCell />
                     {referenceYearsData.map(report => (
-                      <TableCell key={report.year}>{report.foreignTaxCredit.formatted}</TableCell>
+                      <TableCell key={report.year}>
+                        <bdi dir="ltr">{report.foreignTaxCredit.formatted}</bdi>
+                      </TableCell>
                     ))}
                     <TableCell />
                   </TableRow>

@@ -126,7 +126,12 @@ export interface PensionDepositEmployee {
   mobile: string;
   gender: Gender;
   employmentStartDate?: IsoDate;
+  /**
+   * SEIF-ARBA-ESRE-LAOVED: whether section 14 of the Severance Pay Law applies to the employee. A
+   * training fund holds no severance pay: 'not-signed'.
+   */
   section14: keyof typeof SECTION_14;
+  /** When section 14 started ('from-date') or stopped ('no-longer') to apply. Required for these two. */
   section14Date?: IsoDate;
   /** Defaults to the file's salary month. */
   salaryMonth?: YearMonth;
@@ -283,6 +288,9 @@ export function validatePensionDepositFile(data: PensionDepositFileData): void {
         v.digits(employee.mobile, `${ePath}.mobile`, { min: 9, max: 15 });
         v.oneOf(employee.gender, `${ePath}.gender`, ['male', 'female']);
         v.oneOf(employee.section14, `${ePath}.section14`, Object.keys(SECTION_14));
+        v.date(employee.section14Date, `${ePath}.section14Date`, {
+          required: employee.section14 === 'from-date' || employee.section14 === 'no-longer',
+        });
         v.yearMonth(employee.salaryMonth, `${ePath}.salaryMonth`, { required: false });
         v.amount(employee.salary, `${ePath}.salary`, { required: true });
         v.oneOf(employee.status, `${ePath}.status`, Object.keys(PENSION_EMPLOYEE_STATUS), {

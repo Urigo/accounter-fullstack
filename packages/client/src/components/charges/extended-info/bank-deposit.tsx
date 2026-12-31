@@ -22,7 +22,7 @@ import {
 import { useAssignChargeToDeposit } from '../../../hooks/use-assign-charge-to-deposit.js';
 import { useCreateDepositFromCharge } from '../../../hooks/use-create-deposit-from-charge.js';
 import { useRelevantDepositsForCharge } from '../../../hooks/use-relevant-deposits-for-charge.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import type { BankDepositNameSuggestionQuery } from '../../../relay/__generated__/BankDepositNameSuggestionQuery.graphql.js';
 import type { BankDepositQuery } from '../../../relay/__generated__/BankDepositQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -177,7 +177,7 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
         <div className="text-lg font-semibold mb-4">
           {t('Bank Deposit "{name}" Balance: {balance}', {
             name: dep.name,
-            balance: dep.metadata.currentBalance.formatted,
+            balance: ltr(dep.metadata.currentBalance.formatted),
           })}
         </div>
         <div className="mb-4">

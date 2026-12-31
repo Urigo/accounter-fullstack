@@ -172,13 +172,16 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     const {
       taxBaskets,
       foreignTaxCreditByTaxCategory = [],
+      foreignTaxCreditWarnings = [],
+      foreignTaxCreditNotes = [],
       donations,
       donationsTaxCredit: reportedDonationsTaxCredit,
       specialTaxRate: corporateTaxRate,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, undefined, adminContext);
 
     const errors = new Set<string>();
-    const warnings: string[] = [];
+    // about the foreign tax credit this charge books, and the withheld tax it leaves where it is
+    const warnings = [...foreignTaxCreditWarnings, ...foreignTaxCreditNotes];
     // the settings to configure, for the charge's error section to offer setting them
     const missingAdminContextTaxCategories = new Set<AdminContextTaxCategoryRole>();
     const ledgerEntries: LedgerProto[] = [];

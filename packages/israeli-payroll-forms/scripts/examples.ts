@@ -36,7 +36,7 @@ const files: [string, Uint8Array | string][] = [
   ['form-102.pdf', await renderForm102(exampleForm102)],
   ['payslip.pdf', await renderPayslip(examplePayslip)],
   ['form-126-summary.pdf', await renderForm126Summary(exampleForm126)],
-  ['form-126.txt', encodeReportFile(generateForm126File(exampleForm126), 'windows-1255')],
+  ['form-126.txt', encodeReportFile(generateForm126File(exampleForm126))],
   [
     pensionDepositFileName(examplePensionDeposits),
     generatePensionDepositFile(examplePensionDeposits),
