@@ -4,6 +4,7 @@ import {
   auditPayslips,
   buildForm102,
   calculatePayslip,
+  catchUpCreditPoints,
   creditPointsFromForm101,
   daysInMonth,
   dischargedSoldierPoints,
@@ -704,8 +705,18 @@ export function buildPayslipInput(worker: EngineWorkerMonth, ytdBefore: YtdState
       );
     }
     if (form101.dischargedSoldier && taxProfile?.militaryServiceMonths == null) {
-      const fullService = { ...form101.dischargedSoldier, serviceMonths: 24 };
-      if (dischargedSoldierPoints({ ...form101, dischargedSoldier: fullService }, month) > 0) {
+      // what a full service would give, also for the earlier months that this payslip makes up for
+      const fullService = {
+        ...form101,
+        dischargedSoldier: { ...form101.dischargedSoldier, serviceMonths: 24 },
+      };
+      const { entitledToDate } = catchUpCreditPoints({
+        month,
+        startDate: worker.startDate,
+        entitlement: m => dischargedSoldierPoints(fullService, m),
+        appliedBefore: 0,
+      });
+      if (entitledToDate > 0) {
         warnings.push(
           'Discharged-soldier credit points are not given: enter the months of service in the tax profile',
         );

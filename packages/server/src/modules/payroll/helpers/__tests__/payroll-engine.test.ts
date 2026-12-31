@@ -155,11 +155,15 @@ describe('buildPayslipInput', () => {
   });
 
   it('says that a discharge gives no points while the length of the service is missing', () => {
-    const built = (overrides: Parameters<typeof taxProfile>[0]) =>
+    const built = (
+      profile: Parameters<typeof taxProfile>[0],
+      worker: Parameters<typeof workerMonth>[0] = {},
+    ) =>
       buildPayslipInput(
         workerMonth({
           month: '2026-01' as YearMonth,
-          taxProfile: taxProfile({ dischargedSoldierRelease: '2025-06-30', ...overrides }),
+          taxProfile: taxProfile({ dischargedSoldierRelease: '2025-06-30', ...profile }),
+          ...worker,
         }),
         ytd2026,
       );
@@ -179,6 +183,17 @@ describe('buildPayslipInput', () => {
     for (const dischargedSoldierRelease of ['2022-12-31', '2026-01-01', null]) {
       expect(built({ dischargedSoldierRelease }).warnings).not.toContainEqual(missing);
     }
+    // they ended in June: December's payslip still makes up for the months until then, but not for
+    // months before the employee started here
+    const ended = { dischargedSoldierRelease: '2023-06-15' };
+    const december = { month: '2026-12' as YearMonth };
+    expect(built(ended, december).warnings).toContainEqual(missing);
+    expect(built(ended, { ...december, startDate: '2026-07-01' }).warnings).not.toContainEqual(
+      missing,
+    );
+    expect(
+      built({ dischargedSoldierRelease: '2022-12-31' }, december).warnings,
+    ).not.toContainEqual(missing);
     // the points do not come from Form 101
     for (const elsewhere of [{ authorityCreditPoints: 4 }, { mainEmployer: false }]) {
       expect(built(elsewhere).warnings).not.toContainEqual(missing);

@@ -281,9 +281,9 @@ granted to one are entered in the tax profile, for payroll.
 The credit after a discharge from the army depends on the length of the service, which the tax
 profile may not have:
 
-- **Payroll gives no credit points without it, and does not guess.** The payslip warns, in the 36
-  months in which the discharge could still give points. Once the months of service are entered, the
-  next payslip makes up for the earlier months of the tax year.
+- **Payroll gives no credit points without it, and does not guess.** Once the months of service are
+  entered, the next payslip makes up for the earlier months of the tax year. So the payslip warns in
+  the 36 months after the discharge, and until the end of the tax year in which they end.
 - **The draft still asks for the credit**, and leaves the start of service for the employee to
   write.
 
