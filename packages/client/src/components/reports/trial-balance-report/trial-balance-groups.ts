@@ -43,7 +43,7 @@ export function isYearStart(fromDate: string | null | undefined): boolean {
 export function unclassifiedAccountsWithOpening(
   records: readonly ExtendedBusiness[],
 ): ExtendedBusiness[] {
-  return records.filter(record => !record.business.sortCode && !isZero(record.openingBalance?.raw));
+  return records.filter(record => !record.sortCode && !isZero(record.openingBalance?.raw));
 }
 
 /** The balance an account ends the period with: its closing balance when there is one. */
@@ -72,12 +72,9 @@ export function groupTrialBalance(
     // use default group if no sort code
     const record: ExtendedBusiness = {
       ...original,
-      business: {
-        ...original.business,
-        sortCode: original.business.sortCode ?? MISC_SORT_CODE,
-      },
+      sortCode: original.sortCode ?? MISC_SORT_CODE,
     };
-    const sortCodeInfo = record.business.sortCode!;
+    const sortCodeInfo = record.sortCode!;
 
     const opening = record.openingBalance?.raw ?? 0;
     const balance = accountBalance(record);

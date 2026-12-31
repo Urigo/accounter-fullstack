@@ -20,8 +20,10 @@ import {
   accountOpeningBalance,
   handleBusinessTransaction,
   isProfitLossSortCode,
+  reportYearOfPeriod,
 } from '../helpers/business-transactions.helper.js';
 import { hashLedgerFingerprint } from '../helpers/ledger-fingerprint.helper.js';
+import { ClassificationHistoryProvider } from '../providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import type { FinancialEntitiesModule, IGetBusinessesByIdsResult } from '../types.js';
 import {
@@ -42,7 +44,7 @@ async function cardOpeningBalance(
   injector: Injector,
   filters: BusinessTransactionsFilter | null | undefined,
 ): Promise<FinancialAmount | null> {
-  const { businessIDs, fromDate, ownerIds } = filters ?? {};
+  const { businessIDs, fromDate, toDate, ownerIds } = filters ?? {};
   if (businessIDs?.length !== 1 || !fromDate) {
     return null;
   }
@@ -80,7 +82,12 @@ async function cardOpeningBalance(
     const balancesBeforeYear =
       fromDate === yearStart ? balancesBeforePeriod : await balancesBefore(yearStart);
 
-    const entities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
+    const [allEntities, timeline] = await Promise.all([
+      injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
+      injector.get(ClassificationHistoryProvider).getTimeline(),
+    ]);
+    // classified as on the trial balance of the same period, so that the card opens as its row does
+    const entities = timeline.entitiesAt(allEntities, reportYearOfPeriod(toDate));
     const profitLossEntityIds = new Set(
       entities.filter(entity => isProfitLossSortCode(entity.sort_code)).map(entity => entity.id),
     );

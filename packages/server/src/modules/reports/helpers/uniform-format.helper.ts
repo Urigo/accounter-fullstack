@@ -17,9 +17,11 @@ import { isCryptoCurrency } from '../../exchange-rates/helpers/exchange.helper.j
 import {
   closeProfitLossBalances,
   isProfitLossSortCode,
+  reportYearOfPeriod,
 } from '../../financial-entities/helpers/business-transactions.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { businessTransactionsSumFromLedgerRecords } from '../../financial-entities/resolvers/business-transactions-sum-from-ledger-records.resolver.js';
 import type { IGetBusinessesByIdsResult } from '../../financial-entities/types.js';
@@ -477,12 +479,18 @@ export async function accountsForUniformFormat(
     .get(FinancialEntitiesProvider)
     .getAllFinancialEntities();
 
-  const [financialEntities, sortCodes] = await Promise.all([
+  const [financialEntities, timeline, sortCodes] = await Promise.all([
     financialEntitiesPromise,
+    injector.get(ClassificationHistoryProvider).getTimeline(),
     injector.get(SortCodesProvider).getSortCodesByOwnerIdLoader.load(ownerId),
   ]);
 
-  const financialEntitiesMap = new Map(financialEntities.map(entity => [entity.id, entity]));
+  // the accounts as they were classified in the year the period ends in, as on the trial balance
+  const financialEntitiesMap = new Map(
+    timeline
+      .entitiesAt(financialEntities, reportYearOfPeriod(toDate))
+      .map(entity => [entity.id, entity]),
+  );
   const isProfitLossAccount = (entityId: string) =>
     isProfitLossSortCode(financialEntitiesMap.get(entityId)?.sort_code);
 
