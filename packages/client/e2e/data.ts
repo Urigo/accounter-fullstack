@@ -153,6 +153,21 @@ export const DISCUSSED: ChargeGroup = {
 /** An employee of the admin business, with every tab a worker's page has. */
 export const WORKER = { firstName: 'Tuvia', lastName: 'Seeded', startDate: '2025-01-01' };
 
+/**
+ * A trip abroad of `WORKER`, with nothing spent on it yet: four nights in a country whose ceilings
+ * are 25% higher. Dated before Globex, so that a charge booked from it does not reach the newest
+ * window of the unfiltered list.
+ */
+export const TRIP = {
+  name: 'Tuvia in Berlin',
+  countryCode: 'DEU',
+  city: 'Berlin',
+  arrival: '2025-02-09',
+  departure: '2025-02-13',
+  /** What a dollar is worth on every day of the trip, in ILS. */
+  usdRate: 3.6,
+};
+
 /** A node of a dynamic report template, as the server stores it. */
 export type TemplateNodeSeed = {
   id: string;

@@ -10,7 +10,7 @@
 
 # Monorepo Structure
 
-Yarn Berry (v4) monorepo with 19 packages under `packages/`:
+Yarn Berry (v4) monorepo with 20 packages under `packages/`:
 
 - **Core**: `server` (GraphQL API), `client` (React SPA), `migrations` (Postgres DDL/DML)
 - **Scrapers**: `modern-poalim-scraper`, `etana-scraper`, `etherscan-scraper`, `kraken-scraper`
@@ -23,7 +23,7 @@ Yarn Berry (v4) monorepo with 19 packages under `packages/`:
   Accounter imports; built with the tools and consumed by `server`)
 - **Generators**: `pcn874-generator`, `opcn1214-generator`, `shaam6111-generator`,
   `shaam-uniform-format-generator`, `masav-generator` (MASAV bank credit-transfer files, e.g.
-  salaries)
+  salaries), `tax-form-pdf` (fills in official PDF forms; used by the form generators)
 - **Tools**: `scraper-app` (local scrape web app — Fastify server + React UI)
 
 Package-specific conventions live in `packages/<name>/CLAUDE.md` (loaded on demand when you work in

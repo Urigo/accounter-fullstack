@@ -395,7 +395,7 @@ export function enableFitToPage(sheetXml: string): string {
  * 61% scale). Without it, the 13 columns spill onto a second page across, cutting the merged
  * footer lines.
  */
-function fitToPageWidth() {
+export function fitToPageWidth() {
   return {
     files: {
       transform: {
@@ -516,7 +516,7 @@ export function readTextRightToLeft(stylesXml: string): string {
   return xml;
 }
 
-function rightToLeftText() {
+export function rightToLeftText() {
   return { files: { transform: { 'xl/styles.xml': { transform: readTextRightToLeft } } } };
 }
 

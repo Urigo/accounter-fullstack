@@ -11,11 +11,13 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { EmployeeExpensesProvider } from '../../employee-expenses/providers/employee-expenses.provider.js';
 import { isSupplementalFeeTransaction } from '../../ledger/helpers/fee-transactions.js';
 import { LedgerError } from '../../ledger/helpers/utils.helper.js';
 import { generateLedgerRecordsForBusinessTrip } from '../../ledger/resolvers/ledger-generation/business-trip-ledger-generation.resolver.js';
 import type { IGetExpensesByChargeIdsResult } from '../../misc-expenses/types.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
+import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../transactions/types.js';
 import { BusinessTripEmployeePaymentsProvider } from '../providers/business-trips-employee-payments.provider.js';
 import { BusinessTripAccommodationsExpensesProvider } from '../providers/business-trips-expenses-accommodations.provider.js';
@@ -32,6 +34,7 @@ import type {
   IUpdateBusinessTripEmployeePaymentParams,
   IUpdateBusinessTripExpenseParams,
 } from '../types.js';
+import { deleteCategoryDetails } from './trip-expense-category.helper.js';
 
 function validateTransactionAgainstBusinessTripsExpenses(
   transaction: IGetTransactionsByChargeIdsResult,
@@ -71,10 +74,54 @@ function validateTransactionAgainstBusinessTripsExpenses(
   return true;
 }
 
+const sumOf = (rows: ReadonlyArray<{ amount: string | number | null }>) =>
+  rows.reduce((sum, { amount }) => sum + Number(amount), 0);
+
+/**
+ * Whether the transaction pays back an employee who paid for expenses on the same charge. It is no
+ * expense of the trip: what the employee paid already is one. An employee who got more than they
+ * paid, such as a per diem in the same transfer, has something that is an expense of its own: until
+ * that part has a category, none of their transactions counts as paying them back.
+ */
+async function paysEmployeeBack(
+  injector: Injector,
+  { charge_id: chargeId, business_id: employeeId, currency }: IGetTransactionsByChargeIdsResult,
+): Promise<boolean> {
+  if (!chargeId || !employeeId) {
+    return false;
+  }
+  const payments = (
+    await injector
+      .get(BusinessTripEmployeePaymentsProvider)
+      .getBusinessTripEmployeePaymentsByChargeIdLoader.load(chargeId)
+  ).filter(payment => payment.employee_business_id === employeeId);
+  if (payments.length === 0) {
+    return false;
+  }
+  const transactions = (
+    await injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(chargeId)
+  ).filter(other => other.business_id === employeeId && other.currency === currency);
+  const categorized = await Promise.all(
+    transactions.map(({ id }) =>
+      injector
+        .get(BusinessTripExpensesTransactionsMatchProvider)
+        .getBusinessTripsExpenseMatchesByTransactionIdLoader.load(id),
+    ),
+  );
+  const paidBack = sumOf(categorized.flat()) - sumOf(transactions);
+  // somebody who paid in several currencies gets it back in one, with no amount to compare
+  const isComparable = payments.every(payment => payment.currency === currency);
+  return paidBack >= -0.005 && (!isComparable || paidBack <= sumOf(payments) + 0.005);
+}
+
 export const validateTransactionAgainstBusinessTrips = async (
   injector: Injector,
   transaction: IGetTransactionsByChargeIdsResult,
 ): Promise<boolean> => {
+  if (await paysEmployeeBack(injector, transaction)) {
+    return true;
+  }
+
   const transactionMatchingExpenses = await injector
     .get(BusinessTripExpensesTransactionsMatchProvider)
     .getBusinessTripsExpenseMatchesByTransactionIdLoader.load(transaction.id);
@@ -93,11 +140,13 @@ export const getTransactionMatchedAmount = async (
   injector: Injector,
   transaction: IGetTransactionsByChargeIdsResult,
 ): Promise<{ isFullyMatched: boolean; amount: number; errors?: string[] }> => {
-  const transactionMatchingExpensesPromise = injector
+  const transactionMatchingExpenses = await injector
     .get(BusinessTripExpensesTransactionsMatchProvider)
     .getBusinessTripsExpenseMatchesByTransactionIdLoader.load(transaction.id);
 
-  const transactionMatchingExpenses = await transactionMatchingExpensesPromise;
+  if (await paysEmployeeBack(injector, transaction)) {
+    return { isFullyMatched: true, amount: sumOf(transactionMatchingExpenses) };
+  }
 
   const expensesSum = transactionMatchingExpenses.reduce(
     (acc, expense) => (expense.amount ? acc + Number(expense.amount) : acc),
@@ -154,6 +203,30 @@ export async function coreExpenseUpdate(
     );
   }
 
+  // The screens show the amount without its sign, and send it back that way. Written as it came,
+  // money the employee got back would turn into money they paid.
+  const isAmountChanged =
+    amount != null && Number(amount) !== Math.abs(Number(currentExpense.amount));
+  if (currentExpense.payed_by_employee && isAmountChanged && Number(amount) <= 0) {
+    throw new GraphQLError('The amount an employee paid must be above 0');
+  }
+  // what was paid is below 0 on the trip, so above 0 is money back
+  const signedAmount = Number(currentExpense.amount) > 0 ? -Number(amount) : amount;
+
+  const isMoved = !!businessTripId && businessTripId !== currentExpense.business_trip_id;
+  const isPaymentChanged =
+    (!!date && date !== currentExpense.date) ||
+    (!!valueDate && valueDate !== currentExpense.value_date) ||
+    isAmountChanged ||
+    (!!currency && currency !== currentExpense.currency) ||
+    (!!employeeBusinessId && employeeBusinessId !== currentExpense.employee_business_id);
+  if ((isMoved || isPaymentChanged) && (await isFromEmployeeExpense(injector, id))) {
+    throw new GraphQLError(
+      'The date, amount, employee and trip of this expense come from Employee expenses, so they cannot be changed here',
+      { extensions: { code: 'EMPLOYEE_EXPENSE_IN_USE' } },
+    );
+  }
+
   const updateCoreExpensePromise = async () => {
     return businessTripId
       ? injector.get(BusinessTripExpensesProvider).updateBusinessTripExpense({
@@ -173,13 +246,14 @@ export async function coreExpenseUpdate(
 
   const updateEmployeePaymentPromise = async () => {
     const hasCommonFieldsToUpdate =
-      date || valueDate || amount || currency || employeeBusinessId || chargeId;
+      date || valueDate || isAmountChanged || currency || employeeBusinessId || chargeId;
     return hasCommonFieldsToUpdate
       ? injector.get(BusinessTripEmployeePaymentsProvider).updateBusinessTripEmployeePayment({
           businessTripExpenseId: id,
           chargeId,
           date,
           valueDate,
+          amount: isAmountChanged ? signedAmount : null,
           currency,
           employeeBusinessId,
         })
@@ -192,6 +266,39 @@ export async function coreExpenseUpdate(
   ]);
 
   return updatedTripExpense;
+}
+
+/**
+ * Whether the trip expense was booked from an expense of an employee. What the employee is owed, and
+ * what went to NetSuite, is kept there, so the trip must not say otherwise.
+ */
+async function isFromEmployeeExpense(injector: Injector, businessTripExpenseId: string) {
+  return !!(await injector
+    .get(EmployeeExpensesProvider)
+    .bookedExpenseLoader.load(businessTripExpenseId));
+}
+
+/** Refuses a bank transaction for an expense that an employee paid: it would count twice. */
+export async function assertNotFromEmployeeExpense(
+  injector: Injector,
+  businessTripExpenseId: string,
+) {
+  if (await isFromEmployeeExpense(injector, businessTripExpenseId)) {
+    throw new GraphQLError(
+      'An employee paid this expense, so a bank transaction cannot be added to it: put the transfer that pays the employee back on the charge of the expense',
+      { extensions: { code: 'EMPLOYEE_EXPENSE_IN_USE' } },
+    );
+  }
+}
+
+/** Refuses to delete from the trip what an approved expense of an employee booked there. */
+export async function requireOwnTripExpense(injector: Injector, businessTripExpenseId: string) {
+  if (await isFromEmployeeExpense(injector, businessTripExpenseId)) {
+    throw new GraphQLError(
+      'This expense was booked from Employee expenses, so it cannot be deleted here: take back its approval there',
+      { extensions: { code: 'EMPLOYEE_EXPENSE_IN_USE' } },
+    );
+  }
 }
 
 /** Locks a trip expense, which has to exist, until the `transaction()` scope of `client` ends. */
@@ -216,17 +323,7 @@ export async function lockTripExpense(
  */
 export async function deleteTripExpense(injector: Injector, businessTripExpenseId: string) {
   const params = { businessTripExpenseId };
-  await injector.get(BusinessTripFlightsExpensesProvider).deleteBusinessTripFlightsExpense(params);
-  await injector
-    .get(BusinessTripAccommodationsExpensesProvider)
-    .deleteBusinessTripAccommodationsExpense(params);
-  await injector.get(BusinessTripOtherExpensesProvider).deleteBusinessTripOtherExpense(params);
-  await injector
-    .get(BusinessTripTravelAndSubsistenceExpensesProvider)
-    .deleteBusinessTripTravelAndSubsistenceExpense(params);
-  await injector
-    .get(BusinessTripCarRentalExpensesProvider)
-    .deleteBusinessTripCarRentalExpense(params);
+  await deleteCategoryDetails(injector, businessTripExpenseId);
   await injector
     .get(BusinessTripEmployeePaymentsProvider)
     .deleteBusinessTripEmployeePayment(params);

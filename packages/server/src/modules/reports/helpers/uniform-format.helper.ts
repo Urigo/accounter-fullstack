@@ -17,9 +17,11 @@ import { isCryptoCurrency } from '../../exchange-rates/helpers/exchange.helper.j
 import {
   closeProfitLossBalances,
   isProfitLossSortCode,
+  reportYearOfPeriod,
 } from '../../financial-entities/helpers/business-transactions.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { businessTransactionsSumFromLedgerRecords } from '../../financial-entities/resolvers/business-transactions-sum-from-ledger-records.resolver.js';
 import type { IGetBusinessesByIdsResult } from '../../financial-entities/types.js';
@@ -469,7 +471,7 @@ export async function accountsForUniformFormat(
   const warnings: string[] = [];
 
   const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-  const { ownerId, defaultLocalCurrency } = adminContext;
+  const { ownerId, defaultLocalCurrency, defaultTaxCategoryId } = adminContext;
   const retainedEarningsAccountId =
     adminContext.general.taxCategories.retainedEarningsTaxCategoryId;
 
@@ -477,12 +479,18 @@ export async function accountsForUniformFormat(
     .get(FinancialEntitiesProvider)
     .getAllFinancialEntities();
 
-  const [financialEntities, sortCodes] = await Promise.all([
+  const [financialEntities, timeline, sortCodes] = await Promise.all([
     financialEntitiesPromise,
+    injector.get(ClassificationHistoryProvider).getTimeline(),
     injector.get(SortCodesProvider).getSortCodesByOwnerIdLoader.load(ownerId),
   ]);
 
-  const financialEntitiesMap = new Map(financialEntities.map(entity => [entity.id, entity]));
+  // the accounts as they were classified in the year the period ends in, as on the trial balance
+  const financialEntitiesMap = new Map(
+    timeline
+      .entitiesAt(financialEntities, reportYearOfPeriod(toDate))
+      .map(entity => [entity.id, entity]),
+  );
   const isProfitLossAccount = (entityId: string) =>
     isProfitLossSortCode(financialEntitiesMap.get(entityId)?.sort_code);
 
@@ -608,6 +616,14 @@ export async function accountsForUniformFormat(
 
   const sortCodesMap = new Map(sortCodes.map(code => [code.key, code.name ?? '']));
 
+  /** The charges whose ledger records, up to the end of the period, use an account */
+  const chargesOfAccount = async (accountId: string): Promise<string[]> => {
+    const records = await injector
+      .get(LedgerProvider)
+      .getLedgerRecordsByEntities({ ownerIds: [ownerId], entityIds: [accountId], toDate });
+    return [...new Set(records.map(record => record.charge_id))];
+  };
+
   const accounts: Account[] = [];
   const namelessSortCodes = new Set<number>();
   for (const [businessId, balance] of Array.from(businessesBalance.entries())) {
@@ -616,12 +632,15 @@ export async function accountsForUniformFormat(
     const sortCodeName = sortCode ? sortCodesMap.get(sortCode) : undefined;
     if (!financialEntity) {
       // there is no name to show for it, so say where it is used
-      const records = await injector
-        .get(LedgerProvider)
-        .getLedgerRecordsByEntities({ ownerIds: [ownerId], entityIds: [businessId], toDate });
-      const chargeIds = [...new Set(records.map(record => record.charge_id))];
+      const chargeIds = await chargesOfAccount(businessId);
       problems.push(
         `Account ${businessId} is in the ledger and is not one of the accounts of the business. If it belongs to another business, move its ledger records to an account of this one. Charges that use it: ${chargeIds.length}, the first is /charges/${chargeIds[0]}`,
+      );
+    } else if (!sortCode && businessId === defaultTaxCategoryId) {
+      // a sort code would only hide them: what is wrong is the charges that were posted to it
+      const chargeIds = await chargesOfAccount(businessId);
+      problems.push(
+        `Account "${financialEntity.name}" (${businessId}) is the default tax category, which holds the ledger records of charges with no tax category. Choose a tax category for each of these charges and regenerate its ledger. Charges that use it up to the end of the period: ${chargeIds.length}. All its charges are listed in /tax-categories/${businessId}?tab=charges`,
       );
     } else if (!sortCode) {
       problems.push(

@@ -8,6 +8,7 @@ import {
   leumiProgressId,
   type LeumiIlsData,
 } from '../scrapers/leumi.js';
+import { vaultOf } from './helpers/business.js';
 
 // Made-up values in the shapes the bank sends. No real account data.
 const ilsTransaction: LeumiIlsData['transactions'][number] = {
@@ -211,7 +212,7 @@ describe('checkAccounts for Leumi', () => {
     const result = checkAccounts(
       'leumi',
       [{ accountNumber: 'A' }, { accountNumber: 'B' }, { accountNumber: 'C' }],
-      [record('leumi', 'A', 'accepted'), record('leumi', 'B', 'ignored')],
+      vaultOf([record('leumi', 'A', 'accepted'), record('leumi', 'B', 'ignored')]),
     );
     expect(result).toEqual({ accepted: ['A'], ignored: ['B'], unknown: ['C'] });
   });
@@ -220,7 +221,7 @@ describe('checkAccounts for Leumi', () => {
     const result = checkAccounts(
       'leumi-credit-card',
       [{ cardLast4: '9901' }],
-      [record('leumi', '9901', 'accepted')],
+      vaultOf([record('leumi', '9901', 'accepted')]),
     );
     expect(result.unknown).toEqual(['9901']);
   });

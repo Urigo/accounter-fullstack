@@ -46,6 +46,8 @@ export interface MonthCalculation {
   /** earlier months of the year that the payslips make up for: see `lateMonthsOfYear` */
   lateMonths: MonthOfWorker[];
   unapprovedInputs: MonthInputsRow[];
+  /** workers on the payroll who have not reported their own days for the month, or that they had none */
+  unreportedWorkerIds: string[];
   totals: PayrollTotalsValue;
   previousMonthDiff: WorkerDiff[];
 }
@@ -212,6 +214,9 @@ export class PayrollCalculationProvider {
       return { ...result, lateMonths, warnings: [...warnings, ...result.warnings] };
     });
 
+    const reported = new Set(
+      monthInputs.filter(row => row.submitted_at).map(row => row.employee_id),
+    );
     const previous = await this.finalizedPayslipsOfMonth(ownerId, previousMonth(month));
     return {
       month,
@@ -226,6 +231,7 @@ export class PayrollCalculationProvider {
         lateMonths.map(late => ({ workerId, month: late })),
       ),
       unapprovedInputs: monthInputs.filter(row => row.status === 'SUBMITTED'),
+      unreportedWorkerIds: [...built.keys()].filter(workerId => !reported.has(workerId)),
       totals: sumPayslips(payslips, form102Totals(month, payslips)),
       previousMonthDiff: diffAgainstPrevious(payslips, previous),
     };

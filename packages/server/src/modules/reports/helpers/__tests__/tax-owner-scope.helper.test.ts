@@ -71,6 +71,7 @@ const adminContextOf = (owner: Owner) => ({
       donationsTaxCategoryId: `donations-${name(owner)}`,
     },
   },
+  authorities: { taxBusinessId: 'tax-authority' },
   foreignSecurities: {
     taxCategories: { FOREIGN_SECURITIES_FAIR_VALUE_GAIN: `fair-value-${name(owner)}` },
   },

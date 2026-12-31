@@ -1,62 +1,7 @@
 @import 'tailwindcss';
 
-@custom-variant dark (&:where(.dark, .dark *));
-
-@plugin 'tailwindcss-animate';
-
-/*
-  Honeycomb: the `--hc-*` tokens and fonts, their Tailwind names (`bg-hc-*`, `hc-voice-*`), and
-  Tailwind's own colour scales in Honeycomb's hues. See styles/honeycomb/README.md.
-*/
-@import './styles/honeycomb/index.css';
-@import './styles/honeycomb/theme.css';
-@import './styles/honeycomb/scales.css';
-
-/*
-  shadcn/ui colour tokens, read from Honeycomb.
-
-  Every `bg-card` / `text-muted-foreground` / `border-border` in the app resolves to a `--hc-*`
-  token, so the shadcn components and the screens built on them take the Honeycomb look without
-  being touched.
-
-  `@theme inline` on purpose: each utility then reads the `--hc-*` property where it is used, so it
-  follows `.dark` and `data-theme` (which `tokens.css` defines) with no overrides here. A plain
-  `@theme` would resolve the value once on `:root` and stay light everywhere.
-*/
-@theme inline {
-  --color-background: var(--hc-bg-canvas);
-  --color-foreground: var(--hc-text-primary);
-
-  --color-card: var(--hc-bg-surface);
-  --color-card-foreground: var(--hc-text-primary);
-
-  --color-popover: var(--hc-bg-raised);
-  --color-popover-foreground: var(--hc-text-primary);
-
-  /* Honeycomb's primary is the pollen fill with dark text on it: never use it as a text colour. */
-  --color-primary: var(--hc-fill-primary);
-  --color-primary-foreground: var(--hc-on-primary);
-
-  --color-secondary: var(--hc-fill-neutral);
-  --color-secondary-foreground: var(--hc-text-primary);
-
-  --color-muted: var(--hc-fill-neutral);
-  --color-muted-foreground: var(--hc-text-secondary);
-
-  --color-accent: var(--hc-bg-pressed);
-  --color-accent-foreground: var(--hc-text-primary);
-
-  --color-destructive: var(--hc-status-danger);
-  --color-destructive-foreground: var(--hc-palette-wax-0);
-
-  --color-border: var(--hc-border-default);
-  /* The edge of a control, which has to be visible on its own: 3:1 against the surface. */
-  --color-input: var(--hc-border-control);
-  --color-ring: var(--hc-focus-ring);
-
-  --font-sans: var(--font-hc-sans);
-  --font-mono: var(--font-hc-mono);
-}
+/* Honeycomb, the shadcn colour tokens and the base styles, which the scraper app shares. */
+@import './styles/shared.css';
 
 @theme {
   /*
@@ -64,50 +9,6 @@
     statements are set. Where neither is installed (Linux), the faces drawn to the measures of Times.
   */
   --font-statements: 'Times New Roman', David, 'Liberation Serif', Tinos, serif;
-
-  /* Honeycomb's one curve, at its duration for a surface that changes size. */
-  --animate-accordion-up: accordion-up var(--hc-motion-duration-steady)
-    var(--hc-motion-ease-authentic);
-  --animate-accordion-down: accordion-down var(--hc-motion-duration-steady)
-    var(--hc-motion-ease-authentic);
-  --animate-collapsible-up: collapsible-up var(--hc-motion-duration-steady)
-    var(--hc-motion-ease-authentic);
-  --animate-collapsible-down: collapsible-down var(--hc-motion-duration-steady)
-    var(--hc-motion-ease-authentic);
-
-  @keyframes accordion-down {
-    from {
-      height: 0;
-    }
-    to {
-      height: var(--radix-accordion-content-height);
-    }
-  }
-  @keyframes accordion-up {
-    from {
-      height: var(--radix-accordion-content-height);
-    }
-    to {
-      height: 0;
-    }
-  }
-
-  @keyframes collapsible-down {
-    from {
-      height: 0;
-    }
-    to {
-      height: var(--radix-collapsible-content-height);
-    }
-  }
-  @keyframes collapsible-up {
-    from {
-      height: var(--radix-collapsible-content-height);
-    }
-    to {
-      height: 0;
-    }
-  }
 }
 
 @utility container {
@@ -118,54 +19,6 @@
   }
   @media (width >= 1400px) {
     max-width: 1400px;
-  }
-}
-
-@layer base {
-  /*
-    The app used to mount MUI's `CssBaseline` for this. It was the only MUI on the first bundle
-    (about 90 kB with emotion), so it is gone; the smoothing it added is kept here.
-  */
-  html {
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-  }
-
-  body {
-    font-family: var(--font-hc-sans);
-    line-height: 1.55;
-    background-color: var(--hc-bg-canvas);
-    color: var(--hc-text-primary);
-  }
-
-  /*
-    The default border color has changed to `currentColor` in Tailwind CSS v4,
-    so we've added these compatibility styles to make sure everything still
-    looks the same as it did with Tailwind CSS v3.
-
-    If we ever want to remove these styles, we need to add an explicit border
-    color utility to any element that depends on these defaults.
-  */
-  *,
-  ::after,
-  ::before,
-  ::backdrop,
-  ::file-selector-button {
-    border-color: var(--color-gray-200, currentColor);
-  }
-}
-
-/*
-  For people who ask their system for less motion: things appear and move at once. A spinner keeps
-  turning, since a still one reads as stuck.
-*/
-@media (prefers-reduced-motion: reduce) {
-  *:not(.animate-spin),
-  ::before,
-  ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
   }
 }
 
@@ -201,6 +54,15 @@
  * opts in with `page: form1342` turns landscape and every other report keeps the portrait default.
  */
 @page form1342 {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+/*
+ * Form 1325 (`forms-1322-report/form-1325-sheets.tsx`) prints on landscape A4 like the official
+ * form, between portrait pages of form 1322.
+ */
+@page form1325 {
   size: A4 landscape;
   margin: 8mm;
 }
@@ -254,6 +116,19 @@
 
   @bottom-center {
     content: none;
+  }
+}
+
+/*
+ * A document of portrait and landscape pages (forms 1322 and 1325): the browser lays every page out
+ * at the width of the first one, so a landscape sheet is wider than the document. With the Hebrew
+ * interface it would overflow to the left and be cut off; left to right, it fills its page. The
+ * element around the sheets needs `dir="ltr"` too, since the tabs set a direction in between; the
+ * sheets carry their own.
+ */
+@media print {
+  html:has([data-print-mixed-pages]) {
+    direction: ltr;
   }
 }
 

@@ -40,15 +40,19 @@ const updateBusinessTripOtherExpense = sql<IUpdateBusinessTripOtherExpenseQuery>
   description = COALESCE(
     $description,
     description
-  )
+  ),
+  education_child_months = CASE
+    WHEN $setEducationChildMonths::BOOLEAN THEN $educationChildMonths::INTEGER
+    ELSE education_child_months
+  END
   WHERE
     id = $businessTripExpenseId
   RETURNING *;
 `;
 
 const insertBusinessTripOtherExpense = sql<IInsertBusinessTripOtherExpenseQuery>`
-  INSERT INTO accounter_schema.business_trips_transactions_other (id, deductible_expense, description, owner_id)
-  VALUES($id!, $deductibleExpense, $description, $ownerId!)
+  INSERT INTO accounter_schema.business_trips_transactions_other (id, deductible_expense, description, education_child_months, owner_id)
+  VALUES($id!, $deductibleExpense, $description, $educationChildMonths, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripOtherExpense = sql<IDeleteBusinessTripOtherExpenseQuery>`

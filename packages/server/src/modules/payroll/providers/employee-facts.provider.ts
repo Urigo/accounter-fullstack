@@ -67,12 +67,12 @@ const upsertFundAccount = sql<IUpsertFundAccountQuery>`
   INSERT INTO accounter_schema.employee_fund_accounts (
     owner_id, employee_id, fund_kind, fund_id, effective_from, active, policy_number, member_id,
     fund_start_date, employee_rate, employer_rate, severance_rate, disability_rate, section_14,
-    section_14_coverage, salary_cap, notes, created_by
+    section_14_from, section_14_coverage, salary_cap, notes, created_by
   )
   VALUES (
     $ownerId!, $workerId!, $fundKind!, $fundId, $effectiveFrom!, $active!, $policyNumber, $memberId,
     $fundStartDate, $employeeRate!, $employerRate!, $severanceRate!, $disabilityRate!, $section14!,
-    $section14Coverage, $salaryCap, $notes, $createdBy
+    $section14From, $section14Coverage, $salaryCap, $notes, $createdBy
   )
   ON CONFLICT (employee_id, fund_kind, effective_from) DO UPDATE SET
     fund_id = excluded.fund_id,
@@ -85,6 +85,7 @@ const upsertFundAccount = sql<IUpsertFundAccountQuery>`
     severance_rate = excluded.severance_rate,
     disability_rate = excluded.disability_rate,
     section_14 = excluded.section_14,
+    section_14_from = excluded.section_14_from,
     section_14_coverage = excluded.section_14_coverage,
     salary_cap = excluded.salary_cap,
     notes = excluded.notes,

@@ -22,7 +22,7 @@ import type {
 import { BusinessTripsProvider } from './business-trips.provider.js';
 
 const getBusinessTripsAttendeesByBusinessTripIds = sql<IGetBusinessTripsAttendeesByBusinessTripIdsQuery>`
-  SELECT bta.business_trip_id, bta.arrival, bta.departure, fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
+  SELECT bta.business_trip_id, bta.arrival, bta.departure, bta.travel_number, bta.job_title, bta.private_days, fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
   FROM accounter_schema.financial_entities fe
   LEFT JOIN accounter_schema.business_trips_attendees bta
     ON bta.attendee_business_id = fe.id
@@ -47,8 +47,13 @@ const getLastFlightByDateAndAttendeeId = sql<IGetLastFlightByDateAndAttendeeIdQu
       FETCH FIRST 1 ROWS ONLY;`;
 
 const addBusinessTripAttendees = sql<IAddBusinessTripAttendeesQuery>`
-  INSERT INTO accounter_schema.business_trips_attendees (business_trip_id, attendee_business_id, arrival, departure, owner_id)
-  VALUES ($businessTripId!, $businessId!, $arrival, $departure, $ownerId!)
+  INSERT INTO accounter_schema.business_trips_attendees (
+    business_trip_id, attendee_business_id, arrival, departure, travel_number, job_title, private_days, owner_id
+  )
+  VALUES (
+    $businessTripId!, $businessId!, $arrival, $departure, NULLIF($travelNumber, ''),
+    NULLIF($jobTitle, ''), COALESCE($privateDays::INTEGER, 0), $ownerId!
+  )
   ON CONFLICT DO NOTHING
   RETURNING *;`;
 
@@ -62,6 +67,18 @@ const updateBusinessTripAttendee = sql<IUpdateBusinessTripAttendeeQuery>`
   departure = COALESCE(
     $departure,
     departure
+  ),
+  travel_number = NULLIF(COALESCE(
+    $travelNumber,
+    travel_number
+  ), ''),
+  job_title = NULLIF(COALESCE(
+    $jobTitle,
+    job_title
+  ), ''),
+  private_days = COALESCE(
+    $privateDays,
+    private_days
   )
   WHERE
     business_trip_id = $businessTripId

@@ -10,6 +10,8 @@ import type { ReportXlsxButtonDynamicReportQuery } from '../../../relay/__genera
 import type { ReportXlsxButtonProfitAndLossQuery } from '../../../relay/__generated__/ReportXlsxButtonProfitAndLossQuery.graphql.js';
 import type { ReportXlsxButtonSalaryCostQuery } from '../../../relay/__generated__/ReportXlsxButtonSalaryCostQuery.graphql.js';
 import type { ReportXlsxButtonTaxReportQuery } from '../../../relay/__generated__/ReportXlsxButtonTaxReportQuery.graphql.js';
+import type { ReportXlsxButtonTravellerReportQuery } from '../../../relay/__generated__/ReportXlsxButtonTravellerReportQuery.graphql.js';
+import type { ReportXlsxButtonTravelReportQuery } from '../../../relay/__generated__/ReportXlsxButtonTravelReportQuery.graphql.js';
 import type { ReportXlsxButtonYearlyLedgerQuery } from '../../../relay/__generated__/ReportXlsxButtonYearlyLedgerQuery.graphql.js';
 import { getRelayEnvironment } from '../../../relay/environment.js';
 import { FAILURE_REPORTED_BY_CALLER } from '../../../relay/network.js';
@@ -70,6 +72,33 @@ const dynamicReportQuery = graphql`
     $ownerId: UUID
   ) {
     file: dynamicReportXlsx(name: $name, fromDate: $fromDate, toDate: $toDate, ownerId: $ownerId) {
+      fileName
+      mimeType
+      encodedContent
+    }
+  }
+`;
+
+const travelReportQuery = graphql`
+  query ReportXlsxButtonTravelReportQuery(
+    $fromDate: TimelessDate!
+    $toDate: TimelessDate!
+    $wholeTrips: Boolean
+  ) {
+    file: netSuiteTravelReportXlsx(fromDate: $fromDate, toDate: $toDate, wholeTrips: $wholeTrips) {
+      fileName
+      mimeType
+      encodedContent
+    }
+  }
+`;
+
+const travellerReportQuery = graphql`
+  query ReportXlsxButtonTravellerReportQuery($businessTripId: UUID!, $attendeeId: UUID!) {
+    file: businessTripTravellerReportXlsx(
+      businessTripId: $businessTripId
+      attendeeId: $attendeeId
+    ) {
       fileName
       mimeType
       encodedContent
@@ -204,6 +233,37 @@ export function SalaryCostXlsxButton({ year }: { year: number }): ReactElement {
       variables={{ year }}
       label={t('Salary cost {year} (Excel)', { year })}
       description={t('What each employee cost in the whole year, by component and by month')}
+    />
+  );
+}
+
+export function TravelReportXlsxButton(variables: {
+  fromDate: TimelessDateString;
+  toDate: TimelessDateString;
+  wholeTrips: boolean;
+}): ReactElement {
+  return (
+    <XlsxButton<ReportXlsxButtonTravelReportQuery>
+      query={travelReportQuery}
+      variables={variables}
+      description={t(
+        'Every cost by trip and by employee, and the trips with what is above the ceilings',
+      )}
+    />
+  );
+}
+
+export function TravellerReportXlsxButton(variables: {
+  businessTripId: string;
+  attendeeId: string;
+}): ReactElement {
+  return (
+    <XlsxButton<ReportXlsxButtonTravellerReportQuery>
+      query={travellerReportQuery}
+      variables={variables}
+      description={t(
+        'This report in Hebrew for the accountant, with its expenses and the ceilings of the year',
+      )}
     />
   );
 }

@@ -67,6 +67,13 @@ export function instantToTimelessDate(
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` as TimelessDateString;
 }
 
+/** What the tenant's clock shows at `instant`: `YYYY-MM-DDTHH:MM:SS`, without an offset. */
+export function instantToLocalDateTime(instant: Date, timeZone: string = TENANT_TIMEZONE): string {
+  const { hour, minute, second } = wallClock(instant, timeZone);
+  const time = [hour, minute, second].map(part => String(part).padStart(2, '0')).join(':');
+  return `${instantToTimelessDate(instant, timeZone)}T${time}`;
+}
+
 /** The tenant's current calendar day. */
 export function todayTimelessDate(timeZone: string = TENANT_TIMEZONE): TimelessDateString {
   return instantToTimelessDate(new Date(), timeZone);

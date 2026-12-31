@@ -13,6 +13,7 @@ import {
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { RawBusinessTransactionsSum } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { resolveLedgerReportOwners } from '../../auth/helpers/ledger-report-owners.helper.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { BANK_DEPOSITS_REVALUATION_LEDGER_DESCRIPTION } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/bank-deposits-revaluation-ledger-generation.resolver.js';
@@ -21,9 +22,11 @@ import {
   applyOpeningBalances,
   handleBusinessLedgerRecord,
   isProfitLossSortCode,
+  reportYearOfPeriod,
   transferIncomeToRetainedEarnings,
 } from '../helpers/business-transactions.helper.js';
 import { ledgerFingerprintTuple } from '../helpers/ledger-fingerprint.helper.js';
+import { ClassificationHistoryProvider } from '../providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import type { IGetFinancialEntitiesByIdsResult } from '../types.js';
 
@@ -78,7 +81,7 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
   Partial<QueryBusinessTransactionsSumFromLedgerRecordsArgs>
 > = async (_, { filters }, { injector }, _info) => {
   const {
-    ownerIds,
+    ownerIds: requestedOwnerIds,
     businessIDs,
     fromDate,
     toDate,
@@ -88,8 +91,18 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     afterIncomeTransfer = false,
   } = filters || {};
   const isFilteredByFinancialEntities = !!businessIDs?.length || type;
+  // the balances before the period: every record dated before fromDate
+  const openingDate =
+    includeOpeningBalances && fromDate ? addDaysToTimelessDate(fromDate, -1) : null;
 
   try {
+    // A trial balance is of the same business as the yearly ledger. Plain sums keep the filter as
+    // it is: without owners they cover every business in the read scope.
+    const ownerIds =
+      openingDate || afterIncomeTransfer
+        ? await resolveLedgerReportOwners(injector, requestedOwnerIds)
+        : requestedOwnerIds;
+
     const financialEntitiesIDsPromise = async () => {
       try {
         const shouldFetchAllFinancialEntities = !businessIDs?.length && !!type;
@@ -141,9 +154,9 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
       }
     };
 
-    // the balances before the period: every record dated before fromDate
-    const openingDate =
-      includeOpeningBalances && fromDate ? addDaysToTimelessDate(fromDate, -1) : null;
+    const reportYear = reportYearOfPeriod(toDate);
+    const withReportYear = (sums: Record<string, RawBusinessTransactionsSum>) =>
+      Object.values(sums).map(sum => ({ ...sum, reportYear }));
 
     const [adminContext, financialEntitiesIDs, ledgerRecords, priorLedgerRecords] =
       await Promise.all([
@@ -261,7 +274,7 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     if (!priorSums && !afterIncomeTransfer) {
       return {
         __typename: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult',
-        businessTransactionsSum: Object.values(periodSums),
+        businessTransactionsSum: withReportYear(periodSums),
         priorYearsResult: null,
         periodResult: null,
         retainedEarningsAccount: null,
@@ -282,9 +295,15 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
           ...(configuredRetainedEarningsId ? [configuredRetainedEarningsId] : []),
         ]),
       ]);
+    // the accounts as they were classified in the report year, as on the yearly ledger
+    const timeline = await injector.get(ClassificationHistoryProvider).getTimeline();
     const profitLossEntityIds = new Set<string>();
     for (const entity of entities) {
-      if (entity && !(entity instanceof Error) && isProfitLossSortCode(entity.sort_code)) {
+      if (
+        entity &&
+        !(entity instanceof Error) &&
+        isProfitLossSortCode(timeline.entityAt(entity, reportYear).sort_code)
+      ) {
         profitLossEntityIds.add(entity.id);
       }
     }
@@ -323,7 +342,7 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
 
     return {
       __typename: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult',
-      businessTransactionsSum: Object.values(sums),
+      businessTransactionsSum: withReportYear(sums),
       priorYearsResult:
         priorYearsResult === null
           ? null

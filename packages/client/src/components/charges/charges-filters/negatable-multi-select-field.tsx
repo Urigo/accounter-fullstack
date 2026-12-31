@@ -97,7 +97,8 @@ export function NegatableMultiSelectField({
   );
 }
 
-type PlainField = 'byOwners' | 'byBusinessTrips' | 'byChargeTypes' | 'accountantStatus';
+type PlainField =
+  'byOwners' | 'byBusinessTrips' | 'byTripTravellers' | 'byChargeTypes' | 'accountantStatus';
 
 /** The same control without the exclude leg, for fields the backend can't negate. */
 export function MultiSelectField({

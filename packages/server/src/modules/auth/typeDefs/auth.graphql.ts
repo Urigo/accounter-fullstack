@@ -50,7 +50,7 @@ export default gql`
     generateApiKey(
       " a label to recognise the key by "
       name: String!
-      " what the key may do: scraper or gmail_listener "
+      " what the key may do: scraper, gmail_listener or netsuite_bank_feed "
       roleId: String!
       " in how many days the key stops working, 1 to 730 "
       expiresInDays: Int = 365

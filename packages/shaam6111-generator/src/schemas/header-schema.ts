@@ -124,8 +124,11 @@ export const headerSchema = z.object({
     .optional(),
   partnershipProfitShare: z
     .number()
-    .int({ message: 'Partnership profit share must be an integer' })
     .min(0, { message: 'Partnership profit share cannot be negative' })
+    .max(100, { message: 'Partnership profit share cannot be more than 100 percent' })
+    .refine(share => Math.abs(share * 100 - Math.round(share * 100)) < 1e-6, {
+      message: 'Partnership profit share can have at most 2 digits after the decimal point',
+    })
     .optional(),
   currencyType: z.nativeEnum(CurrencyType),
   auditOpinionType: z.nativeEnum(AuditOpinionType).optional(),

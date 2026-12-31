@@ -20,7 +20,7 @@ The steps are the same; only who performs them and where the database is differ.
 | 4   | Create the financial accounts      | Owner           | Client: financial accounts                                                                      |
 | 5   | Create a scraper API key           | Owner           | `generateApiKey(name, roleId: "scraper")`                                                       |
 | 6   | Connect banks and cards            | Owner           | [`@accounter/scraper-app`](../../packages/scraper-app/README.md)                                |
-| 7   | Run the scrape                     | Owner           | Scraper app, **Run** tab                                                                        |
+| 7   | Run the scrape                     | Owner           | Scraper app, **Run** screen                                                                     |
 | 8   | Set businesses, descriptions, tags | Owner or agent  | Client, or the [MCP server](../../packages/mcp-server/README.md)'s `accounter_mutate`           |
 
 ### 1. Create the tenant
@@ -74,6 +74,11 @@ Uploads from the scraper app are authenticated with an API key that has the `scr
 under **Access Management → API Keys** (or with `generateApiKey`). The key is shown once, and it
 expires: after a year, unless you choose otherwise.
 
+A key uploads to one business, the one it was created in. An owner whose bank login also reads the
+accounts of another business of theirs (a private account next to the company's, say) creates a key
+in each and adds both to the same vault: the scraper app then uploads each account to its own
+business in one run. See [Businesses](../../packages/scraper-app/README.md#businesses).
+
 ### 6. Connect banks and cards
 
 Follow the scraper app README. The owner types their own credentials into the app; nobody else
@@ -89,13 +94,13 @@ should, and an agent must not. Per source:
 ### 7. Run the scrape
 
 Start with a short range to confirm each source uploads, then run the full history. New accounts
-found by a scrape have to be approved in the app before their transactions upload. A source pauses
-as soon as it finds one: approve or ignore it in the Accounts tab, then click "Check again" on the
-task and the scrape carries on. A Leumi source also pauses for accounts and cards that are not set
-up in Accounter yet. When any source's upload is refused for an account, the task lists it: one that
+found by a scrape wait for the owner before their transactions upload. A source pauses as soon as it
+finds one: choose there which business it goes to, or not to scrape it, then click "Check again" and
+the scrape carries on. A Leumi source also pauses for accounts and cards that are not set up in
+Accounter yet. When any source's upload is refused for an account, the source lists it: one that
 Accounter doesn't have gets a "Create in Accounter" link that opens the "New Account" form filled
 in, and one set up without bank details, or under another bank or branch, says what to correct. The
-links need the Accounter web app address in the scraper's Settings.
+links need the address of the Accounter web app in the scraper's Settings.
 
 ### 8. Categorise
 

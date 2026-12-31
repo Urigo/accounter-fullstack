@@ -24,11 +24,16 @@ const turnoverOf = (overrides: Partial<SecuritiesAnnualTurnover> = {}): Securiti
   total: 13_500,
   saleCommissions: 50,
   saleCount: 4,
+  nonTradedSales: [],
+  nonTradedTotal: 0,
+  unmarkedSaleCount: 0,
   unpricedSaleCount: 0,
   unmatchedCancellationCount: 0,
   yearEnded: true,
   staleAccountCount: 0,
   issues: [],
+  sales: [],
+  executionsById: new Map(),
   ...overrides,
 });
 
@@ -99,6 +104,20 @@ describe('securitiesTurnoverIssues', () => {
     expect(securitiesTurnoverIssues(YEAR, stale, [row('COMPUTED', 13_500)])).toHaveLength(1);
     expect(securitiesTurnoverIssues(YEAR, stale, [])).toHaveLength(1);
     expect(securitiesTurnoverIssues(YEAR, stale, [row('OVERRIDE', 13_500)])).toEqual([]);
+  });
+
+  it('names the sales left out as not traded, unless an amount is set by hand', () => {
+    const marked = turnoverOf({
+      nonTradedSales: [{ id: 'sale' }] as SecuritiesAnnualTurnover['nonTradedSales'],
+      nonTradedTotal: 900,
+      unmarkedSaleCount: 2,
+    });
+    expect(securitiesTurnoverIssues(YEAR, marked, [row('COMPUTED', 13_500)])).toMatchObject([
+      { severity: 'warning', message: expect.stringContaining('(sales: 1, amount: 900)') },
+      { severity: 'warning', message: expect.stringContaining('(sales: 2)') },
+    ]);
+    expect(securitiesTurnoverIssues(YEAR, marked, [])).toHaveLength(2);
+    expect(securitiesTurnoverIssues(YEAR, marked, [row('OVERRIDE', 13_500)])).toEqual([]);
   });
 
   it('warns about sales left out, even when no amount is left', () => {

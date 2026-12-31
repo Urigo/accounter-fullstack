@@ -35,7 +35,7 @@ import {
 
 try {
   writeFileSync('payslip-2026-03.pdf', await renderPayslip(payslipData))
-  // Hebrew in the 126 file is written in Windows-1255 by default; 'cp862' is the other option.
+  // the bytes to upload: Hebrew in code page 862
   writeFileSync('126-2025.txt', encodeReportFile(generateForm126File(form126Data)))
 } catch (error) {
   if (error instanceof PayrollFormValidationError) {
@@ -71,28 +71,72 @@ follow the forms' codes and labels, which is also what the calculator's builders
   (158/172), `taxWithheld` → `incomeTaxWithheld` (042), `employeePensionDeposits` →
   `employeePensionContribution` (045/086), `insuredIncome` (244/245), `employerPensionDeposits` →
   `employerPensionContributionsTotal` (248/249), `trainingFundSalary` (218/219),
-  `convalescenceReduction` → `recuperationReduction` (011/012).
+  `convalescenceReduction` → `recuperationReduction` (011/012, until tax year 2025).
 - `buildForm102(...)` → `Form102Data.nationalInsurance.{regular, controllingShareholders, other}`
   (columns 1–3) and `incomeTax`. The calculator gives NI and health as one `contributions` figure
   per column; this form prints them separately.
-- `buildForm126(...)` → `Form126Data`: `months[]` maps one to one (`totalSalaries` → `totalWages`,
+- `buildForm126(...)` → `Form126Data`: `months[]` maps one to one (`taxableSalaries` → `totalWages`,
   `nationalInsuranceAndHealth`, employer's share included), and each employee's 106 values go into
-  `employees[].amounts` keyed by the 126 field they are written to (table below).
+  `employees[].amounts` keyed by the 126 field they are written to (table below). The credit points
+  of a 106 are the sum of the months; the 126 file takes them divided by 12.
 
 ## Form 101
 
 Sections א–י of the 2026 form (11.2025 edition): employer, employee, children, income from this
 employer, other income, spouse, changes during the year, the 16 exemption and credit requests of
-section ח, tax coordination (ט) and the declaration (י) with date and signature lines. Children are
-listed with the counts by age the form asks for in request 7/8. Only the requests the data asks for
-are ticked; the employee reviews, corrects and signs.
+section ח, tax coordination (ט) and the declaration (י). Only the requests the data asks for are
+ticked.
+
+Section ג lists the children who have not turned 19 in the tax year, and requests 7 and 8 count them
+by age. A child's `name` and `id` can be left out: they print as empty cells, for the employee to
+write. An empty `children` list prints as "no children to report", so leave `children` out when it
+is not known whether there are any.
+
+Section ח prints the requests as they are passed, so leave out a credit that gives no points in the
+tax year. A sole parent (request 9) claims the children at home in both request 7 and request 8.
+Request 4 is for a new immigrant only: the form has no request for a returning resident.
+
+Leave out `employee.healthFund` when it is not known: the field stays empty, for the employee to
+fill in. `{ member: false }` prints that the employee is not a member of a health fund.
+
+The start date of section ד is the start of work in the tax year: pass 1 January for an employee who
+started in an earlier year. The field's name asks for a date in the tax year. The Tax Authority's
+instructions for filling the form do not mention this case.
+
+Leave out of `otherIncome` what is not known, and its boxes stay empty for the employee to tick: an
+empty object says neither that there is other income nor that there is none. The boxes about credit
+points and fund deposits are only for an employee who has other income, and are never ticked for one
+who has none.
+
+When the family details, other income and requests for credit were given for an earlier year, pass
+that year as `factsFromYear`. The form then says so and asks the employee to check them.
+
+The page says that it is a draft: the employee checks it, copies it to the official form and signs
+that one.
 
 ## Form 106
 
 The lines of the 106 with their Form 1301 codes printed next to each amount, registered spouse's
 code first (`158/172`). Amounts that are part of line 1 (car, overtime, reimbursed expenses...) are
-marked as "included". The codes, per the Tax Authority's Form 106 manual (updated 1.2026) and Form
-1301 for 2025:
+marked as "included".
+
+The lines are those of the official edition that came out for the statement's tax year:
+
+- **2026 and later: the edition of 12.2026.** What it adds is about benefits that began in 2026: a
+  new line 8 for income that is exempt for a new immigrant or a veteran returning resident, which
+  moves the lines after it down by one, and the number of reserve-duty days in the year before. It
+  marks line 1.9 as included in line 1. It has no line for the recuperation day any more, which was
+  deducted from salaries in 2024 and 2025.
+- **2025 and earlier: the edition of 1.2026.** A statement that is printed again stays as it was.
+
+An amount that the form of the year has no line for is refused, so that it does not go missing on
+the page.
+
+The page leaves out lines 3.1 and 3.2 (a capitalised pension), 10 to 12 (securities under section
+102 and the gain from them), 13 (the field and months of entitlement of a foreign worker), and the
+notes to the employer on how to fill the form in.
+
+The codes, per the official form and Form 1301 for 2026:
 
 | Code    | Line                                                    | `Form106Data` key                                        |
 | ------- | ------------------------------------------------------- | -------------------------------------------------------- |
@@ -107,6 +151,7 @@ marked as "included". The codes, per the Tax Authority's Form 106 manual (update
 | 258/272 | Taxable pension and grants                              | `payments.pensionTaxable`                                |
 | 214/314 | Income after death / taxable death grant                | (line 6)                                                 |
 | 109/309 | Exempt under section 9(5)                               | `payments.exemptSection9_5`                              |
+| 039/047 | Exempt under section 2(2) (from 2026)                   | `payments.exemptSection2_2`                              |
 | 042     | Income tax withheld, surtax included                    | `deductions.incomeTaxWithheld`                           |
 | 135/180 | Self-employed pension deposits, deduction (section 47)  | `deductions.selfEmployedPensionDeduction`                |
 | 268/269 | Self-employed pension deposits, credit (section 45א(ה)) | `deductions.selfEmployedPensionCredit`                   |
@@ -114,10 +159,11 @@ marked as "included". The codes, per the Tax Authority's Form 106 manual (update
 | 140/240 | Survivors' pension insurance                            | `deductions.survivorsInsurance`                          |
 | 045/086 | Employee pension deposits as a salaried member          | `deductions.employeePensionContribution`                 |
 | 037/237 | Donations to approved institutions                      | `deductions.donations`                                   |
-| 011/012 | Convalescence-day value / temporary salary cut          | `deductions.recuperationReduction`, `temporarySalaryCut` |
+| 003/027 | Reserve-duty days in the year before (from 2026)        | `deductions.reserveDaysPreviousYear`                     |
+| 011/012 | Convalescence day (until 2025) / temporary salary cut   | `deductions.recuperationReduction`, `temporarySalaryCut` |
 | 030/089 | Bituach Leumi deducted from a pension                   | `deductions.pensionerNationalInsurance`                  |
 
-`FORM_106_PAYMENT_LINES` and `FORM_106_DEDUCTION_LINES` export the full list as printed.
+`form106PaymentLines(taxYear)` and `form106DeductionLines(taxYear)` give the full list as printed.
 
 ## Form 102
 
@@ -143,8 +189,9 @@ for the period. One A4 page for a typical payslip.
 `generateForm126File(data)` writes the annual employer report as the Tax Authority's fixed-width
 file: record 10 (employer), one record 20 per employee (sorted by ID), record 30 (totals of the
 records 20), record 40 (employer summary) and one record 50 per month (1–12, plus 13–16 when used).
-Each record is 964 characters and CR LF (966 bytes). The string is in logical order; turn it into
-bytes with `encodeReportFile(text, 'windows-1255' | 'cp862')`.
+Each record is 964 characters and CR LF (966 bytes). Turn the string into the bytes to upload with
+`encodeReportFile(text)`: code page 862, which the layout calls "ASCII NEW CODE" (`'windows-1255'`
+is the other option).
 
 Layout per **"מבנה קובץ 126 לשנת המס 2025"** dated 14.01.2026
 (<https://www.gov.il/BlobFolder/service/report126/he/Service_Pages_Income_tax_annual-report-2026_126-2025-ACC.pdf>;
@@ -155,12 +202,23 @@ a file before sending it with the Tax Authority's logical tests:
 <https://www.gov.il/he/service/logical-tests-for-reports-126-856>.
 
 - N fields: right-aligned, zero-padded; a negative amount carries `-` in its first position.
-- A/AN fields: left-aligned (from the field's first position), space-padded, Latin upper-cased,
+- A/AN fields: text with Hebrew is in visual order at the right end of the field, so the string
+  reads left to right as the characters stand on the page (`כהן` is `ןהכ`), and digits in it keep
+  their order. Other text starts at the field's first position. Space-padded, Latin upper-cased,
   niqqud removed. Characters outside Hebrew letters, Latin, digits and basic punctuation are
   rejected.
+- Yes/no fields are 1 or 2, never 0: `creditFlags` that are absent are written as "no".
 - Field 24 (months worked) is `N` for all twelve, otherwise the month numbers. Field 39 is computed
-  as fields 26–38 plus 40א (`form126EmployeeTotal`). Field 77 is credit points × 100. Record 30
-  field 22 is `44`, field 23 `בדיקה`, field 24א the number of records in the file.
+  as fields 26–38 plus 40א (`form126EmployeeTotal`). Field 40ב, the benefits charged to the
+  employee, is fields 27, 30, 32 and 33 unless `allowances` is given. Field 77 is the credit points
+  weighted over the year × 100. Record 30 field 22 is `44`, field 23 `בדיקה`, field 24א the number
+  of records in the file.
+- The totals of record 40 are sums of the amounts as the monthly records state them, rounded one by
+  one. They have to agree with the employees' records: field 30ד is the difference.
+- Bituach Leumi takes the same file. `nationalInsuranceReport.period` says which of its reports it
+  is: `1` January to June (due 18 July), `2` the whole year (due 18 January), `3` the whole year,
+  final (due 30 April, the file that also goes to the Tax Authority); `21`, `22` and `23` correct
+  them.
 
 `Form126EmployeeAmounts` keys and the field each is written to:
 
@@ -205,6 +263,11 @@ and the example output validates against it with `xmllint --schema`.
   `other-employer` (7 / 8). A training fund takes only employee and employer components.
 - `fundCode` is the fund's 30-digit code (company number, plan, track); the recipient defaults to
   the fund's managing company (its first nine digits).
+- `section14` states section 14 of the Severance Pay Law for every employee: `from-start` (1), from
+  the start of employment; `from-date` (2), from a later date; `not-signed` (3), also for a training
+  fund, which holds no severance pay; `no-longer` (4), not since a date. `from-date` and `no-longer`
+  need that date in `section14Date`. The codes follow a payroll vendor's table for employers
+  (<https://www.malam-payroll.com/en/ממשק-מעסיקים-גרסה-5/>).
 - Optional elements the XSD marks nillable are written as `xsi:nil="true"`; elements are in the
   XSD's order. `ReshumatSgira` (the closing record) carries the counts and sums.
 - `pensionDepositFileName(data)` builds the file name of the spec's Appendix ו: recipient type and
@@ -238,17 +301,29 @@ first to check against the official checker or a real submission:
 
 **Form 126 file**
 
-- Whole-shekel amounts (the spec's examples imply it; the text does not say for every field).
-- Hebrew text in logical order, starting at the field's first position, and the code page:
-  Windows-1255 or code page 862 (both have been accepted historically; the spec does not settle it).
-- Filler written as spaces, including the N-typed filler of record 10 field 8; unset numeric fields
-  written as zeros rather than blanks.
-- Record order 10, 20, 30, 40, 50, and the file name (the spec gives none).
+The layout leaves these open. They follow a 2025 file that payroll software wrote and both
+authorities accepted:
+
+- Whole-shekel amounts, and the record order 10, 20, 30, 40, 50.
+- Hebrew in visual order at the right end of the field, in code page 862.
+- Which unset numbers are blank and which are zeros, and the fillers that hold zeros (types `NB` and
+  `FN` in `src/files/form126-layout.ts`).
 - House number written as a letter or space then four digits.
-- Record 10 field 6 (number of sub-units) as 1 when `branchNumber` is set, else 0; records 30/40
-  fields 11, 30ב and 30ג.
-- Record 10 fields 23א/23ב (Bituach Leumi report period and contract) come from Bituach Leumi
-  circular 1463, not from the 126 spec.
+- Record 10 fields 23א/23ב (Bituach Leumi report period and contract), which Bituach Leumi circular
+  1463 describes and the 126 spec does not.
+- Field 79 (יחידות מס, tax units) as `300` for every employee. The layout does not explain it.
+- Fields 16 and 17 (the date the marital status changed, and the status before) as 1 January and the
+  same status, for a status that did not change during the year.
+- Field 71 (runs a household with another person) as 2 unless `jointHousehold` is `false`. The
+  layout has 1 for no and 2 for yes, the opposite of the other questions, and only a single parent
+  has to state the 1.
+
+Still open:
+
+- The file name (the spec gives none).
+- Record 10 field 6 (number of sub-units) as 1 when `branchNumber` is set, else 0; record 30 field
+  11 and record 40 field 30ג.
+- A January to June report: whether July to December need their monthly records, as zeros.
 - The tax-year 2026 layout is not yet published; the 2025 one is used.
 
 **Pension interface**
@@ -267,16 +342,23 @@ first to check against the official checker or a real submission:
 the split of the columns is partly from secondary sources. Service page:
 <https://www.gov.il/he/service/socialsecuritypaymentforemployees>.
 
-**Form 106:** the order of the 197/198 spouse pair.
+**Form 106:** the order of the 197/198 spouse pair, which is not on Form 1301. The accessible
+version of the 12.2026 edition differs from the print version: it still has the recuperation day,
+and not the reserve-duty days. The lines here follow the print version. Form 1301 for 2026 has the
+reserve-duty days too (line 74, among the credit points).
 
 ## Sources
 
+- The rules for an electronic Form 101 for 2026, which go through the form field by field:
+  <https://www.gov.il/BlobFolder/service/itc-application-for-electronic-101/ar/IncomeTax_employers-info-120126-1.pdf>
 - Form 101 (11.2025):
   <https://www.gov.il/BlobFolder/service/itc101/he/Service_Pages_Income_tax_annual-report-2024_itc101.pdf>
-- Form 106 manual (updated 1.2026):
+- Form 106 (12.2026; the edition of 1.2026 is no longer at this address):
   <https://www.gov.il/BlobFolder/service/itc-106/en/Service_Pages_Income_tax_itc106.pdf>; Form 1301
-  for 2025:
-  <https://www.gov.il/BlobFolder/service/reporting-and-payment-2025-annual-tax-report-for-individuals/he/Service_Pages_Income_tax_annual-report-2026_itc1301-2025.pdf>
+  for 2026:
+  <https://www.gov.il/BlobFolder/service/reporting-and-payment-2026-annual-tax-report-for-individuals/he/Service_Pages_Income_tax_annual-report-2027_itc1301-2026.pdf>;
+  the exemption of line 8, Income Tax Circular 7/2026:
+  <https://www.gov.il/BlobFolder/service/tax-relief-new-immigrants/he/IncomeTax_hozer-7-2026-acc.pdf>
 - Form 126 layout and checker: see [Form 126 file](#form-126-file).
 - Payslip: Wage Protection Law, 1958, section 24 and its schedule:
   <https://he.wikisource.org/wiki/חוק_הגנת_השכר>
@@ -284,18 +366,10 @@ the split of the columns is partly from secondary sources. Service page:
 
 ## Hebrew text
 
-pdf-lib draws glyphs in the order it is given, so text is reordered for display by `toVisual` in
-`src/bidi.ts`: a compact implementation of the Unicode bidirectional algorithm (UAX #9) for one line
-without embeddings: paragraph level, weak types W1–W7, neutrals N1–N2, implicit levels and
-reordering (L1, L2, L4: brackets are mirrored). One extension keeps a sign with the number after it
-(`-1,234.56`, `+972`) unless it follows a letter (`ו-40`). `toVisual`, `resolveLevels`,
-`detectDirection` and `hasRtl` are exported.
-
-Hebrew is drawn in **Noto Sans Hebrew** (Regular and Bold), Latin letters, digits and punctuation in
-the PDF standard Helvetica. The fonts are in `assets/` with their license, the SIL Open Font License
-1.1 (`assets/OFL.txt`, published with the package), and embedded in the code as base64
-(`src/fonts/embedded.ts`, generated by `yarn embed-fonts`), so the package reads no files at run
-time. Only the glyphs used are embedded in each PDF.
+Reordering for display (`toVisual`) and the embedded Noto Sans Hebrew font come from
+[`@accounter/tax-form-pdf`](../tax-form-pdf/README.md), which this package re-exports `toVisual`,
+`resolveLevels`, `detectDirection` and `hasRtl` from. Latin letters, digits and punctuation are in
+the PDF standard Helvetica. Only the glyphs used are embedded in each PDF.
 
 ## Development
 

@@ -11,6 +11,7 @@ import {
 import {
   encodeReportFile,
   FORM_126_RECORD_LENGTH,
+  form126Allowances,
   form126EmployeeTotal,
   generateForm126File,
   PayrollFormValidationError,
@@ -90,14 +91,79 @@ describe('generateForm126File', () => {
     expect(field(record, RECORD_10, '15')).toBe(' 0001');
     expect(field(record, RECORD_10, '17')).toBe('61000');
     expect(field(record, RECORD_10, '10')).toBe(' '.repeat(43));
+    expect(field(record, RECORD_10, '8')).toBe('0');
+    expect(field(record, RECORD_10, '12')).toBe('0');
+    expect(field(record, RECORD_10, '14')).toBe('המגודה בוחר'.padStart(19, ' '));
+    expect(field(record, RECORD_10, '16')).toBe('ופי-ביבא לת'.padStart(20, ' '));
   });
 
-  it('writes employee fields: names in logical order, numbers zero-padded, whole shekels', () => {
+  it('repeats the address of the business as the mailing address, unless there is another', () => {
+    const [record] = lines;
+    for (const [address, mailing] of [
+      ['14', '18'],
+      ['15', '19'],
+      ['16', '20'],
+      ['17', '21'],
+    ]) {
+      expect(field(record, RECORD_10, mailing)).toBe(field(record, RECORD_10, address));
+    }
+    const [other] = records(
+      generateForm126File({
+        ...exampleForm126,
+        employer: {
+          ...exampleForm126.employer,
+          mailingAddress: { street: 'רחוב אחר', houseNumber: '7ב', city: 'חיפה' },
+        },
+      }),
+    );
+    expect(field(other, RECORD_10, '18')).toBe('רחא בוחר'.padStart(19, ' '));
+    expect(field(other, RECORD_10, '19')).toBe('ב0007');
+    expect(field(other, RECORD_10, '14')).toBe('המגודה בוחר'.padStart(19, ' '));
+  });
+
+  it.each([
+    ['12', ' 0012'],
+    ['12א', 'א0012'],
+    ['12 b', 'B0012'],
+    ['12-14', ' 0012'],
+    ['12345', '     '],
+    ['בניין 3', '     '],
+  ])('writes the house number %s in its fixed places', (houseNumber, expected) => {
+    const [record] = records(
+      generateForm126File({
+        ...exampleForm126,
+        employer: { ...exampleForm126.employer, address: { street: 'רחוב', houseNumber } },
+      }),
+    );
+    expect(field(record, RECORD_10, '15')).toBe(expected);
+  });
+
+  it('says which report the file is for Bituach Leumi', () => {
+    const all = records(
+      generateForm126File({
+        ...exampleForm126,
+        employer: { ...exampleForm126.employer, nationalInsuranceFileNumber: '91234567800' },
+        nationalInsuranceReport: { period: '3', reportingContract: '1' },
+      }),
+    );
+    expect(field(all[0], RECORD_10, '23א')).toBe('03');
+    expect(field(all[0], RECORD_10, '23ב')).toBe('01');
+    // positions 878-888 of every record
+    expect(new Set(all.map(line => line.slice(877, 888)))).toEqual(new Set(['91234567800']));
+  });
+
+  it('writes employee fields: Hebrew in visual order at the right end, numbers zero-padded, whole shekels', () => {
     const record = lines[1];
-    expect(field(record, RECORD_20, '9')).toBe('ישראלי'.padEnd(20, ' '));
-    expect(field(record, RECORD_20, '10')).toBe('דנה'.padEnd(15, ' '));
+    expect(field(record, RECORD_20, '9')).toBe('ילארשי'.padStart(20, ' '));
+    expect(field(record, RECORD_20, '10')).toBe('הנד'.padStart(15, ' '));
+    // the digits of a house number keep their order
+    expect(field(record, RECORD_20, '11')).toBe('12 יוסינה תורדש'.padStart(20, ' '));
+    expect(field(record, RECORD_20, '13')).toBe('31000');
     expect(field(record, RECORD_20, '14')).toBe('2');
     expect(field(record, RECORD_20, '15')).toBe('20');
+    // married all year
+    expect(field(record, RECORD_20, '16')).toBe('20250101');
+    expect(field(record, RECORD_20, '17')).toBe('20');
     expect(field(record, RECORD_20, '18')).toBe('19900412');
     expect(field(record, RECORD_20, '22')).toBe('01');
     expect(field(record, RECORD_20, '24')).toBe('040506070809101112    ');
@@ -113,6 +179,96 @@ describe('generateForm126File', () => {
     expect(field(lines[2], RECORD_20, '112ד')).toBe('000000102');
   });
 
+  it('leaves blank the numbers that do not apply to every employee, and zeros the others', () => {
+    const record = lines[1];
+    for (const number of ['51', '51א', '51ב2', '99ב', '122', '122ג', '129', '136', '142']) {
+      expect(field(record, RECORD_20, number), number).toMatch(/^ +$/);
+    }
+    for (const number of ['27', '45', '67', '92', '105', '109', '117', '133ב']) {
+      expect(field(record, RECORD_20, number), number).toMatch(/^0+$/);
+    }
+  });
+
+  it('answers every yes/no question with 1 or 2', () => {
+    const questions = ['52', '53', '56', '63', '64', '65', '66', '69', '72', '117ג', '122ד'];
+    const [, unanswered] = lines;
+    expect(questions.map(number => field(unanswered, RECORD_20, number))).toEqual(
+      questions.map(() => '2'),
+    );
+    const answered = records(
+      generateForm126File({
+        ...exampleForm126,
+        employees: [
+          {
+            ...exampleForm126.employees[0],
+            kibbutzMember: true,
+            jointHousehold: false,
+            creditFlags: {
+              resident: true,
+              womanHalfPoint: true,
+              spouseHasIncome: true,
+              singleParentFamily: true,
+              childMaintenance: true,
+              alimony: true,
+              youngSpouse: true,
+              academicDegree: true,
+              disabledRelative: true,
+            },
+          },
+        ],
+      }),
+    )[1];
+    expect(questions.map(number => field(answered, RECORD_20, number))).toEqual([
+      ...Array(10).fill('1'),
+      '2', // no foreign worker's permit
+    ]);
+    expect(field(answered, RECORD_20, '71')).toBe('1');
+    // the other way round: 1 is no
+    expect(field(unanswered, RECORD_20, '71')).toBe('2');
+  });
+
+  it('counts the children by age in the group of the parent', () => {
+    const counts = { bornInTaxYear: 1, age1To2: 2, age3: 3, age4To5: 4, age6To17: 5, age18: 6 };
+    const group = (children: Form126Data['employees'][number]['children']) =>
+      records(
+        generateForm126File({
+          ...exampleForm126,
+          employees: [{ ...exampleForm126.employees[0], children }],
+        }),
+      )[1].slice(506, 538);
+    const none = '00';
+    expect(group({ marriedWomanOrAllowanceRecipient: counts })).toBe(
+      `010203040506${none.repeat(5)}${none.repeat(5)}`,
+    );
+    // age 18 has no field in the other two groups
+    expect(group({ otherParent: counts })).toBe(`${none.repeat(6)}0102030405${none.repeat(5)}`);
+    expect(group({ soleParent: counts })).toBe(`${none.repeat(6)}${none.repeat(5)}0102030405`);
+  });
+
+  it('charges the deposits above the ceilings and the car as benefits, unless told otherwise', () => {
+    const amounts = {
+      carBenefit: 1000.4,
+      disabilityInsuranceExcess: 20.4,
+      pensionExcess: 300.4,
+      trainingFundExcess: 4.4,
+    };
+    expect(form126Allowances(amounts)).toBe(1000 + 20 + 300 + 4);
+    expect(form126Allowances({ ...amounts, allowances: 2500.6 })).toBe(2501);
+    const all = records(
+      generateForm126File({
+        ...exampleForm126,
+        employees: [
+          { ...exampleForm126.employees[0], amounts },
+          { ...exampleForm126.employees[1], amounts: { ...amounts, allowances: 2500.6 } },
+        ],
+      }),
+    );
+    // sorted by ID: the second employee comes first
+    expect(field(all[1], RECORD_20, '40ב')).toBe('000002501');
+    expect(field(all[2], RECORD_20, '40ב')).toBe('000001324');
+    expect(field(all[4], RECORD_40, '27')).toBe('00000003825');
+  });
+
   it('totals the employee records in record 30', () => {
     const record = lines[3];
     expect(field(record, RECORD_30, '12')).toBe('000000399450');
@@ -121,7 +277,7 @@ describe('generateForm126File', () => {
     expect(field(record, RECORD_30, '20')).toBe('000000017950');
     expect(field(record, RECORD_30, '21')).toBe('000000012950');
     expect(field(record, RECORD_30, '22')).toBe('44');
-    expect(field(record, RECORD_30, '23')).toBe('בדיקה');
+    expect(field(record, RECORD_30, '23')).toBe('הקידב');
     expect(field(record, RECORD_30, '24א')).toBe(String(lines.length).padStart(6, '0'));
   });
 
@@ -130,6 +286,7 @@ describe('generateForm126File', () => {
     expect(field(summary, RECORD_40, '11')).toBe('00000399450');
     expect(field(summary, RECORD_40, '22')).toBe('00000042660');
     expect(field(summary, RECORD_40, '24')).toBe('00000042660');
+    expect(field(summary, RECORD_40, '30ב')).toBe('000000399450');
     expect(field(summary, RECORD_40, '30ד')).toBe('0000000000');
     expect(field(summary, RECORD_40, '29')).toBe('PAYROLL@EXAMPLE.COM'.padEnd(50, ' '));
     const january = lines[5];
@@ -138,6 +295,34 @@ describe('generateForm126File', () => {
     expect(field(january, RECORD_50, '8')).toBe('000000018100');
     expect(field(january, RECORD_50, '9')).toBe('000000002367');
     expect(field(lines.at(-1)!, RECORD_50, '6')).toBe('12');
+  });
+
+  it('totals the monthly records as they are written, rounded one by one', () => {
+    const data: Form126Data = {
+      ...exampleForm126,
+      months: exampleForm126.months.map(month => ({
+        ...month,
+        totalWages: 100.4,
+        taxWithheld: 10.4,
+        nationalInsuranceAndHealth: 5.4,
+        employerTax: 1.4,
+      })),
+    };
+    const all = records(generateForm126File(data));
+    const ofMonths = (number: string) =>
+      all
+        .filter(line => line.slice(11, 13) === '50')
+        .reduce((total, line) => total + Number(field(line, RECORD_50, number)), 0);
+    expect(ofMonths('8')).toBe(1200);
+    for (const [number, total] of [
+      ['11', ofMonths('15')],
+      ['12', ofMonths('14')],
+      ['19', ofMonths('8')],
+      ['21', ofMonths('10')],
+      ['22', ofMonths('9')],
+    ] as const) {
+      expect(Number(field(all[4], RECORD_40, number)), number).toBe(total);
+    }
   });
 
   it('computes field 39 from fields 26-38 and 40א', () => {
@@ -165,13 +350,23 @@ describe('generateForm126File', () => {
     expect(field(record, RECORD_20, '29')).toBe('-0000432');
   });
 
-  it('encodes to Windows-1255 or code page 862 one byte per character', () => {
+  it('encodes to code page 862, or Windows-1255, one byte per character', () => {
     const bytes = encodeReportFile(file);
     expect(bytes.length).toBe(file.length);
-    const nameStart = 43; // record 20 field 9, 0-based
-    expect(bytes[FORM_126_RECORD_LENGTH + nameStart]).toBe(0xe9); // י
-    expect(encodeReportFile('א', 'cp862')[0]).toBe(0x80);
+    const nameEnd = 63; // record 20 field 9 ends at position 63: the first letter of the name
+    expect(bytes[FORM_126_RECORD_LENGTH + nameEnd - 1]).toBe(0x89); // י
+    expect([...encodeReportFile('את')]).toEqual([0x80, 0x9a]);
+    expect([...encodeReportFile('את', 'windows-1255')]).toEqual([0xe0, 0xfa]);
     expect(() => encodeReportFile('€')).toThrow(/cannot be encoded/);
+  });
+
+  it('cuts a long name at its end, not at its beginning', () => {
+    const data: Form126Data = {
+      ...exampleForm126,
+      employees: [{ ...exampleForm126.employees[0], firstName: 'אבגדהוזחטיכלמנסעפ' }],
+    };
+    const record = records(generateForm126File(data))[1];
+    expect(field(record, RECORD_20, '10')).toBe('סנמלכיטחזוהדגבא');
   });
 
   it('rejects missing months, a bad ID and a duplicate employee', () => {

@@ -5,6 +5,7 @@ import { AGENT_FEEDBACK_LIMIT, useNewAgentFeedbackCount } from '../../hooks/use-
 import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { useSidebar } from '../../hooks/use-sidebar.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
+import { useWorkspaceFeatures } from '../../hooks/use-workspace-features.js';
 import { cn } from '../../lib/utils.js';
 import { Nav } from './nav.js';
 import { newFeedbackLabel, sidelinksFor, type SideLink } from './sidelinks.js';
@@ -25,6 +26,7 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
   const { isMinimized, toggle } = useSidebar();
   const { viewer } = useSessionViewer();
   const { role } = usePayrollRole();
+  const features = useWorkspaceFeatures();
   const pageLoaded = useAfterPageLoad();
   const newAgentFeedback = useNewAgentFeedbackCount({
     pause: viewer?.isSuperAdmin !== true || !pageLoaded,
@@ -43,6 +45,7 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
     viewer,
     newFeedbackLabel(newAgentFeedback, AGENT_FEEDBACK_LIMIT),
     role,
+    features,
   ).map(link => {
     if (link.sub) {
       return {

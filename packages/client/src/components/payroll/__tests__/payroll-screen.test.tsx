@@ -9,8 +9,9 @@ import type { PayrollRole } from '../../../hooks/use-payroll-role.js';
 import { PayrollScreen } from '../payroll-run/index.js';
 import { payslipFixture, totalsFixture } from './fixtures.js';
 
-const { useQueryMock, roleState } = vi.hoisted(() => ({
+const { useQueryMock, approveInputsMock, roleState } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
+  approveInputsMock: vi.fn(async () => true),
   roleState: { current: null as unknown as PayrollRole },
 }));
 
@@ -38,6 +39,7 @@ vi.mock('../../../hooks/use-payroll-run-mutations.js', () => {
   const hook = () => ({ fetching: false, execute: vi.fn(async () => true) });
   return {
     useCreatePayrollRun: hook,
+    useApproveMonthInputs: () => ({ fetching: false, execute: approveInputsMock }),
     useSubmitPayrollRunForReview: hook,
     useApprovePayrollRun: hook,
     useCommentOnPayrollRun: hook,
@@ -113,9 +115,24 @@ const ofEveryone = (month: string): EarlierMonth => ({
 });
 const ofAvi = (month: string): EarlierMonth => ({ month, allWorkers: false, workers: [AVI] });
 
+const waitingInputs = (worker: { id: string; name: string }, overrides: object = {}) => ({
+  id: `inputs-${worker.id}`,
+  vacationDays: 0,
+  sickDays: 0,
+  reserveDays: 0,
+  submittedAt: '2026-11-30T08:00:00.000Z',
+  worker,
+  ...overrides,
+});
+
 function mockQueries(
   run: ReturnType<typeof runFixture> | null,
-  earlierMonths: { missingMonths?: EarlierMonth[]; lateMonths?: EarlierMonth[] } = {},
+  previewed: {
+    missingMonths?: EarlierMonth[];
+    lateMonths?: EarlierMonth[];
+    unapprovedInputs?: Array<ReturnType<typeof waitingInputs>>;
+    unreportedWorkers?: Array<{ id: string; name: string; hasLogin: boolean }>;
+  } = {},
 ): void {
   useQueryMock.mockImplementation(({ query }: { query: string }) => {
     if (query === 'PayrollRunQuery') {
@@ -129,17 +146,9 @@ function mockQueries(
               ...runFixture(PayrollRunStatus.Draft),
               missingMonths: [],
               lateMonths: [],
-              ...earlierMonths,
-              unapprovedInputs: [
-                {
-                  id: 'i1',
-                  status: 'SUBMITTED',
-                  vacationDays: 2,
-                  sickDays: 0,
-                  reserveDays: 0,
-                  worker: AVI,
-                },
-              ],
+              unapprovedInputs: [waitingInputs(AVI, { vacationDays: 2 })],
+              unreportedWorkers: [],
+              ...previewed,
             },
           },
           fetching: false,
@@ -205,6 +214,71 @@ describe('Payroll screen', () => {
     );
   });
 
+  describe('the days off that employees report', () => {
+    const waiting = () => container.querySelector('[data-testid="unapproved-inputs"]');
+    const missing = () => container.querySelector('[data-testid="unreported-days"]');
+    const lines = (alert: Element | null) =>
+      [...(alert?.querySelectorAll('li') ?? [])].map(line => line.textContent);
+
+    it('says what each one reported: the days, that there were none, or that they took them back', async () => {
+      roleState.current = OWNER;
+      const DANA = { id: 'w3', name: 'Dana Testing' };
+      mockQueries(runFixture(PayrollRunStatus.Draft), {
+        unapprovedInputs: [
+          waitingInputs(NOA),
+          waitingInputs(AVI, { vacationDays: 2, sickDays: 0.5 }),
+          waitingInputs(DANA, { submittedAt: null }),
+        ],
+      });
+      await render();
+      expect(waiting()?.textContent).toContain('3 employees reported their days off');
+      expect(lines(waiting())).toEqual([
+        'Noa Example: no days off',
+        'Avi Sample: 2 vacation, 0.5 sick, 0 reserve duty',
+        'Dana Testing: removed the days they had logged',
+      ]);
+      expect(missing()).toBeNull();
+    });
+
+    it('lets the owner approve those on the list, and the accountant only read it', async () => {
+      approveInputsMock.mockClear();
+      const approve = () => waiting()?.querySelector('button');
+      const unapprovedInputs = [waitingInputs(NOA), waitingInputs(AVI)];
+      roleState.current = ACCOUNTANT;
+      mockQueries(runFixture(PayrollRunStatus.Draft), { unapprovedInputs });
+      await render();
+      expect(approve()).toBeNull();
+
+      roleState.current = OWNER;
+      await render();
+      expect(approve()?.textContent).toBe('Approve all');
+      await act(async () => approve()!.click());
+      expect(approveInputsMock).toHaveBeenCalledExactlyOnceWith({
+        month: '2026-11',
+        workerIds: ['w1', 'w2'],
+      });
+    });
+
+    it('names who has not reported yet, and who can not', async () => {
+      roleState.current = OWNER;
+      mockQueries(runFixture(PayrollRunStatus.Draft), {
+        unapprovedInputs: [],
+        unreportedWorkers: [
+          { ...NOA, hasLogin: true },
+          { ...AVI, hasLogin: false },
+        ],
+      });
+      await render();
+      expect(waiting()).toBeNull();
+      expect(missing()?.textContent).toContain('2 employees have not reported their days off yet');
+      expect(lines(missing())).toEqual([
+        'Noa Example',
+        'Avi Sample (no access to My payroll yet)',
+      ]);
+      expect(missing()?.querySelector('a')?.getAttribute('href')).toBe('/workers/w1?tab=inputs');
+    });
+  });
+
   it('opens an employee’s payslip from the row', async () => {
     roleState.current = OWNER;
     mockQueries(runFixture(PayrollRunStatus.Draft));
@@ -242,7 +316,7 @@ describe('Payroll screen', () => {
     expect(settingsButton()).toBeUndefined();
   });
 
-  it('lets only the owner generate the files of a finalized run', async () => {
+  it('lets only the owner generate the files, once the run is approved', async () => {
     const generateButton = (): HTMLButtonElement | undefined =>
       [...container.querySelectorAll('button')].find(
         button => button.textContent?.trim() === 'Generate files',
@@ -252,9 +326,12 @@ describe('Payroll screen', () => {
     await render();
     expect(generateButton()).toBeUndefined();
 
-    mockQueries(runFixture(PayrollRunStatus.Finalized));
-    await render();
-    expect(generateButton()).toBeDefined();
+    // the pension files and the salary transfer are needed before the run is finalized
+    for (const status of [PayrollRunStatus.Approved, PayrollRunStatus.Finalized]) {
+      mockQueries(runFixture(status));
+      await render();
+      expect(generateButton()).toBeDefined();
+    }
 
     roleState.current = ACCOUNTANT;
     await render();

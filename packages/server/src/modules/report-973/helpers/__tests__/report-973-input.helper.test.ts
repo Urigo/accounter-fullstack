@@ -139,7 +139,7 @@ describe('buildReport973Input', () => {
         regimes: [],
         identity: {},
         competitiveness: { status: 'NOT_NEEDED' },
-        books: { status: 'SKIPPED' },
+        books: { status: 'FAILED', reason: 'x' },
       }),
     );
     expect(input.regimes).toEqual([]);
@@ -553,15 +553,10 @@ describe('buildPartBInput', () => {
     expect(input.rdEmployees).toBe(1);
   });
 
-  it('does not depend on the tax computation: skipped or failed books leave Part B whole', () => {
-    for (const books of [
-      { status: 'SKIPPED' } as const,
-      { status: 'FAILED', reason: 'x' } as const,
-    ]) {
-      const input = partB({ books });
-      expect(input.years[2024]).toMatchObject({ revenue: 5_000_000, rdExpenses: 500_000 });
-      expect(input.salaryInRd).toBe(false);
-    }
+  it('does not depend on the tax computation: failed books leave Part B whole', () => {
+    const input = partB({ books: { status: 'FAILED', reason: 'x' } });
+    expect(input.years[2024]).toMatchObject({ revenue: 5_000_000, rdExpenses: 500_000 });
+    expect(input.salaryInRd).toBe(false);
   });
 
   it('takes the weighted headcount of the Israeli employees of each year, null without records', () => {
@@ -1136,16 +1131,11 @@ describe('Part B in the report', () => {
     expect(found[0]!.message).toContain('2022');
   });
 
-  it('keeps Part B whole when the tax computation was skipped or failed', () => {
-    for (const books of [
-      { status: 'SKIPPED' } as const,
-      { status: 'FAILED', reason: 'x' } as const,
-    ]) {
-      const result = assembleReport973(techData({ books }));
-      expect(cell(result, 'B.r10.yMinus4')?.value).toBe(1_000_000);
-      expect(ids(result)).not.toContain('973.partB.booksFailed');
-      expect(cell(result, 'B.r11.yMinus1')?.value).toBe(400_000);
-    }
+  it('keeps Part B whole when the tax computation failed', () => {
+    const result = assembleReport973(techData({ books: { status: 'FAILED', reason: 'x' } }));
+    expect(cell(result, 'B.r10.yMinus4')?.value).toBe(1_000_000);
+    expect(ids(result)).not.toContain('973.partB.booksFailed');
+    expect(cell(result, 'B.r11.yMinus1')?.value).toBe(400_000);
   });
 
   it('reports Part B books that could not be read, once, with blank cells', () => {
@@ -1745,13 +1735,13 @@ describe('assembleReport973', () => {
     expect(result.reconciliation).toMatchObject({ difference: 0, withinTolerance: true });
   });
 
-  it('reports that the books were skipped, without a reconciliation', () => {
+  it('reports that the books failed, without a reconciliation', () => {
     const result = assembleReport973(
-      data({ books: { status: 'SKIPPED' } }),
+      data({ books: { status: 'FAILED', reason: 'x' } }),
     );
-    expect(result.books).toBe('SKIPPED');
+    expect(result.books).toBe('FAILED');
     expect(result.reconciliation).toBeNull();
-    expect(result.issues.find(found => found.ruleId === '973.books.skipped')).toMatchObject({
+    expect(result.issues.find(found => found.ruleId === '973.books.failed')).toMatchObject({
       severity: 'WARNING',
       part: 'F',
     });
@@ -1765,7 +1755,7 @@ describe('assembleReport973', () => {
   it('does not compare an override of row 36 with books it never read', () => {
     const result = assembleReport973(
       data({
-        books: { status: 'SKIPPED' },
+        books: { status: 'FAILED', reason: 'x' },
         profile: profile({ cellOverrides: [{ cellId: 'F.r36.c7_5', value: 900_000 }] }),
       }),
     );
@@ -1779,7 +1769,7 @@ describe('assembleReport973', () => {
     const result = assembleReport973(
       data({
         regimes: [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
-        books: { status: 'SKIPPED' },
+        books: { status: 'FAILED', reason: 'x' },
       }),
     );
     expect(ruleIds(result).filter(id => id.startsWith('973.partF.'))).toEqual([]);
@@ -2116,7 +2106,7 @@ describe('mapReport973Result', () => {
     });
   });
 
-  it('keeps a value placed outside the matrix, and every blank cell when the books are skipped', () => {
+  it('keeps a value placed outside the matrix, and every blank cell when the books failed', () => {
     const outside = mapReport973Result(
       assembleReport973(
         data({
@@ -2126,13 +2116,13 @@ describe('mapReport973Result', () => {
       { ownerId: OWNER, year: YEAR },
     );
     expect(outside.partF.cells.find(found => found.cellId === 'F.r37.c5')?.numberValue).toBe(10);
-    const skipped = mapReport973Result(assembleReport973(data({ books: { status: 'SKIPPED' } })), {
+    const failed = mapReport973Result(assembleReport973(data({ books: { status: 'FAILED', reason: 'x' } })), {
       ownerId: OWNER,
       year: YEAR,
     });
     // 3 + 5 + 1 + 1 matrix cells and 7 totals, all blank
-    expect(skipped.partF.cells).toHaveLength(17);
-    expect(skipped.partF.cells.every(found => found.numberValue === null)).toBe(true);
+    expect(failed.partF.cells).toHaveLength(17);
+    expect(failed.partF.cells.every(found => found.numberValue === null)).toBe(true);
   });
 
   it('computes a total: an override of it is dropped with an invalid-value issue', () => {
@@ -2145,16 +2135,16 @@ describe('mapReport973Result', () => {
   });
 
   it('has no grand total without books, unless a person placed something', () => {
-    const skipped = mapReport973Result(
-      assembleReport973(data({ books: { status: 'SKIPPED' } })),
+    const failed = mapReport973Result(
+      assembleReport973(data({ books: { status: 'FAILED', reason: 'x' } })),
       { ownerId: OWNER, year: YEAR },
     );
-    expect(skipped.partF.grandTotal).toBeNull();
-    expect(skipped.partF.totals).toEqual([]);
+    expect(failed.partF.grandTotal).toBeNull();
+    expect(failed.partF.totals).toEqual([]);
     const overridden = mapReport973Result(
       assembleReport973(
         data({
-          books: { status: 'SKIPPED' },
+          books: { status: 'FAILED', reason: 'x' },
           profile: profile({ cellOverrides: [{ cellId: 'F.r36.c7_5', value: 900_000 }] }),
         }),
       ),

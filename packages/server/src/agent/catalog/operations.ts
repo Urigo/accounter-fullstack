@@ -637,9 +637,10 @@ query ledgerRecords(
     document: `
 """
 Ledger balance of a business or tax category over a date range: credit, debit and total (credit
-minus debit) in local currency, and per foreign currency. Use it for what is owed to a supplier,
-what a customer owes, or a trial balance. Not paginated, one row per entity: bound it with
-filters. priorYearsResult and periodResult are extra lines unless retainedEarningsAccount is set.
+minus debit), local and per foreign currency. For what is owed to a supplier, what a customer
+owes, or a trial balance (opening balances or income transfer: without ownerIds, the active
+business only). Not paginated. priorYearsResult, periodResult: extra lines unless
+retainedEarningsAccount is set.
 """
 query ledgerBalances($filters: BusinessTransactionsFilter) {
   businessTransactionsSumFromLedgerRecords(filters: $filters) {
@@ -657,6 +658,8 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
           credit { raw currency }
           debit { raw currency }
           total { raw currency }
+          openingBalance { raw currency }
+          closingBalance { raw currency }
         }
       }
       priorYearsResult { raw currency }
@@ -1246,6 +1249,7 @@ query annualFinancialStatements($year: Int!, $version: FinancialStatementsVersio
     finalizedAt
     finalizeReason
     differsFromFinal
+    differsFromFinalByRounding
     periodEnd
     hasComparatives
     priorSource
@@ -1466,8 +1470,8 @@ query salaryRecords($fromDate: TimelessDate!, $toDate: TimelessDate!, $employeeI
 """
 Every business trip: what it is called, its purpose, destination, dates and accountant status. No
 filter and no paging. A trip's dates and tax summary are computed per trip, so read the summary,
-the attendees and the expense lists of one trip with Query.businessTrip. For the charges of a
-trip use searchCharges with filters.byBusinessTrips.
+the attendees and the expenses of one trip with Query.businessTrip. For the charges of a trip use
+searchCharges with filters.byBusinessTrips, of a traveller filters.byTripTravellers.
 """
 query listBusinessTrips {
   allBusinessTrips {

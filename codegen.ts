@@ -160,6 +160,9 @@ const config: CodegenConfig = {
             '../modules/business-trips/types.js#IGetBusinessTripsFlightsExpensesByIdsResult',
           BusinessTripOtherExpense:
             '../modules/business-trips/types.js#IGetBusinessTripsOtherExpensesByIdsResult',
+          BusinessTripCompanyCost:
+            '../modules/business-trips/types.js#IGetCompanyCostsByExpenseIdsResult',
+          BusinessTripStop: '../modules/business-trips/types.js#IGetStopsByBusinessTripIdsResult',
           BusinessTripTravelAndSubsistenceExpense:
             '../modules/business-trips/types.js#IGetBusinessTripsTravelAndSubsistenceExpensesByIdsResult',
           BusinessTripCarRentalExpense:
@@ -208,11 +211,14 @@ const config: CodegenConfig = {
             '../modules/email-ingestion/types.js#IListEmailIngestionLogResult',
           EmailIngestionSenderTagRule:
             '../modules/email-ingestion/types.js#IGetSenderTagRulesResult',
+          EmployeeExpense: '../modules/employee-expenses/types.js#EmployeeExpenseProto',
+          EmployeeExpenseKind: '../modules/employee-expenses/types.js#EmployeeExpenseKindProto',
           EmployeeFundAccount: '../modules/payroll/types.js#EmployeeFundAccountProto',
           EmployeeTaxProfile: '../modules/payroll/types.js#EmployeeTaxProfileProto',
           EmployeeTerms: '../modules/payroll/types.js#EmployeeTermsProto',
           ExchangeRateGap: '../modules/ledger/types.js#ExchangeRateGapProto',
           ExchangeRates: 'TimelessDateString',
+          ExpenseEmployee: '../modules/employee-expenses/types.js#ExpenseEmployeeProto',
           FinancialEntity:
             '../modules/financial-entities/types.js#IGetFinancialEntitiesByIdsResult',
           ForeignSecuritiesCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
@@ -223,6 +229,8 @@ const config: CodegenConfig = {
           GreenInvoiceClient: 'string',
           InternalTransferCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           InviteEmployeePayload: '../modules/payroll/types.js#InviteEmployeePayloadProto',
+          InviteExpenseEmployeePayload:
+            '../modules/employee-expenses/types.js#InviteExpenseEmployeePayloadProto',
           WorkerSelfServicePayload: '../modules/payroll/types.js#WorkerSelfServicePayloadProto',
           Invoice: '../modules/documents/types.js#IGetAllDocumentsResult',
           InvoiceReceipt: '../modules/documents/types.js#IGetAllDocumentsResult',
@@ -230,6 +238,8 @@ const config: CodegenConfig = {
           LedgerBalanceUnbalancedEntity: '../shared/types#LedgerBalanceUnbalancedEntityProto',
           LedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
           MyAccount: '../modules/auth/types.js#MyAccountProto',
+          MyBusinessTrip: '../modules/employee-expenses/types.js#MyBusinessTripProto',
+          MyExpenses: '../modules/employee-expenses/types.js#MyExpensesProto',
           MyPayroll: '../modules/payroll/types.js#MyPayrollProto',
           PayrollAudit: '../modules/payroll/types.js#PayrollAuditProto',
           PayrollAuditFinding: '../modules/payroll/types.js#PayrollAuditFindingProto',
@@ -260,6 +270,17 @@ const config: CodegenConfig = {
           LtdFinancialEntity: '../modules/financial-entities/types.js#IGetBusinessesByIdsResult',
           MiscExpense: '../modules/misc-expenses/types.js#IGetExpensesByChargeIdsResult',
           MonthlyVatCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
+          NetSuiteAccount: '../modules/netsuite/types.js#NetSuiteAccountProto',
+          NetSuiteDocument: '../modules/netsuite/types.js#NetSuiteDocumentProto',
+          NetSuiteEmployeeLink: '../modules/netsuite/types.js#NetSuiteEmployeeLinkProto',
+          NetSuiteExpenseMapping: '../modules/netsuite/types.js#NetSuiteExpenseMappingProto',
+          NetSuiteExpenseReport: '../modules/netsuite/types.js#NetSuiteExpenseReportProto',
+          NetSuitePayable: '../modules/netsuite/types.js#NetSuitePayableProto',
+          NetSuitePaymentBatch: '../modules/netsuite/types.js#NetSuitePaymentBatchProto',
+          NetSuitePaymentItem: '../modules/netsuite/types.js#NetSuitePaymentItemProto',
+          NetSuiteSettings: '../modules/netsuite/types.js#NetSuiteSettingsProto',
+          NetSuiteTravelReportLine: '../modules/netsuite/types.js#NetSuiteTravelReportLineProto',
+          NetSuiteTravelReportTrip: '../modules/netsuite/types.js#NetSuiteTravelReportTripProto',
           OtherDocument: '../modules/documents/types.js#IGetAllDocumentsResult',
           PersonalFinancialEntity:
             '../modules/financial-entities/types.js#IGetBusinessesByIdsResult',
@@ -267,7 +288,10 @@ const config: CodegenConfig = {
           Proforma: '../modules/documents/types.js#IGetAllDocumentsResult',
           Receipt: '../modules/documents/types.js#IGetAllDocumentsResult',
           Report1214: '../modules/report-1214/types.js#Report1214Proto',
+          Report1214File: '../modules/report-1214/types.js#Report1214FileProto',
           Report1214Profile: '../modules/report-1214/types.js#Report1214ProfileProto',
+          Report1322: '../modules/report-1322/types.js#Report1322Proto',
+          Report1323: '../modules/report-1323/types.js#Report1323Proto',
           Report973Profile: '../modules/report-973/types.js#Report973ProfileProto',
           ReportCommentaryRecord: '../modules/reports/types.js#CommentaryRecordProto',
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',

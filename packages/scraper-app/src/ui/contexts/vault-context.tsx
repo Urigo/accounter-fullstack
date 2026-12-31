@@ -18,6 +18,7 @@ import {
   vaultMarkSaved as apiMarkSaved,
   vaultOpen as apiOpen,
   vaultStatus as apiStatus,
+  errorMessage,
   vaultEvents,
 } from '../lib/api.js';
 import {
@@ -281,8 +282,9 @@ export function VaultProvider({ children }: { children: ReactNode }): ReactEleme
       setError(null);
       try {
         sessionIdRef.current = (await apiCreate(password, serverUrl, apiKey)).sessionId;
-      } catch {
-        setError('Failed to create vault. Please try again.');
+      } catch (e) {
+        // A refused API key or address comes back with the reason, to correct in the form.
+        setError(errorMessage(e, 'Failed to create vault. Please try again.'));
         return false;
       }
       setOrigin('new');

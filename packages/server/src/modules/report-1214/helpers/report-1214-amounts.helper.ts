@@ -15,6 +15,7 @@ import type {
   Report1214IssueProto,
   Report1214ProfileProto,
 } from '../types.js';
+import type { Report1214ForeignIncomeTotals } from './report-1214-foreign-income.helper.js';
 
 /** Rule IDs of the mapping issues raised while computing record 1000 amounts. */
 export const REPORT_1214_AMOUNT_RULES = {
@@ -38,6 +39,8 @@ export interface Report1214AmountsData {
   tax: AnnualTaxData | null;
   /** The year's turnover of traded securities; `null` or absent when it was not loaded. */
   securitiesTurnover?: SecuritiesAnnualTurnover | null;
+  /** The totals of the year's form 1323; `null` or absent when they were not loaded. */
+  foreignIncome?: Report1214ForeignIncomeTotals | null;
   profile: Pick<Report1214ProfileProto, 'rdInvestments'>;
 }
 
@@ -141,6 +144,21 @@ export const CODE_SOURCES: Report1214CodeSources = Object.freeze({
         0,
       );
     },
+  },
+  // The totals of form 1323 (appendix D), which names the codes they go to: the income from abroad
+  // but capital gains, and the loss from abroad carried to the next year. The code tables of the
+  // specification give both only a length. No amount when there is none (0 is not allowed).
+  '290': {
+    label: 'סה״כ הכנסות חייבות מחו״ל (טופס 1323)',
+    specRef: 'p.20',
+    requiresTaxData: false,
+    compute: ({ foreignIncome }) => foreignIncome?.income ?? undefined,
+  },
+  '299': {
+    label: 'סה״כ הפסד מחו״ל (טופס 1323)',
+    specRef: 'p.20',
+    requiresTaxData: false,
+    compute: ({ foreignIncome }) => foreignIncome?.loss ?? undefined,
   },
 } satisfies Report1214CodeSources);
 

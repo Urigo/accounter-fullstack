@@ -1,0 +1,9 @@
+<ficonnectivityplugin scriptid="customscript_accounter_bank_feed_conn">
+  <description>Lists the bank accounts of a business in Accounter and downloads their transactions for bank data import</description>
+  <isinactive>F</isinactive>
+  <loglevel>ERROR</loglevel>
+  <name>Accounter Bank Feed</name>
+  <notifyowner>T</notifyowner>
+  <scriptfile>[/SuiteScripts/accounter/accounter_bank_feed_connectivity.js]</scriptfile>
+  <status>TESTING</status>
+</ficonnectivityplugin>

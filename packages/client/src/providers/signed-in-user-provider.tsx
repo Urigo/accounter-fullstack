@@ -45,6 +45,14 @@ const query = graphql`
       foreignSecuritiesBusinessId
       locality
     }
+    # Which optional parts of the app to offer. In this request too, so the menu is whole as the app
+    # opens, and no page sends another request for it.
+    workspaceFeatures {
+      employeeExpenses
+      netSuite
+      myExpenses
+      myPayroll
+    }
   }
 `;
 
@@ -146,7 +154,15 @@ export function SignedInUserProvider({ children }: { children?: ReactNode }): Re
   }
 
   return (
-    <UserContext.Provider value={{ userContext, setUserContext, refreshUserContext, session }}>
+    <UserContext.Provider
+      value={{
+        userContext,
+        setUserContext,
+        features: data?.workspaceFeatures,
+        refreshUserContext,
+        session,
+      }}
+    >
       {children}
     </UserContext.Provider>
   );

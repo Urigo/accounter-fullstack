@@ -60,7 +60,7 @@ export function PayslipList({ workerId, payslips, showEmployerCost = true }: Pro
   };
 
   return (
-    <div className="rounded-md border">
+    <div className="@container rounded-md border">
       <Table>
         <TableHeader>
           <TableRow>
@@ -150,7 +150,10 @@ export function PayslipList({ workerId, payslips, showEmployerCost = true }: Pro
                   {isOpen && (
                     <TableRow>
                       <TableCell colSpan={columns} className="whitespace-normal">
-                        <PayslipView payslip={payslip} />
+                        {/* As wide as what is in view, also where the table is wider */}
+                        <div className="sticky start-2 w-[calc(100cqw-1rem)]">
+                          <PayslipView payslip={payslip} />
+                        </div>
                       </TableCell>
                     </TableRow>
                   )}

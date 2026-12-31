@@ -14,6 +14,10 @@
 // script directly): it reads nothing and removes data. The whole command has to be that and
 // nothing else, so it cannot carry a query along with it.
 //
+// It also denies fetching a copy with --az. That signs in to production with the person's own Azure
+// login and asks nothing on the way, so a session could do it alone. The other ways to fetch wait
+// for the database password, which the person types.
+//
 // It errs towards denying: a command that only mentions a copy's name inside a string (a grep
 // pattern, a commit message) is denied too. Claude's file tools (Read, Edit, and Grep where a
 // session has it) do not run through this hook, so working on the script and its guide is
@@ -27,6 +31,7 @@ import { readFileSync } from 'node:fs';
 const COPY_NAME = /accounter_prod_/i;
 const DROP_ONE_COPY =
   /^\s*(?:yarn db:fetch-prod|(?:bash )?(?:\.\/)?scripts\/fetch-prod-db\.sh) drop accounter_prod_\d{8}_\d{4}\s*$/;
+const FETCH_WITH_AZ = /(?:db:fetch-prod|fetch-prod-db\.sh)\b[^\n;&|]*[\s"']--az\b/;
 
 function commandFromPayload() {
   try {
@@ -38,21 +43,36 @@ function commandFromPayload() {
   }
 }
 
-const command = commandFromPayload();
+function reasonToDeny(command) {
+  if (FETCH_WITH_AZ.test(command)) {
+    return (
+      "This command copies the production database with the person's own Azure login, and opens " +
+      "production's firewall while it does. A person starts that themselves, in a terminal. " +
+      'See docs/operations/prod-db-local-copy.md.'
+    );
+  }
+  if (COPY_NAME.test(command) && !DROP_ONE_COPY.test(command)) {
+    return (
+      'This command names a local copy of the production database (accounter_prod_*). ' +
+      'Copies hold real customer and bank data, and what a command reads from one goes into ' +
+      'this conversation, so Claude sessions do not run commands against them. If the person ' +
+      'wants it run, they run it themselves. To work on the files that mention copies, use ' +
+      "Claude's file tools (Read, Edit) instead of a shell command. " +
+      'See docs/operations/prod-db-local-copy.md.'
+    );
+  }
+  return undefined;
+}
 
-if (COPY_NAME.test(command) && !DROP_ONE_COPY.test(command)) {
+const permissionDecisionReason = reasonToDeny(commandFromPayload());
+
+if (permissionDecisionReason) {
   process.stdout.write(
     JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
-        permissionDecisionReason:
-          'This command names a local copy of the production database (accounter_prod_*). ' +
-          'Copies hold real customer and bank data, and what a command reads from one goes into ' +
-          'this conversation, so Claude sessions do not run commands against them. If the person ' +
-          'wants it run, they run it themselves. To work on the files that mention copies, use ' +
-          "Claude's file tools (Read, Edit) instead of a shell command. " +
-          'See docs/operations/prod-db-local-copy.md.',
+        permissionDecisionReason,
       },
     }),
   );

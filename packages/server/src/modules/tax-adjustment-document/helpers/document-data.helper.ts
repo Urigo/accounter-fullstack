@@ -18,7 +18,8 @@ const { log } = getLogger(import.meta.url);
  *   of form 1214;
  * - the tax report's warnings: about the business trips behind the excess expenses (trips that
  *   could not be summarised, and trips crossing the year end whose part a locked year leaves out),
- *   and about donations that earn no tax credit;
+ *   about donations that earn no tax credit, and about a foreign tax credit that may be wrong or
+ *   needs a decision;
  * - lines 100 and 500 of the year's form 6111, to compare the printed figures with.
  *
  * The year is the caller's to validate (2000 to 2100).
@@ -64,6 +65,8 @@ export async function loadDocumentInput(
     warnings: [
       ...businessTripsExcessExpensesWarnings(year, taxAmounts),
       ...taxAmounts.donationsTaxCredit.warnings,
+      // without its notes: they ask for nothing before the document is signed
+      ...taxAmounts.foreignTaxCreditWarnings,
     ],
     form6111,
   };

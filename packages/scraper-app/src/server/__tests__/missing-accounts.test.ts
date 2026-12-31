@@ -21,13 +21,14 @@ const bare = (type: MissingAccount['type'], number: string): MissingAccount => (
   reason: 'NOT_SET_UP',
 });
 
-const refused = (...accounts: MissingAccount[]) =>
-  new UploadError('not set up', undefined, { missingAccounts: { businessId: 'b-1', accounts } });
+const refusedBy = (businessId: string, ...accounts: MissingAccount[]) =>
+  new UploadError('not set up', undefined, { missingAccounts: [{ businessId, accounts }] });
+const refused = (...accounts: MissingAccount[]) => refusedBy('b-1', ...accounts);
 
 describe('combineMissingAccounts', () => {
-  it('is null when no upload was refused for a missing account', () => {
-    expect(combineMissingAccounts([])).toBeNull();
-    expect(combineMissingAccounts([new UploadError('other')])).toBeNull();
+  it('is empty when no upload was refused for a missing account', () => {
+    expect(combineMissingAccounts([])).toEqual([]);
+    expect(combineMissingAccounts([new UploadError('other')])).toEqual([]);
   });
 
   it('lists each account once, across uploads', () => {
@@ -36,10 +37,18 @@ describe('combineMissingAccounts', () => {
         refused(bare('BANK_ACCOUNT', '1')),
         refused(bare('BANK_ACCOUNT', '1'), bare('CREDIT_CARD', '1')),
       ]),
-    ).toEqual({
-      businessId: 'b-1',
-      accounts: [bare('BANK_ACCOUNT', '1'), bare('CREDIT_CARD', '1')],
-    });
+    ).toEqual([
+      { businessId: 'b-1', accounts: [bare('BANK_ACCOUNT', '1'), bare('CREDIT_CARD', '1')] },
+    ]);
+  });
+
+  it('keeps the accounts of two businesses apart, even with the same number', () => {
+    const account = bare('BANK_ACCOUNT', '1');
+    const errors = [refusedBy('b-1', account), refusedBy('b-2', account), refusedBy('b-1', account)];
+    expect(combineMissingAccounts(errors)).toEqual([
+      { businessId: 'b-1', accounts: [account] },
+      { businessId: 'b-2', accounts: [account] },
+    ]);
   });
 
   it('keeps one number at two branches apart, as each needs its own fix', () => {
@@ -49,28 +58,45 @@ describe('combineMissingAccounts', () => {
       branchNumber,
     });
     expect(
-      combineMissingAccounts([refused(at(532), at(600)), refused(at(600), at(null))])?.accounts,
+      combineMissingAccounts([refused(at(532), at(600)), refused(at(600), at(null))])[0]?.accounts,
     ).toEqual([at(532), at(600)]);
   });
 });
 
 describe('accountsNotSetUpError', () => {
   it('words the message by count and carries the accounts', () => {
-    const one = accountsNotSetUpError({ businessId: 'b-1', accounts: [bare('BANK_ACCOUNT', '1')] });
+    const missing = [{ businessId: 'b-1', accounts: [bare('BANK_ACCOUNT', '1')] }];
+    const one = accountsNotSetUpError(missing);
     expect(one.message).toBe(
       '1 account is not set up in Accounter for this business. Create it in Accounter, then run this source again.',
     );
-    expect(one.missingAccounts?.accounts).toHaveLength(1);
+    expect(one.missingAccounts).toEqual(missing);
+  });
+
+  it('names the business, unless there are several', () => {
+    const example = {
+      businessId: 'b-1',
+      businessName: 'Example Ltd',
+      accounts: [bare('BANK_ACCOUNT', '1')],
+    };
+    const other = { businessId: 'b-2', accounts: [bare('BANK_ACCOUNT', '2')] };
+    expect(accountsNotSetUpError([example]).message).toBe(
+      '1 account is not set up in Accounter for Example Ltd. Create it in Accounter, then run this source again.',
+    );
+    expect(accountsNotSetUpError([example, other]).message).toBe(
+      '2 accounts are not set up in Accounter. Create them in Accounter, then run this source again.',
+    );
   });
 
   it('asks to correct bank details when nothing is missing outright', () => {
     const wrong = { ...bare('BANK_ACCOUNT', '1'), reason: 'BANK_BRANCH_MISMATCH' as const };
-    expect(accountsNotSetUpError({ businessId: 'b-1', accounts: [wrong] }).message).toBe(
+    expect(accountsNotSetUpError([{ businessId: 'b-1', accounts: [wrong] }]).message).toBe(
       '1 account is set up in Accounter without matching bank details. Correct its bank details in Accounter, then run this source again.',
     );
     expect(
-      accountsNotSetUpError({ businessId: 'b-1', accounts: [wrong, bare('CREDIT_CARD', '2')] })
-        .message,
+      accountsNotSetUpError([
+        { businessId: 'b-1', accounts: [wrong, bare('CREDIT_CARD', '2')] },
+      ]).message,
     ).toBe(
       '2 accounts need fixing in Accounter for this business: create the ones that are missing and correct the bank details of the others, then run this source again.',
     );

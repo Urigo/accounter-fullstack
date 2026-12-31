@@ -30,7 +30,13 @@ export function DeleteAttendee(props: {
         onConfirm={onExecute}
         title={t('Are you sure you want to remove attendee?')}
       >
-        <Button variant="outline" size="icon" className="size-7.5 text-red-500" disabled={fetching}>
+        <Button
+          aria-label={t('Remove Attendee')}
+          variant="outline"
+          size="icon"
+          className="size-7.5 text-red-500"
+          disabled={fetching}
+        >
           <Trash className="size-5" />
         </Button>
       </ConfirmationModal>

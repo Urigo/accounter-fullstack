@@ -4,6 +4,7 @@ import { loadDocumentInput } from '../document-data.helper.js';
 import { readySettings } from './document-fixture.js';
 
 const DONATIONS_WARNING = 'The donations of 2025 earn no tax credit';
+const FOREIGN_TAX_WARNING = 'The foreign tax credit of 2025 may be wrong';
 
 vi.mock('../../../reports/helpers/company-identity.helper.js', () => ({
   loadCompanyIdentity: async () => ({ companyName: 'Example Ltd', fileNumber: '500000000' }),
@@ -31,18 +32,24 @@ vi.mock('../../../reports/helpers/annual-tax-data.helper.js', () => {
         unsummarisedBusinessTrips: ['Example trip'],
         yearEndBusinessTripsLeftOut: [],
         donationsTaxCredit: { warnings: [DONATIONS_WARNING] },
+        foreignTaxCreditWarnings: [FOREIGN_TAX_WARNING],
+        foreignTaxCreditNotes: ['Israeli tax is a payment on account'],
       },
     }),
   };
 });
 
 describe('loadDocumentInput', () => {
-  it("passes on all the tax report's warnings, of business trips and of donations", async () => {
+  it("passes on the tax report's warnings, without its notes", async () => {
     const { warnings } = await loadDocumentInput({} as Injector, {
       ownerId: 'owner',
       year: 2025,
       settings: readySettings(2025),
     });
-    expect(warnings).toEqual([expect.stringContaining('Example trip'), DONATIONS_WARNING]);
+    expect(warnings).toEqual([
+      expect.stringContaining('Example trip'),
+      DONATIONS_WARNING,
+      FOREIGN_TAX_WARNING,
+    ]);
   });
 });

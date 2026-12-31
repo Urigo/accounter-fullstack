@@ -378,13 +378,13 @@ export async function scrapePoalimSession(
     } else {
       // Register any newly discovered accounts as pending, then re-read to avoid stale closure
       await registerDiscoveredAccounts('poalim', creds.id, accounts);
-      const currentAccountRecords = getVault().accountRecords;
+      const vault = getVault();
 
       // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
       const allUnknown: string[] = [];
       const allIgnored: string[] = [];
       for (const account of accounts) {
-        const check = checkAccounts('poalim', account, currentAccountRecords);
+        const check = checkAccounts('poalim', account, vault);
         allUnknown.push(...check.unknown);
         allIgnored.push(...check.ignored);
       }
@@ -399,7 +399,7 @@ export async function scrapePoalimSession(
       }
       ignored = new Set(allIgnored);
     }
-    // An account ignored in the Accounts tab is not read at all.
+    // An account the user ignored is not read at all.
     const acceptedAccounts: HapoalimAccountData = [];
     for (const account of accounts) {
       const isIgnored = ignored.has(accountId(account));

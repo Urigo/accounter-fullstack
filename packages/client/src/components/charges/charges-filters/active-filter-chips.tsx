@@ -34,6 +34,7 @@ export type ChipLabelSources = {
   financialAccounts: Option[];
   tags: Option[];
   businessTrips: Option[];
+  tripTravellers: Option[];
   chargeTypes: Option[];
   accountantStatus: Option[];
 };
@@ -78,6 +79,7 @@ export function buildChips(
       | 'byTags'
       | 'excludedTags'
       | 'byBusinessTrips'
+      | 'byTripTravellers'
       | 'byChargeTypes'
       | 'accountantStatus'
       | 'missingInfo',
@@ -135,6 +137,7 @@ export function buildChips(
   addList('byTags', sources.tags);
   addList('excludedTags', sources.tags, true);
   addList('byBusinessTrips', sources.businessTrips);
+  addList('byTripTravellers', sources.tripTravellers);
 
   if (values.chargesType && values.chargesType !== ChargeFilterType.All) {
     chips.push({

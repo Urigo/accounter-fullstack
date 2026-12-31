@@ -92,6 +92,20 @@ describe('headerSchema', () => {
     }
   });
 
+  it.each([
+    [-1, 'Partnership profit share cannot be negative'],
+    [100.5, 'Partnership profit share cannot be more than 100 percent'],
+    [33.333, 'Partnership profit share can have at most 2 digits after the decimal point'],
+  ])('refuses a partnership share of %s percent', (share, message) => {
+    const result = headerSchema.safeParse({ ...validHeaderRecord, partnershipProfitShare: share });
+    expect(result.error?.issues.map(issue => issue.message)).toEqual([message]);
+  });
+
+  it('accepts a partnership share with two decimals', () => {
+    const record = { ...validHeaderRecord, partnershipProfitShare: 33.33 };
+    expect(headerSchema.safeParse(record).success).toBe(true);
+  });
+
   it('should fail validation for an invalid partnershipCount', () => {
     const invalidRecord = { ...validHeaderRecord, partnershipCount: -1 };
     const result = headerSchema.safeParse(invalidRecord);

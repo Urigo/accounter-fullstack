@@ -1,9 +1,7 @@
 import type { ReactElement } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { formatIls, formatMonth, formatNumber } from '../../helpers/payroll.js';
 import { ltr, t, tc } from '../../i18n/index.js';
-import { serverText } from '../../i18n/server-text.js';
 import type {
   PayslipView_payslip$data,
   PayslipView_payslip$key,
@@ -17,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '../ui/table.js';
+import { WarningList } from './warning-list.js';
 
 const payslipFragment = graphql`
   fragment PayslipView_payslip on Payslip {
@@ -97,37 +96,46 @@ function LinesTable({
   lines: readonly Line[];
   total: number;
 }): ReactElement {
+  // Most payslips have none, and the two columns push the amounts out of view
+  const hasRates = lines.some(line => line.quantity != null || line.rate != null);
   return (
     <div className="rounded-md border">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{title}</TableHead>
-            <TableHead className="text-end rtl:text-start">{t('Qty')}</TableHead>
-            <TableHead className="text-end rtl:text-start">{tc('pay', 'Rate')}</TableHead>
+            <TableHead className="whitespace-normal">{title}</TableHead>
+            {hasRates && (
+              <>
+                <TableHead className="text-end rtl:text-start">{t('Qty')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{tc('pay', 'Rate')}</TableHead>
+              </>
+            )}
             <TableHead className="text-end rtl:text-start">{t('Amount')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {lines.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={4} className="text-center text-gray-500">
+              <TableCell colSpan={2} className="text-center text-gray-500">
                 {tc('empty', 'None')}
               </TableCell>
             </TableRow>
           ) : (
             lines.map(line => (
               <TableRow key={`${line.code}-${line.label}`}>
-                <TableCell>
+                <TableCell className="whitespace-normal" title={line.code}>
                   {line.label}
-                  <span className="ms-2 text-xs text-gray-400">{line.code}</span>
                 </TableCell>
-                <TableCell className="text-end rtl:text-start tabular-nums">
-                  {line.quantity == null ? '' : formatNumber(line.quantity)}
-                </TableCell>
-                <TableCell className="text-end rtl:text-start tabular-nums">
-                  {line.rate == null ? '' : formatNumber(line.rate, 4)}
-                </TableCell>
+                {hasRates && (
+                  <>
+                    <TableCell className="text-end rtl:text-start tabular-nums">
+                      {line.quantity == null ? '' : formatNumber(line.quantity)}
+                    </TableCell>
+                    <TableCell className="text-end rtl:text-start tabular-nums">
+                      {line.rate == null ? '' : formatNumber(line.rate, 4)}
+                    </TableCell>
+                  </>
+                )}
                 <TableCell className="text-end rtl:text-start tabular-nums">
                   <bdi dir="ltr">{formatIls(line.amount)}</bdi>
                 </TableCell>
@@ -137,7 +145,7 @@ function LinesTable({
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell colSpan={3}>{t('Total')}</TableCell>
+            <TableCell colSpan={hasRates ? 3 : 1}>{t('Total')}</TableCell>
             <TableCell className="text-end rtl:text-start tabular-nums">
               <bdi dir="ltr">{formatIls(total)}</bdi>
             </TableCell>
@@ -209,18 +217,9 @@ export function PayslipView({ payslip: payslipKey, actions }: Props): ReactEleme
         {actions}
       </div>
 
-      {payslip.warnings.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          {payslip.warnings.map(warning => (
-            <li key={warning} className="flex items-start gap-2">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-              {serverText(warning)}
-            </li>
-          ))}
-        </ul>
-      )}
+      <WarningList warnings={payslip.warnings} />
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
         <LinesTable title={t('Earnings')} lines={payslip.earnings} total={sum(payslip.earnings)} />
         {payslip.benefits.length > 0 && (
           <LinesTable

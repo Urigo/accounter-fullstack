@@ -28,7 +28,7 @@ export const OtpSubmitSchema = z.object({
 
 export type OtpSubmitMessage = z.infer<typeof OtpSubmitSchema>;
 
-/** "Check again" on a task paused for accounts: re-reads the Accounts tab and Accounter. */
+/** "Check again" on a task paused for accounts: re-reads the vault and Accounter. */
 export const AccountsRecheckSchema = z.object({
   type: z.literal('accounts-recheck'),
   sourceId: z.string(),
@@ -93,8 +93,35 @@ export const TaskRunningSchema = z.object({
 
 export type TaskRunningMessage = z.infer<typeof TaskRunningSchema>;
 
+/** The kinds of data a scrape reads and uploads for an account, one step each. */
+export const TxnTypeSchema = z.enum([
+  'ils',
+  'foreign',
+  'swift',
+  'transferOrders',
+  'securitiesInfo',
+  'securitiesTransactions',
+  'depositTaxEvents',
+  /** The account's holdings as the bank lists them (`uploadPoalimSecurityBalances`). */
+  'securityBalances',
+]);
+export type TxnType = z.infer<typeof TxnTypeSchema>;
+
+/** The vault business (`Business.id`) a row or an upload went to. */
+const BusinessIdSchema = z.string().optional();
+
+/** Where a row came from, for a source that reads several accounts step by step. */
+const RowOriginSchema = z.object({
+  /** The account as the steps name it, e.g. `600-100001`. */
+  accountId: z.string().optional(),
+  txnType: TxnTypeSchema.optional(),
+});
+export type RowOrigin = z.infer<typeof RowOriginSchema>;
+
 const InsertedTransactionSummarySchema = z.object({
   id: z.string(),
+  businessId: BusinessIdSchema,
+  ...RowOriginSchema.shape,
   date: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
   amount: z.string().nullable().optional(),
@@ -102,6 +129,8 @@ const InsertedTransactionSummarySchema = z.object({
   /** The Accounter charge the row is in, when it has one (a server before this field sends none). */
   chargeId: z.string().nullable().optional(),
 });
+
+export type InsertedTransactionSummary = z.infer<typeof InsertedTransactionSummarySchema>;
 
 const ChangedFieldSchema = z.object({
   field: z.string(),
@@ -119,6 +148,8 @@ const ValueDateRestatementSchema = z.object({
 
 const ChangedTransactionSchema = z.object({
   id: z.string(),
+  businessId: BusinessIdSchema,
+  ...RowOriginSchema.shape,
   changedFields: z.array(ChangedFieldSchema),
   /** Set when the bank restated the row's value date and the row is in a charge. */
   valueDateRestatement: ValueDateRestatementSchema.nullable().optional(),
@@ -146,19 +177,42 @@ export type RestatementEntry = z.infer<typeof RestatementEntrySchema>;
 export const RestatementKindSchema = z.enum(['transactions', 'security-prices']);
 export type RestatementKind = z.infer<typeof RestatementKindSchema>;
 
-export const TaskDoneSchema = z.object({
+/** What a source stored in one business: `BusinessTotals` in `types.ts`. */
+const BusinessTotalsSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  inserted: z.number(),
+  skipped: z.number(),
+});
+
+/** What a task stored in Accounter. */
+const TaskTotalsSchema = z.object({
+  inserted: z.number(),
+  skipped: z.number(),
+  insertedTransactions: z.array(InsertedTransactionSummarySchema).optional(),
+  changedTransactions: z.array(ChangedTransactionSchema).optional(),
+  /** The totals of each business the source uploaded to. */
+  businesses: z.array(BusinessTotalsSchema).optional(),
+});
+
+export const TaskDoneSchema = TaskTotalsSchema.extend({
   type: z.literal('task-done'),
   sourceId: z.string(),
   /** From the task's start to its last upload, logins and waits for the user included. */
   durationMs: z.number().optional(),
-  inserted: z.number(),
-  skipped: z.number(),
   insertedIds: z.array(z.string()),
-  insertedTransactions: z.array(InsertedTransactionSummarySchema).optional(),
-  changedTransactions: z.array(ChangedTransactionSchema).optional(),
 });
 
 export type TaskDoneMessage = z.infer<typeof TaskDoneSchema>;
+
+/**
+ * Follows `task-error` or `task-blocked` when the task had uploaded something before it stopped:
+ * those rows are in Accounter, and the run's totals count them.
+ */
+export const TaskPartialSchema = TaskTotalsSchema.extend({
+  type: z.literal('task-partial'),
+  sourceId: z.string(),
+});
 
 /**
  * Why the server refused an account (`ACCOUNT_NOT_SET_UP`): it isn't in Accounter at all, it is
@@ -209,8 +263,9 @@ export function isSameMissingAccount(a: MissingAccount, b: MissingAccount): bool
 }
 
 export const MissingAccountsSchema = z.object({
-  /** The business the API key uploads for, which the accounts belong to. */
+  /** Accounter's id for the business the accounts are uploaded to, for links into Accounter. */
   businessId: z.string(),
+  businessName: z.string().optional(),
   accounts: z.array(MissingAccountSchema).min(1),
 });
 
@@ -225,8 +280,8 @@ export const TaskErrorSchema = z.object({
   technical: z.string().optional(),
   /** Human-readable supporting lines (error code, server hint), shown with the message. */
   details: z.string().optional(),
-  /** Set when the upload was refused for accounts that aren't set up in Accounter. */
-  missingAccounts: MissingAccountsSchema.optional(),
+  /** Set when an upload was refused for accounts that aren't set up in Accounter, by business. */
+  missingAccounts: z.array(MissingAccountsSchema).min(1).optional(),
 });
 
 export type TaskErrorMessage = z.infer<typeof TaskErrorSchema>;
@@ -242,16 +297,16 @@ export type TaskBlockedMessage = z.infer<typeof TaskBlockedSchema>;
 
 /**
  * The task stopped as soon as it found accounts that need the user, and waits with its browser
- * session open: accounts to approve in the Accounts tab, accounts to create in Accounter, or
- * both. `accounts-recheck` looks again; `accounts-cancel` gives up.
+ * session open: accounts to choose a business for, accounts to create in
+ * Accounter, or both. `accounts-recheck` looks again; `accounts-cancel` gives up.
  */
 export const TaskAccountsPendingSchema = z.object({
   type: z.literal('task-accounts-pending'),
   sourceId: z.string(),
-  /** Not approved in the Accounts tab yet. */
+  /** With no business chosen for them yet, and not ignored either. */
   unknownAccounts: z.array(z.string()),
-  /** Approved, but not set up in Accounter, so their upload would be refused. */
-  missingAccounts: MissingAccountsSchema.optional(),
+  /** Not set up in the Accounter business they go to, so their upload would be refused. */
+  missingAccounts: z.array(MissingAccountsSchema).min(1).optional(),
 });
 
 export type TaskAccountsPendingMessage = z.infer<typeof TaskAccountsPendingSchema>;
@@ -276,6 +331,8 @@ export const TaskRestatementsPendingSchema = z.object({
    * security key) whose price history the bank rewrote; approving it replaces the stored history.
    */
   kind: RestatementKindSchema.optional(),
+  /** The business whose data it is. A source with several asks for one after another. */
+  businessName: z.string().optional(),
   restatements: z.array(RestatementEntrySchema),
 });
 
@@ -368,20 +425,6 @@ export const TaskAccountVaultCheckedSchema = z.object({
   status: z.enum(['accepted', 'ignored', 'blocked', 'unknown']),
 });
 
-/** The per-account data kinds a scrape fetches and uploads, one task-row cell each. */
-export const TxnTypeSchema = z.enum([
-  'ils',
-  'foreign',
-  'swift',
-  'transferOrders',
-  'securitiesInfo',
-  'securitiesTransactions',
-  'depositTaxEvents',
-  /** The account's holdings as the bank lists them (`uploadPoalimSecurityBalances`). */
-  'securityBalances',
-]);
-export type TxnType = z.infer<typeof TxnTypeSchema>;
-
 export const TaskAccountTxnsFetchingSchema = z.object({
   type: z.literal('task-account-txns-fetching'),
   sourceId: z.string(),
@@ -395,6 +438,7 @@ export const TaskAccountTxnsUploadingSchema = z.object({
   accountId: z.string(),
   txnType: TxnTypeSchema,
   count: z.number(),
+  businessId: BusinessIdSchema,
 });
 
 export const TaskAccountTxnsDoneSchema = z.object({
@@ -454,6 +498,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TaskPendingSchema,
   TaskRunningSchema,
   TaskDoneSchema,
+  TaskPartialSchema,
   TaskErrorSchema,
   TaskBlockedSchema,
   TaskAccountsPendingSchema,

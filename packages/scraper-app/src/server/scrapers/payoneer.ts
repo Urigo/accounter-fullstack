@@ -20,7 +20,7 @@ export type PayoneerData = {
   items: PayoneerActivityItem[];
 };
 
-/** The month key the task row shows the upload under. */
+/** The month key the UI shows the upload under. */
 export const PAYONEER_PROGRESS_KEY = 'activity';
 
 /**

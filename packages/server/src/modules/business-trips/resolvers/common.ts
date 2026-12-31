@@ -1,18 +1,26 @@
 import { GraphQLError } from 'graphql';
+import { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { IGetChargesByIdsResult } from '../../charges/types.js';
+import { EmployeeExpensesProvider } from '../../employee-expenses/providers/employee-expenses.provider.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
-import { validateTransactionBasicVariables } from '../../ledger/helpers/utils.helper.js';
+import { transactionExchangeRateDate } from '../../ledger/helpers/utils.helper.js';
 import { getTransactionDebitDate } from '../../transactions/helpers/debit-date.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByIdsResult } from '../../transactions/types.js';
+import { splitExpense, type SharedTripExpense } from '../helpers/trip-expense-shares.helper.js';
+import { BusinessTripAttendeesProvider } from '../providers/business-trips-attendees.provider.js';
+import { BusinessTripCompanyCostsProvider } from '../providers/business-trips-company-costs.provider.js';
+import { BusinessTripExpenseSharesProvider } from '../providers/business-trips-expense-shares.provider.js';
 import { BusinessTripExpensesTransactionsMatchProvider } from '../providers/business-trips-expenses-transactions-match.provider.js';
 import { BusinessTripsProvider } from '../providers/business-trips.provider.js';
 import type { BusinessTripsModule } from '../types.js';
+
+type SharedTripExpenseProto = SharedTripExpense & { business_trip_id: string | null };
 
 export const commonBusinessTripExpenseFields: BusinessTripsModule.BusinessTripExpenseResolvers = {
   id: DbTripExpense => DbTripExpense.id!,
@@ -78,8 +86,8 @@ export const commonBusinessTripExpenseFields: BusinessTripsModule.BusinessTripEx
       return formatFinancialAmount(DbTripExpense.amount, DbTripExpense.currency);
     }
 
-    // handle payed by employee cases
-    if (DbTripExpense.payed_by_employee) {
+    // paid by an employee, or by the company outside Accounter: one amount, on one day
+    if (DbTripExpense.payed_by_employee || !DbTripExpense.transaction_ids?.length) {
       const date = DbTripExpense.value_date || DbTripExpense.date;
       if (!date) {
         return null;
@@ -95,10 +103,6 @@ export const commonBusinessTripExpenseFields: BusinessTripsModule.BusinessTripEx
         Number(DbTripExpense.amount) * exchangeRate,
         defaultCryptoConversionFiatCurrency,
       );
-    }
-
-    if (!DbTripExpense.transaction_ids?.length) {
-      return null;
     }
 
     const transactionMatchesPromise = injector
@@ -131,10 +135,14 @@ export const commonBusinessTripExpenseFields: BusinessTripsModule.BusinessTripEx
         if (!match) {
           return;
         }
-        const { currency, exchangeRateDate } = validateTransactionBasicVariables(transaction);
+        // a card is charged weeks later, and the page has to open before that
         const exchangeRate = await injector
           .get(ExchangeProvider)
-          .getExchangeRates(currency, defaultCryptoConversionFiatCurrency, exchangeRateDate);
+          .getExchangeRates(
+            transaction.currency as Currency,
+            defaultCryptoConversionFiatCurrency,
+            transactionExchangeRateDate(transaction) ?? transaction.event_date,
+          );
         const amount = Number(match.amount || transaction.amount);
         totalAmount += amount * exchangeRate;
       }),
@@ -142,6 +150,10 @@ export const commonBusinessTripExpenseFields: BusinessTripsModule.BusinessTripEx
 
     return formatFinancialAmount(totalAmount, defaultCryptoConversionFiatCurrency);
   },
+  paidAmount: DbTripExpense =>
+    DbTripExpense.amount && DbTripExpense.currency
+      ? formatFinancialAmount(Math.abs(Number(DbTripExpense.amount)), DbTripExpense.currency)
+      : null,
   employee: (DbTripExpense, _, { injector }) =>
     DbTripExpense.employee_business_id
       ? injector
@@ -172,4 +184,41 @@ export const commonBusinessTripExpenseFields: BusinessTripsModule.BusinessTripEx
       );
   },
   payedByEmployee: dbTransaction => dbTransaction.payed_by_employee,
+  companyCost: (dbTripExpense, _, { injector }) =>
+    dbTripExpense.payed_by_employee || dbTripExpense.transaction_ids?.length
+      ? null
+      : injector
+          .get(BusinessTripCompanyCostsProvider)
+          .getCompanyCostByExpenseIdLoader.load(dbTripExpense.id)
+          .then(cost => cost ?? null),
+  isFromEmployeeExpense: async (dbTripExpense, _, { injector }) =>
+    !!(await injector.get(EmployeeExpensesProvider).bookedExpenseLoader.load(dbTripExpense.id)),
+  canChangeCategory: async (dbTripExpense, _, { injector }) => {
+    const booked = await injector
+      .get(EmployeeExpensesProvider)
+      .bookedExpenseLoader.load(dbTripExpense.id);
+    return booked?.source !== 'ACCOUNTER';
+  },
+  shares: (dbTripExpense, _, { injector }) => getExpenseShares(injector, dbTripExpense),
 };
+
+/** The travellers of the trip who carry a part of the expense, and how much of it each one does */
+export async function getExpenseShares(injector: Injector, expense: SharedTripExpenseProto) {
+  if (!expense.business_trip_id) {
+    return [];
+  }
+  const [attendees, enteredShares] = await Promise.all([
+    injector
+      .get(BusinessTripAttendeesProvider)
+      .getBusinessTripsAttendeesByBusinessTripIdLoader.load(expense.business_trip_id),
+    injector.get(BusinessTripExpenseSharesProvider).getSharesByExpenseIdLoader.load(expense.id),
+  ]);
+  const portions = splitExpense(
+    expense,
+    attendees.map(({ id }) => id),
+    enteredShares,
+  );
+  return attendees
+    .filter(({ id }) => portions.has(id))
+    .map(attendee => ({ attendee, portion: portions.get(attendee.id)! }));
+}

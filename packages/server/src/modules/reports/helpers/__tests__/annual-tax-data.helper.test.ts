@@ -83,12 +83,14 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
         getVerifiedAdminContext: vi.fn(async () => ({
           ownerId: 'active-business',
           general: { taxCategories: {} },
+          authorities: { taxBusinessId: 'tax-authority' },
           foreignSecurities: { taxCategories: {} },
         })),
         adminContextByOwnerIdLoader: {
           load: vi.fn(async (ownerId: string) => ({
             ownerId,
             general: { taxCategories: {} },
+            authorities: { taxBusinessId: 'tax-authority' },
             foreignSecurities: { taxCategories: {} },
           })),
         },
@@ -209,6 +211,7 @@ describe('loadAnnualTaxData', () => {
     const adminContext = {
       ownerId: OWNER_ID,
       general: { taxCategories: {} },
+      authorities: { taxBusinessId: 'tax-authority' },
       foreignSecurities: { taxCategories: {} },
     } as unknown as AdminContext;
     await loadAnnualTaxData(injector, OWNER_ID, 2025, undefined, adminContext);

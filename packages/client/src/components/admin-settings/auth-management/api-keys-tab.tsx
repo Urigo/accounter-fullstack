@@ -66,6 +66,7 @@ const apiKeysQuery = graphql`
 const API_KEY_ROLES = [
   { value: 'scraper', label: t('Scraper') },
   { value: 'gmail_listener', label: t('Gmail Listener') },
+  { value: 'netsuite_bank_feed', label: t('NetSuite bank feed') },
 ] as const;
 
 const EXPIRY_CHOICES = [
@@ -76,7 +77,7 @@ const EXPIRY_CHOICES = [
 
 const formSchema = z.object({
   name: z.string().trim().min(1, t('Name is required')),
-  roleId: z.enum(['scraper', 'gmail_listener']),
+  roleId: z.enum(['scraper', 'gmail_listener', 'netsuite_bank_feed']),
   expiresInDays: z.enum(['90', '365', '730']),
 });
 

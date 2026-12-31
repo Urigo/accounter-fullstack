@@ -323,6 +323,10 @@ cmd_fetch() {
   trap cleanup EXIT
   trap 'exit 130' INT TERM HUP
 
+  # The password prompt needs a person anyway. --az asks nothing, so without this check a script or
+  # an AI agent could copy production on its own.
+  [[ -t 0 ]] || die "run this from an interactive terminal: a person starts every copy of production"
+
   : "${PROD_DUMP_HOST:?set PROD_DUMP_HOST (see docs/operations/prod-db-local-copy.md)}"
   : "${PROD_DUMP_DB:?set PROD_DUMP_DB}"
   if [[ "$manage_firewall" == "1" ]]; then
@@ -377,7 +381,6 @@ cmd_fetch() {
       --query accessToken --output tsv)" || die "could not get an access token; run: az login"
     [[ -n "$password" ]] || die "az returned an empty access token; run: az login"
   else
-    [[ -t 0 ]] || die "run this from an interactive terminal; it prompts for the password"
     read -rsp "Password for $PROD_DUMP_USER@$PROD_DUMP_HOST: " password
     echo
     [[ -n "$password" ]] || die "no password entered"

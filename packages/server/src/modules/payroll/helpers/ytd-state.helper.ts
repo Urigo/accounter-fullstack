@@ -35,6 +35,7 @@ export interface SalaryHistoryRow {
   social_security_amount_employee: Numeric;
   social_security_amount_employer: Numeric;
   health_payment_amount: Numeric;
+  pension_fund_id?: string | null;
   pension_employee_amount: Numeric;
   pension_employee_percentage?: Numeric;
   pension_employer_amount: Numeric;

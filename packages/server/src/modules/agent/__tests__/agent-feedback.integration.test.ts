@@ -558,9 +558,15 @@ describe('agentFeedback', () => {
     const second = await submit(asApiKey, { summary: 'second, from an API key' });
     const third = await submit(asColleague, { summary: 'third, from a colleague' });
 
-    for (const caller of [asUser, asColleague, asApiKey]) {
+    for (const caller of [asUser, asApiKey]) {
       expect(await list(caller)).toEqual([third, second, first]);
     }
+  });
+
+  it('is not shown to an employee, who may send feedback and not read it', async () => {
+    await submit(asUser, { summary: 'about a charge of the business' });
+
+    expect((await fails(asColleague, LIST)).code).toBe('FORBIDDEN');
   });
 
   it('shows a business nothing of another business', async () => {
@@ -628,7 +634,8 @@ describe('setAgentFeedbackStatus', () => {
   it('refuses everyone who is not a super admin, and changes nothing', async () => {
     const [id] = await seed(1);
 
-    for (const caller of [asUser, asColleague, asApiKey]) {
+    expect((await fails(asColleague, SET_STATUS, { id, status: 'DONE' })).code).toBe('FORBIDDEN');
+    for (const caller of [asUser, asApiKey]) {
       const error = await fails(caller, SET_STATUS, { id, status: 'DONE' });
       expect(error.code).toBe('FORBIDDEN');
       expect(error.message).toBe(

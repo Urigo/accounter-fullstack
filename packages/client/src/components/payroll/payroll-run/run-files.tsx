@@ -44,7 +44,7 @@ const filesQuery = graphql`
 type Props = {
   month: PayrollMonth;
   run: RunFiles_run$key | null;
-  /** the owner generates the files of a finalized run */
+  /** the owner generates the files, once the run is approved */
   isOwner: boolean;
   /** called after files were generated */
   onChange: () => void;
@@ -55,7 +55,9 @@ export function RunFiles({ month, run: runKey, isOwner, onChange }: Props): Reac
   const run = useFragment(runFragment, runKey);
   const [busy, setBusy] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
-  const finalized = run?.status === PayrollRunStatus.Finalized;
+  // the salaries and the funds are paid, and reported, before the run is finalized
+  const canGenerate =
+    run?.status === PayrollRunStatus.Approved || run?.status === PayrollRunStatus.Finalized;
   const { downloading, downloadForm } = useDownloadPayrollForm();
   const [year, monthNumber] = splitMonth(month);
 
@@ -87,9 +89,9 @@ export function RunFiles({ month, run: runKey, isOwner, onChange }: Props): Reac
           <p className="text-gray-500">{t('Files are generated once a run is created.')}</p>
         ) : run.files.length === 0 ? (
           <p className="text-gray-500">
-            {finalized
+            {canGenerate
               ? t('No files generated for this run yet.')
-              : t('Files are generated when the run is finalized.')}
+              : t('Files can be generated once the run is approved.')}
           </p>
         ) : (
           run.files.map(file => (
@@ -117,7 +119,7 @@ export function RunFiles({ month, run: runKey, isOwner, onChange }: Props): Reac
           <FileDown className="size-4" />
           {t('Form 102 (PDF)')}
         </Button>
-        {isOwner && finalized && (
+        {isOwner && canGenerate && (
           <Button className="justify-start" onClick={() => setGenerating(true)}>
             <FileCog className="size-4" />
             {t('Generate files')}

@@ -41,6 +41,7 @@ export const chargeFilterFormSchema = z
     byTags: idList,
     excludedTags: idList,
     byBusinessTrips: idList,
+    byTripTravellers: idList,
 
     chargesType: z.enum(ChargeFilterType).optional(),
     byChargeTypes: z.array(z.enum(ChargeType)).optional(),
@@ -93,6 +94,7 @@ export const chargeFilterUrlSchema: z.ZodType<ChargeFilter> = z.object({
   accountantStatus: z.array(z.enum(AccountantStatus)).optional(),
   businessTrip: z.guid().optional(),
   byBusinessTrips: z.array(z.guid()).optional(),
+  byTripTravellers: z.array(z.guid()).optional(),
   byBusinesses: z.array(z.guid()).optional(),
   byChargeTypes: z.array(z.enum(ChargeType)).optional(),
   byFinancialAccounts: z.array(z.guid()).optional(),
@@ -186,6 +188,7 @@ export function formValuesToFilter(values: ChargeFilterFormValues): ChargeFilter
     byTags: list(values.byTags),
     excludedTags: list(values.excludedTags),
     byBusinessTrips: list(values.byBusinessTrips),
+    byTripTravellers: list(values.byTripTravellers),
 
     chargesType:
       values.chargesType && values.chargesType !== ChargeFilterType.All

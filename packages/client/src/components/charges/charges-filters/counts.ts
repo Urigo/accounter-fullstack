@@ -39,7 +39,8 @@ export const countEntities = (filter: CountableFilter): number =>
   (filter.excludedFinancialAccounts?.length ?? 0) +
   (filter.byTags?.length ?? 0) +
   (filter.excludedTags?.length ?? 0) +
-  (filter.byBusinessTrips?.length ?? 0);
+  (filter.byBusinessTrips?.length ?? 0) +
+  (filter.byTripTravellers?.length ?? 0);
 
 export const countClassification = (filter: CountableFilter): number =>
   (filter.chargesType && filter.chargesType !== ChargeFilterType.All ? 1 : 0) +

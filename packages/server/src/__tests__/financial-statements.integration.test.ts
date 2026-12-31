@@ -89,6 +89,7 @@ const STATEMENTS_FIELDS = /* GraphQL */ `
       finalizedAt
       finalizeReason
       differsFromFinal
+      differsFromFinalByRounding
       periodEnd
       priorPeriodEnd
       company {
@@ -332,6 +333,7 @@ type Statements = {
   finalizedAt: string | null;
   finalizeReason: string | null;
   differsFromFinal: boolean | null;
+  differsFromFinalByRounding: boolean | null;
   periodEnd: string;
   priorPeriodEnd: string;
   company: { name: string; registrationNumber: string | null };
@@ -1409,6 +1411,7 @@ describe('financial statements', () => {
       finalizedAt: null,
       finalizeReason: null,
       differsFromFinal: null,
+      differsFromFinalByRounding: null,
       periodEnd: '2025-12-31',
       priorPeriodEnd: '2024-12-31',
       company: { name: COMPANY, registrationNumber: REGISTRATION_NUMBER },
@@ -2123,6 +2126,7 @@ const printedDocument = ({
   finalizedAt: _finalizedAt,
   finalizeReason: _finalizeReason,
   differsFromFinal: _differsFromFinal,
+  differsFromFinalByRounding: _differsFromFinalByRounding,
   ...printedPart
 }: Statements) => printedPart;
 
@@ -2223,6 +2227,7 @@ describe('finalizing the financial statements', () => {
       priorSource: 'BOOKS',
       finalizeReason: reason.trim(),
       differsFromFinal: null,
+      differsFromFinalByRounding: null,
     });
     expect(Date.parse(final2024.finalizedAt!)).toBeGreaterThan(Date.now() - 60_000);
     expect(printedDocument(final2024)).toEqual(printedDocument(draft));
@@ -2243,6 +2248,7 @@ describe('finalizing the financial statements', () => {
       finalizedAt: final2024.finalizedAt,
       finalizeReason: reason.trim(),
       differsFromFinal: false,
+      differsFromFinalByRounding: false,
     });
 
     // step 12 of the year's annual audit is done, and the audit log has the action

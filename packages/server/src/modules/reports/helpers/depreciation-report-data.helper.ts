@@ -381,6 +381,7 @@ async function computeDepreciationReport(
     .getDepreciationRecordsByDates({
       fromDate: startOfTimelessYear(year),
       toDate: endOfTimelessYear(year),
+      ownerId,
     });
   const depreciationCategoriesPromise = injector
     .get(DepreciationCategoriesProvider)

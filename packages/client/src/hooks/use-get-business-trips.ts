@@ -13,6 +13,10 @@ const query = graphql`
     allBusinessTrips {
       id
       name
+      attendees {
+        id
+        name
+      }
     }
   }
 `;
@@ -24,6 +28,8 @@ type UseGetBusinessTrips = {
   refresh: () => void;
   businessTrips: BusinessTrips;
   selectableBusinessTrips: Array<{ value: string; label: string }>;
+  /** Everyone who went on one of the trips, by name. */
+  selectableTravellers: Array<{ value: string; label: string }>;
 };
 
 /** `pause` skips the request until it is false, for a caller that needs the list only sometimes. */
@@ -49,10 +55,20 @@ export const useGetBusinessTrips = ({
     }));
   }, [businessTrips]);
 
+  const selectableTravellers = useMemo(() => {
+    const travellers = new Map(
+      businessTrips.flatMap(trip => trip.attendees.map(({ id, name }) => [id, name])),
+    );
+    return [...travellers]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [businessTrips]);
+
   return {
     fetching,
     refresh,
     businessTrips,
     selectableBusinessTrips,
+    selectableTravellers,
   };
 };

@@ -2,16 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { FundsProvider } from '../../salaries/providers/funds.provider.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
+import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
   calculateChargePayroll,
   finalizeContexts,
   reconcileChargePayroll,
 } from '../helpers/charge-payroll.helper.js';
+import { monthClosedFor } from '../helpers/closed-month.helper.js';
 import { payslipToSalaryRecord } from '../helpers/finalize-mapping.helper.js';
+import { taxProfileForForm101 } from '../helpers/form101-tax-profile.helper.js';
+import { form106Warnings } from '../helpers/form106-coverage.helper.js';
 import {
   recordedFormMonths,
   type RecordedFormMonth,
@@ -22,8 +27,10 @@ import {
   missingForm126Details,
   type Form126CoverageEntry,
 } from '../helpers/form126-coverage.helper.js';
+import { fundPaymentsOf } from '../helpers/fund-payments.helper.js';
 import { salaryChargesOfMonth } from '../helpers/month-salary-charges.helper.js';
 import {
+  currentMonth,
   monthRange,
   parseYearMonth,
   pickEffective,
@@ -57,9 +64,11 @@ import {
 import {
   buildRunFiles,
   form126File,
+  form126LastMonth,
   formFileName,
   renderPayrollForm,
   type FormWorker,
+  type FundPayment,
   type PayrollFormRequest,
   type PayrollFund,
   type RunWorker,
@@ -213,14 +222,24 @@ function recordedMonthsOfWorker(params: {
  * salary records and lack a detail the file cannot be written without. Those are left out, so that
  * one of them does not keep the form of all the others from being produced.
  */
-async function form126Workers(injector: Injector, ownerId: string, year: number) {
+async function form126Workers(
+  injector: Injector,
+  ownerId: string,
+  year: number,
+  /** the report covers the months up to it */
+  lastMonth = 12,
+) {
+  const until = toYearMonth(year, lastMonth);
   const runs = injector.get(PayrollRunsProvider);
   const facts = injector.get(EmployeeFactsProvider);
   const [all, records] = await Promise.all([
     injector.get(PayrollWorkersProvider).getWorkersByOwner(ownerId),
     salaryRecordsOfYear(injector, ownerId, year),
   ]);
-  const recordsByWorker = Map.groupBy(records, record => record.employee_id);
+  const recordsByWorker = Map.groupBy(
+    records.filter(record => record.month <= until),
+    record => record.employee_id,
+  );
   const found = await Promise.all(
     all.map(async (worker): Promise<Form126CoverageEntry> => {
       const [rows, taxProfiles, funds] = await Promise.all([
@@ -229,10 +248,10 @@ async function form126Workers(injector: Injector, ownerId: string, year: number)
         facts.fundAccountsByWorkerLoader(ownerId).load(worker.business_id),
       ]);
       const payslips = rows
-        .filter(row => row.month.startsWith(`${year}-`))
+        .filter(row => row.month.startsWith(`${year}-`) && row.month <= until)
         .map(row => payslipOfRow(row))
         .reverse();
-      const profile = taxProfileInMonth(taxProfiles, toYearMonth(year, 12));
+      const profile = taxProfileInMonth(taxProfiles, until);
       return {
         worker: formWorker(worker, null, profile?.marital_status ?? null),
         payslips,
@@ -272,6 +291,18 @@ async function form126Workers(injector: Injector, ownerId: string, year: number)
   return { workers, warnings: [...leftOut, ...form126Warnings({ year, workers })] };
 }
 
+/** How the salary charge of a run paid each fund; of none before the run has its charge. */
+async function fundPaymentsOfRun(injector: Injector, run: PayrollRunRow) {
+  if (!run.charge_id) {
+    return () => null;
+  }
+  const [transactions, { salaries }] = await Promise.all([
+    injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(run.charge_id),
+    injector.get(AdminContextProvider).getVerifiedAdminContext(),
+  ]);
+  return fundPaymentsOf(transactions, salaries.batchedFundsBusinessId);
+}
+
 /**
  * Produces the files of a run (pension file per fund, Bituach Leumi report, Form 102, MASAV) and
  * stores them in place of its earlier generated files.
@@ -283,6 +314,8 @@ export async function generateRunFiles(
     run: PayrollRunRow;
     userId: string | null;
     paymentDate?: string | null;
+    /** what the owner entered, in place of what the salary charge says */
+    fundsPayment?: FundPayment;
   },
 ): Promise<PayrollRunFilesResultProto> {
   const { ownerId, run } = params;
@@ -301,16 +334,18 @@ export async function generateRunFiles(
       continue;
     }
     const term = pickEffective(terms, month);
+    const pension = fundAccountInMonth(funds, 'PENSION', month);
     entries.push({
       worker: formWorker(worker, term ? Number(term.job_percentage) : null),
       payslip,
-      pensionSection14: fundAccountInMonth(funds, 'PENSION', month)?.section_14 ?? false,
-      trainingFundSection14: fundAccountInMonth(funds, 'TRAINING_FUND', month)?.section_14 ?? false,
+      section14: pension?.section_14 ?? false,
+      section14From: pension?.section_14_from ?? null,
     });
   }
-  const [employer, funds] = await Promise.all([
+  const [employer, funds, paymentOnCharge] = await Promise.all([
     injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId),
     payrollFunds(injector),
+    fundPaymentsOfRun(injector, run),
   ]);
   const built = await buildRunFiles({
     employer,
@@ -318,6 +353,13 @@ export async function generateRunFiles(
     entries,
     funds,
     paymentDate: params.paymentDate ?? null,
+    fundPayment: fundId => {
+      const paid = paymentOnCharge(fundId);
+      return {
+        date: params.fundsPayment?.date ?? paid?.date,
+        reference: params.fundsPayment?.reference ?? paid?.reference,
+      };
+    },
   });
   const files = await injector.get(PayrollRunsProvider).replaceRunFiles({
     ownerId,
@@ -350,6 +392,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         missingMonths: workersByMonth(calculation.missingMonths, calculation.workerMonths),
         lateMonths: workersByMonth(calculation.lateMonths, calculation.workerMonths),
         unapprovedInputs: calculation.unapprovedInputs,
+        unreportedWorkerIds: calculation.unreportedWorkerIds,
         previousMonthDiff: calculation.previousMonthDiff,
       };
     },
@@ -598,13 +641,12 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
             .get(EmployeeFactsProvider)
             .taxProfilesByWorkerLoader(ownerId)
             .load(worker!.business_id);
-          const profile = profiles.find(p => p.tax_year === year) ?? null;
           request = {
             form,
             employer,
             worker: formWorker(worker!),
             year,
-            taxProfile: toEngineTaxProfile(profile),
+            ...taxProfileForForm101(profiles, year),
           };
           break;
         }
@@ -619,20 +661,27 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
               .taxProfilesByWorkerLoader(ownerId)
               .load(worker!.business_id),
           ]);
+          const recordedMonths = recordedMonthsOfWorker({
+            worker: worker!,
+            year,
+            payslips,
+            records,
+            taxProfiles,
+          });
           request = {
             form,
             employer,
             worker: formWorker(worker!),
             year,
             payslips,
-            recordedMonths: recordedMonthsOfWorker({
-              worker: worker!,
-              year,
-              payslips,
-              records,
-              taxProfiles,
-            }),
+            recordedMonths,
+            taxProfile: toEngineTaxProfile(taxProfileInMonth(taxProfiles, toYearMonth(year, 12))),
           };
+          warnings = form106Warnings({
+            year,
+            worker: request.worker,
+            paid: [...payslips, ...recordedMonths],
+          });
           break;
         }
         case 'FORM_102': {
@@ -669,13 +718,19 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         warnings,
       };
     },
-    payrollForm126File: async (_, { year }, { injector }) => {
+    payrollForm126File: async (_, { year, report, correction }, { injector }) => {
       const { ownerId } = await payrollReaderOnly(injector);
       const employer = await injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId);
-      const found = await form126Workers(injector, ownerId, year);
-      const file = await form126File({ employer, year, workers: found.workers });
+      const found = await form126Workers(injector, ownerId, year, form126LastMonth(report));
+      const file = await form126File({
+        employer,
+        year,
+        workers: found.workers,
+        report,
+        correction,
+      });
       return {
-        id: `FORM_126_FILE:${ownerId}:${year}`,
+        id: `FORM_126_FILE:${ownerId}:${year}:${report}:${correction}`,
         fileName: file.fileName,
         mimeType: file.mimeType,
         encodedContent: Buffer.from(file.content).toString('base64'),
@@ -831,7 +886,11 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       }
       return finalized;
     },
-    generatePayrollRunFiles: async (_, { month, paymentDate }, { injector }) => {
+    generatePayrollRunFiles: async (
+      _,
+      { month, paymentDate, fundsPaymentDate, fundsPaymentReference },
+      { injector },
+    ) => {
       const { ownerId, caller } = await ownerOnly(injector);
       const target = parseYearMonth(month);
       const run = await requireRun(injector, ownerId, target);
@@ -848,6 +907,10 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         run,
         userId: caller.userId,
         paymentDate: paymentDate ?? null,
+        fundsPayment: {
+          date: fundsPaymentDate,
+          reference: fundsPaymentReference?.trim() || null,
+        },
       });
     },
     updatePayrollEmployerSettings: async (_, { input }, { injector }) => {
@@ -924,6 +987,18 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
   PayrollPreview: {
     id: preview => `payroll-preview:${preview.ownerId}:${preview.month}`,
     incompletePayslips: () => [],
+    unreportedWorkers: async ({ ownerId, month, unreportedWorkerIds }, _, { injector }) => {
+      const target = parseYearMonth(month);
+      if (target > currentMonth()) {
+        return [];
+      }
+      const isClosedFor = await monthClosedFor(injector, ownerId, target);
+      return Promise.all(
+        unreportedWorkerIds
+          .filter(workerId => !isClosedFor(workerId))
+          .map(workerId => requireWorker(injector, workerId)),
+      );
+    },
   },
   Payslip: {
     workerId: payslip => payslip.result.workerId,

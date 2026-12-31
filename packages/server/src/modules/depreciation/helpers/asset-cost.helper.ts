@@ -36,17 +36,16 @@ export type AssetCostRecord = Pick<
   Partial<Pick<IGetDepreciationRecordsByIdsResult, 'owner_id'>>;
 
 /**
- * The local currency an asset's cost is kept in: that of the business that owns the record, which
- * is not always the session's active business (a report can be for another business in the read
- * scope). Falls back to the active business for a record without an owner or an admin context.
+ * The currencies an asset's cost is kept in and converted with: those of the business that owns
+ * the record, which is not always the session's active business (a report can be for another
+ * business in the read scope). Falls back to the active business for a record without an owner or an admin context.
  */
-async function assetLocalCurrency(injector: Injector, record: AssetCostRecord) {
+async function assetCurrencies(injector: Injector, record: AssetCostRecord) {
   const adminContextProvider = injector.get(AdminContextProvider);
   const ownerContext = record.owner_id
     ? await adminContextProvider.adminContextByOwnerIdLoader.load(record.owner_id)
     : null;
-  return (ownerContext ?? (await adminContextProvider.getVerifiedAdminContext()))
-    .defaultLocalCurrency;
+  return ownerContext ?? (await adminContextProvider.getVerifiedAdminContext());
 }
 
 /**
@@ -81,7 +80,8 @@ async function computeAssetLocalCost(
   if (!record.currency) {
     return { cost: amount, rate: null, rateDate: null, source: 'LOCAL' };
   }
-  const defaultLocalCurrency = await assetLocalCurrency(injector, record);
+  const currencies = await assetCurrencies(injector, record);
+  const { defaultLocalCurrency } = currencies;
   if (record.currency === defaultLocalCurrency) {
     return { cost: amount, rate: null, rateDate: null, source: 'LOCAL' };
   }
@@ -91,7 +91,7 @@ async function computeAssetLocalCost(
   try {
     rate = await injector
       .get(ExchangeProvider)
-      .getExchangeRates(record.currency as Currency, defaultLocalCurrency, rateDate);
+      .getExchangeRates(record.currency as Currency, defaultLocalCurrency, rateDate, currencies);
   } catch (error) {
     console.error(error);
     throw new GraphQLError(
@@ -243,7 +243,8 @@ async function convertAtRefundChargeRate(
   record: AssetCostRecord,
   refund: ForeignRefund,
 ): Promise<RefundConversion> {
-  const defaultLocalCurrency = await assetLocalCurrency(injector, record);
+  const currencies = await assetCurrencies(injector, record);
+  const { defaultLocalCurrency } = currencies;
   if (!record.currency) {
     throw new GraphQLError(`Depreciation record ${record.id} has no currency`);
   }
@@ -255,7 +256,7 @@ async function convertAtRefundChargeRate(
   try {
     rate = await injector
       .get(ExchangeProvider)
-      .getExchangeRates(record.currency as Currency, defaultLocalCurrency, rateDate);
+      .getExchangeRates(record.currency as Currency, defaultLocalCurrency, rateDate, currencies);
   } catch (error) {
     console.error(error);
     throw new GraphQLError(

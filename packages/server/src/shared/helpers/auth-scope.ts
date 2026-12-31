@@ -1,4 +1,5 @@
 import type { AuthorizedReadScope, BusinessMembership, TenantContext } from '../types/auth.js';
+import { isEmployeeRole } from './limited-roles.js';
 
 /**
  * Resolve the single write-target / owning business for a request given the
@@ -147,4 +148,34 @@ export function narrowReadScope(
     }
   }
   return { businessIds };
+}
+
+/**
+ * Takes the businesses a person is only an employee of out of what a request reads together.
+ *
+ * One role is checked for a request, the one in the business it acts in. Read next to a business
+ * the person keeps the books of, the books of their employer would be open to them as well. So an
+ * employer is read alone: when nothing else was asked for, and then one at a time.
+ */
+export function leaveOutEmployers(
+  scope: AuthorizedReadScope,
+  memberships: BusinessMembership[],
+  primaryBusinessId: string,
+): AuthorizedReadScope {
+  const employers = new Set(
+    memberships
+      .filter(membership => isEmployeeRole(membership.roleId))
+      .map(membership => membership.businessId),
+  );
+  if (employers.size === 0) {
+    return scope;
+  }
+  const others = scope.businessIds.filter(businessId => !employers.has(businessId));
+  if (others.length > 0) {
+    return { businessIds: others };
+  }
+  const own = scope.businessIds.includes(primaryBusinessId)
+    ? primaryBusinessId
+    : scope.businessIds[0];
+  return { businessIds: own ? [own] : [] };
 }

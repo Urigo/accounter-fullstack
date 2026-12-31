@@ -122,6 +122,12 @@ describe('Form 106 and Form 126', () => {
     expect(f.months).toHaveLength(12);
     expect(f.months[0]).toMatchObject({ month: 1, employeeCount: 1, totalSalaries: 20000 });
     expect(f.months[6]).toMatchObject({ month: 7, employeeCount: 2, totalSalaries: 30000 });
+    // the months report what the employees' records do: the training-fund excess is salary too
+    expect(f.months[0].taxableSalaries).toBe(20322);
+    expect(f.months.reduce((a, m) => a + m.taxableSalaries, 0)).toBeCloseTo(
+      f.summary.taxableSalaries,
+      2,
+    );
     // what the month's Form 102 pays: the employees' deductions and the employer's share
     expect(f.months[6].nationalInsuranceAndHealth).toBe(
       [slipsA[6], slipsB[0]].reduce(

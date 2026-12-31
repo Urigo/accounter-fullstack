@@ -29,6 +29,8 @@ type SheetProps = {
    * and every sheet after the first sets this. On screen it also leaves a gap above the sheet.
    */
   breakBefore?: boolean;
+  /** For a report that is no official form: its language and direction are the interface's */
+  inInterfaceLanguage?: boolean;
   children: ReactNode;
 };
 
@@ -41,12 +43,12 @@ export function FormSheet({
   compact = false,
   className,
   breakBefore = false,
+  inInterfaceLanguage = false,
   children,
 }: SheetProps): ReactElement {
   return (
     <article
-      dir="rtl"
-      lang="he"
+      {...(inInterfaceLanguage ? {} : { dir: 'rtl', lang: 'he' })}
       data-testid={testId}
       data-compact={compact}
       className={cn(

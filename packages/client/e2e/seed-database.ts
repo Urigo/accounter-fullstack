@@ -21,6 +21,7 @@ import {
   STATEMENTS,
   TAGGABLE,
   TAX_DOCUMENT,
+  TRIP,
   WORKER,
   type ChargeGroup,
 } from './data.js';
@@ -267,7 +268,8 @@ async function insertMember(client: pg.Client, ownerId: string, email: string): 
   );
 }
 
-async function seedWorker(client: pg.Client, ownerId: string): Promise<void> {
+/** Adds the worker, and gives their id as a business of the books. */
+async function seedWorker(client: pg.Client, ownerId: string): Promise<string> {
   const { firstName, lastName, startDate } = WORKER;
   const id = await insertBusiness(client, ownerId, `${firstName} ${lastName}`);
   await client.query(
@@ -277,6 +279,31 @@ async function seedWorker(client: pg.Client, ownerId: string): Promise<void> {
      VALUES ($1, $2, $2, $3, $4, $5)`,
     [id, ownerId, firstName, lastName, startDate],
   );
+  return id;
+}
+
+/** `TRIP`, with the exchange rates of its days: the ceilings of a trip are in dollars. */
+async function seedTrip(client: pg.Client, ownerId: string, workerId: string): Promise<void> {
+  const {
+    rows: [trip],
+  } = await client.query<{ id: string }>(
+    `INSERT INTO accounter_schema.business_trips (name, destination, destination_city, owner_id)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [TRIP.name, TRIP.countryCode, TRIP.city, ownerId],
+  );
+  await client.query(
+    `INSERT INTO accounter_schema.business_trips_attendees (
+       business_trip_id, attendee_business_id, arrival, departure, owner_id
+     )
+     VALUES ($1, $2, $3, $4, $5)`,
+    [trip!.id, workerId, TRIP.arrival, TRIP.departure, ownerId],
+  );
+  for (let date = TRIP.arrival; date <= TRIP.departure; date = addDays(date, 1)) {
+    await client.query(
+      `INSERT INTO accounter_schema.exchange_rates (exchange_date, usd) VALUES ($1, $2)`,
+      [date, TRIP.usdRate],
+    );
+  }
 }
 
 /**
@@ -471,7 +498,7 @@ async function seed(): Promise<void> {
       await seedGroup(client, ownerId, accountId, tagIds, group);
     }
     await seedBankBalance(client, TAGGABLE.descriptions[0], TAGGABLE.firstDate, 5000);
-    await seedWorker(client, ownerId);
+    await seedTrip(client, ownerId, await seedWorker(client, ownerId));
     await seedStatementBooks(client, ownerId);
     await seedStatementTemplates(client, ownerId);
     await seedTaxDocumentBooks(client, ownerId);

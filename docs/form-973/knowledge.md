@@ -146,13 +146,13 @@ Part B needs revenue and headcount only for Y-4..Y.
 - **Revenue and R&D** (rows 10, 11) of Y-4..Y are the profit-and-loss lines of the owner's books
   (`profitLossByYears`: revenue sort codes 800 / 810, GAAP R&D sort codes 920 to 925, 930, 931),
   read from the owner's ledger on its own: they do not depend on the session-scoped tax computation,
-  so they are there when `973.books.skipped` / `973.books.failed` apply to Part F. When the ledger
-  cannot be read, rows 10 and 11 are blank and `973.partB.booksFailed` says so. **Coverage** starts
-  at the admin context's `initialAccounterYear` (the first year the books are complete): a migrated
-  business has its opening-balance charge in the year before it, so "the first ledger record" would
-  make that year a fake 0. Without an `initialAccounterYear` it starts at the first year holding a
-  record with a profit-and-loss sort code. An earlier year is blank, never 0; a covered year with
-  nothing in it is a real 0.
+  so they are there when `973.books.failed` applies to Part F. When the ledger cannot be read, rows
+  10 and 11 are blank and `973.partB.booksFailed` says so. **Coverage** starts at the admin
+  context's `initialAccounterYear` (the first year the books are complete): a migrated business has
+  its opening-balance charge in the year before it, so "the first ledger record" would make that
+  year a fake 0. Without an `initialAccounterYear` it starts at the first year holding a record with
+  a profit-and-loss sort code. An earlier year is blank, never 0; a covered year with nothing in it
+  is a real 0.
 - **Headcount** (row 13) is the weighted headcount of the salary rows, over the same rows as Part E
   row 31 (Israeli employees, plus rows with no employees record). A year without salary records is
   blank. In Part B's years (Y-4..Y) a legacy salary row with no employees record counts as an
@@ -555,16 +555,14 @@ and the nexus ratio to come) with its calculators.
 | `973.partD.negativeCell`                    | WARNING  | D    | A cell of rows 20 to 24 is negative: refunds or credits to an R&D category outweigh the expenses in it. Check the classification of the lines (a refund should be classified like the expense it reverses) or override the cell.                                                                                                                                                                                                                                                |
 | `973.partD.unmatchedOverride`               | INFO     | D    | A classification override of the profile matches no R&D line counted by Part D (the charge is outside the counted period, has no line under that tax category, or was merged or deleted). It has no effect.                                                                                                                                                                                                                                                                     |
 
-The report builder (`report-973/helpers/report-973-input.helper.ts`) adds five rules about a source
+The report builder (`report-973/helpers/report-973-input.helper.ts`) adds four rules about a source
 it could not read. They are not in `RULES`, because they say nothing about the form's contents:
 
-- `973.books.skipped` (WARNING, F): the books were not read because the owner is not the active
-  business. Part F has no default, there is no reconciliation and no other issue about the total.
 - `973.books.failed` (WARNING, F): the tax computation of the year failed. Part F has no default,
   there is no reconciliation and no other issue about the total.
 - `973.partB.booksFailed` (WARNING, B): Part B's revenue and R&D could not be read from the owner's
   ledger. Rows 10 and 11 are blank (not 0) and the salary statement for row 14 is unknown. Part B
-  reads the ledger on its own, so `973.books.skipped` and `973.books.failed` do not affect it.
+  reads the ledger on its own, so `973.books.failed` does not affect it.
 - `973.competitiveness.unavailable` (INFO, A): the 901א competitiveness test could not be computed,
   so field 5 ("ישיר") is left to the profile.
 - `973.partD.unavailable` (WARNING, D): the R&D lines of the books, their counterparties or the Part

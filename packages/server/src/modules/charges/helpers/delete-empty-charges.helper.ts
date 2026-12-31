@@ -24,6 +24,8 @@ export interface RecordsLeavingCharge {
   transactionIds?: ReadonlyArray<string | null | undefined>;
   documentIds?: ReadonlyArray<string | null | undefined>;
   miscExpenseIds?: ReadonlyArray<string | null | undefined>;
+  /** by the id of their trip expense: the payment of an employee's expense goes with its invoice */
+  employeePaymentIds?: ReadonlyArray<string | null | undefined>;
 }
 
 /** What a caller deleting a charge on purpose deletes with it; see `isChargeEmpty`. */
@@ -58,6 +60,7 @@ function contentLoaders(
     {
       loader: injector.get(BusinessTripEmployeePaymentsProvider)
         .getBusinessTripEmployeePaymentsByChargeIdLoader,
+      leaving: 'employeePaymentIds',
     },
     { loader: injector.get(DepreciationProvider).getDepreciationRecordsByChargeIdLoader },
     { loader: injector.get(DepreciationDisposalsProvider).getDisposalsByChargeIdLoader },

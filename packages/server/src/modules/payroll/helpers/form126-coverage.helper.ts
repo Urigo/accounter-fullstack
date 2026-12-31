@@ -148,6 +148,16 @@ export function form126Warnings(params: {
     );
   }
 
+  const married = workers
+    .filter(({ worker }) => maritalStatusOf(worker.maritalStatus) === 'married')
+    .map(({ worker }) => worker.name)
+    .join('; ');
+  if (married) {
+    warnings.push(
+      `Fields 19 to 21 (the ID number, name and birth date of the spouse) are empty, because they are not kept. Check: ${married}.`,
+    );
+  }
+
   const noProfile = workers
     .filter(entry => !entry.taxProfile)
     .map(entry => entry.worker.name)

@@ -248,6 +248,7 @@ describe('an access token', () => {
     'createInvitation(email: "a@example.com", roleId: "accountant") { id }',
     `inviteEmployee(workerId: "${WORKER_ID}", email: "a@example.com") { worker { id } }`,
     `setUpWorkerSelfService(workerId: "${WORKER_ID}", email: "a@example.com") { worker { id } }`,
+    `inviteExpenseEmployee(employeeId: "${WORKER_ID}", email: "a@example.com") { employee { id } }`,
     'generateApiKey(name: "Key", roleId: "scraper") { apiKey }',
     `changeBusinessUserRole(userId: "${WORKER_ID}", roleId: "business_owner") { id }`,
     `removeBusinessUser(userId: "${WORKER_ID}")`,

@@ -556,11 +556,11 @@ describe('a payroll month end to end', () => {
       );
       expect(data.payrollForm.fileName).toContain(form.toLowerCase());
     }
-    const file126 = await execute<{ payrollForm126File: { mimeType: string } }>(
+    const file126 = await execute<{ payrollForm126File: { fileName: string } }>(
       ACCOUNTANT_USER,
-      `query { payrollForm126File(year: 2026) { mimeType } }`,
+      `query { payrollForm126File(year: 2026) { fileName } }`,
     );
-    expect(file126.payrollForm126File.mimeType).toBe('text/plain');
+    expect(file126.payrollForm126File.fileName).toMatch(/^\d{8}\.026$/);
   });
 
   it('finds nothing wrong in the month when it audits it', async () => {
@@ -658,22 +658,28 @@ describe('a payroll month end to end', () => {
 
   describe('Form 126 of months paid outside payroll runs', () => {
     /** The file of a year, as its records by type, and its warnings. */
-    async function form126(year: number) {
+    async function form126(year: number, report = 'ANNUAL') {
       const { payrollForm126File: file } = await execute<{
         payrollForm126File: { encodedContent: string; warnings: string[] };
       }>(
         ACCOUNTANT_USER,
-        `query { payrollForm126File(year: ${year}) { encodedContent warnings } }`,
+        `query { payrollForm126File(year: ${year}, report: ${report}) { encodedContent warnings } }`,
       );
+      // one character for each byte
       const records = Buffer.from(file.encodedContent, 'base64')
-        .toString()
+        .toString('latin1')
         .split('\r\n')
         .filter(Boolean);
-      const ofType = (type: 20 | 50) =>
+      const ofType = (type: 10 | 20 | 50) =>
         records.filter(record => record.slice(11, 13) === String(type));
-      return { employees: ofType(20), months: ofType(50), warnings: file.warnings };
+      return {
+        employer: ofType(10)[0],
+        employees: ofType(20),
+        months: ofType(50),
+        warnings: file.warnings,
+      };
     }
-    const field = (record: string, type: 20 | 50, name: string) => {
+    const field = (record: string, type: 10 | 20 | 50, name: string) => {
       const { start, length } = FORM_126_LAYOUTS[type].find(spec => spec.field === name)!;
       return record.slice(start - 1, start - 1 + length).trim();
     };
@@ -689,13 +695,18 @@ describe('a payroll month end to end', () => {
         2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       ]);
       expect(field(months[1], 50, '8')).toBe(field(months[0], 50, '8'));
-      expect(warnings).toEqual([]);
+      // both are married, and the details of a spouse are not kept
+      expect(warnings).toEqual([expect.stringMatching(/^Fields 19 to 21 /)]);
 
       const summary = await execute<{ payrollForm: { warnings: string[] } }>(
         ACCOUNTANT_USER,
         'query { payrollForm(form: FORM_126, year: 2026) { warnings } }',
       );
       expect(summary.payrollForm.warnings).toEqual(warnings);
+
+      const halfYear = await form126(2026, 'BITUACH_LEUMI_HALF_YEAR');
+      expect(field(halfYear.employer, 10, '23א')).toBe('01');
+      expect(halfYear.employees).toEqual(employees);
     });
 
     it('covers a year with no payroll run, and names what is missing', async () => {
@@ -711,18 +722,27 @@ describe('a payroll month end to end', () => {
         { chargeId: CHARGE_ID, month: '2025-11' },
       );
       try {
+        const errorOf = async (query: string) => {
+          const response = await apps.get(ACCOUNTANT_USER)!.fetch('http://localhost/graphql', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ query }),
+          });
+          const { errors } = (await response.json()) as GraphQLResponse<unknown>;
+          return errors?.[0];
+        };
         // 2025 has no tax profile, which is where the marital status of both workers is
-        const response = await apps.get(ACCOUNTANT_USER)!.fetch('http://localhost/graphql', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ query: 'query { payrollForm126File(year: 2025) { id } }' }),
-        });
-        const { errors } = (await response.json()) as GraphQLResponse<unknown>;
-        expect(errors?.[0].extensions?.code).toBe('PAYROLL_FORM_INVALID');
-        expect(errors?.[0].message).toContain('Alpha Example is not in Form 126');
-        expect(errors?.[0].message).toContain('marital status');
+        const missing = await errorOf('query { payrollForm126File(year: 2025) { id } }');
+        expect(missing?.extensions?.code).toBe('PAYROLL_FORM_INVALID');
+        expect(missing?.message).toContain('Alpha Example is not in Form 126');
+        expect(missing?.message).toContain('marital status');
 
         await setMaritalStatus('married');
+        // November is after the months of the half-year report
+        const halfYear = await errorOf(
+          'query { payrollForm126File(year: 2025, report: BITUACH_LEUMI_HALF_YEAR) { id } }',
+        );
+        expect(halfYear?.message).toContain('must list at least one employee');
         const { employees, months, warnings } = await form126(2025);
         expect(employees).toHaveLength(1);
         expect(field(employees[0], 20, '24')).toBe('11');
@@ -1449,6 +1469,38 @@ describe('the facts of an employee', () => {
     for (const input of ['childMaintenancePercent: 101', 'combatReserveDaysPreviousYear: 367']) {
       expect((await add(input)).errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
     }
+  });
+
+  it('keep a health fund once it is stated', async () => {
+    const update = async (input: string) => {
+      const { data, errors } = await asOwner(
+        `mutation { updateWorker(id: "${WORKER_A}", input: { ${input} }) { healthFund } }`,
+      );
+      expect(errors).toBeUndefined();
+      return data;
+    };
+    const store = (healthFund: string | null) =>
+      withSuperuserClient(client =>
+        client.query(
+          `UPDATE ${qualifyTable('employees')} SET kupat_holim = $2 WHERE business_id = $1`,
+          [WORKER_A, healthFund],
+        ),
+      );
+
+    await store(null);
+    expect(await update('phone: "0522222222"')).toEqual({ updateWorker: { healthFund: null } });
+    expect(await update('healthFund: MEUHEDET')).toEqual({
+      updateWorker: { healthFund: 'MEUHEDET' },
+    });
+    expect(await update('phone: "0533333333"')).toEqual({
+      updateWorker: { healthFund: 'MEUHEDET' },
+    });
+
+    // free text from before there was a list: read when it names a fund, and never an error
+    await store('כללית');
+    expect(await update('healthFund: null')).toEqual({ updateWorker: { healthFund: 'CLALIT' } });
+    await store('Example Fund');
+    expect(await update('healthFund: null')).toEqual({ updateWorker: { healthFund: null } });
   });
 
   it('need an Israeli ID number with a valid check digit', async () => {

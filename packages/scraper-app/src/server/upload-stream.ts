@@ -1,10 +1,16 @@
 import type { ServerMessage } from '../shared/ws-protocol.js';
-import type { ScraperUploadResult } from './graphql/client.js';
+import {
+  addTaskResult,
+  emptyTaskResult,
+  withPartialResult,
+  type TaskResult,
+} from './task-result.js';
 
 /**
  * Uploads a source's months as they are read, while the scraper reads the next one, instead of
  * all of them after the last. The uploads still go one at a time and in the order they were
- * pushed, as they did after the scrape, so the server sees the same sequence.
+ * pushed, as they did after the scrape, so the server sees the same sequence. A month whose cards
+ * go to different businesses is one step with one upload for each.
  *
  * An upload that fails stops the uploads after it, and `push` throws it, so the scrape ends at
  * the next month instead of reading what can no longer be stored. `finish` waits for the queue
@@ -16,9 +22,9 @@ export type UploadStream = {
   push: (
     label: string,
     transactionCount: number,
-    upload: () => Promise<ScraperUploadResult>,
+    uploads: readonly (() => Promise<TaskResult>)[],
   ) => void;
-  finish: () => Promise<ScraperUploadResult>;
+  finish: () => Promise<TaskResult>;
   /** Waits for the uploads already queued, whatever happened to them. */
   settle: () => Promise<void>;
   /**
@@ -28,88 +34,46 @@ export type UploadStream = {
   fail: (error: unknown) => Promise<unknown>;
 };
 
-/** What a task stored before `error` ended it, when some of its uploads went through. */
-export function partialResultOf(error: unknown): ScraperUploadResult | undefined {
-  return error instanceof Error
-    ? (error as Error & { partialResult?: ScraperUploadResult }).partialResult
-    : undefined;
-}
-
-/**
- * Puts `result`, what a task stored before `error` ended it, on `error` unless it carries one
- * already, and returns `error` to rethrow. For a task that uploads without a stream (a browser
- * that closed after the accounts uploaded, say); the error keeps its own name and message, so the
- * task row says what went wrong.
- */
-export function withPartialResult<E>(error: E, result: ScraperUploadResult): E {
-  if (error instanceof Error && !partialResultOf(error)) {
-    (error as Error & { partialResult?: ScraperUploadResult }).partialResult = result;
-  }
-  return error;
-}
-
-export function emptyUploadResult(): ScraperUploadResult {
-  return {
-    inserted: 0,
-    skipped: 0,
-    insertedIds: [],
-    insertedTransactions: [],
-    changedTransactions: [],
-  };
-}
-
 export function createUploadStream(
   sourceId: string,
   emit: (msg: ServerMessage) => void,
 ): UploadStream {
-  const totals = emptyUploadResult();
+  const totals = emptyTaskResult();
   let queue: Promise<void> = Promise.resolve();
   let failure: { error: unknown } | null = null;
-  let uploads = 0;
-
-  // What went through before the failure is in Accounter, and counts towards the run.
-  const withTotals = (error: unknown): unknown => {
-    if (uploads > 0 && error instanceof Error && !partialResultOf(error)) {
-      (error as Error & { partialResult?: ScraperUploadResult }).partialResult = totals;
-    }
-    return error;
-  };
 
   return {
-    push(label, transactionCount, upload) {
+    push(label, transactionCount, uploads) {
       if (failure) throw failure.error;
       queue = queue.then(async () => {
         if (failure) return;
         emit({ type: 'task-month-uploading', sourceId, month: label, transactionCount });
+        const month = emptyTaskResult();
         try {
-          const result = await upload();
+          for (const upload of uploads) addTaskResult(month, await upload());
           emit({
             type: 'task-month-uploaded',
             sourceId,
             month: label,
-            inserted: result.inserted,
-            skipped: result.skipped,
+            inserted: month.inserted,
+            skipped: month.skipped,
           });
-          uploads++;
-          totals.inserted += result.inserted;
-          totals.skipped += result.skipped;
-          totals.insertedIds.push(...result.insertedIds);
-          totals.insertedTransactions.push(...(result.insertedTransactions ?? []));
-          totals.changedTransactions.push(...(result.changedTransactions ?? []));
         } catch (error) {
           failure = { error };
         }
+        // With the failure too: another business's part of the month may be stored already.
+        addTaskResult(totals, month);
       });
     },
     async finish() {
       await queue;
-      if (failure) throw withTotals(failure.error);
+      if (failure) throw withPartialResult(failure.error, totals);
       return totals;
     },
     settle: () => queue,
     async fail(error) {
       await queue;
-      return withTotals(error);
+      return withPartialResult(error, totals);
     },
   };
 }

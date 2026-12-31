@@ -3,16 +3,16 @@ import type { AccountRecord, Vault } from './vault.js';
 
 /**
  * Sources used to have their own accepted/ignored account and card lists, in their settings. The
- * Accounts tab now decides which accounts a source scrapes, so when a vault opens those lists move
- * into it and are cleared:
+ * vault's account records now decide which accounts a source scrapes, so when a vault opens those
+ * lists move into them and are cleared:
  *
- * - A listed card or account becomes an Accounts-tab record with that status.
- *   - An "ignored" list always wins: the old filter dropped a listed card even when the Accounts tab
- *     had accepted it, so it stays out of the upload.
+ * - A listed card or account becomes an account record with that status.
+ *   - An "ignored" list always wins: the old filter dropped a listed card even when its record was
+ *     accepted, so it stays out of the upload.
  *   - An "accepted" list only fills in a pending record; one the user already accepted or ignored
- *     in the Accounts tab keeps that.
- * - Poalim's lists name accounts and branches separately, while the Accounts tab knows a Poalim
- *   account as `branch-account`, so they only update Poalim accounts the Accounts tab already has.
+ *     keeps that.
+ * - Poalim's lists name accounts and branches separately, while a Poalim record is named
+ *   `branch-account`, so they only update Poalim accounts the vault already has.
  *   An ignored account or branch that matches none of them stays in the source's options: the old
  *   filter kept such an account from ever being registered, so it may have no record yet.
  *   `registerDiscoveredAccounts` runs this again when Poalim lists a new account, which applies

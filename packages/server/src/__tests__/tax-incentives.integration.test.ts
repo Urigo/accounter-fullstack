@@ -194,6 +194,8 @@ let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Respon
 let otherYoga: typeof yoga;
 /** The weak member with the business where they are only an employee selected */
 let weakScopeYoga: typeof yoga;
+/** The same person with the business they own selected */
+let weakMemberOwnYoga: typeof yoga;
 
 async function executeRaw<T>(
   query: string,
@@ -349,6 +351,7 @@ beforeAll(async () => {
   yoga = yogaFor(USER_ID);
   otherYoga = yogaFor(OTHER_USER_ID);
   weakScopeYoga = yogaFor(WEAK_MEMBER_USER_ID, OTHER_OWNER_ID);
+  weakMemberOwnYoga = yogaFor(WEAK_MEMBER_USER_ID, OWNER_ID);
 });
 
 beforeEach(removeRegimes);
@@ -821,7 +824,11 @@ describe('tax incentive regimes', () => {
     it("shows no regimes in AdminBusiness to a caller without a role in that business", async () => {
       await insertRegime(preferred);
       expect(await regimesOf(OWNER_ID, otherYoga)).toEqual([]);
-      expect(await regimesOf(OWNER_ID, weakScopeYoga)).toHaveLength(1);
+      expect(await regimesOf(OWNER_ID, weakMemberOwnYoga)).toHaveLength(1);
+      // acting as an employee opens no business's settings
+      expect(await expectError(ADMIN_BUSINESS, { id: OWNER_ID }, weakScopeYoga)).toMatchObject({
+        code: 'FORBIDDEN',
+      });
     });
   });
 
@@ -1175,7 +1182,7 @@ describe('benefited intangible assets', () => {
     it('shows no assets in AdminBusiness to a caller without a role in that business', async () => {
       await insertAsset(softwareAsset);
       expect(await assetsOf(OWNER_ID, otherYoga)).toEqual([]);
-      expect(await assetsOf(OWNER_ID, weakScopeYoga)).toHaveLength(1);
+      expect(await assetsOf(OWNER_ID, weakMemberOwnYoga)).toHaveLength(1);
     });
   });
 

@@ -37,5 +37,8 @@ describe('the store keys', () => {
     // An account the annual audit lists has its own id in every year's check, with other balances.
     expect(getDataID({ id: 'account-1' }, 'AnnualAuditSortCodeEntity')).toBeUndefined();
     expect(getDataID({ id: 'account-1' }, 'AnnualAuditIrsCodeEntity')).toBeUndefined();
+    // A traveller is known by the person, on every trip they went on.
+    expect(getDataID({ id: 'person-1' }, 'BusinessTripAttendee')).toBeUndefined();
+    expect(getDataID({ id: 'person-1' }, 'BusinessTripAttendeeStay')).toBeUndefined();
   });
 });

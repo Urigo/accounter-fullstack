@@ -4,6 +4,7 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
+import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { calculateTaxAmounts, FOREIGN_TAX_CREDIT_REFERENCE } from '../tax.helper.js';
@@ -46,6 +47,7 @@ function mockInjector(
         getVerifiedAdminContext: async () => ({
           ownerId: 'owner',
           general: { taxCategories: {} },
+          authorities: { taxBusinessId: 'tax-authority' },
           foreignSecurities: {
             taxCategories: {
               FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: ADJUSTMENT,
@@ -78,6 +80,8 @@ function mockInjector(
       },
     ],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
+    // no record is traced to a payment of the bank: withheld tax is foreign tax, as it is booked
+    [ForeignSecuritiesProvider, { executionsByChargeIdLoader: { load: async () => [] } }],
     // no sort code has a tax treatment, unless given
     [SortCodesProvider, { getSortCodesByOwnerIdLoader: { load: async () => sortCodes } }],
   ]);

@@ -107,6 +107,33 @@ export function ltr(text: string): string {
   return language === 'he' ? `\u2066${text}\u2069` : text;
 }
 
+/** Unicode's isolate that takes its direction from its first letter, and the end of it. */
+const ISOLATE = '\u2068';
+const END_OF_ISOLATE = '\u2069';
+
+/**
+ * Keeps a text in the direction of its own first letter inside a Hebrew line. Without it the number
+ * of `2010 Accounts payable` moves to the other end. In JSX, use `<bdi>` instead.
+ */
+export function isolated(text: string): string {
+  // isolated as a whole, a text of isolated parts would run from left to right
+  return language === 'he' && !text.startsWith(ISOLATE)
+    ? `${ISOLATE}${text}${END_OF_ISOLATE}`
+    : text;
+}
+
+/**
+ * Facts side by side in one line, without the empty ones: `Hotel · Japan · 5 nights`. In Hebrew each
+ * keeps to itself, or a number would change places with the Latin word before it. A fact can be such
+ * a line itself.
+ */
+export function inOneLine(parts: readonly (string | false | null | undefined)[]): string {
+  return parts
+    .filter((part): part is string => !!part)
+    .map(isolated)
+    .join(' · ');
+}
+
 /** Keeps the choice in this browser and reloads, since the language is read once per page. */
 export function setLanguage(next: Language): void {
   if (next === language) {

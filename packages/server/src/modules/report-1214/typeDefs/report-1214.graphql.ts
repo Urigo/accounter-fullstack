@@ -151,6 +151,12 @@ export default gql`
     warnings: [Report1214Issue!]!
     " Codes with a 0 amount left out of the file (a 0 is written only for codes that allow it) "
     omittedZeroCodes: [Report1214OmittedZeroCode!]!
+    " SHA-256 of the file's bytes, in hex. The file holds the day it was generated, so the same report generated on another day has another hash "
+    contentHash: String!
+    " When the file was generated: this request "
+    generatedAt: DateTime!
+    " The official form 1214 filled in from this very file, for the company to sign: its values are read from the file's bytes, and each page carries the start of contentHash. The signatories are those of the year's tax adjustment document, else those who approve the year's financial statements. Null (with a TAX_FORM_NOT_AVAILABLE error that says why) when the year's blank form is not available; the file itself is not affected "
+    formForSignature: TaxFormForSignature
   }
 
   " A code-amount entry with a 0 amount that the file leaves out "

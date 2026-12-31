@@ -597,7 +597,7 @@ describe('FinancialStatements', () => {
     const subtotal = rowOf(el, 'currentAssets');
     expect(subtotal.textContent).toContain('+ מזומנים ושווי מזומנים');
     // the caption is the only thing to type in it
-    expect(subtotal.querySelectorAll('input')).toHaveLength(1);
+    expect(subtotal.querySelectorAll('input:not([type="checkbox"])')).toHaveLength(1);
     const label = byTestId(el, 'label-currentAssets') as HTMLInputElement;
     expect(label.value).toBe('סה"כ נכסים שוטפים');
     expect(label.placeholder).toBe('No caption: the figure prints alone');
@@ -612,6 +612,20 @@ describe('FinancialStatements', () => {
     expect(
       byTestId(el, 'prior-year').querySelector('[data-prior-key="currentAssets"]')?.textContent,
     ).toContain('Subtotal with no caption');
+  });
+
+  it('sets a subtotal to print only over several rows, and offers it on no total', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    const checkbox = rowOf(el, 'currentAssets').querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+    await click(checkbox);
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      sentSettings().statements.balanceSheet.find(row => row.key === 'currentAssets'),
+    ).toMatchObject({ kind: 'subtotal', onlyWithSeveralRows: true });
+    await openTab(el, 'Profit and loss');
+    expect(rowOf(el, 'netProfit').querySelector('[role="checkbox"]')).toBeNull();
   });
 
   it('says that a total needs a caption', async () => {
@@ -1815,6 +1829,7 @@ describe('FinancialStatements', () => {
     expect(el.querySelectorAll('[data-testid="draft-mark"]').length).toBeGreaterThan(0);
     expect(el.querySelector('[data-testid="finalized-line"]')).toBeNull();
     // the draft equals the final copy: nothing to say
+    expect(el.querySelector('[data-testid="differs-by-rounding"]')).toBeNull();
     expect(el.querySelector('[data-testid="differs-from-final"]')).toBeNull();
     expect(finalPauses.at(-1)).toBe(true);
 
@@ -1835,8 +1850,29 @@ describe('FinancialStatements', () => {
     expect(byTestId(el, 'differs-from-final').textContent).toBe(
       'The books or settings changed since the statements were finalized',
     );
+    expect(el.querySelector('[data-testid="differs-by-rounding"]')).toBeNull();
     expect(byTestId(el, 'open-finalize').textContent).toBe('Finalize again');
     expect(el.querySelectorAll('[data-testid="draft-mark"]').length).toBeGreaterThan(0);
+  });
+
+  it('says quietly, on both copies, that they differ only by rounding', async () => {
+    documentAnswer = statementsFixture(
+      finalized({ differsFromFinal: false, differsFromFinalByRounding: true }),
+    );
+    finalAnswer = statementsFixture(finalized({ status: 'FINAL' }));
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    // the final copy still opens first, as for a year with no difference
+    expect(pressed(el)[1]).toEqual(['Final', 'true']);
+    const note = 'The final copy differs from the draft only by rounding';
+    expect(byTestId(el, 'finalized-line').textContent).toContain(note);
+    expect(byTestId(el, 'differs-by-rounding').closest('.print\\:hidden')).not.toBeNull();
+
+    await click(versionButton(el, 'DRAFT'));
+    expect(byTestId(el, 'differs-by-rounding').textContent).toBe(note);
+    expect(byTestId(el, 'differs-by-rounding').closest('.print\\:hidden')).not.toBeNull();
+    expect(byTestId(el, 'differs-by-rounding').closest('[role="alert"]')).toBeNull();
+    expect(el.querySelector('[data-testid="differs-from-final"]')).toBeNull();
   });
 
   it("always shows the draft's checks, whichever copy the document shows", async () => {

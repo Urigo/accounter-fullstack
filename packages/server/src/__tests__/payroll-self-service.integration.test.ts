@@ -76,6 +76,7 @@ function monthOf(date: Date) {
 const NOW = new Date();
 const THIS_MONTH = monthOf(NOW);
 const LAST_MONTH = monthOf(new Date(NOW.getFullYear(), NOW.getMonth() - 1, 1));
+const NEXT_MONTH = monthOf(new Date(NOW.getFullYear(), NOW.getMonth() + 1, 1));
 /** the first Sunday (a working day in Israel) of a month, YYYY-MM-DD */
 function firstSundayOf(month: string, plusDays = 0) {
   const [year, monthNumber] = month.split('-').map(Number);
@@ -157,6 +158,36 @@ const MY_LEAVE = /* GraphQL */ `
         vacationDays
         sickDays
         reserveDays
+      }
+    }
+  }
+`;
+const ENTER_DAYS = /* GraphQL */ `
+  mutation EnterDays($workerId: UUID!, $month: String!, $vacationDays: Float) {
+    setPayrollMonthInputs(
+      workerId: $workerId
+      month: $month
+      input: { vacationDays: $vacationDays, payItems: [{ code: "bonus", label: "Bonus", amount: 500 }] }
+    ) {
+      id
+    }
+  }
+`;
+const REPORTS = /* GraphQL */ `
+  query Reports($month: String!) {
+    payrollPreview(month: $month) {
+      unreportedWorkers {
+        id
+      }
+      unapprovedInputs {
+        workerId
+        vacationDays
+        submittedAt
+      }
+      payslips {
+        workerId
+        vacationBalance
+        warnings
       }
     }
   }
@@ -646,6 +677,159 @@ describe('payroll self-service', () => {
     expect(b.myPayroll.openMonth).toBe(LAST_MONTH);
   });
 
+  describe('reporting that there were no days off', () => {
+    type Reports = {
+      payrollPreview: {
+        unreportedWorkers: Array<{ id: string }>;
+        unapprovedInputs: Array<{
+          workerId: string;
+          vacationDays: number;
+          submittedAt: string | null;
+        }>;
+      };
+    };
+    type Inputs = { month: string; status: string; vacationDays: number; submittedAt: string | null };
+
+    /** Who has not reported a month, and what waits for the owner's approval in it. */
+    async function reportsOf(month: string) {
+      const { payrollPreview } = await execute<Reports>(OWNER_USER, REPORTS, { month });
+      return {
+        unreported: payrollPreview.unreportedWorkers.map(worker => worker.id).sort(),
+        unapproved: payrollPreview.unapprovedInputs,
+      };
+    }
+    const report = (userId: string, month: string, vacationDays: number) =>
+      execute<{ submitMyMonthInputs: { status: string } }>(userId, SUBMIT, {
+        month,
+        vacationDays,
+        sickDays: 0,
+      }).then(data => data.submitMyMonthInputs.status);
+    async function inputsOf(workerId: string, month: string): Promise<Inputs & { pay_items: unknown[] }> {
+      return withSuperuserClient(async client => {
+        const { rows } = await client.query(
+          `SELECT month, status, vacation_days::float AS "vacationDays", submitted_at AS "submittedAt",
+                  approved_at AS "approvedAt", pay_items
+           FROM ${qualifyTable('payroll_month_inputs')} WHERE employee_id = $1 AND month = $2`,
+          [workerId, month],
+        );
+        return rows[0];
+      });
+    }
+
+    // A and B are on the payroll; C has no employment terms, so nothing is expected of them
+    beforeEach(() =>
+      withSuperuserClient(async client => {
+        await client.query(`DELETE FROM ${qualifyTable('employee_terms')} WHERE owner_id = $1`, [
+          OWNER_ID,
+        ]);
+        await client.query(
+          `INSERT INTO ${qualifyTable('employee_terms')}
+             (owner_id, employee_id, effective_from, base_salary)
+           VALUES ($1, $2, '2025-01', 10000), ($1, $3, '2025-01', 12000)`,
+          [OWNER_ID, WORKER_A, WORKER_B],
+        );
+      }),
+    );
+
+    it('tells the owner who has reported, with zero days as a report of its own', async () => {
+      const both = [WORKER_A, WORKER_B].sort();
+      expect(await reportsOf(OPEN_MONTH)).toEqual({ unreported: both, unapproved: [] });
+
+      expect(await report(EMPLOYEE_A_USER, OPEN_MONTH, 0)).toBe('SUBMITTED');
+      expect(await reportsOf(OPEN_MONTH)).toEqual({
+        unreported: [WORKER_B],
+        unapproved: [{ workerId: WORKER_A, vacationDays: 0, submittedAt: expect.any(String) }],
+      });
+    });
+
+    it('does not take what the owner entered for the report of the employee', async () => {
+      await execute(OWNER_USER, ENTER_DAYS, {
+        workerId: WORKER_B,
+        month: OPEN_MONTH,
+        vacationDays: 1,
+      });
+      expect((await reportsOf(OPEN_MONTH)).unreported).toContain(WORKER_B);
+
+      // confirming the same days keeps the approval, and what else the owner entered
+      expect(await report(EMPLOYEE_B_USER, OPEN_MONTH, 1)).toBe('APPROVED');
+      expect((await reportsOf(OPEN_MONTH)).unreported).toEqual([WORKER_A]);
+      expect(await inputsOf(WORKER_B, OPEN_MONTH)).toMatchObject({
+        submittedAt: expect.any(Date),
+        approvedAt: expect.any(Date),
+        pay_items: [expect.objectContaining({ amount: 500 })],
+      });
+
+      // other days are for the owner to approve
+      expect(await report(EMPLOYEE_B_USER, OPEN_MONTH, 0)).toBe('SUBMITTED');
+      expect(await inputsOf(WORKER_B, OPEN_MONTH)).toMatchObject({
+        vacationDays: 0,
+        approvedAt: null,
+        pay_items: [expect.objectContaining({ amount: 500 })],
+      });
+      expect((await reportsOf(OPEN_MONTH)).unapproved).toHaveLength(1);
+    });
+
+    it('does not take the removal of the last logged day for a report', async () => {
+      const { logMyLeaveDays } = await execute<{ logMyLeaveDays: Array<{ id: string }> }>(
+        EMPLOYEE_A_USER,
+        LOG_DAYS,
+        { from: firstSundayOf(THIS_MONTH), kind: 'VACATION' },
+      );
+      expect((await reportsOf(THIS_MONTH)).unreported).toEqual([WORKER_B]);
+
+      await execute(EMPLOYEE_A_USER, REMOVE_DAY, { id: logMyLeaveDays[0].id });
+      expect(await reportsOf(THIS_MONTH)).toEqual({
+        unreported: [WORKER_A, WORKER_B].sort(),
+        unapproved: [{ workerId: WORKER_A, vacationDays: 0, submittedAt: null }],
+      });
+
+      expect(await report(EMPLOYEE_A_USER, THIS_MONTH, 0)).toBe('SUBMITTED');
+      expect((await reportsOf(THIS_MONTH)).unreported).toEqual([WORKER_B]);
+    });
+
+    it('expects no report of a month to come, or of one that is paid', async () => {
+      expect((await reportsOf(NEXT_MONTH)).unreported).toEqual([]);
+
+      await withSuperuserClient(client =>
+        client.query(
+          `INSERT INTO ${qualifyTable('salaries')}
+             (owner_id, employer, employee_id, month, direct_payment_amount)
+           VALUES ($1, $1, $2, $3, 1000)`,
+          [OWNER_ID, WORKER_A, OPEN_MONTH],
+        ),
+      );
+      expect((await reportsOf(OPEN_MONTH)).unreported).toEqual([WORKER_B]);
+      expect((await reportsOf(FINALIZED_MONTH)).unreported).toEqual([]);
+    });
+
+    it('counts reported days in the preview before they are approved, and says so', async () => {
+      await withSuperuserClient(client =>
+        client.query(
+          `INSERT INTO ${qualifyTable('employee_leave_balances')}
+             (owner_id, employee_id, as_of_month, vacation_days)
+           VALUES ($1, $2, $3, 10)`,
+          [OWNER_ID, WORKER_A, FINALIZED_MONTH],
+        ),
+      );
+      const payslipOfA = async () => {
+        const { payrollPreview } = await execute<{
+          payrollPreview: {
+            payslips: Array<{ workerId: string; vacationBalance: number; warnings: string[] }>;
+          };
+        }>(OWNER_USER, REPORTS, { month: OPEN_MONTH });
+        return payrollPreview.payslips.find(payslip => payslip.workerId === WORKER_A)!;
+      };
+      const waiting = 'The month inputs are submitted but not approved yet';
+
+      const before = await payslipOfA();
+      expect(before.warnings).not.toContain(waiting);
+      expect(await report(EMPLOYEE_A_USER, OPEN_MONTH, 2)).toBe('SUBMITTED');
+      const after = await payslipOfA();
+      expect(after.warnings).toContain(waiting);
+      expect(after.vacationBalance).toBeCloseTo(before.vacationBalance - 2, 4);
+    });
+  });
+
   it("records the employee's own digital payslip consent", async () => {
     const data = await execute<{
       giveMyPayslipConsent: { id: string; payslipConsent: { method: string } };
@@ -684,8 +868,8 @@ describe('payroll self-service', () => {
       );
       await client.query(
         `INSERT INTO ${qualifyTable('employee_tax_profiles')}
-           (owner_id, employee_id, tax_year, effective_from, marital_status)
-         VALUES ($1, $2, 2025, '2025-01', 'SINGLE')`,
+           (owner_id, employee_id, tax_year, effective_from, marital_status, has_other_income)
+         VALUES ($1, $2, 2025, '2025-01', 'SINGLE', true)`,
         [OWNER_ID, WORKER_A],
       );
       for (const month of ['2025-01', '2025-02']) {
@@ -719,8 +903,27 @@ describe('payroll self-service', () => {
       expect(Buffer.from(payrollForm.encodedContent, 'base64').subarray(0, 5).toString()).toBe(
         '%PDF-',
       );
-      expect(payrollForm.warnings).toEqual([]);
+      // nothing is recorded of the worker's other months of 2025
+      expect(payrollForm.warnings).toEqual(
+        variables.form === 'FORM_106'
+          ? [
+              'Form 106 for 2025 leaves out months with no recorded pay: 2025-03, 2025-04, 2025-05, 2025-06, 2025-07, 2025-08, 2025-09, 2025-10, 2025-11, 2025-12.',
+            ]
+          : [],
+      );
     }
+    // a year without a tax profile of its own has a Form 101 too, from the facts of 2025
+    const { payrollForm: nextYear } = await execute<{ payrollForm: { encodedContent: string } }>(
+      EMPLOYEE_A_USER,
+      YEAR_FORM,
+      { ...forms[0], year: 2026 },
+    );
+    expect(Buffer.from(nextYear.encodedContent, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+    // the worker started in 2025
+    const { errors } = await executeRaw(EMPLOYEE_A_USER, YEAR_FORM, { ...forms[1], year: 2024 });
+    expect(errors?.[0].message).toBe(
+      'There is no Form 106 for 2024: no pay is recorded in that year.',
+    );
     expect(await errorCode(EMPLOYEE_A_USER, YEAR_FORM, { ...forms[1], workerId: WORKER_B })).toBe(
       'FORBIDDEN',
     );

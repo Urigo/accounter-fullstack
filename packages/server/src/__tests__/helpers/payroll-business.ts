@@ -16,13 +16,32 @@ import { insertFixture } from './fixture-loader.js';
 import { ensureUserAccount } from './seed-helpers.js';
 import { qualifyTable } from './test-db-config.js';
 
-/** Who sends a request. */
+/** Who sends a request: a member by their id, or a program by the `x-api-key` among its headers. */
 export type Reader = { name: string; userId: string; headers?: Record<string, string> };
 
 export type GraphQLResponse<T> = {
   data?: T | null;
   errors?: Array<{ message: string; extensions?: { code?: string; chargeIds?: string[] } }>;
 };
+
+/** A GraphQL request with files (https://github.com/jaydenseric/graphql-multipart-request-spec). */
+function multipartBody(
+  query: string,
+  variables: Record<string, unknown>,
+  files: ReadonlyArray<[name: string, file: unknown]>,
+): FormData {
+  const body = new FormData();
+  const withoutFiles = { ...variables, ...Object.fromEntries(files.map(([name]) => [name, null])) };
+  body.append('operations', JSON.stringify({ query, variables: withoutFiles }));
+  body.append(
+    'map',
+    JSON.stringify(Object.fromEntries(files.map(([name]) => [name, [`variables.${name}`]]))),
+  );
+  for (const [name, file] of files) {
+    body.append(name, file as File);
+  }
+  return body;
+}
 
 /** The business `db.seedAdmin()` creates; its admin context is the template for the suite's. */
 const SEEDED_ADMIN_ID = makeUUID('business', 'Admin Business');
@@ -41,6 +60,7 @@ export function payrollBusiness(suite: string) {
   const OWNER_USER = uuid('user', 'owner');
   const ACCOUNTANT_USER = uuid('user', 'accountant');
   const EMPLOYEE_USER = uuid('user', 'employee');
+  const SCRAPER_USER = uuid('user', 'scraper');
 
   const WORKER_A = uuid('business', 'worker-a');
   const WORKER_B = uuid('business', 'worker-b');
@@ -73,25 +93,39 @@ export function payrollBusiness(suite: string) {
     headers: { 'x-agent-client': 'mcp/test; client=vitest' },
   };
   const EMPLOYEE: Reader = { name: 'an employee', userId: EMPLOYEE_USER };
+  /** Opens a charge, as every member but an employee does, and may not read payroll. */
+  const SCRAPER: Reader = { name: 'the scraper', userId: SCRAPER_USER };
 
   let db: TestDatabase;
   let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
 
-  async function request<T>(reader: Reader, query: string): Promise<GraphQLResponse<T>> {
-    const response = await yoga.fetch('http://localhost/graphql', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-test-user': reader.userId,
-        ...reader.headers,
-      },
-      body: JSON.stringify({ query }),
-    });
+  /** Sends a request. A file goes as the variable of its name, in a multipart request. */
+  async function request<T>(
+    reader: Reader,
+    query: string,
+    variables: Record<string, unknown> = {},
+  ): Promise<GraphQLResponse<T>> {
+    const headers = { 'x-test-user': reader.userId, ...reader.headers };
+    const files = Object.entries(variables).filter(([, value]) => value instanceof File);
+    const response = await yoga.fetch(
+      'http://localhost/graphql',
+      files.length > 0
+        ? { method: 'POST', headers, body: multipartBody(query, variables, files) }
+        : {
+            method: 'POST',
+            headers: { ...headers, 'content-type': 'application/json' },
+            body: JSON.stringify({ query, variables }),
+          },
+    );
     return (await response.json()) as GraphQLResponse<T>;
   }
 
-  async function execute<T>(reader: Reader, query: string): Promise<T> {
-    const { data, errors } = await request<T>(reader, query);
+  async function execute<T>(
+    reader: Reader,
+    query: string,
+    variables?: Record<string, unknown>,
+  ): Promise<T> {
+    const { data, errors } = await request<T>(reader, query, variables);
     expect(errors).toBeUndefined();
     return data!;
   }
@@ -126,6 +160,22 @@ export function payrollBusiness(suite: string) {
     await removePayments();
     await withSuperuserClient(async client => {
       for (const table of [
+        'employee_expenses',
+        'netsuite_expense_documents',
+        'employee_expense_types',
+        'expense_employees',
+        'business_trips_employee_payments',
+        'business_trips_transactions_match',
+        'business_trips_transactions_accommodations',
+        'business_trips_transactions_car_rental',
+        'business_trips_transactions_flights',
+        'business_trips_transactions_other',
+        'business_trips_transactions_tns',
+        'business_trips_transactions',
+        'business_trip_charges',
+        'business_trips_attendees',
+        'business_trips',
+        'documents',
         'salary_reimbursements',
         'salaries',
         'payroll_runs',
@@ -136,6 +186,7 @@ export function payrollBusiness(suite: string) {
         'payroll_employer_settings',
         'ledger_records',
         'charge_balance_cancellation',
+        'charge_unbalanced_ledger_businesses',
         'charge_tags',
         'tags',
         'charges',
@@ -249,6 +300,7 @@ export function payrollBusiness(suite: string) {
       [OWNER_USER, 'business_owner'],
       [ACCOUNTANT_USER, 'accountant'],
       [EMPLOYEE_USER, 'employee'],
+      [SCRAPER_USER, 'scraper'],
     ]) {
       await ensureUserAccount(client, userId);
       await client.query(
@@ -308,10 +360,12 @@ export function payrollBusiness(suite: string) {
         useGraphQLModules(application),
         useSchema(transformedSchema),
       ],
-      context: ({ request }) => ({
+      context: ({ request: { headers } }) => ({
         env,
         pool,
-        rawAuth: { authType: 'devBypass', token: request.headers.get('x-test-user') },
+        rawAuth: headers.has('x-api-key')
+          ? { authType: 'apiKey', token: headers.get('x-api-key') }
+          : { authType: 'devBypass', token: headers.get('x-test-user') },
       }),
     });
   }
@@ -368,7 +422,7 @@ export function payrollBusiness(suite: string) {
   ) {
     await withSuperuserClient(async client => {
       for (const [index, [businessId, amount]] of payments.entries()) {
-        const originKey = uuid('raw-transaction', `${chargeId}-${index}`);
+        const originKey = uuid('raw-transaction', `${chargeId}-${paidOn}-${index}`);
         const source = await client.query<{ id: string }>(
           `INSERT INTO ${qualifyTable('transactions_raw_list')} (etherscan_id)
            VALUES ($1) RETURNING id`,
@@ -455,9 +509,11 @@ export function payrollBusiness(suite: string) {
     BALANCE_CANCELLATION,
     SALARY_TAX_CATEGORIES,
     OWNER,
+    OWNER_USER,
     ACCOUNTANT,
     ASSISTANT,
     EMPLOYEE,
+    SCRAPER,
     start,
     stop,
     request,

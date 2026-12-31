@@ -44,6 +44,10 @@ const updateBusinessTripFlightsExpense = sql<IUpdateBusinessTripFlightsExpenseQu
   attendees = COALESCE(
     $attendeeIds,
     attendees
+  ),
+  business_class_price_usd = COALESCE(
+    $businessClassPriceUsd,
+    business_class_price_usd
   )
   WHERE
     id = $businessTripExpenseId
@@ -51,8 +55,8 @@ const updateBusinessTripFlightsExpense = sql<IUpdateBusinessTripFlightsExpenseQu
 `;
 
 const insertBusinessTripFlightsExpense = sql<IInsertBusinessTripFlightsExpenseQuery>`
-  INSERT INTO accounter_schema.business_trips_transactions_flights (id, path, class, attendees, owner_id)
-  VALUES($id!, $path, $class, $attendeeIds, $ownerId!)
+  INSERT INTO accounter_schema.business_trips_transactions_flights (id, path, class, attendees, business_class_price_usd, owner_id)
+  VALUES($id!, $path, $class, $attendeeIds, $businessClassPriceUsd, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripFlightsExpense = sql<IDeleteBusinessTripFlightsExpenseQuery>`

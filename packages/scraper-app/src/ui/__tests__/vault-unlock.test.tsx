@@ -1,71 +1,59 @@
 // @vitest-environment happy-dom
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { useState, type ReactElement } from 'react';
+import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import React, { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { VaultUnlock } from '../screens/vault-unlock.js';
 import { makeVaultCtx, WithVault } from './helpers/vault-ctx.js';
 
 const picked = { file: new File(['QUJD'], 'company.vault'), handle: null };
+const WRONG = 'Wrong password. Please try again.';
 
-function renderUnlock(ctx = makeVaultCtx({ phase: 'unlocking', picked })) {
-  return render(
+function renderUnlock() {
+  const ctx = makeVaultCtx({ phase: 'unlocking', picked });
+  render(
     <WithVault ctx={ctx}>
       <VaultUnlock />
     </WithVault>,
   );
+  return ctx;
 }
 
+const password = () => screen.getByLabelText<HTMLInputElement>('Master password');
+const unlock = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Unlock' });
+
 describe('VaultUnlock', () => {
-  it('shows the picked file and a password field', () => {
-    renderUnlock();
+  it('opens the picked file with the typed password', async () => {
+    const ctx = renderUnlock();
     expect(screen.getByText('company.vault')).toBeTruthy();
-    expect(screen.getByLabelText(/master password/i)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^unlock$/i })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(unlock().disabled).toBe(true);
+    await userEvent.type(password(), 'made-up-1!{Enter}');
+    expect(ctx.open).toHaveBeenCalledExactlyOnceWith('made-up-1!');
   });
 
-  it('opens the vault with the entered password', async () => {
-    const ctx = makeVaultCtx({ phase: 'unlocking', picked });
-    renderUnlock(ctx);
-    await userEvent.type(screen.getByLabelText(/master password/i), 'secret123');
-    await userEvent.click(screen.getByRole('button', { name: /^unlock$/i }));
-    expect(ctx.open).toHaveBeenCalledWith('secret123');
-  });
-
-  it('shows the error under the password field', async () => {
-    function Wrapper() {
+  it('says that the password is wrong, at its field', async () => {
+    function Screen(): ReactElement {
       const [error, setError] = useState<string | null>(null);
-      const ctx = makeVaultCtx({
-        phase: 'unlocking',
-        picked,
-        error,
-        open: vi.fn(async () => setError('Wrong password. Please try again.')),
-      });
+      const open = vi.fn(async () => setError(WRONG));
       return (
-        <WithVault ctx={ctx}>
+        <WithVault ctx={makeVaultCtx({ phase: 'unlocking', picked, error, open })}>
           <VaultUnlock />
         </WithVault>
       );
     }
-    render(<Wrapper />);
-    await userEvent.type(screen.getByLabelText(/master password/i), 'bad');
-    await userEvent.click(screen.getByRole('button', { name: /^unlock$/i }));
-    await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toContain('Wrong password'),
-    );
-    expect(screen.getByLabelText(/master password/i).getAttribute('aria-invalid')).toBe('true');
+    render(<Screen />);
+    await userEvent.type(password(), 'bad');
+    await userEvent.click(unlock());
+    expect((await screen.findByRole('alert')).textContent).toBe(WRONG);
+    expect(password().getAttribute('aria-invalid')).toBe('true');
+    expect(password().getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
   });
 
-  it('can go back to pick a different file', async () => {
-    const ctx = makeVaultCtx({ phase: 'unlocking', picked });
-    renderUnlock(ctx);
-    await userEvent.click(screen.getByRole('button', { name: /change/i }));
-    expect(ctx.backToWelcome).toHaveBeenCalled();
-  });
-
-  it('does not show an error on first render', () => {
-    renderUnlock();
-    expect(screen.queryByRole('alert')).toBeNull();
+  it.each(['Change', 'Back'])('can go back to another file: %s', async name => {
+    const ctx = renderUnlock();
+    await userEvent.click(screen.getByRole('button', { name }));
+    expect(ctx.backToWelcome).toHaveBeenCalledOnce();
   });
 });

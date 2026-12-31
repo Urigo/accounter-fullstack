@@ -7,7 +7,15 @@ import { EmployerSettingsForm, validateEmployerSettings } from '../employer-sett
 import { defaultPaymentDate, GenerateFilesDialog } from '../payroll-run/generate-files-dialog.js';
 
 const { generateMock, saveMock } = vi.hoisted(() => ({
-  generateMock: vi.fn<(variables: { month: string; paymentDate?: string | null }) => Promise<unknown>>(),
+  generateMock:
+    vi.fn<
+      (variables: {
+        month: string;
+        paymentDate?: string | null;
+        fundsPaymentDate?: string | null;
+        fundsPaymentReference?: string | null;
+      }) => Promise<unknown>
+    >(),
   saveMock: vi.fn<(variables: { input: Record<string, unknown> }) => Promise<boolean>>(),
 }));
 
@@ -97,7 +105,12 @@ describe('payroll run files and settings', () => {
     });
     await act(async () => button('Generate files')?.click());
 
-    expect(generateMock).toHaveBeenCalledWith({ month: '2026-11', paymentDate: '2026-12-09' });
+    expect(generateMock).toHaveBeenCalledWith({
+      month: '2026-11',
+      paymentDate: '2026-12-09',
+      fundsPaymentDate: null,
+      fundsPaymentReference: null,
+    });
     expect(onGenerated).toHaveBeenCalled();
     const skipped = document.querySelector('[data-testid="skipped-files"]');
     expect(skipped?.textContent).toContain('MASAV salary transfer');
@@ -105,6 +118,59 @@ describe('payroll run files and settings', () => {
     expect(document.querySelector('[data-testid="generated-files"]')?.textContent).toContain(
       'bl-2026-11.csv',
     );
+  });
+
+  it('gives a reason that several funds share once', async () => {
+    const skippedFund = (fundId: string, reason: string) => ({
+      kind: PayrollRunFileKind.PensionUniformFile,
+      fundId,
+      reason,
+    });
+    generateMock.mockResolvedValue({
+      files: [],
+      skipped: [
+        skippedFund('fund-1', 'Set the bank account'),
+        skippedFund('fund-2', 'Set the bank account'),
+        skippedFund('fund-3', 'Set the numbers of the fund'),
+      ],
+    });
+    await act(async () => {
+      root.render(
+        <GenerateFilesDialog open onOpenChange={vi.fn()} month="2026-11" onGenerated={vi.fn()} />,
+      );
+    });
+    await act(async () => button('Generate files')?.click());
+    const reasons = [...document.querySelectorAll('[data-testid="skipped-files"] li')].map(
+      item => item.textContent?.split(': ').at(-1),
+    );
+    expect(reasons).toEqual(['Set the bank account', 'Set the numbers of the fund']);
+  });
+
+  it('sends the transfer that paid the funds, for their pension files', async () => {
+    generateMock.mockResolvedValue({ files: [], skipped: [] });
+    await act(async () => {
+      root.render(
+        <GenerateFilesDialog open onOpenChange={vi.fn()} month="2026-11" onGenerated={vi.fn()} />,
+      );
+    });
+    const type = (selector: string, value: string): void => {
+      const input = document.querySelector<HTMLInputElement>(selector)!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      act(() => {
+        setter.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    type('#payroll-funds-payment-date', '2026-12-08');
+    type('#payroll-funds-payment-reference', ' 700100200 ');
+    await act(async () => button('Generate files')?.click());
+
+    expect(generateMock).toHaveBeenCalledWith({
+      month: '2026-11',
+      paymentDate: '2026-12-09',
+      fundsPaymentDate: '2026-12-08',
+      fundsPaymentReference: '700100200',
+    });
   });
 
   it('shows the accountant the settings without a way to change them', async () => {

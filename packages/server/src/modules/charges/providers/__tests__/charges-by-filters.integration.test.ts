@@ -1256,6 +1256,88 @@ describe('ChargesProvider.getChargesByFilters', () => {
     ).toEqual(['miscExpense', 'spreadCharge']);
   });
 
+  describe('trips and their travellers', () => {
+    const EARLIER_TRIP = randomUUID();
+
+    // Two existing charges join a second trip for these tests only.
+    beforeAll(async () => {
+      await pool.query(
+        `INSERT INTO accounter_schema.business_trips (id, name, owner_id)
+         VALUES ($1, 'another cbf trip', $2)`,
+        [EARLIER_TRIP, OWNER],
+      );
+      await pool.query(
+        `INSERT INTO accounter_schema.business_trips_attendees
+           (business_trip_id, attendee_business_id, owner_id)
+         VALUES ($1, $2, $5), ($3, $4, $5)`,
+        [TRIP, CLIENT, EARLIER_TRIP, UMBRELLA, OWNER],
+      );
+      await pool.query(
+        `INSERT INTO accounter_schema.business_trip_charges (business_trip_id, charge_id, owner_id)
+         VALUES ($1, $2, $4), ($1, $3, $4)`,
+        [EARLIER_TRIP, chargeIds.spreadCharge, chargeIds.miscExpense, OWNER],
+      );
+    });
+
+    afterAll(async () => {
+      await pool.query(
+        'DELETE FROM accounter_schema.business_trip_charges WHERE business_trip_id = $1',
+        [EARLIER_TRIP],
+      );
+      await pool.query(
+        'DELETE FROM accounter_schema.business_trips_attendees WHERE business_trip_id = ANY ($1::UUID[])',
+        [[TRIP, EARLIER_TRIP]],
+      );
+      await pool.query('DELETE FROM accounter_schema.business_trips WHERE id = $1', [EARLIER_TRIP]);
+    });
+
+    it('narrows to the trips a person went on', async () => {
+      expect(await matching({ tripTravellerIds: [CLIENT] })).toEqual(['tripCharge']);
+      expect(await matching({ tripTravellerIds: [UMBRELLA] })).toEqual([
+        'miscExpense',
+        'spreadCharge',
+      ]);
+      expect(await matching({ tripTravellerIds: [CLIENT, UMBRELLA] })).toEqual([
+        'miscExpense',
+        'spreadCharge',
+        'tripCharge',
+      ]);
+      expect(await matching({ tripTravellerIds: [SUPPLIER] })).toEqual([]);
+    });
+
+    it('sorts by the trip, its charges by date and charges of no trip last', async () => {
+      const charges = among('exemptCounterparty', 'tripCharge', 'spreadCharge', 'miscExpense');
+      expect(await ordered({ ...charges, sortColumn: 'business_trip', asc: true })).toEqual([
+        'miscExpense',
+        'spreadCharge',
+        'tripCharge',
+        'exemptCounterparty',
+      ]);
+      expect(await ordered({ ...charges, sortColumn: 'business_trip', asc: false })).toEqual([
+        'tripCharge',
+        'miscExpense',
+        'spreadCharge',
+        'exemptCounterparty',
+      ]);
+    });
+
+    it('sorts by the traveller of the trip', async () => {
+      const charges = among('exemptCounterparty', 'tripCharge', 'spreadCharge', 'miscExpense');
+      expect(await ordered({ ...charges, sortColumn: 'trip_traveller', asc: true })).toEqual([
+        'tripCharge',
+        'miscExpense',
+        'spreadCharge',
+        'exemptCounterparty',
+      ]);
+      expect(await ordered({ ...charges, sortColumn: 'trip_traveller', asc: false })).toEqual([
+        'miscExpense',
+        'spreadCharge',
+        'tripCharge',
+        'exemptCounterparty',
+      ]);
+    });
+  });
+
   describe('sorting', () => {
     // Sort dates: coffee debited 2025-01-11 · consulting debited 2025-02-03 (before its invoice
     // date is considered) · supplierReceipt 2025-03-05 · proforma (no transactions) document

@@ -1,8 +1,11 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Button } from './accounter.js';
+import { Banner } from './honeycomb.js';
 
 type Props = { children: ReactNode; label?: string };
 type State = { error: Error | null };
 
+/** Keeps a screen that breaks from taking the rest of the app with it. */
 export class ErrorBoundary extends Component<Props, State> {
   override state: State = { error: null };
 
@@ -11,44 +14,26 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    // Log to Fastify server log via console.error so it appears in server output
     console.error(`[ErrorBoundary:${this.props.label ?? 'unknown'}]`, error, info.componentStack);
   }
 
   override render(): ReactNode {
-    if (this.state.error) {
-      return (
-        <div
-          role="alert"
-          style={{
-            padding: 24,
-            margin: 16,
-            border: '1px solid #fca5a5',
-            borderRadius: 8,
-            background: '#fef2f2',
-          }}
-        >
-          <h3 style={{ margin: '0 0 8px', color: '#b91c1c' }}>Something went wrong</h3>
-          <p
-            style={{
-              margin: '0 0 16px',
-              color: '#7f1d1d',
-              fontSize: '0.9em',
-              fontFamily: 'monospace',
-            }}
-          >
-            {this.state.error.message}
-          </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            style={{ padding: '6px 16px', cursor: 'pointer' }}
-          >
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <Banner
+        tone="danger"
+        role="alert"
+        className="m-4"
+        title="Something went wrong on this screen"
+        actions={
+          <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
             Reload
-          </button>
-        </div>
-      );
-    }
-    return this.props.children;
+          </Button>
+        }
+      >
+        <span className="hc-code-small wrap-anywhere">{error.message}</span>
+      </Banner>
+    );
   }
 }

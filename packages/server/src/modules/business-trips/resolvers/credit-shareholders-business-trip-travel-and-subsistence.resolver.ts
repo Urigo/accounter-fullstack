@@ -19,6 +19,7 @@ import type { IGetEmployeesByIdResult } from '../../salaries/types.js';
 import {
   getAttendeeTravelAndSubsistenceMaxTax,
   getExpenseCoreData,
+  increasedLimitFactor,
 } from '../helpers/business-trip-report.helper.js';
 import { createTravelAndSubsistenceExpense } from '../helpers/business-trips-expenses.helper.js';
 import { BusinessTripAttendeesProvider } from '../providers/business-trips-attendees.provider.js';
@@ -249,6 +250,10 @@ async function shareholdersPotentialAmountToDistributePromise(
     );
   });
 
+  const stops = await injector
+    .get(BusinessTripsProvider)
+    .getStopsByBusinessTripIdLoader.load(businessTrip.id);
+
   await Promise.all(
     Array.from(shareholdersMap.keys()).map(async id => {
       const attendee = attendeesMap.get(id);
@@ -269,7 +274,8 @@ async function shareholdersPotentialAmountToDistributePromise(
         throw new GraphQLError(`Tax variables are not set for date ${businessTrip.toDate}`);
       }
 
-      const totalDays = differenceInTimelessDays(attendee.departure, attendee.arrival) + 1;
+      const totalDays =
+        differenceInTimelessDays(attendee.departure, attendee.arrival) + 1 - attendee.private_days;
       const accommodatedNights = shareholdersAccommodatedNightsMap.get(id) ?? 0;
       const unAccommodatedDays = accommodatedNights
         ? totalDays - accommodatedNights - 1
@@ -279,7 +285,7 @@ async function shareholdersPotentialAmountToDistributePromise(
         getAttendeeTravelAndSubsistenceMaxTax(
           totalDays,
           unAccommodatedDays,
-          businessTrip.destination,
+          increasedLimitFactor(businessTrip.destination, stops),
           taxVariables,
         ) * -1;
 

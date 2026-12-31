@@ -323,6 +323,9 @@ export const ROUTES = {
     ROOT: '/business-trips',
     ALL: '/business-trips',
     DETAIL: (businessTripId: string) => `/business-trips/${businessTripId}`,
+    /** One traveller's part of a trip, as the report of a trip abroad states it. */
+    TRAVELLER_REPORT: (businessTripId: string, attendeeId: string) =>
+      `/business-trips/${businessTripId}/travellers/${attendeeId}`,
   },
 
   DOCUMENTS: {
@@ -355,6 +358,18 @@ export const ROUTES = {
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
     FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
+    /** The official form 1214 to sign, filled in from the transmission file */
+    FORM_1214_SIGNATURE: (year: number) => `/reports/1214/signature?year=${year}`,
+    /**
+     * Forms 1322 and 1325, gains of traded securities (`components/screens/reports/forms-1322-report/`).
+     * Like 1214, the year is a query parameter and the owner is the active business.
+     */
+    FORMS_1322: (year?: number) => (year ? `/reports/1322?year=${year}` : '/reports/1322'),
+    /**
+     * Form 1323, income from abroad (`components/screens/reports/form-1323-report/`).
+     * Like 1214, the year is a query parameter and the owner is the active business.
+     */
+    FORM_1323: (year?: number) => (year ? `/reports/1323?year=${year}` : '/reports/1323'),
     /**
      * Form 1344, losses carried forward (`components/screens/reports/form-1344-report/`).
      * Like 1214, the year is a query parameter and the owner is the active business.
@@ -423,6 +438,21 @@ export const ROUTES = {
   PENSIONS: (year?: number) => (year ? `/pensions?year=${year}` : '/pensions'),
   /** An employee's own payroll (self-service) */
   MY_PAYROLL: '/me/payroll',
+  /** An employee's own expenses, and those of the people they manage */
+  MY_EXPENSES: '/me/expenses',
+  /** What employees paid for the business, for whoever keeps the books */
+  EXPENSES: {
+    ROOT: '/expenses',
+    SETTINGS: '/expenses/settings',
+  },
+  /** A business that keeps its books in NetSuite */
+  NETSUITE: {
+    ROOT: '/netsuite',
+    PAYMENTS: '/netsuite/payments',
+    TRAVEL_REPORT: '/netsuite/travel-report',
+    BANK_FEED: '/netsuite/bank-feed',
+    SETTINGS: '/netsuite/settings',
+  },
   SECURITIES: '/securities',
   /** The 31/12 prices of the Marketable securities held at the end of `year`, for fair value */
   SECURITIES_YEAR_END_PRICES: (year?: number) =>

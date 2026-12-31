@@ -1,6 +1,7 @@
 import { isProfitLossSortCode } from '../../financial-entities/helpers/business-transactions.helper.js';
 import { printedCurrentRows } from './final-model.helper.js';
 import {
+  isOnlyWithSeveralRows,
   STATEMENT_KEYS,
   type StatementItemRow,
   type StatementKey,
@@ -1193,9 +1194,15 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
 
   const problems: string[] = [];
   // A row the finalized statements printed and this year's do not: deleted, or given another key.
+  // A subtotal that is left out for want of several rows is not: its rows are looked at themselves.
   if (presentation.hasComparatives) {
+    const leftOut = new Set(
+      STATEMENT_KEYS.flatMap(statement => computation.input.settings.statements[statement])
+        .filter(isOnlyWithSeveralRows)
+        .map(row => row.key),
+    );
     for (const [rowKey, { label, figure }] of printedCurrentRows(final)) {
-      if (figure.shown !== 0 && !presentation.printedKeys.has(rowKey)) {
+      if (figure.shown !== 0 && !presentation.printedKeys.has(rowKey) && !leftOut.has(rowKey)) {
         problems.push(
           `The finalized statements of ${priorYear} printed ${exactText(agorotOf(figure.exact))} for "${label}", and the statements of ${year} have no row with its key "${rowKey}".`,
         );

@@ -73,7 +73,7 @@ describe('migrateLegacyAccountFilters', () => {
     ]);
   });
 
-  it('ignores a listed card even when the Accounts tab accepted it, as the old filter dropped it', () => {
+  it('ignores a listed card even when its record was accepted, as the old filter dropped it', () => {
     const vault = withCal({ ignoredCardNumbers: ['2222', '3333'] });
     vault.accountRecords = [
       record('cal', 'cal-1', '2222', 'accepted'),
@@ -110,7 +110,7 @@ describe('migrateLegacyAccountFilters', () => {
     expect(statuses(migrated)).toEqual([['cal', '1111', 'ignored']]);
   });
 
-  it("applies Poalim's lists only to accounts the Accounts tab already has", () => {
+  it("applies Poalim's lists only to accounts the vault already has", () => {
     const vault = defaultVault();
     vault.poalimAccounts.push({
       id: 'poalim-1',

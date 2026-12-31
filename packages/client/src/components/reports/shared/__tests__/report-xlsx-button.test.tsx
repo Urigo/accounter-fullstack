@@ -7,6 +7,7 @@ import {
   ProfitAndLossXlsxButton,
   SalaryCostXlsxButton,
   TaxReportXlsxButton,
+  TravellerReportXlsxButton,
   YearlyLedgerXlsxButton,
 } from '../report-xlsx-button.js';
 
@@ -109,6 +110,11 @@ describe('report Excel buttons', () => {
       { reportYear: 2024, referenceYears: [] },
     ],
     [<SalaryCostXlsxButton year={2024} />, 'SalaryCost', { year: 2024 }],
+    [
+      <TravellerReportXlsxButton businessTripId="trip-1" attendeeId="attendee-1" />,
+      'TravellerReport',
+      { businessTripId: 'trip-1', attendeeId: 'attendee-1' },
+    ],
     [
       <DynamicReportXlsxButton {...DYNAMIC_REPORT} />,
       'DynamicReport',

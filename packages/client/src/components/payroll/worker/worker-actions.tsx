@@ -6,11 +6,11 @@ import {
   PayslipConsentMethod,
   WorkerEmploymentType,
 } from '../../../gql/schema-types.js';
-import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
 import {
   useInviteEmployee,
   useRecordPayslipConsent,
 } from '../../../hooks/use-payroll-worker-mutations.js';
+import { useWorkerTaxForms } from '../../../hooks/use-worker-tax-forms.js';
 import { t, tc } from '../../../i18n/index.js';
 import type { WorkerActions_worker$key } from '../../../relay/__generated__/WorkerActions_worker.graphql.js';
 import { InvitationLink } from '../../common/invitation-link.js';
@@ -34,6 +34,8 @@ import {
 } from '../../ui/dropdown-menu.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
+import { PartialForm106Note } from '../partial-form-106-note.js';
+import { WarningList } from '../warning-list.js';
 
 const workerFragment = graphql`
   fragment WorkerActions_worker on Worker {
@@ -79,10 +81,13 @@ export function WorkerActions({
   } | null>(null);
   // somebody who was removed signs in with the address, and we ask whether this is the same person
   const [isQuestioned, setIsQuestioned] = useState(false);
-  const [formYear, setFormYear] = useState(new Date().getFullYear() - 1);
+  const [formYear, setFormYear] = useState(new Date().getFullYear());
   const { fetching: inviting, execute: invite } = useInviteEmployee();
   const { fetching: recording, execute: recordConsent } = useRecordPayslipConsent();
-  const { downloading, downloadForm } = useDownloadPayrollForm();
+  const { downloading, warnings, downloadTaxForm } = useWorkerTaxForms({
+    workerId: worker.id,
+    year: formYear,
+  });
 
   if (worker.employmentType !== WorkerEmploymentType.IsraeliEmployee) {
     return null;
@@ -109,7 +114,7 @@ export function WorkerActions({
     }
   };
 
-  return (
+  const actions = (
     <div className="flex flex-wrap items-center gap-2">
       {isOwner && !worker.hasLogin && (
         <Button
@@ -193,19 +198,15 @@ export function WorkerActions({
             />
           </div>
           <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() =>
-              downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_101, year: formYear })
-            }
-          >
-            {t('Form 101 (pre-filled, to sign)')}
+          <DropdownMenuItem onSelect={() => downloadTaxForm(PayrollFormKind.Form_101)}>
+            {t('Form 101 (pre-filled draft)')}
           </DropdownMenuItem>
           <DropdownMenuItem
-            onSelect={() =>
-              downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_106, year: formYear })
-            }
+            className="flex-col items-start gap-0.5"
+            onSelect={() => downloadTaxForm(PayrollFormKind.Form_106)}
           >
             {t('Form 106 (annual statement)')}
+            <PartialForm106Note year={formYear} />
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -276,6 +277,13 @@ export function WorkerActions({
           )}
         </DialogContent>
       </Dialog>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      {actions}
+      <WarningList data-testid="form-warnings" className="max-w-md" warnings={warnings} />
     </div>
   );
 }

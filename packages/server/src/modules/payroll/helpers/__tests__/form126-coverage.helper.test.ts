@@ -20,6 +20,7 @@ function recorded(overrides: Partial<RecordedFormMonth> = {}): RecordedFormMonth
     nationalInsurance: 100,
     health: 350,
     nationalInsuranceEmployer: 500,
+    pensionFundId: null,
     pensionWage: 10_000,
     pensionEmployee: 600,
     pensionEmployer: 650,
@@ -38,7 +39,7 @@ function recorded(overrides: Partial<RecordedFormMonth> = {}): RecordedFormMonth
 
 function entry(overrides: Partial<Form126CoverageEntry> = {}): Form126CoverageEntry {
   return {
-    worker: formWorker(),
+    worker: formWorker({ maritalStatus: 'SINGLE' }),
     payslips: [],
     recordedMonths: [recorded()],
     taxProfile: taxProfile(),
@@ -125,9 +126,15 @@ describe('form126Warnings', () => {
     ]);
   });
 
+  it('names the married workers, whose spouse the file asks about', () => {
+    const [warning, ...others] = warningsOf({ worker: formWorker({ maritalStatus: 'נשוי' }) });
+    expect(warning).toMatch(/^Fields 19 to 21 \(.*Check: Noa Example\.$/);
+    expect(others).toEqual([]);
+  });
+
   it('names every worker of a field in one warning', () => {
     const second = entry({
-      worker: formWorker({ name: 'Avi Sample' }),
+      worker: formWorker({ name: 'Avi Sample', maritalStatus: 'SINGLE' }),
       recordedMonths: [
         recorded({ otherImputed: 50 }),
         recorded({ month: '2026-02', otherImputed: 50 }),

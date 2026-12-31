@@ -3,27 +3,35 @@ import { Check, Edit } from 'lucide-react';
 import { useForm, type Control, type SubmitHandler } from 'react-hook-form';
 import { BusinessTripReportAccommodationsRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
-import type {
-  UpdateBusinessTripAccommodationsExpenseInput,
-  UpdateBusinessTripFlightsExpenseInput,
+import {
+  BusinessTripExpenseCategories,
+  type UpdateBusinessTripAccommodationsExpenseInput,
+  type UpdateBusinessTripFlightsExpenseInput,
 } from '../../../../gql/schema-types.js';
+import { CountryCode } from '../../../../helpers/countries.js';
 import { useUpdateBusinessTripAccommodationsExpense } from '../../../../hooks/use-update-business-trip-accommodations-expense.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormMessage } from '../../../ui/form.js';
-import { Input } from '../../../ui/input.js';
 import { TableCell, TableRow } from '../../../ui/table.js';
-import { NumberInput, Tooltip } from '../../index.js';
+import { ComboBox, NumberInput, Tooltip } from '../../index.js';
 import { CategorizeIntoExistingExpense } from '../buttons/categorize-into-existing-expense.js';
 import { DeleteBusinessTripExpense } from '../buttons/delete-business-trip-expense.js';
+import { MoveExpense } from '../buttons/move-expense.js';
 import { AttendeesStayInput } from './attendee-stay-input.js';
 import { CoreExpenseRow } from './core-expense-row.js';
+import { MissingDetail } from './missing-detail.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportAccommodationsRowFields on BusinessTripAccommodationExpense {
     id
+    isFromEmployeeExpense
+    canChangeCategory
     ...BusinessTripReportCoreExpenseRowFields
+    amount {
+      raw
+    }
     payedByEmployee
     country {
       id
@@ -40,6 +48,8 @@ import { CoreExpenseRow } from './core-expense-row.js';
     }
   }
 `;
+
+const countries = Object.entries(CountryCode).map(([label, value]) => ({ value, label }));
 
 interface Props {
   data: FragmentType<typeof BusinessTripReportAccommodationsRowFieldsFragmentDoc>;
@@ -77,16 +87,17 @@ export const AccommodationsRow = ({ data, businessTripId, onChange }: Props): Re
   };
 
   return (
-    <TableRow key={accommodationExpense.id}>
-      <CoreExpenseRow
-        data={accommodationExpense}
-        isEditMode={isEditMode}
-        control={control as unknown as Control<UpdateBusinessTripFlightsExpenseInput, unknown>}
-        businessTripId={businessTripId}
-      />
+    <Form {...formManager}>
+      <TableRow key={accommodationExpense.id}>
+        <CoreExpenseRow
+          data={accommodationExpense}
+          isEditMode={isEditMode}
+          control={control as unknown as Control<UpdateBusinessTripFlightsExpenseInput, unknown>}
+          businessTripId={businessTripId}
+          onChange={onChange}
+        />
 
-      <TableCell>
-        <Form {...formManager}>
+        <TableCell>
           <form id={`form ${accommodationExpense.id}`} onSubmit={handleSubmit(onSubmit)}>
             {isEditMode ? (
               <FormField
@@ -94,31 +105,29 @@ export const AccommodationsRow = ({ data, businessTripId, onChange }: Props): Re
                 control={control}
                 defaultValue={accommodationExpense.country?.id ?? undefined}
                 render={({ field }) => (
-                  // TODO: replace with country select
                   <FormItem>
-                    <FormControl>
-                      <Input
-                        form={`form ${accommodationExpense.id}`}
-                        {...field}
-                        value={field.value ?? undefined}
-                      />
-                    </FormControl>
+                    <ComboBox
+                      form={`form ${accommodationExpense.id}`}
+                      onChange={field.onChange}
+                      data={countries}
+                      value={field.value ?? null}
+                      placeholder={t('Select country')}
+                      formPart
+                    />
                     <FormMessage />
                   </FormItem>
                 )}
               />
             ) : (
-              <div className={accommodationExpense.country ? undefined : 'text-red-500'}>
-                {accommodationExpense.country?.name ?? t('Missing')}
-              </div>
+              (accommodationExpense.country?.name ?? (
+                <MissingDetail amount={accommodationExpense.amount} />
+              ))
             )}
           </form>
-        </Form>
-      </TableCell>
-      <TableCell>
-        <div className="flex flex-col gap-2 justify-center">
-          {isEditMode ? (
-            <Form {...formManager}>
+        </TableCell>
+        <TableCell>
+          <div className="flex flex-col gap-2 justify-center">
+            {isEditMode ? (
               <FormField
                 name="nightsCount"
                 control={control}
@@ -139,81 +148,95 @@ export const AccommodationsRow = ({ data, businessTripId, onChange }: Props): Re
                   </FormItem>
                 )}
               />
-            </Form>
-          ) : (
-            <div className={accommodationExpense.nightsCount ? undefined : 'text-red-500'}>
-              {accommodationExpense.nightsCount ?? t('Missing')}
-            </div>
-          )}
-        </div>
-      </TableCell>
-      <TableCell>
-        {isEditMode ? (
-          <Form {...formManager}>
+            ) : (
+              <div>
+                {accommodationExpense.nightsCount || (
+                  <MissingDetail amount={accommodationExpense.amount} />
+                )}
+              </div>
+            )}
+          </div>
+        </TableCell>
+        <TableCell>
+          {isEditMode ? (
             <AttendeesStayInput
               formManager={formManager}
               attendeesStayPath="attendeesStay"
               businessTripId={businessTripId}
             />
-          </Form>
-        ) : (
-          <ul className="list-disc list-inside">
-            {accommodationExpense.attendeesStay?.length ? (
-              accommodationExpense.attendeesStay.map(attendeeStay => (
-                <li key={attendeeStay.id}>
-                  {attendeeStay.attendee.name} ({attendeeStay.nightsCount})
+          ) : (
+            <ul className="list-disc list-inside">
+              {accommodationExpense.attendeesStay?.length ? (
+                accommodationExpense.attendeesStay.map(attendeeStay => (
+                  <li key={attendeeStay.id}>
+                    {attendeeStay.attendee.name} ({attendeeStay.nightsCount})
+                  </li>
+                ))
+              ) : (
+                <li className="list-none text-sm">
+                  <MissingDetail amount={accommodationExpense.amount} />
                 </li>
-              ))
-            ) : (
-              <li className="list-none text-red-500 text-sm">{t('Missing')}</li>
-            )}
-          </ul>
-        )}
-      </TableCell>
-      <TableCell>
-        {onChange && (
-          <>
-            <Tooltip content={t('Edit')}>
-              <Button
-                disabled={updatingInProcess}
-                variant={isEditMode ? 'default' : 'outline'}
-                size="icon"
-                className="size-7.5"
-                onClick={(event): void => {
-                  event.stopPropagation();
-                  setIsEditMode(curr => !curr);
-                }}
-              >
-                <Edit className="size-5" />
-              </Button>
-            </Tooltip>
-            {isEditMode && (
-              <Tooltip content={t('Confirm Changes')}>
+              )}
+            </ul>
+          )}
+        </TableCell>
+        <TableCell>
+          {onChange && (
+            <>
+              <Tooltip asChild content={t('Edit')}>
                 <Button
-                  type="submit"
-                  form={`form ${accommodationExpense.id}`}
-                  variant="outline"
+                  aria-label={t('Edit')}
+                  disabled={updatingInProcess}
+                  variant={isEditMode ? 'default' : 'outline'}
                   size="icon"
-                  className="size-7.5 text-green-500"
+                  className="size-7.5"
+                  onClick={(event): void => {
+                    event.stopPropagation();
+                    setIsEditMode(curr => !curr);
+                  }}
                 >
-                  <Check className="size-5" />
+                  <Edit className="size-5" />
                 </Button>
               </Tooltip>
-            )}
+              {isEditMode && (
+                <Tooltip asChild content={t('Confirm Changes')}>
+                  <Button
+                    aria-label={t('Confirm Changes')}
+                    type="submit"
+                    form={`form ${accommodationExpense.id}`}
+                    variant="outline"
+                    size="icon"
+                    className="size-7.5 text-green-500"
+                  >
+                    <Check className="size-5" />
+                  </Button>
+                </Tooltip>
+              )}
 
-            <CategorizeIntoExistingExpense
-              businessTripExpenseId={accommodationExpense.id}
-              businessTripId={businessTripId}
-              onChange={onChange}
-            />
+              <CategorizeIntoExistingExpense
+                businessTripExpenseId={accommodationExpense.id}
+                businessTripId={businessTripId}
+                onChange={onChange}
+              />
 
-            <DeleteBusinessTripExpense
-              businessTripExpenseId={accommodationExpense.id}
-              onDelete={onChange}
-            />
-          </>
-        )}
-      </TableCell>
-    </TableRow>
+              {accommodationExpense.canChangeCategory && (
+                <MoveExpense
+                  expenseId={accommodationExpense.id}
+                  category={BusinessTripExpenseCategories.Accommodation}
+                  onMoved={onChange}
+                />
+              )}
+
+              {!accommodationExpense.isFromEmployeeExpense && (
+                <DeleteBusinessTripExpense
+                  businessTripExpenseId={accommodationExpense.id}
+                  onDelete={onChange}
+                />
+              )}
+            </>
+          )}
+        </TableCell>
+      </TableRow>
+    </Form>
   );
 };

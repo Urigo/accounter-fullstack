@@ -13,6 +13,8 @@ export type RestatementsAsk = {
   restatements: RestatementEntry[];
   /** `transactions` when absent. */
   kind?: RestatementKind;
+  /** The business whose data it is, for the user to see. */
+  businessName?: string;
   timeoutMs?: number;
 };
 
@@ -56,6 +58,7 @@ export class RestatementsGate {
     emit,
     restatements,
     kind,
+    businessName,
     timeoutMs = RESTATEMENTS_GATE_TIMEOUT_MS,
   }: RestatementsAsk): Promise<RestatementsAnswer> {
     if (restatements.length === 0) return Promise.resolve({ updateIds: [], answered: true });
@@ -76,6 +79,7 @@ export class RestatementsGate {
         type: 'task-restatements-pending',
         sourceId,
         ...(kind ? { kind } : {}),
+        ...(businessName ? { businessName } : {}),
         restatements,
       });
     });

@@ -5,6 +5,7 @@ import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IApproveMonthInputsQuery,
+  IConfirmOwnMonthInputsQuery,
   IGetMonthInputsByMonthQuery,
   IGetMonthInputsByWorkerIdsQuery,
   IGetMonthInputsByWorkerIdsResult,
@@ -57,8 +58,27 @@ const upsertMonthInputs = sql<IUpsertMonthInputsQuery>`
   RETURNING *;`;
 
 /**
+ * An employee's own report of the days that the owner approved already, none included: it is noted,
+ * and the approval stays.
+ */
+const confirmOwnMonthInputs = sql<IConfirmOwnMonthInputsQuery>`
+  UPDATE accounter_schema.payroll_month_inputs
+  SET submitted_by = $userId!, submitted_at = now()
+  WHERE owner_id = $ownerId!
+    AND employee_id = $workerId!
+    AND month = $month!
+    AND status = 'APPROVED'
+    AND vacation_days = $vacationDays!
+    AND sick_days = $sickDays!
+    AND reserve_days = $reserveDays!
+    AND employee_note IS NOT DISTINCT FROM $note
+  RETURNING *;`;
+
+/**
  * An employee's own days. Touches only the day counts and the note, so pay items the owner
- * entered stay; the row goes back to SUBMITTED for the owner to approve.
+ * entered stay; the row goes back to SUBMITTED for the owner to approve. Without `reported` the
+ * employee took back the days they had logged and has not said yet that there were none, so nothing
+ * is noted as their report.
  */
 const submitOwnMonthInputs = sql<ISubmitOwnMonthInputsQuery>`
   INSERT INTO accounter_schema.payroll_month_inputs (
@@ -67,7 +87,8 @@ const submitOwnMonthInputs = sql<ISubmitOwnMonthInputsQuery>`
   )
   VALUES (
     $ownerId!, $workerId!, $month!, 'SUBMITTED', $vacationDays!, $sickDays!, $reserveDays!,
-    $note, $userId!, now(), $userId!
+    $note, CASE WHEN $reported! THEN $userId!::uuid END, CASE WHEN $reported! THEN now() END,
+    $userId!
   )
   ON CONFLICT (employee_id, month) DO UPDATE SET
     status = 'SUBMITTED',
@@ -130,7 +151,8 @@ export class MonthInputsProvider {
    * (`assertCanSubmitOwnInputs`); the query itself only pins the owner.
    */
   public async submitOwnMonthInputs(params: ISubmitOwnMonthInputsParams) {
-    const [row] = await submitOwnMonthInputs.run(params, this.db);
+    const [confirmed] = params.reported ? await confirmOwnMonthInputs.run(params, this.db) : [];
+    const [row] = confirmed ? [confirmed] : await submitOwnMonthInputs.run(params, this.db);
     this.clearCache();
     return row;
   }

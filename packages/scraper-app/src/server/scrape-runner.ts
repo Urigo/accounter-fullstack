@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { RunRecord as SerializedRunRecord, SourceRunRecord } from '../shared/types.js';
 import type { ServerMessage } from '../shared/ws-protocol.js';
-import type { ScraperUploadResult } from './graphql/client.js';
 import { UploadError } from './graphql/upload-error.js';
 import { friendlyTaskError, technicalDetails } from './task-error.js';
-import { emptyUploadResult, partialResultOf } from './upload-stream.js';
+import { emptyTaskResult, partialResultOf, type TaskResult } from './task-result.js';
 
 export const ERR_RUN_IN_PROGRESS = 'Run already in progress';
 
@@ -27,7 +26,7 @@ export type ScrapeTask = {
   sourceId: string;
   nickname: string;
   type: string;
-  run: () => Promise<ScraperUploadResult>;
+  run: () => Promise<TaskResult>;
 };
 
 export type { SourceRunRecord } from '../shared/types.js';
@@ -102,7 +101,7 @@ export async function startRun(
 
     type TaskOutcome = {
       task: ScrapeTask;
-      result: ScraperUploadResult;
+      result: TaskResult;
       status: 'done' | 'error' | 'blocked';
       error?: string;
       blockedAccounts?: string[];
@@ -124,21 +123,26 @@ export async function startRun(
           inserted: result.inserted,
           skipped: result.skipped,
           insertedIds: result.insertedIds,
-          ...(result.insertedTransactions != null && {
-            insertedTransactions: result.insertedTransactions,
-          }),
-          ...(result.changedTransactions != null && {
-            changedTransactions: result.changedTransactions,
-          }),
+          insertedTransactions: result.insertedTransactions,
+          changedTransactions: result.changedTransactions,
+          businesses: result.businesses,
         });
         return { task, result, status: 'done' };
       } catch (e) {
+        // What went through before it stopped is in Accounter, and counts towards the run.
+        const partial = partialResultOf(e);
+        const result = partial ?? emptyTaskResult();
+        const emitPartial = () => {
+          if (!partial) return;
+          const { insertedIds: _ids, ...totals } = partial;
+          emit({ type: 'task-partial', sourceId: task.sourceId, ...totals });
+        };
         // task-blocked was already emitted by buildTask — skip task-done and task-error
         if (e instanceof BlockedError) {
+          emitPartial();
           return {
             task,
-            // Months uploaded as they were read may already be in Accounter.
-            result: partialResultOf(e) ?? emptyUploadResult(),
+            result,
             status: 'blocked',
             blockedAccounts: e.blockedAccounts,
           };
@@ -156,7 +160,7 @@ export async function startRun(
             sourceId: task.sourceId,
             message,
             ...(e.details && { details: e.details }),
-            ...(e.missingAccounts && { missingAccounts: e.missingAccounts }),
+            ...(e.missingAccounts && { missingAccounts: [...e.missingAccounts] }),
           });
         } else {
           emit({
@@ -166,10 +170,10 @@ export async function startRun(
             technical: technicalDetails(e),
           });
         }
+        emitPartial();
         return {
           task,
-          // What went through before the failure still counts towards the run.
-          result: partialResultOf(e) ?? emptyUploadResult(),
+          result,
           status: 'error',
           error: message,
         };
@@ -187,6 +191,7 @@ export async function startRun(
       status: o.status,
       inserted: o.result.inserted,
       skipped: o.result.skipped,
+      businesses: o.result.businesses,
       ...(o.error != null && { error: o.error }),
       ...(o.blockedAccounts != null && { blockedAccounts: o.blockedAccounts }),
     }));
