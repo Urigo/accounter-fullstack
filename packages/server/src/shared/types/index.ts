@@ -19,6 +19,11 @@ export type RawBusinessTransactionsSum = Record<Currency, CurrencySum> & {
   /** Ledger fingerprint tuples collected from the records behind this sum */
   fingerprintTuples: string[];
   /**
+   * Balance (credit minus debit) before the period in each foreign currency that has one, set only
+   * when opening balances were requested. Profit & loss accounts have none.
+   */
+  foreignOpeningBalances?: Partial<Record<Currency, number>>;
+  /**
    * Local-currency balance (credit minus debit) before the period, set only when opening balances
    * were requested. Profit & loss accounts open at zero.
    */

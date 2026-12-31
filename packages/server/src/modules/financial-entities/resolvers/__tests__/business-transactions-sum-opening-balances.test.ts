@@ -373,6 +373,71 @@ describe('businessTransactionsSumFromLedgerRecords after income transfer', () =>
   });
 });
 
+/* The opening and closing balances of a row in each foreign currency, as the API returns them. */
+describe('foreignCurrenciesSum with opening balances', () => {
+  type ForeignSum = Record<
+    'credit' | 'debit' | 'total' | 'openingBalance' | 'closingBalance',
+    { raw: number } | null
+  > & { currency: Currency };
+
+  const foreignOf = async (sum: RawBusinessTransactionsSum) => {
+    const resolvers = businessTransactionsResolvers as unknown as {
+      BusinessTransactionSum: {
+        foreignCurrenciesSum: (parent: unknown, args: unknown, context: unknown) => Promise<ForeignSum[]>;
+      };
+    };
+    const rows = await resolvers.BusinessTransactionSum.foreignCurrenciesSum(
+      sum,
+      {},
+      makeContext(null, ['owner']),
+    );
+    return rows.map(row => ({
+      currency: row.currency,
+      total: row.total?.raw,
+      opening: row.openingBalance?.raw ?? null,
+      closing: row.closingBalance?.raw ?? null,
+    }));
+  };
+
+  const usd = (id: string, total: number, extra: Partial<RawBusinessTransactionsSum> = {}) => {
+    const zero = { credit: 0, debit: 0, total: 0 };
+    return {
+      ...Object.fromEntries(Object.values(Currency).map(currency => [currency, { ...zero }])),
+      [Currency.Usd]: { credit: Math.max(total, 0), debit: Math.max(-total, 0), total },
+      businessId: id,
+      fingerprintTuples: [],
+      ...extra,
+    } as unknown as RawBusinessTransactionsSum;
+  };
+
+  it('closes at the opening balance plus the movement', async () => {
+    const sum = usd('bank', -10, { openingBalance: 0, foreignOpeningBalances: { USD: -40 } });
+    expect(await foreignOf(sum)).toEqual([
+      { currency: Currency.Usd, total: -10, opening: -40, closing: -50 },
+    ]);
+  });
+
+  it('has a currency with an opening balance and no movement', async () => {
+    const sum = usd('customer', 0, { openingBalance: 0, foreignOpeningBalances: { USD: -60 } });
+    expect(await foreignOf(sum)).toEqual([
+      { currency: Currency.Usd, total: 0, opening: -60, closing: -60 },
+    ]);
+  });
+
+  it('opens at zero in a currency that had no balance', async () => {
+    const sum = usd('revenue', 10, { openingBalance: 0, foreignOpeningBalances: {} });
+    expect(await foreignOf(sum)).toEqual([
+      { currency: Currency.Usd, total: 10, opening: 0, closing: 10 },
+    ]);
+  });
+
+  it('has the movement alone when opening balances were not asked for', async () => {
+    expect(await foreignOf(usd('bank', -10))).toEqual([
+      { currency: Currency.Usd, total: -10, opening: null, closing: null },
+    ]);
+  });
+});
+
 /*
  * The opening balance of an account card (businessTransactionsFromLedgerRecords.openingBalance).
  * Balances before a date, as the SQL gives them: credit minus debit of the records dated strictly

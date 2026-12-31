@@ -48,6 +48,25 @@ const sumsFragment = graphql`
         formatted
         raw
       }
+      foreignCurrenciesSum {
+        currency
+        debit {
+          formatted
+          raw
+        }
+        credit {
+          formatted
+          raw
+        }
+        openingBalance {
+          formatted
+          raw
+        }
+        closingBalance {
+          formatted
+          raw
+        }
+      }
     }
     priorYearsResult {
       formatted

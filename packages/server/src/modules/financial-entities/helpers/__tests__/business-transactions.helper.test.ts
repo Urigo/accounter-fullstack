@@ -151,6 +151,70 @@ describe('closeProfitLossBalances', () => {
 
 const RETAINED = 'retained-earnings'; // balance sheet, in equity
 
+describe('applyOpeningBalances in foreign currencies', () => {
+  const USD = Currency.Usd;
+
+  /** Books one dollar record, worth `rate` in the local currency for each dollar. */
+  function bookUsd(
+    sums: Record<string, RawBusinessTransactionsSum>,
+    credit: string,
+    debit: string,
+    dollars: number,
+    rate: number,
+  ) {
+    const local = String(dollars * rate);
+    handleBusinessLedgerRecord(sums, credit, USD, true, local, String(dollars), LOCAL);
+    handleBusinessLedgerRecord(sums, debit, USD, false, local, String(dollars), LOCAL);
+  }
+
+  function apply(retainedEarningsAccountId?: string) {
+    const prior: Record<string, RawBusinessTransactionsSum> = {};
+    bookUsd(prior, REVENUE, CUSTOMER, 100, 3);
+    bookUsd(prior, CUSTOMER, BANK, 40, 3.5);
+    const period: Record<string, RawBusinessTransactionsSum> = {};
+    bookUsd(period, REVENUE, BANK, 10, 4);
+    book(period, SUPPLIER, BANK, 50);
+    return applyOpeningBalances(
+      period,
+      prior,
+      id => PROFIT_LOSS.has(id),
+      LOCAL,
+      retainedEarningsAccountId,
+    );
+  }
+
+  it('opens a balance sheet account at its foreign balance, with or without movement', () => {
+    const { sums } = apply();
+    expect(sums[BANK].foreignOpeningBalances).toEqual({ [USD]: -40 });
+    expect(sums[BANK][USD].total).toBe(-10);
+    expect(sums[CUSTOMER].foreignOpeningBalances).toEqual({ [USD]: -60 });
+  });
+
+  it('opens a profit and loss account, and one with no earlier activity, with none', () => {
+    const { sums } = apply();
+    expect(sums[REVENUE].foreignOpeningBalances).toEqual({});
+    expect(sums[SUPPLIER].foreignOpeningBalances).toEqual({});
+  });
+
+  it("keeps the prior years' result out of the foreign balances of retained earnings", () => {
+    const { sums, priorYearsResult } = apply('retained');
+    expect(priorYearsResult).toBe(300);
+    expect(sums.retained.openingBalance).toBe(300);
+    expect(sums.retained.foreignOpeningBalances ?? {}).toEqual({});
+  });
+
+  it('takes the float noise of a settled account as no balance', () => {
+    const prior: Record<string, RawBusinessTransactionsSum> = {};
+    bookUsd(prior, CUSTOMER, BANK, 0.1, 1);
+    bookUsd(prior, CUSTOMER, BANK, 0.2, 1);
+    bookUsd(prior, BANK, CUSTOMER, 0.3, 1);
+    expect(prior[CUSTOMER][USD].total).not.toBe(0);
+
+    const { sums } = applyOpeningBalances({}, prior, () => false, LOCAL);
+    expect(sums[CUSTOMER].foreignOpeningBalances).toEqual({});
+  });
+});
+
 describe('applyOpeningBalances with a retained earnings account', () => {
   it("opens the account at the prior years' result, with a row of its own", () => {
     const { prior, period } = books();

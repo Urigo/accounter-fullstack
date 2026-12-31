@@ -657,6 +657,8 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
           credit { raw currency }
           debit { raw currency }
           total { raw currency }
+          openingBalance { raw currency }
+          closingBalance { raw currency }
         }
       }
       priorYearsResult { raw currency }
