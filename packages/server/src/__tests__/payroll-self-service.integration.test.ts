@@ -565,14 +565,15 @@ describe('payroll self-service', () => {
   });
 
   it("stores submitted days on the caller's own record, awaiting approval", async () => {
+    // A month of the real calendar, because employees see the last twelve months only.
     const data = await execute<{ submitMyMonthInputs: Record<string, unknown> }>(
       EMPLOYEE_A_USER,
       SUBMIT,
-      { month: OPEN_MONTH, vacationDays: 2, sickDays: 1, note: 'two days off' },
+      { month: LAST_MONTH, vacationDays: 2, sickDays: 1, note: 'two days off' },
     );
     expect(data.submitMyMonthInputs).toEqual({
       workerId: WORKER_A,
-      month: OPEN_MONTH,
+      month: LAST_MONTH,
       status: 'SUBMITTED',
       vacationDays: 2,
       sickDays: 1,
