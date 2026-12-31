@@ -14,7 +14,7 @@ import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
  * The annual tax computation for a business other than the active one (#5207), through the real
- * `shaam6111` and `taxReport` queries with dev-bypass identities.
+ * `shaam6111`, `report901a` and `taxReport` queries with dev-bypass identities.
  *
  * One user is a member of two businesses, so both are in the request's read scope; ALPHA is the
  * user's active business. The two differ in every setting the tax computation reads from the
@@ -77,7 +77,7 @@ const RESERVES_SORT_CODE = 948;
 /** The sort code and IRS code of each entity; 810 is revenue, 940 and 948 are G&A */
 const ENTITY_CODES: Record<EntityName, { sortCode: number; irsCode: number }> = {
   bank: { sortCode: 9101, irsCode: 7110 },
-  revenue: { sortCode: 810, irsCode: 1040 },
+  revenue: { sortCode: 810, irsCode: 1010 },
   gifts: { sortCode: 940, irsCode: 3625 },
   reserve: { sortCode: RESERVES_SORT_CODE, irsCode: 3590 },
 };
@@ -126,6 +126,23 @@ const SHAAM_6111_QUERY = /* GraphQL */ `
   }
 `;
 
+const REPORT_901A_QUERY = /* GraphQL */ `
+  query AnnualTaxScope901a($year: Int!, $ownerId: UUID) {
+    report901a(year: $year, ownerId: $ownerId) {
+      owner {
+        id
+      }
+      total {
+        raw
+      }
+      issues {
+        code
+        message
+      }
+    }
+  }
+`;
+
 const TAX_REPORT_QUERY = /* GraphQL */ `
   query AnnualTaxScopeTaxReport($year: Int!) {
     taxReport(reportYear: $year, referenceYears: []) {
@@ -159,6 +176,11 @@ type Shaam6111 = {
   data: { profitAndLoss: Entry[]; taxAdjustment: Entry[]; balanceSheet: Entry[] };
   validation: { issues: Array<{ severity: string; message: string; path: string | null }> };
 };
+type Report901a = {
+  owner: { id: string };
+  total: { raw: number };
+  issues: Array<{ code: string; message: string }>;
+};
 type TaxReport = {
   taxableIncome: { raw: number };
   taxRate: number;
@@ -189,6 +211,11 @@ async function execute<T>(server: Yoga, query: string, variables: Record<string,
 const shaam6111 = (server: Yoga, businessId: string | null) =>
   execute<{ shaam6111: Shaam6111 }>(server, SHAAM_6111_QUERY, { year: YEAR, businessId }).then(
     data => data.shaam6111,
+  );
+
+const report901a = (server: Yoga, ownerId: string | null) =>
+  execute<{ report901a: Report901a }>(server, REPORT_901A_QUERY, { year: YEAR, ownerId }).then(
+    data => data.report901a,
   );
 
 const taxReport = (server: Yoga) =>
@@ -376,7 +403,7 @@ describe('the annual tax computation for a business other than the active one', 
     const report = await shaam6111(yoga, BETA);
 
     expect(report.business.id).toBe(BETA);
-    expect(amountOf(report.data.profitAndLoss, 1040)).toBe(50_000);
+    expect(amountOf(report.data.profitAndLoss, 1010)).toBe(50_000);
     // 50,000 − 500 − 700
     expect(amountOf(report.data.taxAdjustment, 100)).toBe(48_800);
     // BETA's own gifts category (500), never ALPHA's 3,000
@@ -410,11 +437,29 @@ describe('the annual tax computation for a business other than the active one', 
     );
   });
 
+  it("compares the form 901a of the other business with that business's own 6111", async () => {
+    const [whileAlphaIsActive, whileBetaIsActive] = await Promise.all([
+      report901a(yoga, BETA),
+      report901a(betaYoga, null),
+    ]);
+
+    expect(whileAlphaIsActive.owner.id).toBe(BETA);
+    expect(whileAlphaIsActive.total.raw).toBe(50_000);
+    // no customer is recorded, so the Israel row is 0; the 6111 side is BETA's revenue (50,000),
+    // never ALPHA's 200,000
+    const mismatch = whileAlphaIsActive.issues.find(
+      issue => issue.code === 'FORM_6111_DOMESTIC_REVENUE_MISMATCH',
+    );
+    expect(mismatch?.message).toContain('50,000');
+    expect(mismatch?.message).not.toContain('200,000');
+    expect(whileAlphaIsActive).toEqual(whileBetaIsActive);
+  });
+
   it("leaves the active business's 6111 and tax report on its own data", async () => {
     const [report, alphaTaxReport] = await Promise.all([shaam6111(yoga, ALPHA), taxReport(yoga)]);
 
     expect(report.business.id).toBe(ALPHA);
-    expect(amountOf(report.data.profitAndLoss, 1040)).toBe(200_000);
+    expect(amountOf(report.data.profitAndLoss, 1010)).toBe(200_000);
     expect(amountOf(report.data.taxAdjustment, 100)).toBe(197_000);
     expect(amountOf(report.data.taxAdjustment, 190)).toBe(3000);
     expect(amountOf(report.data.taxAdjustment, 400)).toBe(200_000);

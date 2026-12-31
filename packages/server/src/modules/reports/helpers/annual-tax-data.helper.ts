@@ -120,8 +120,10 @@ export async function loadOwnerLedger(
  * categories; `adminContext`, or read by `ownerId`), its corporate tax rates and its business
  * trips. Financial entities, sort code names and excluded tax categories are read over the whole
  * read scope and only matched by the ids the owner's ledger names. The result is therefore the
- * same for any business in the caller's read scope as when that business is the active one. A
- * business without an admin context is refused.
+ * same for any business in the caller's read scope as when that business is the active one, with
+ * one exception: `businessTripSummary` converts trip expenses with the currencies of the session's
+ * admin context, so the excess trip expenses are only right when the active business has the same
+ * local currency. A business without an admin context is refused.
  *
  * The year is not validated here: callers must check it (e.g. 2000–2100) before calling.
  */
