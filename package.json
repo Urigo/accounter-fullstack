@@ -81,7 +81,7 @@
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
     "concurrently": "10.1.0",
-    "graphql": "17.1.0",
+    "graphql": "17.2.0",
     "graphql-yoga": "6.2.1",
     "husky": "9.1.7",
     "lint-staged": "17.7.1",

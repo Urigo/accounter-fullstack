@@ -64,7 +64,7 @@
     "cloudinary": "2.12.1",
     "dataloader": "2.2.3",
     "date-fns": "4.4.0",
-    "graphql": "17.1.0",
+    "graphql": "17.2.0",
     "graphql-modules": "4.0.0",
     "graphql-scalars": "2.0.1",
     "graphql-yoga": "6.2.1",
