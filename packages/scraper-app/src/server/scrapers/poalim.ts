@@ -305,11 +305,13 @@ export async function scrapePoalimSession(
   let closing: Promise<void> | undefined;
   const closeOnce = () => (closing ??= close());
 
-  // calculate duration based on dateFrom and today. return number of months between the two dates, with a minimum of 1 month
+  // For the foreign statement, which is always read up to today: the months from today back to
+  // `dateFrom`, also when the range ends earlier. The other statements get the range itself.
+  const today = new Date();
   const months = Math.max(
     1,
-    (dateTo.getFullYear() - dateFrom.getFullYear()) * 12 +
-      (dateTo.getMonth() - dateFrom.getMonth()) +
+    (today.getFullYear() - dateFrom.getFullYear()) * 12 +
+      (today.getMonth() - dateFrom.getMonth()) +
       1,
   );
 
@@ -451,7 +453,7 @@ export async function scrapePoalimSession(
         const { result: ilsResult, warning: ilsFetchWarning } = await fetchOrWarn(
           'ILS transactions',
           accountId,
-          () => scraper.getILSTransactions(accountRef),
+          () => scraper.getILSTransactions(accountRef, { fromDate: dateFrom, toDate: dateTo }),
         );
         let ilsPayloadWarning: string | undefined;
         if (ilsResult?.data) {
@@ -468,6 +470,8 @@ export async function scrapePoalimSession(
           ilsFetchWarning ??
             ilsPayloadWarning ??
             validationWarning('ILS transactions', accountId, ilsResult),
+          ilsResult?.truncated &&
+            `Poalim ILS transactions for account ${accountId} are incomplete, and what is missing was NOT uploaded: ${ilsResult.truncated}`,
         );
       };
 
