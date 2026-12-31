@@ -1,5 +1,6 @@
 import { validate1214 } from '@accounter/opcn1214-generator';
 import type { Report1214Issue } from '../../../__generated__/types.js';
+import { FORM_1344_FIELDS_1214 } from '../../report-1344/domain/form-1344.js';
 import type {
   Report1214AmountProto,
   Report1214BuildResult,
@@ -7,6 +8,7 @@ import type {
 } from '../types.js';
 import { CODE_SOURCES, REPORT_1214_AMOUNT_RULES } from './report-1214-amounts.helper.js';
 import { REPORT_1214_FOREIGN_INCOME_RULES } from './report-1214-foreign-income.helper.js';
+import { REPORT_1214_FORM_1344_RULES } from './report-1214-form-1344.helper.js';
 import {
   REPORT_1214_SECURITIES_TURNOVER_RULES,
   SECURITIES_TURNOVER_CODE,
@@ -56,9 +58,13 @@ const INCOMPLETE_FILE_RULES: ReadonlySet<string> = new Set([
   'accounter.foreignAppendix.tooManyCountries',
 ]);
 
-const BOOK_CODES = Object.entries(CODE_SOURCES)
-  .filter(([, source]) => source?.requiresTaxData)
-  .map(([code]) => code);
+/** What nothing fills in without the books: form 1344, which gives the losses, needs them too */
+const BOOK_CODES: readonly string[] = [
+  ...Object.entries(CODE_SOURCES)
+    .filter(([, source]) => source?.requiresTaxData)
+    .map(([code]) => code),
+  ...Object.values(FORM_1344_FIELDS_1214),
+];
 
 /** The codes an uncomputed amount leaves out of the file, or to a default, until they are typed */
 function codesToType({ ruleId, code }: Report1214IssueProto): readonly string[] {
@@ -66,6 +72,8 @@ function codesToType({ ruleId, code }: Report1214IssueProto): readonly string[] 
     case REPORT_1214_AMOUNT_RULES.computationFailed:
       return BOOK_CODES;
     case REPORT_1214_AMOUNT_RULES.computedInvalid:
+    case REPORT_1214_FORM_1344_RULES.invalid:
+    case REPORT_1214_FORM_1344_RULES.openingMissing:
       return code ? [code] : [];
     case REPORT_1214_SECURITIES_TURNOVER_RULES.securitiesTurnoverFailed:
       return [SECURITIES_TURNOVER_CODE];

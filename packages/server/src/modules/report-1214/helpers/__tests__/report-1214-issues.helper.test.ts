@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { FORM_1344_FIELDS_1214 } from '../../../report-1344/domain/form-1344.js';
 import type { Report1214IssueProto } from '../../types.js';
 import { REPORT_1214_AMOUNT_RULES } from '../report-1214-amounts.helper.js';
 import { REPORT_1214_FOREIGN_INCOME_RULES } from '../report-1214-foreign-income.helper.js';
+import { REPORT_1214_FORM_1344_RULES } from '../report-1214-form-1344.helper.js';
 import { incompleteFileWarnings } from '../report-1214-issues.helper.js';
 import { REPORT_1214_SECURITIES_TURNOVER_RULES } from '../report-1214-securities-turnover.helper.js';
 
@@ -30,7 +32,9 @@ describe('incompleteFileWarnings', () => {
   });
 
   it.each([
-    [REPORT_1214_AMOUNT_RULES.computationFailed, undefined, ['072', '094']],
+    [REPORT_1214_AMOUNT_RULES.computationFailed, undefined, ['072', '094', ...Object.values(FORM_1344_FIELDS_1214)]],
+    [REPORT_1214_FORM_1344_RULES.invalid, '086', ['086']],
+    [REPORT_1214_FORM_1344_RULES.openingMissing, '225', ['225']],
     [REPORT_1214_AMOUNT_RULES.computedInvalid, '165', ['165']],
     [REPORT_1214_SECURITIES_TURNOVER_RULES.securitiesTurnoverFailed, '029', ['029']],
   ])('picks %s until every code it leaves out is typed', (rule, code, codes) => {
