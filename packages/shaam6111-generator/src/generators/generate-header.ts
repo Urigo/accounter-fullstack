@@ -34,7 +34,8 @@ export function generateHeaderRecord(header: HeaderRecord): string {
     padOrTrim(
       header.partnershipProfitShare == null
         ? '999999'
-        : header.partnershipProfitShare.toFixed().replace('.', ''),
+        : // the last two of the six digits are decimals: 50% is 005000
+          Math.round(header.partnershipProfitShare * 100).toString(),
       6,
     ) +
     padOrTrim(header.currencyType.toString(), 2) +

@@ -17,6 +17,16 @@ function parseIntWithFallback<T extends number | undefined>(
 }
 
 /**
+ * Parses a share in percent: six digits, the last two of them decimals
+ * @param value The string to parse
+ * @returns The percent, or undefined when there is none (999999)
+ */
+function parseShare(value: string): number | undefined {
+  const digits = parseIntWithFallback(value, undefined);
+  return digits === undefined || digits === 999_999 ? undefined : digits / 100;
+}
+
+/**
  * Safely parses a single character to an integer with a fallback value
  * @param char The character to parse
  * @param fallback The fallback value if parsing fails
@@ -84,7 +94,7 @@ export function parseHeaderRecord(headerLine: string): HeaderRecord {
     ifrsReportingOption: parseCharWithFallback(headerLine.charAt(119), undefined),
     softwareRegistrationNumber: extractString(headerLine, 120, 128),
     partnershipCount: parseIntWithFallback(headerLine.substring(128, 131), undefined),
-    partnershipProfitShare: parseIntWithFallback(headerLine.substring(131, 137), undefined),
+    partnershipProfitShare: parseShare(headerLine.substring(131, 137)),
     currencyType: parseIntWithFallback(headerLine.substring(137, 139), 0),
     auditOpinionType: parseIntWithFallback(headerLine.substring(139, 141), undefined),
     amountsInThousands: parseCharWithFallback(headerLine.charAt(141), 2),
