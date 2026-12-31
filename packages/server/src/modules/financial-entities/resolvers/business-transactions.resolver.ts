@@ -330,7 +330,7 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
             total: formatFinancialAmount(currencySum.total, currency),
             openingBalance: opening === null ? null : formatFinancialAmount(opening, currency),
             closingBalance:
-              opening === null
+              opening === null || rawSum.closedByIncomeTransfer
                 ? null
                 : formatFinancialAmount(opening + currencySum.total, currency),
             currency,

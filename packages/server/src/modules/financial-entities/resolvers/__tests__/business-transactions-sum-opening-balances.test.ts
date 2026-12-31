@@ -380,7 +380,10 @@ describe('foreignCurrenciesSum with opening balances', () => {
     { raw: number } | null
   > & { currency: Currency };
 
-  const foreignOf = async (sum: RawBusinessTransactionsSum) => {
+  const foreignOf = async (
+    sum: RawBusinessTransactionsSum,
+    context: unknown = makeContext(null, ['owner']),
+  ) => {
     const resolvers = businessTransactionsResolvers as unknown as {
       BusinessTransactionSum: {
         foreignCurrenciesSum: (parent: unknown, args: unknown, context: unknown) => Promise<ForeignSum[]>;
@@ -389,7 +392,7 @@ describe('foreignCurrenciesSum with opening balances', () => {
     const rows = await resolvers.BusinessTransactionSum.foreignCurrenciesSum(
       sum,
       {},
-      makeContext(null, ['owner']),
+      context,
     );
     return rows.map(row => ({
       currency: row.currency,
@@ -428,6 +431,34 @@ describe('foreignCurrenciesSum with opening balances', () => {
     const sum = usd('revenue', 10, { openingBalance: 0, foreignOpeningBalances: {} });
     expect(await foreignOf(sum)).toEqual([
       { currency: Currency.Usd, total: 10, opening: 0, closing: 10 },
+    ]);
+  });
+
+  it('has no closing balance on an account the income transfer closed, only the movement', async () => {
+    const sum = usd('revenue', 10, {
+      openingBalance: 0,
+      foreignOpeningBalances: {},
+      closedByIncomeTransfer: true,
+    });
+    expect(await foreignOf(sum)).toEqual([
+      { currency: Currency.Usd, total: 10, opening: 0, closing: null },
+    ]);
+  });
+
+  it('leaves out the local currency of the business, whichever it is', async () => {
+    const dollarBooks = {
+      injector: {
+        get: () => ({
+          getVerifiedAdminContext: async () => ({ defaultLocalCurrency: Currency.Usd }),
+        }),
+      },
+    };
+    const sum = usd('customer', -10, {
+      openingBalance: -100,
+      foreignOpeningBalances: { ILS: -350 },
+    });
+    expect(await foreignOf(sum, dollarBooks)).toEqual([
+      { currency: Currency.Ils, total: 0, opening: -350, closing: -350 },
     ]);
   });
 

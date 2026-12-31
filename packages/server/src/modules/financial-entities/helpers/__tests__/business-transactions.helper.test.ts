@@ -203,6 +203,43 @@ describe('applyOpeningBalances in foreign currencies', () => {
     expect(sums.retained.foreignOpeningBalances ?? {}).toEqual({});
   });
 
+  it('keeps the foreign movement in the income transfer, and marks the accounts it closed', () => {
+    const { sums } = apply('retained');
+    const { sums: after, periodResult } = transferIncomeToRetainedEarnings(
+      sums,
+      id => PROFIT_LOSS.has(id),
+      LOCAL,
+      'retained',
+    );
+
+    expect(periodResult).toBe(40);
+    expect(after[REVENUE][LOCAL].total).toBe(0);
+    expect(after[REVENUE][USD]).toEqual({ credit: 10, debit: 0, total: 10 });
+    expect(after[REVENUE].closedByIncomeTransfer).toBe(true);
+    // nothing in dollars moves to retained earnings, and the balance sheet accounts stay open
+    expect(after.retained[USD].total).toBe(0);
+    for (const id of [BANK, CUSTOMER, 'retained']) {
+      expect(after[id].closedByIncomeTransfer).toBeUndefined();
+    }
+    expect(after[BANK].foreignOpeningBalances).toEqual({ [USD]: -40 });
+  });
+
+  it('takes the shekel as a foreign currency for a business with another local one', () => {
+    const prior: Record<string, RawBusinessTransactionsSum> = {};
+    handleBusinessLedgerRecord(prior, CUSTOMER, Currency.Ils, false, '100', '350', USD);
+    handleBusinessLedgerRecord(prior, REVENUE, Currency.Ils, true, '100', '350', USD);
+    const { sums, priorYearsResult } = applyOpeningBalances(
+      {},
+      prior,
+      id => PROFIT_LOSS.has(id),
+      USD,
+    );
+
+    expect(sums[CUSTOMER].openingBalance).toBe(-100);
+    expect(sums[CUSTOMER].foreignOpeningBalances).toEqual({ [Currency.Ils]: -350 });
+    expect(priorYearsResult).toBe(100);
+  });
+
   it('takes the float noise of a settled account as no balance', () => {
     const prior: Record<string, RawBusinessTransactionsSum> = {};
     bookUsd(prior, CUSTOMER, BANK, 0.1, 1);

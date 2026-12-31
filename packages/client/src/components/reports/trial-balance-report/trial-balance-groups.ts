@@ -74,6 +74,23 @@ export function foreignBalances(
     .sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
+/**
+ * The foreign currencies an account has a line for on screen: those it has a balance in, and those
+ * an account that the income transfer closed moved in. That one has no closing balance in them.
+ */
+export function foreignLines(record: ExtendedBusiness): ExtendedBusiness['foreignCurrenciesSum'] {
+  const balances = new Set(foreignBalances(record));
+  return record.foreignCurrenciesSum
+    .filter(
+      sum =>
+        balances.has(sum) ||
+        (sum.openingBalance &&
+          !sum.closingBalance &&
+          (isForeignAmount(sum.debit.raw) || isForeignAmount(sum.credit.raw))),
+    )
+    .sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
 export interface GroupOptions {
   /** keep the accounts whose balance is zero and that had no movement in the period */
   includeZeroedAccounts: boolean;

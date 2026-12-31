@@ -24,6 +24,11 @@ export type RawBusinessTransactionsSum = Record<Currency, CurrencySum> & {
    */
   foreignOpeningBalances?: Partial<Record<Currency, number>>;
   /**
+   * Set on a profit & loss account the income transfer closed. The transfer is in the local currency
+   * only, so the account has no closing balance in a foreign one.
+   */
+  closedByIncomeTransfer?: boolean;
+  /**
    * Local-currency balance (credit minus debit) before the period, set only when opening balances
    * were requested. Profit & loss accounts open at zero.
    */

@@ -89,7 +89,7 @@ export default gql`
     total: FinancialAmount!
     " the balance at fromDate in this currency (credit minus debit): zero for a profit and loss account. priorYearsResult is in the local currency only and is not part of it. Null unless includeOpeningBalances was set with fromDate "
     openingBalance: FinancialAmount
-    " the balance at toDate in this currency: openingBalance plus total. The income transfer (afterIncomeTransfer) is in the local currency only and does not change it. Null unless includeOpeningBalances was set with fromDate "
+    " the balance at toDate in this currency: openingBalance plus total. Null unless includeOpeningBalances was set with fromDate, and with afterIncomeTransfer null for a profit and loss account: it is closed, by a transfer in the local currency only "
     closingBalance: FinancialAmount
     currency: Currency!
   }

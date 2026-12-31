@@ -189,7 +189,8 @@ export function applyOpeningBalances(
  * With `retainedEarningsAccountId` the result is posted on that account's row, which is added when
  * the account has none. Without it the result is only returned, for a line of its own.
  *
- * Only the local currency sums change: the foreign currency sums keep the period's movement.
+ * Only the local currency sums change: the foreign currency sums keep the period's movement, and
+ * the closed accounts are marked as having no closing balance in them.
  * Amounts are credit minus debit. Mutates and returns `periodSums`.
  */
 export function transferIncomeToRetainedEarnings(
@@ -213,6 +214,7 @@ export function transferIncomeToRetainedEarnings(
       local.credit -= balance;
     }
     local.total = 0;
+    sum.closedByIncomeTransfer = true;
   }
 
   if (retainedEarningsAccountId) {

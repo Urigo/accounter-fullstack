@@ -102,6 +102,28 @@ describe('TrialBalanceReportBusiness account card', () => {
       expect(dollarsRow.children).toHaveLength(accountRow.children.length - 1);
     });
 
+    it('keeps every amount left to right, for a negative one in Hebrew', () => {
+      render(true, false, withDollars);
+
+      const amounts = [...container.querySelectorAll('tr')[1].querySelectorAll('bdi[dir="ltr"]')];
+      expect(amounts.map(amount => amount.textContent).filter(Boolean)).toEqual([
+        '$ 40',
+        '$ 10',
+        '$ 50',
+      ]);
+    });
+
+    it('leaves the closing balance empty on an account the income transfer closed', () => {
+      const [sum] = withDollars.foreignCurrenciesSum;
+      render(true, true, {
+        ...withDollars,
+        foreignCurrenciesSum: [{ ...sum, openingBalance: dollars(0), closingBalance: null }],
+      } as unknown as ExtendedBusiness);
+
+      const dollarsRow = container.querySelectorAll('tr')[1];
+      expect(cellsOf(dollarsRow)).toEqual(['', 'USD', '', '', '$ 10', '', '']);
+    });
+
     it('has none when the report has no opening balances', () => {
       render(false, false, withDollars);
 
