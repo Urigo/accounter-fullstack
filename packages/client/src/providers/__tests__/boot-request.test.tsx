@@ -298,9 +298,8 @@ describe('the boot request', () => {
   });
 
   it('opens the app without the optional parts when they could not be read', async () => {
-    const boot = activeBoot(USER_CONTEXT, ACTIVE_VIEWER, { netSuite: true });
     await openApp({
-      data: { ...boot.data, workspaceFeatures: null },
+      data: { viewer: ACTIVE_VIEWER, userContext: USER_CONTEXT, workspaceFeatures: null },
       errors: [{ message: 'Something went wrong', path: ['workspaceFeatures'] }],
     });
 
