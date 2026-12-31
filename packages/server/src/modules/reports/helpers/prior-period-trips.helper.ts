@@ -9,6 +9,7 @@ import {
 } from '../../business-trips/helpers/business-trip-report.helper.js';
 import { BusinessTripExpensesTransactionsMatchProvider } from '../../business-trips/providers/business-trips-expenses-transactions-match.provider.js';
 import { BusinessTripExpensesProvider } from '../../business-trips/providers/business-trips-expenses.provider.js';
+import type { DefaultCurrencies } from '../../exchange-rates/providers/exchange.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 
 type TripExpense = Parameters<typeof getExpenseAmountsData>[1];
@@ -29,6 +30,8 @@ export async function tripExcessWithoutPriorPeriods(
   tripId: string,
   summary: Pick<BusinessTripSummary, 'rows'>,
   priorPeriodChargeIds: ReadonlySet<string>,
+  /** Those of the trip's owner, as the summary's */
+  currencies: DefaultCurrencies,
 ): Promise<number> {
   const totalExcess = summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0;
   if (totalExcess === 0 || priorPeriodChargeIds.size === 0) {
@@ -58,7 +61,7 @@ export async function tripExcessWithoutPriorPeriods(
     }
     const amounts = await Promise.all(
       ofPriorPeriods.map(expense =>
-        amountOfPriorPeriods(injector, expense, priorPeriodChargeIds).catch(error => {
+        amountOfPriorPeriods(injector, expense, priorPeriodChargeIds, currencies).catch(error => {
           // The summary met the same problem, so the trip is already named in a warning
           if (error instanceof BusinessTripError) {
             return 0;
@@ -78,8 +81,10 @@ async function amountOfPriorPeriods(
   injector: Injector,
   expense: TripExpense,
   priorPeriodChargeIds: ReadonlySet<string>,
+  /** Those of the trip's owner, as the summary's */
+  currencies: DefaultCurrencies,
 ): Promise<number> {
-  const { localAmount } = await getExpenseAmountsData(injector, expense);
+  const { localAmount } = await getExpenseAmountsData(injector, expense, currencies);
   if (expense.charge_ids?.every(chargeId => priorPeriodChargeIds.has(chargeId))) {
     return localAmount;
   }
@@ -100,14 +105,19 @@ async function amountOfPriorPeriods(
         return;
       }
       // the payments may be in different currencies
-      const { localAmount: payment } = await getExpenseAmountsData(injector, {
-        ...expense,
-        payed_by_employee: false,
-        transaction_ids: [match.transaction_id],
-        amount: match.amount,
-        currency: transaction.currency,
-        value_date: transaction.debit_date_override ?? transaction.debit_date ?? expense.value_date,
-      });
+      const { localAmount: payment } = await getExpenseAmountsData(
+        injector,
+        {
+          ...expense,
+          payed_by_employee: false,
+          transaction_ids: [match.transaction_id],
+          amount: match.amount,
+          currency: transaction.currency,
+          value_date:
+            transaction.debit_date_override ?? transaction.debit_date ?? expense.value_date,
+        },
+        currencies,
+      );
       paid += payment;
       if (priorPeriodChargeIds.has(transaction.charge_id)) {
         paidByPriorPeriods += payment;

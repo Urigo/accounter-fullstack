@@ -278,7 +278,7 @@ describe('a marked charge of a business trip', () => {
     value_date: '2025-01-20',
     ...extra,
   });
-  const trip = { id: 'trip', name: 'Example trip', destination: null };
+  const trip = { id: 'trip', owner_id: 'owner', name: 'Example trip', destination: null };
 
   async function computeTrip(
     marks: Record<string, number>,
@@ -288,15 +288,16 @@ describe('a marked charge of a business trip', () => {
       meals = [expense('meals', 400), expense('taxi', 100)],
     } = {},
   ) {
+    const adminContext = {
+      ...ADMIN_CONTEXT,
+      defaultLocalCurrency: 'ILS',
+      defaultCryptoConversionFiatCurrency: 'USD',
+    } as AdminContext;
     const injector = mockInjector(marks, [
       [
         AdminContextProvider,
         {
-          getVerifiedAdminContext: async () => ({
-            ...ADMIN_CONTEXT,
-            defaultLocalCurrency: 'ILS',
-            defaultCryptoConversionFiatCurrency: 'USD',
-          }),
+          adminContextByOwnerIdLoader: { load: async () => adminContext },
         },
       ],
       [ExchangeProvider, { getExchangeRates: async () => 1 }],
@@ -386,7 +387,7 @@ describe('a marked charge of a business trip', () => {
         ],
       ],
     ]);
-    const result = await calculateYearTax(injector, year, books, new Map(), ADMIN_CONTEXT);
+    const result = await calculateYearTax(injector, year, books, new Map(), adminContext);
     return {
       excess: result.businessTripsExcessExpensesAmount,
       priorPeriod: result.priorPeriodAdjustments.amount,

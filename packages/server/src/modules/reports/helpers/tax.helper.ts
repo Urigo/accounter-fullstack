@@ -263,6 +263,7 @@ export async function calculateTaxAmounts(
         trip.id,
         summary,
         priorPeriodChargeIds,
+        ownerAdminContext,
       ),
       hasErrors: !!summary.errors?.length,
     };
