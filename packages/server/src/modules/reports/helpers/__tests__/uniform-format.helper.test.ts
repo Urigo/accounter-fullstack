@@ -1096,6 +1096,48 @@ describe('uniform format export: opening balances in whole agorot', () => {
     ]);
   });
 
+  it('takes exactly half an agora as half an agora, whatever float noise the sums have', async () => {
+    // 1.005 * 100 is 100.49999999999999 in floating point
+    const half = splitRecord(
+      { credit: [['loan', 1.005]], debit: [['bank', 1.005]] },
+      { invoice: '2024-05-01' },
+    );
+    expect(await openingsInAgorot([half])).toEqual({ loan: -101, bank: 101 });
+
+    // a prior years' result of exactly half an agora, over or under it by the noise of the subtraction
+    for (const [credit, debit] of [
+      [0.305, 0.3],
+      [0.1 + 0.2, 0.305],
+      [8.305, 8.3],
+      [1.1, 1.105],
+    ]) {
+      const { problems } = await accountsWith(
+        [
+          record('2024-02-01', 'revenue', 'bank', credit),
+          record('2024-03-01', 'bank', 'expense', debit),
+        ],
+        null,
+      );
+      expect(problems, `${credit} - ${debit}`).toEqual([
+        expect.stringMatching(/no retained earnings account is set to carry it/),
+      ]);
+    }
+  });
+
+  it('does not say that the openings are apart when the rounding happens to cancel the gap', async () => {
+    // 10.004 against 9.996: a gap of 0.008, and both are written 10.00
+    const mistake = splitRecord(
+      { credit: [['loan', 10.004]], debit: [['bank', 9.996]] },
+      { invoice: '2024-05-01' },
+    );
+    const { accounts, warnings } = await accountsWith([mistake], null);
+    expect(openingsOf(accounts)).toEqual({ loan: -10, bank: 10 });
+    expect(warnings).toEqual([
+      expect.stringContaining('leaves a difference of 0.01 between them'),
+      expect.stringContaining(`The ledger of charge ${mistake.charge_id} `),
+    ]);
+  });
+
   it('lists the first 20 charges and counts the rest, the mistakes before those that need no fix', async () => {
     const across = Array.from({ length: 22 }, () => {
       const leaves = splitRecord({ credit: [['bank', 10]], debit: [] }, { invoice: '2024-12-31' });
@@ -1114,7 +1156,7 @@ describe('uniform format export: opening balances in whole agorot', () => {
     expect(warnings).toHaveLength(22);
     expect(warnings[0]).toContain('the ledger records of 23 charges from before the period');
     expect(warnings[1]).toContain(`charge ${mistake.charge_id} `);
-    expect(warnings.at(-1)).toBe('And 3 more');
+    expect(warnings.at(-1)).toBe('And 3 more charges from before the period');
   });
 });
 

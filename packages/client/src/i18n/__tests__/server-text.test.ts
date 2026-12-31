@@ -112,6 +112,18 @@ describe('the refusal of a classification change in the locked period', () => {
   });
 });
 
+describe('the end of a cut list of uniform format warnings', () => {
+  const translate = createServerTranslator(hebrew);
+
+  // each warning is translated on its own, and one with too few fixed letters would stay English
+  it.each([
+    ['And one more charge from before the period', 'ועוד חיוב אחד מלפני התקופה'],
+    ['And 3 more charges from before the period', 'ועוד 3 חיובים מלפני התקופה'],
+  ])('is in Hebrew on its own: %s', (english, expected) => {
+    expect(plain(translate(english))).toBe(expected);
+  });
+});
+
 describe('the refusal of a settings change in the locked period', () => {
   const translate = createServerTranslator(hebrew);
 

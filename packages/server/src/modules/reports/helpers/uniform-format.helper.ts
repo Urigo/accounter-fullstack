@@ -115,8 +115,11 @@ const MAX_LISTED = 20;
 const BALANCE_TOLERANCE = 0.005;
 const toAgorot = (amount: number) => Math.round(amount * 100) || 0;
 const money = (agorot: number) => (agorot / 100).toFixed(2);
-/** An opening balance in agorot, rounded as the file writes an amount: half an agora up or down */
-const openingToAgorot = (amount: number) => Math.sign(amount) * toAgorot(Math.abs(amount)) || 0;
+/** A sum without the float noise of adding up many amounts, which could decide an exact half agora */
+const withoutNoise = (amount: number) => Number(amount.toFixed(8));
+/** An opening balance in agorot: exactly half an agora goes away from zero, on both sides */
+const openingToAgorot = (amount: number) =>
+  Math.sign(amount) * Math.round(withoutNoise(Math.abs(amount) * 100)) || 0;
 
 type Sides = { debit: number; credit: number };
 const sideOf = (entry: JournalEntry) => (entry.debitCreditIndicator === '2' ? 'credit' : 'debit');
@@ -453,7 +456,7 @@ async function openingGap(
     const before = { debit: Number(charge.debit_before), credit: Number(charge.credit_before) };
     const whole = { debit: Number(charge.debit), credit: Number(charge.credit) };
     gap += before.credit - before.debit;
-    if (Math.abs(whole.debit - whole.credit) < BALANCE_TOLERANCE) {
+    if (Math.abs(withoutNoise(whole.debit - whole.credit)) < BALANCE_TOLERANCE) {
       datedAcrossWarnings.push(
         `Charge ${chargeId} (/charges/${chargeId}) is dated partly before the period and partly after its start, which is normal and needs no fix: its records from before the period are debit ${money(toAgorot(before.debit))}, credit ${money(toAgorot(before.credit))}`,
       );
@@ -575,18 +578,16 @@ export async function accountsForUniformFormat(
   for (const [accountId, balance] of localBalances(yearBeforePeriod)) {
     balancesBeforeYear.set(accountId, (balancesBeforeYear.get(accountId) ?? 0) - balance);
   }
-  const openingBalanceOf = (accountId: string) => {
-    const opening = accountOpeningBalance({
-      accountId,
-      balancesBeforePeriod,
-      balancesBeforeYear,
-      isProfitLossEntity: isProfitLossAccount,
-      retainedEarningsAccountId: retainedEarningsAccountId ?? null,
-    });
-    // One balance less the other: the noise of that subtraction would decide how exactly half an
-    // agora is rounded.
-    return isProfitLossAccount(accountId) ? Number(opening.toFixed(8)) : opening;
-  };
+  const openingBalanceOf = (accountId: string) =>
+    withoutNoise(
+      accountOpeningBalance({
+        accountId,
+        balancesBeforePeriod,
+        balancesBeforeYear,
+        isProfitLossEntity: isProfitLossAccount,
+        retainedEarningsAccountId: retainedEarningsAccountId ?? null,
+      }),
+    );
 
   // The sums that say which accounts have an opening balance, and hold the foreign currency one:
   // of a profit and loss account, only what it accumulated since 1 January.
@@ -626,7 +627,7 @@ export async function accountsForUniformFormat(
   // of the file add up to zero. That account has a row even with no balance or movement of its
   // own. Under half an agora it is a rounding remainder, not a result.
   const { priorYearsResult } = closeProfitLossBalances(balancesBeforeYear, isProfitLossAccount);
-  if (Math.abs(priorYearsResult) >= 0.005) {
+  if (Math.abs(withoutNoise(priorYearsResult)) >= BALANCE_TOLERANCE) {
     if (!retainedEarningsAccountId) {
       problems.push(
         'The years before this period have a profit or loss, and no retained earnings account is set to carry it. Create a balance sheet tax category for retained earnings and choose it in the settings of the business',
@@ -661,7 +662,7 @@ export async function accountsForUniformFormat(
   // files to write.
   if (problems.length === 0) {
     const balances = [...businessesBalance.values()];
-    const unrounded = balances.reduce((total, { ILS }) => total + ILS.opening, 0);
+    const unrounded = withoutNoise(balances.reduce((total, { ILS }) => total + ILS.opening, 0));
     // a difference the ledger itself has is not all rounding: some of its charges may be the cause
     const { gap, messages } =
       Math.abs(unrounded) >= BALANCE_TOLERANCE
@@ -704,7 +705,20 @@ export async function accountsForUniformFormat(
         messages.length === 1
           ? `The opening balances add up to debit ${money(written.debit)} and credit ${money(written.credit)}, because the ledger records of one charge from before the period do not balance`
           : `The opening balances add up to debit ${money(written.debit)} and credit ${money(written.credit)}, because the ledger records of ${messages.length} charges from before the period do not balance`;
-      warnings.push(gapMessage, ...listForMessage(messages));
+      // with no account to carry the rounding, that can happen to cancel the gap as written
+      if (written.debit !== written.credit) {
+        warnings.push(gapMessage);
+      }
+      warnings.push(...messages.slice(0, MAX_LISTED));
+      // a sentence of its own, long enough for the web app to translate it as one
+      const more = messages.length - MAX_LISTED;
+      if (more > 0) {
+        const moreMessage =
+          more === 1
+            ? 'And one more charge from before the period'
+            : `And ${more} more charges from before the period`;
+        warnings.push(moreMessage);
+      }
     }
   }
 

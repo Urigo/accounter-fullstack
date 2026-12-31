@@ -410,6 +410,8 @@
   "Charge {0} (/charges/{1}) is dated partly before the period and partly after its start, which is normal and needs no fix: its records from before the period are debit {2}, credit {3}": "חיוב {0} (/charges/{1}) מתוארך בחלקו לפני התקופה ובחלקו אחרי תחילתה. זה מצב תקין שאינו דורש תיקון: רשומותיו מלפני התקופה הן חובה {2}, זכות {3}",
   "The ledger of charge {0} (/charges/{1}), from before the period, is a mistake to fix, because it does not balance: debit {2}, credit {3}": "הנהלת החשבונות של חיוב {0} (/charges/{1}), מלפני התקופה, היא טעות שיש לתקן, כי היא אינה מאוזנת: חובה {2}, זכות {3}",
   "And {0} more": "ועוד {0}",
+  "And one more charge from before the period": "ועוד חיוב אחד מלפני התקופה",
+  "And {0} more charges from before the period": "ועוד {0} חיובים מלפני התקופה",
   "The uniform format files were not produced. Problems to fix first: {0}": "קובצי המבנה האחיד לא הופקו. בעיות שיש לתקן קודם: {0}",
   "The business has no tax number. Set it on the page of the business": "לעסק אין מספר עוסק. הזינו אותו בעמוד העסק",
   "The business has no name. Set it on the page of the business": "לעסק אין שם. הזינו אותו בעמוד העסק",
