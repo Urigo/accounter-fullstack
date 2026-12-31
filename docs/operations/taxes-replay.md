@@ -70,6 +70,7 @@ record or a document, within `--from-year` and `--to-year`.
 | `form-6111`            | Form 6111 (`shaam6111`)                 | year  | The header, every line of the three parts by code, overrides, validation issues, and the file's lines                     |
 | `form-1214`            | Form 1214 (`report1214`)                | year  | Every amount by code with its source, shareholders, validation errors and warnings, and the file's lines                  |
 | `forms-1322`           | Forms 1322 and 1325 (`report1322`)      | year  | Each form's fields and the lines of its form 1325, the year's totals and the checks                                       |
+| `form-1323`            | Form 1323 (`report1323`)                | year  | Every amount by field and country, the comparison with the foreign tax credit, and the checks                             |
 | `depreciation`         | Depreciation report and form 1342       | year  | Categories, asset rows, summaries, and the form's header and rows                                                         |
 | `financial-statements` | Financial statements, draft             | year  | Balance sheet, profit and loss and retained earnings rows, notes, footnotes and check results                             |
 | `trial-balance`        | Trial balance                           | year  | Each account's opening balance, debit, credit, total and closing balance, with foreign currency sums                      |
@@ -78,8 +79,8 @@ record or a document, within `--from-year` and `--to-year`.
 Left out, on purpose:
 
 - **Stored outputs**: final (signed) versions of the financial statements, of the tax adjustment
-  document and of forms 1322 and 1325, saved report views and the stored first PCN874 file. They are
-  data, the same on both sides, not something the code computes again.
+  document and of forms 1322, 1325 and 1323, saved report views and the stored first PCN874 file.
+  They are data, the same on both sides, not something the code computes again.
 - **Settings a person typed**: the form 1214 profile, the statements' and the document's texts and
   signatories.
 - **Excel exports**: they render the reports above.

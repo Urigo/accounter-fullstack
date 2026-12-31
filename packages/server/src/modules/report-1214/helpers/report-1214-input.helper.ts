@@ -63,6 +63,11 @@ import {
   TURNOVER_CODE,
 } from './report-1214-defaults.helper.js';
 import {
+  foreignIncomeIssues,
+  loadReport1214ForeignIncome,
+  type Report1214ForeignIncome,
+} from './report-1214-foreign-income.helper.js';
+import {
   amountOverrideCodes,
   bankAccountToGql,
   compact,
@@ -426,6 +431,8 @@ export interface AssembleReport1214InputParams {
   taxData?: Report1214TaxDataResult;
   /** The year's turnover of traded securities (code 029), with what went wrong reading it. */
   securitiesTurnover?: Report1214SecuritiesTurnover;
+  /** The totals of form 1323 (codes 290 and 299), with what went wrong computing it. */
+  foreignIncome?: Report1214ForeignIncome;
   /** The code sources of the computed amounts; `CODE_SOURCES` unless a test passes its own. */
   codeSources?: Report1214CodeSources;
   /**
@@ -718,6 +725,7 @@ export function assembleReport1214Input({
   payroll,
   taxData,
   securitiesTurnover,
+  foreignIncome,
   codeSources = CODE_SOURCES,
   taxIncentives = null,
   bookAnswers = NO_BOOK_ANSWERS,
@@ -741,6 +749,7 @@ export function assembleReport1214Input({
   const mappingIssues: Report1214IssueProto[] = [
     ...(taxData?.issues ?? []),
     ...(securitiesTurnover?.issues ?? []),
+    ...(foreignIncome?.issues ?? []),
   ];
   const identity = resolveCompanyIdentity({
     business,
@@ -767,6 +776,7 @@ export function assembleReport1214Input({
       year,
       tax: taxData?.tax ?? null,
       securitiesTurnover: securitiesTurnover?.turnover ?? null,
+      foreignIncome: foreignIncome?.totals ?? null,
       profile,
     },
     codeSources,
@@ -789,6 +799,7 @@ export function assembleReport1214Input({
   mappingIssues.push(
     ...excessExpensesIssues(year, taxData?.tax ?? null, rows),
     ...securitiesTurnoverIssues(year, securitiesTurnover?.turnover ?? null, rows),
+    ...foreignIncomeIssues(year, foreignIncome?.totals ?? null, rows),
     ...defaultAmountIssues(rows),
     ...applyForm6111ObligationDefault(
       declarations,
@@ -912,6 +923,7 @@ export async function buildReport1214Input(
     adminContext,
     form6111Settings,
     securitiesTurnover,
+    foreignIncome,
   ] = await Promise.all([
     injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
     injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
@@ -926,6 +938,7 @@ export async function buildReport1214Input(
     injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
     injector.get(Shaam6111SettingsProvider).getSettings(ownerId, year),
     loadReport1214SecuritiesTurnover(injector, ownerId, year),
+    loadReport1214ForeignIncome(injector, ownerId, year),
   ]);
   return assembleReport1214Input({
     year,
@@ -936,6 +949,7 @@ export async function buildReport1214Input(
     payroll,
     taxData,
     securitiesTurnover,
+    foreignIncome,
     taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
     bookAnswers: report1214BookAnswers({
       tax: taxData.tax,

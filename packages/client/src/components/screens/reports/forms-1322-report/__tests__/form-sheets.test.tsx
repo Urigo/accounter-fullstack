@@ -7,7 +7,7 @@ import type { Form1325Sheets_report$key } from '../../../../../relay/__generated
 import { fragmentKey } from '../../../../../relay/testing.js';
 import { click, typeInto } from '../../form-973-report/__tests__/dom.js';
 import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
-import { Report1322EditingContext, type Report1322Editing } from '../editing-context.js';
+import { FormEditingContext, type FormEditing } from '../../typed-form/editing-context.js';
 import { Form1322Sheet } from '../form-1322-sheet.js';
 import { Form1325Sheets } from '../form-1325-sheets.js';
 
@@ -91,29 +91,29 @@ const formFixture = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const render1322 = (over: Record<string, unknown> = {}, editing: Report1322Editing | null = null) =>
+const render1322 = (over: Record<string, unknown> = {}, editing: FormEditing | null = null) =>
   render(
-    <Report1322EditingContext.Provider value={editing}>
+    <FormEditingContext.Provider value={editing}>
       <Form1322Sheet
         report={fragmentKey<Form1322Sheet_report$key>(reportFixture)}
         form={fragmentKey<Form1322Sheet_form$key>(formFixture(over))}
         number={2}
         breakBefore={false}
       />
-    </Report1322EditingContext.Provider>,
+    </FormEditingContext.Provider>,
   );
 
 const render1325 = (
   over: Record<string, unknown> = {},
-  { report = {}, editing = null }: { report?: object; editing?: Report1322Editing | null } = {},
+  { report = {}, editing = null }: { report?: object; editing?: FormEditing | null } = {},
 ) =>
   render(
-    <Report1322EditingContext.Provider value={editing}>
+    <FormEditingContext.Provider value={editing}>
       <Form1325Sheets
         report={fragmentKey<Form1325Sheets_report$key>({ ...reportFixture, ...report })}
         form={fragmentKey<Form1325Sheets_form$key>(formFixture(over))}
       />
-    </Report1322EditingContext.Provider>,
+    </FormEditingContext.Provider>,
   );
 
 const inPopover = (testId: string) => byTestId(document.body, testId);
@@ -180,7 +180,7 @@ describe('Form1322Sheet', () => {
   });
 
   it('saves a typed amount, refuses one the form cannot hold, and clears a typed one', async () => {
-    const saveCells = vi.fn<Report1322Editing['saveCells']>().mockResolvedValue(true);
+    const saveCells = vi.fn<FormEditing['saveCells']>().mockResolvedValue(true);
     const el = await render1322({}, { saving: false, saveCells });
     const cell = (cellId: string) => el.querySelector(`[data-cell="${cellId}"]`)!;
     const open = (cellId: string) => click(cell(cellId));
@@ -266,7 +266,7 @@ describe('Form1325Sheets', () => {
   });
 
   it('lets a person choose the form a sale goes on, and saves only what changed', async () => {
-    const saveCells = vi.fn<Report1322Editing['saveCells']>().mockResolvedValue(true);
+    const saveCells = vi.fn<FormEditing['saveCells']>().mockResolvedValue(true);
     const el = await render1325(
       { rows: [lineFixture(1, { saleOverridden: ['withheld'] })] },
       { editing: { saving: false, saveCells } },

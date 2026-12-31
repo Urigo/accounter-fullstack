@@ -367,6 +367,40 @@ screen says that the figures are not to be filed:
 | A loss is not reduced by dividends of the 24 months before the sale (s.94ג); a check names such sales | `form-1325.helper.ts`                  |
 | Sales of securities marked as Long-Term Investments are left out of the forms and of code 029         | `securities-annual-turnover.helper.ts` |
 
+## Follow-up: form 1323
+
+Income from abroad and the foreign tax paid on it are attached to the annual return on form 1323
+(נספח ד). `report1323` computes it (server module `report-1323`) and the screen `/reports/1323`
+prints it.
+
+- **From the books**: dividends (426, net of the foreign tax, with the tax in 404) and interest (423
+  and 403) of foreign issuers, by the issuer's country; sales of assets abroad (439) and their
+  foreign tax (429); and the capital loss from abroad (425). The sales and the loss are those of
+  forms 1322. Every other row is typed by a person.
+- **Incomes are typed by country**, because the Tax Authority's file asks for each country's part.
+  Incomes from several countries are listed on a third printed page.
+- **Earlier years** add to a tax field (unused credit of five years) or to the loss (425). They are
+  typed beside the year's own amount, and are not carried by themselves.
+- **Form 1214** takes its codes 290 and 299 from the form's two totals. An amount set by hand in the
+  1214 profile wins, with a warning when it differs.
+- **The foreign tax credit** of the tax computation counts the same foreign tax as the form, and
+  records booked by hand on the withholding tax categories too. In a year whose ledger is locked it
+  still counts all the tax booked there, Israeli tax included, as the year was reported. The form
+  does not change it. Checks fail when the two count different tax or income, and the Checks tab
+  names each cause.
+- Typed values, the locked year, finalizing and agents work as in forms 1322 and 1325.
+
+The accountant is still to confirm these assumptions, each marked `TODO` in `form-1323.helper.ts`:
+
+| Assumption                                                                                      | Fields        |
+| ----------------------------------------------------------------------------------------------- | ------------- |
+| Dividends are stated after the foreign tax, and interest before it                              | 426, 423      |
+| Income is stated before the capital loss offset and the expenses of the securities              | 426, 423      |
+| Income from customers abroad for work done in Israel is not from abroad                         | 420, 447, 494 |
+| Dividends and interest are from abroad when the issuer is; sales are when form 1322 says so     | 426, 423, 439 |
+| The capital loss from abroad is stated here, and also stays in the securities loss of form 1344 | 425, code 299 |
+| The dividend of field 445 is not a part of the total                                            | 445, code 290 |
+
 ## 4. Verification
 
 ```sh

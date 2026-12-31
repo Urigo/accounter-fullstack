@@ -13,15 +13,11 @@ import {
   formatFormDate,
   FormSheet,
 } from '../tax-form-print-kit/index.js';
-import { EditableCell, SaleCell } from './cell-editor.js';
-import { Box, FormHeading, SignLine, YesNo } from './form-parts.js';
-import {
-  formatQuantity,
-  formatRatio,
-  LINES_PER_SHEET,
-  sheetsOf,
-  type CellKind,
-} from './helpers.js';
+import { EditableCell } from '../typed-form/cell-editor.js';
+import type { CellKind } from '../typed-form/cell-text.js';
+import { Box, FormHeading, SignLine, YesNo } from '../typed-form/form-parts.js';
+import { formatQuantity, formatRatio, LINES_PER_SHEET, sheetsOf } from './helpers.js';
+import { SaleCell } from './sale-cell.js';
 
 const reportFragment = graphql`
   fragment Form1325Sheets_report on Report1322 {

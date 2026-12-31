@@ -312,6 +312,7 @@ import migration_2026_12_29T20_00_00_create_demo_viewer_role from './actions/202
 import migration_2026_12_29T22_00_00_report_1344_profiles from './actions/2026-12-29T22-00-00.report-1344-profiles.js';
 import migration_2026_12_29T23_00_00_report_1322 from './actions/2026-12-29T23-00-00.report-1322.js';
 import migration_2026_12_31T09_00_00_fund_account_section_14_from from './actions/2026-12-31T09-00-00.fund-account-section-14-from.js';
+import migration_2026_12_31T10_30_00_report_1323 from './actions/2026-12-31T10-30-00.report-1323.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -628,6 +629,7 @@ export const MIGRATIONS = [
   migration_2026_12_29T22_00_00_report_1344_profiles,
   migration_2026_12_29T23_00_00_report_1322,
   migration_2026_12_31T09_00_00_fund_account_section_14_from,
+  migration_2026_12_31T10_30_00_report_1323,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
