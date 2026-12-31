@@ -203,6 +203,26 @@ describe('renderForm101', () => {
     ).toEqual([none]);
   });
 
+  it('prints the requests of a new immigrant and of a sole parent', async () => {
+    const drawn = await texts(
+      buildForm101({
+        ...exampleForm101,
+        exemptions: {
+          newImmigrant: { arrivalDate: '2025-08-01' },
+          childrenInCustody: { age6To17: 1, age18: 1 },
+          childrenNotInCustody: { age6To17: 1 },
+          soleParent: true,
+        },
+      }),
+    );
+    expect(ticked(drawn).filter(label => /^\d+\. /.test(label))).toEqual([
+      '4. עולה חדש/ה מתאריך 01/08/2025',
+      '7. בגין ילדיי שבחזקתי – שנולדו בשנת המס: 0 · גיל 1-2: 0 · גיל 3: 0 · גיל 4-5: 0 · גיל 6-17: 1 · גיל 18: 1',
+      '8. בגין ילדיי – שנולדו בשנת המס: 0 · גיל 1-2: 0 · גיל 3: 0 · גיל 4-5: 0 · גיל 6-17: 1',
+      '9. אני הורה יחיד לילדיי שבחזקתי',
+    ]);
+  });
+
   it('lists other payers for tax coordination', async () => {
     const drawn = await texts(
       buildForm101({

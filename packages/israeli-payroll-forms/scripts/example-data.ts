@@ -68,7 +68,7 @@ export const exampleForm101: Form101Data = {
   exemptions: {
     israeliResident: true,
     childrenInCustody: { bornInTaxYear: 0, age1To2: 1, age3: 0, age4To5: 0, age6To17: 1, age18: 0 },
-    academicDegree: { kind: 'academic-degree', completionYear: 2016 },
+    academicDegree: { kind: 'academic-degree', completionYear: 2024 },
   },
   taxCoordination: { kind: 'none' },
   declaration: { date: '2026-01-04' },

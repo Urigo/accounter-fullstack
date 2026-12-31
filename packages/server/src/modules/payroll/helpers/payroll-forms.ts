@@ -512,12 +512,12 @@ function childrenUnder19(
   });
 }
 
-function childCounts(birthDates: readonly string[], taxYear: number): Form101ChildCounts {
+function childCounts(children: EngineTaxProfile['children'], taxYear: number): Form101ChildCounts {
   const counts: Form101ChildCounts = {};
   const add = (key: keyof Form101ChildCounts) => {
     counts[key] = (counts[key] ?? 0) + 1;
   };
-  for (const birthDate of birthDates) {
+  for (const { birthDate } of children) {
     const age = taxYear - Number(birthDate.slice(0, 4));
     if (age === 0) add('bornInTaxYear');
     else if (age >= 1 && age <= 2) add('age1To2');
@@ -546,7 +546,33 @@ function isSection7Child(
   return marital === 'married' ? gender === 'female' : child.receivesChildAllowance;
 }
 
-/** The children under 19, as Form 101 divides them between its sections 7 and 8. */
+/**
+ * Sections 7 and 8 of Form 101: the children under 19, counted by age. A sole parent gets the credit
+ * points of both parents, and claims the children at home in both sections. Section 8 has no box for
+ * a child of 18, who gives points in section 7 only.
+ */
+function childrenClaimed(
+  profile: EngineTaxProfile,
+  gender: 'male' | 'female' | undefined,
+  marital: MaritalStatus | undefined,
+  taxYear: number,
+): Pick<Form101Data['exemptions'], 'childrenInCustody' | 'childrenNotInCustody'> {
+  const children = childrenUnder19(profile.children, taxYear);
+  const inSection7 = (child: (typeof children)[number]) =>
+    profile.soleParent ? child.inCustody : isSection7Child(child, gender, marital);
+  const section7 = childCounts(children.filter(inSection7), taxYear);
+  const section8 = childCounts(
+    children.filter(child => profile.soleParent || !inSection7(child)),
+    taxYear,
+  );
+  delete section8.age18;
+  return {
+    ...(Object.keys(section7).length ? { childrenInCustody: section7 } : {}),
+    ...(Object.keys(section8).length ? { childrenNotInCustody: section8 } : {}),
+  };
+}
+
+/** The children under 19 for Form 126, which counts each child once: with section 7 or section 8. */
 function childrenBySection(
   profile: EngineTaxProfile,
   gender: 'male' | 'female' | undefined,
@@ -557,14 +583,9 @@ function childrenBySection(
     childrenUnder19(profile.children, taxYear),
     child => (isSection7Child(child, gender, marital) ? 'section7' : 'section8'),
   );
-  const countsOf = (children: EngineTaxProfile['children']) =>
-    childCounts(
-      children.map(child => child.birthDate),
-      taxYear,
-    );
   return {
-    ...(section7 ? { section7: countsOf(section7) } : {}),
-    ...(section8 ? { section8: countsOf(section8) } : {}),
+    ...(section7 ? { section7: childCounts(section7, taxYear) } : {}),
+    ...(section8 ? { section8: childCounts(section8, taxYear) } : {}),
   };
 }
 
@@ -609,7 +630,8 @@ function serviceStart(release: string, months: number): string {
  * A health fund that is not known is left out too, for the employee to fill in.
  *
  * Section 5 (a spouse without income) is left for the employee to tick: the form allows it only
- * when the spouse is of retirement age, disabled or blind, which the profile does not say.
+ * when the spouse is of retirement age, disabled or blind, which the profile does not say. The form
+ * has no section for a returning resident.
  */
 export function form101FormData(params: {
   employer: PayrollEmployer;
@@ -625,6 +647,7 @@ export function form101FormData(params: {
   const resident = worker.israelResident ?? true;
   const exemptions: Form101Data['exemptions'] = { israeliResident: resident };
   const children = childrenUnder19(profile?.children ?? [], year);
+  const childAtHome = children.some(child => child.inCustody);
   if (profile) {
     if (profile.disabled) exemptions.disabledOrBlind = {};
     if (profile.eligibleTown && profile.eligibleTownSince) {
@@ -634,23 +657,15 @@ export function form101FormData(params: {
       };
     }
     if (profile.newImmigrantSince) {
-      exemptions.newImmigrant = { kind: 'new-immigrant', arrivalDate: profile.newImmigrantSince };
-    } else if (profile.returningResidentSince) {
-      exemptions.newImmigrant = {
-        kind: 'returning-resident',
-        arrivalDate: profile.returningResidentSince,
-      };
+      exemptions.newImmigrant = { arrivalDate: profile.newImmigrantSince };
     }
-    if (profile.singleParent) exemptions.singleParentFamily = true;
-    if (profile.soleParent && children.some(child => child.inCustody)) {
-      exemptions.soleParent = true;
-    }
+    // sections 6 and 9 are for a parent with a child under 19 at home
+    if (profile.singleParent && childAtHome) exemptions.singleParentFamily = true;
+    if (profile.soleParent && childAtHome) exemptions.soleParent = true;
     if (profile.childMaintenancePercent && children.some(child => !child.inCustody)) {
       exemptions.supportingChildrenNotInCustody = true;
     }
-    const { section7, section8 } = childrenBySection(profile, gender, marital, year);
-    if (section7) exemptions.childrenInCustody = section7;
-    if (section8) exemptions.childrenNotInCustody = section8;
+    Object.assign(exemptions, childrenClaimed(profile, gender, marital, year));
     const disabledChildren = children.filter(child => child.disabled).length;
     if (disabledChildren) exemptions.childrenWithDisabilities = { count: disabledChildren };
     if (alimonyGivesPoint(profile)) exemptions.alimonyToFormerSpouse = true;
