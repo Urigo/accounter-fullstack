@@ -1,7 +1,8 @@
 import type { Page } from 'playwright';
 import { fetchGetWithinPage, fetchPostWithinPage } from '../utils/fetch.js';
 import {
-  IsracardCardsTransactionsListSchema,
+  validateCardsTransactionsList,
+  type CardsTransactionsListResult,
   type IsracardCardsTransactionsList,
 } from '../zod-schemas/isracard-cards-transactions-list-schema.js';
 import {
@@ -103,25 +104,29 @@ async function getMonthDashboard(
   return { data: await getDashboardFunction };
 }
 
+/** A month's transactions: checked card by card with `validateSchema`, else as the site sent them. */
+type MonthTransactions =
+  | CardsTransactionsListResult
+  | {
+      data: IsracardCardsTransactionsList | null;
+      isValid: null;
+      errors?: undefined;
+      unreadCards?: undefined;
+    };
+
 async function getMonthTransactions(
   site: IsracardPlatformSite,
   page: Page,
   monthDate: Date,
   options?: IsracardPlatformOptions,
-) {
+): Promise<MonthTransactions> {
   /* get transactions data */
   const monthStr = ('0' + (monthDate.getMonth() + 1)).slice(-2);
   const transUrl = `${serviceUrl(site)}?reqName=CardsTransactionsList&month=${monthStr}&year=${monthDate.getFullYear()}&requiredDate=N`;
   const getTransactionsFunction = fetchGetWithinPage<IsracardCardsTransactionsList>(page, transUrl);
 
   if (options?.validateSchema) {
-    const data = await getTransactionsFunction;
-    const validation = IsracardCardsTransactionsListSchema.safeParse(data);
-    return {
-      data: validation.data ?? null,
-      isValid: validation.success,
-      errors: validation.success ? null : validation.error.issues,
-    };
+    return validateCardsTransactionsList(await getTransactionsFunction);
   }
 
   return { data: await getTransactionsFunction, isValid: null };

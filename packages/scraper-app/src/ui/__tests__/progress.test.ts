@@ -81,6 +81,18 @@ describe('monthProgress', () => {
     );
     expect(steps.map(({ state }) => state)).toEqual(['off', 'done', 'error']);
   });
+
+  it('does not show a month with a warning as simply done', () => {
+    const steps = monthProgress(
+      [
+        { month: '2026-11', phase: 'uploaded', inserted: 2 },
+        { month: '2026-12', phase: 'uploaded', inserted: 3 },
+      ],
+      true,
+      [{ step: '2026-12', message: 'a card was NOT uploaded' }],
+    );
+    expect(steps.map(({ state }) => state)).toEqual(['done', 'warning']);
+  });
 });
 
 describe('describeActivity', () => {

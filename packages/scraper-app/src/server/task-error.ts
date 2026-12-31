@@ -1,4 +1,5 @@
 import { OtpCancelledError, OtpTimeoutError } from './otp-manager.js';
+import { isTooManyRequests } from './too-many-requests.js';
 
 /** Longest message of our own that is shown as written. Anything longer is not meant for people. */
 const MAX_PLAIN_MESSAGE = 200;
@@ -16,6 +17,9 @@ export function friendlyTaskError(error: unknown): string {
   }
   if (error instanceof OtpCancelledError) {
     return 'Entering the SMS code was cancelled, so signing in was abandoned.';
+  }
+  if (isTooManyRequests(error)) {
+    return 'The website refused more requests for now (HTTP 429). Wait about 10 minutes, then run this source again.';
   }
 
   const message = error instanceof Error ? error.message : String(error);

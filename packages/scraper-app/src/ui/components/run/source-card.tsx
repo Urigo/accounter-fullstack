@@ -169,7 +169,7 @@ function TaskProgress({
       {(state.monthSteps?.length ?? 0) > 0 && (
         <Steps
           label={read.length > 0 ? 'Steps of the source' : 'Months'}
-          steps={monthProgress(state.monthSteps!, finished)}
+          steps={monthProgress(state.monthSteps!, finished, state.stepWarnings)}
         />
       )}
       {ignored.length > 0 && (

@@ -186,7 +186,7 @@ describe('scrapeAmex — month with no data', () => {
         getMonthTransactions: vi.fn().mockResolvedValue({
           data: null,
           isValid: false,
-          errors: [{ path: ['CardsTransactionsListBean', 'Index0'], message: 'Required' }],
+          errors: ['CardsTransactionsListBean.Index0: Required'],
         }),
       }),
       close: vi.fn().mockResolvedValue(undefined),
@@ -203,5 +203,36 @@ describe('scrapeAmex — month with no data', () => {
     expect(emitted.find(m => m.type === 'task-month-error')?.error).toContain(
       'CardsTransactionsListBean.Index0: Required',
     );
+  });
+});
+
+// The rest of how months are read is shared with Isracard, see isracard.test.ts
+describe('scrapeAmex — its own months', () => {
+  it('checks the accounts of each, and names Amex when it refuses more requests', async () => {
+    const getMonthTransactions = vi
+      .fn()
+      .mockResolvedValueOnce({ data: VALID_PAYLOAD, isValid: true })
+      .mockRejectedValue(Object.assign(new Error('refused'), { status: 429 }));
+    (await getInitMock()).mockResolvedValue({
+      amex: vi.fn().mockResolvedValue({ getMonthTransactions }),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    const emitted: Array<{ type: string; error?: string }> = [];
+
+    const gate = vi.fn(async () => new Set<string>());
+
+    const result = await scrapeAmex(
+      CREDS,
+      DATE_FROM,
+      new Date('2024-05-15'),
+      msg => emitted.push(msg),
+      true,
+      gate,
+    );
+
+    expect(gate).toHaveBeenCalledExactlyOnceWith(result[0]!.data, '2024-01');
+    expect(getMonthTransactions).toHaveBeenCalledTimes(2);
+    expect(result.map(m => m.month)).toEqual(['2024-01']);
+    expect(emitted.at(-1)!.error).toMatch(/^Amex refused .* NOT read: Feb 2024 to May 2024\./);
   });
 });
