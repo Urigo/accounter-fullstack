@@ -393,6 +393,12 @@ prints it.
   typed beside the year's own amount, and are not carried by themselves.
 - **Form 1214** takes its codes 290 and 299 from the form's two totals. An amount set by hand in the
   1214 profile wins, with a warning when it differs.
+- **Form 1214 attaches the form.** Its file has record 2000 for the form and a record 2200 for each
+  income split by country. They and codes 290 and 299 come from one copy of the form, read once: the
+  final copy when the year has one, else the form as computed now, with a warning. A form the file
+  cannot take is left out, with a warning for each reason: `accounter.foreignAppendix.` followed by
+  `refundUnanswered`, `countryUnknown` (only field 439 may have an income of an unknown country),
+  `tooManyCountries` (more than ten in a field) or `incomplete`.
 - **The foreign tax credit** of the tax computation counts the same foreign tax as the form, and
   records booked by hand on the withholding tax categories too. In a year whose ledger is locked it
   still counts all the tax booked there, Israeli tax included, as the year was reported. The form

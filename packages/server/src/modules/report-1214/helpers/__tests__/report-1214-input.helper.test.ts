@@ -14,6 +14,9 @@ import {
 } from '@accounter/opcn1214-generator/official-form';
 import type { AnnualTaxData } from '../../../reports/helpers/annual-tax-data.helper.js';
 import type { Form1322 } from '../../../report-1322/helpers/form-1322.helper.js';
+import { booksOf, typedCells } from '../../../report-1323/helpers/__tests__/fixtures.js';
+import { Form1323Cells } from '../../../report-1323/helpers/form-1323-cells.helper.js';
+import { amountOfForm, buildForm1323 } from '../../../report-1323/helpers/form-1323.helper.js';
 import { taxIncentivesForYear } from '../../../tax-incentives/helpers/tax-incentives.helper.js';
 import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import type { Report1214ProfileProto, ShareholderProto } from '../../types.js';
@@ -1461,6 +1464,77 @@ describe('assembleReport1214Input', () => {
       expect(ruleIds(mappingIssues)).toContain('accounter.capitalGains.securitiesFormOnPaper');
       expect(input!.capitalGainsSummary).toEqual({ untransmittedCount: 1 });
       expect(input).not.toHaveProperty('capitalGains');
+    });
+  });
+
+  describe('with form 1323 of the year', () => {
+    const today = () => '2025-03-31';
+    const foreignIncome = (typed: Record<string, string>) => {
+      const form = buildForm1323(booksOf(), new Form1323Cells(typedCells(typed)));
+      return {
+        totals: {
+          income: amountOfForm(form, 'totalIncome'),
+          loss: amountOfForm(form, 'totalLoss'),
+          failedChecks: 0,
+          awaitsAccountant: false,
+        },
+        source: { isFinal: true, form },
+        issues: [],
+      };
+    };
+
+    it('writes the foreign appendix and its countries, with codes 290 and 299 of the same form', () => {
+      const { input, mappingIssues } = assemble({
+        foreignIncome: foreignIncome({
+          'answer:refundDeclared': 'false',
+          'country:420:FR': '30',
+          'country:420:US': '50',
+          'amount:425': '7',
+        }),
+      });
+      expect(ruleIds(mappingIssues)).toEqual(['accounter.amounts.foreignLossOnForm1344']);
+      expect(input!.amounts).toMatchObject({ '290': 80, '299': 7 });
+      expect(validate1214(input).errors).toEqual([]);
+      const { bytes } = generate1214(input!, { today });
+      const lines = new TextDecoder('windows-1255').decode(bytes).split('\r\n');
+      expect(lines.map(line => line.slice(4, 8)).filter(type => type.startsWith('2'))).toEqual([
+        '2000',
+        '2200',
+      ]);
+      expect(parse1214(bytes).report.foreignAppendix).toMatchObject({
+        totalForeignTaxableIncome: 80,
+        totalForeignLoss: 7,
+        taxRefundDeclaration: false,
+        amounts: { '420': 80, '425': 7 },
+        countryBreakdown: {
+          '420': {
+            countries: [
+              { country: '840', income: 50 },
+              { country: '250', income: 30 },
+            ],
+          },
+        },
+      });
+    });
+
+    it('leaves the file of a year without anything from abroad exactly as it was', () => {
+      const fileOf = (income?: AssembleReport1214InputParams['foreignIncome']) => {
+        const { input, mappingIssues } = assemble({ foreignIncome: income });
+        expect(mappingIssues).toEqual([]);
+        expect(input).not.toHaveProperty('foreignAppendix');
+        return Buffer.from(generate1214(input!, { today }).bytes).toString('base64');
+      };
+      expect(fileOf(foreignIncome({}))).toBe(fileOf());
+    });
+
+    it('still makes a file without a form that cannot be in it', () => {
+      const { input, mappingIssues } = assemble({
+        foreignIncome: foreignIncome({ 'country:420:FR': '30' }),
+      });
+      expect(ruleIds(mappingIssues)).toContain('accounter.foreignAppendix.refundUnanswered');
+      expect(input).not.toHaveProperty('foreignAppendix');
+      expect(input!.amounts).toMatchObject({ '290': 30 });
+      expect(validate1214(input).errors).toEqual([]);
     });
   });
 
