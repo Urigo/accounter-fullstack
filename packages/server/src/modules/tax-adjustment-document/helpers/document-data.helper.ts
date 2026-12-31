@@ -131,7 +131,7 @@ async function loadForm1344Losses(
         .get(Report1344ProfileProvider)
         .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
     ]);
-    const { columns } = form1344Of({ annualTaxData, adminContext, regimeRows, profileRow });
+    const { columns, issues } = form1344Of({ annualTaxData, adminContext, regimeRows, profileRow });
     const technologyEnterprise = hasTechnologyRegime(regimeRows, year);
     return {
       columns,
@@ -141,6 +141,7 @@ async function loadForm1344Losses(
           lossColumnOf(basket, { technologyEnterprise }),
         ]),
       ),
+      openingMissing: issues.some(({ code }) => code === 'OPENING_MISSING'),
     };
   } catch (error) {
     log('warn', 'tax-adjustment-document-form-1344-unavailable', {

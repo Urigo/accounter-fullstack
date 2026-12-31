@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDocument,
   lossPresentationProblems,
+  wholeBasket,
   type DocumentModel,
 } from '../document-builder.helper.js';
 import {
@@ -261,7 +262,7 @@ describe('whole shekels of a year with a loss', () => {
     });
   });
 
-  it('moves a loss by a shekel only when nothing else can take the difference', () => {
+  it('keeps two losses as form 1344 has them when nothing can take the difference', () => {
     const amounts = {
       ...NO_AMOUNTS,
       profitBeforeTax: -99.2,
@@ -271,23 +272,77 @@ describe('whole shekels of a year with a loss', () => {
       capitalResult: -49.6,
     };
     const model = buildDocument(documentInput({ amounts, form6111: form6111Of(amounts) }));
-    expect(shownOf(model)).toMatchObject({
+    expect(shownOf(model)).toEqual({
       profit: -99,
-      incomeAtTaxRate: -49,
-      businessLossCarried: 49,
+      incomeAtTaxRate: -50,
+      businessLossCarried: 50,
       capitalLoss: -50,
+      capitalLossCarried: 50,
     });
-    expect(check(model, 'shown-sums').status).toBe('PASS');
-    expect(check(model, 'loss-presentation').status).toBe('PASS');
-    expect(check(model, 'form-1344')).toMatchObject({
+    expect(check(model, 'shown-sums')).toEqual({
+      key: 'shown-sums',
       status: 'INFO',
+      message:
+        'The printed figures add up to their printed totals, apart from a difference of rounding.',
       details: [
-        'The loss printed here is 49 and column 086 of form 1344 has 50: a difference of rounding, so that the printed rows add up.',
+        'The printed rows come to -99 and the incomes and losses under them to -100: a difference of rounding, as each loss is printed as form 1344 has it.',
       ],
     });
+    expect(notPassing(model)).toEqual([
+      ['form-6111', 'INFO'],
+      ['shown-sums', 'INFO'],
+    ]);
   });
 
-  it('never moves a loss of a shekel to nothing', () => {
+  it('fails a gap of more than a shekel for every basket but one', () => {
+    // One printed basket, so no gap is allowed: the 0.30 of the other one is not printed
+    const amounts = {
+      ...NO_AMOUNTS,
+      profitBeforeTax: -49.3,
+      taxableIncome: -49.6,
+      taxRate: 0.075,
+      specialTaxableIncome: 0.3,
+    };
+    const model = buildDocument(documentInput({ amounts, form6111: form6111Of(amounts) }));
+    expect(shownOf(model)).toMatchObject({ profit: -49, taxableIncome: -50, incomeAtTaxRate: -50 });
+    expect(check(model, 'shown-sums').status).toBe('FAIL');
+    expect(check(model, 'form-6111').status).toBe('FAIL');
+    expect(check(model, 'form-1344').status).toBe('PASS');
+  });
+
+  it('fails a lone capital loss whose two parts on form 1344 round a shekel apart from it', () => {
+    // 50,000.60 less 10,000.40 is 40,000.20, and form 1344 has 50,001 less 10,000
+    const amounts = {
+      ...NO_AMOUNTS,
+      profitBeforeTax: -40_000.2,
+      specialTaxableIncome: -40_000.2,
+      capitalResult: -50_000.6,
+      securitiesIncome: 10_000.4,
+      taxRate: 0.075,
+    };
+    const model = buildDocument(documentInput({ amounts, form6111: form6111Of(amounts) }));
+    expect(shownOf(model)).toMatchObject({ profit: -40_000, capitalLoss: -40_001 });
+    expect(check(model, 'shown-sums').status).toBe('FAIL');
+  });
+
+  it('allows line 500 a shekel of rounding between two baskets, and not two', () => {
+    const amounts = {
+      ...NO_AMOUNTS,
+      profitBeforeTax: -99.2,
+      taxableIncome: -49.6,
+      taxRate: 0.075,
+      specialTaxableIncome: -49.6,
+      capitalResult: -49.6,
+    };
+    const status = (taxableIncome: number) =>
+      check(
+        buildDocument(documentInput({ amounts, form6111: { profit: -99, taxableIncome } })),
+        'form-6111',
+      ).status;
+    expect([-101, -100, -99, -98].map(status)).toEqual(['FAIL', 'PASS', 'INFO', 'FAIL']);
+  });
+
+  it('keeps a loss of a shekel, and a capital loss form 1344 rounds up to one', () => {
     const model = build({
       profitBeforeTax: -4.44,
       taxableIncome: -0.63,
@@ -295,8 +350,18 @@ describe('whole shekels of a year with a loss', () => {
       specialTaxableIncome: -3.81,
       capitalResult: -3.78,
     });
-    expect(shownOf(model)).toMatchObject({ profit: -4, incomeAtTaxRate: -1, capitalLoss: -3 });
-    expect(check(model, 'shown-sums').status).toBe('PASS');
+    expect(shownOf(model)).toMatchObject({ profit: -4, incomeAtTaxRate: -1, capitalLoss: -4 });
+    // 10.60 less 10.40 is 0.20, and rows 2 and 4 of form 1344 are 11 and 10
+    const small = build({
+      profitBeforeTax: 999.8,
+      taxableIncome: 1000,
+      taxRate: 0.075,
+      specialTaxableIncome: -0.2,
+      capitalResult: -10.6,
+      securitiesIncome: 10.4,
+    });
+    expect(shownOf(small)).toMatchObject({ capitalLoss: -1, capitalLossCarried: 1 });
+    expect(check(small, 'form-1344').status).toBe('PASS');
   });
 
   it('rounds a capital loss after its offset as rows 2 and 4 of form 1344 do', () => {
@@ -318,7 +383,14 @@ describe('whole shekels of a year with a loss', () => {
     expect(check(model, 'shown-sums').status).toBe('PASS');
   });
 
-  it('adds up, moving no loss by more than a shekel, for many amounts of agorot', () => {
+  it('never moves a loss, and says when the rows differ by rounding, for many amounts of agorot', () => {
+    const statuses = new Set<string>();
+    const ROW_OF = {
+      ALL: 'incomeAtTaxRate',
+      PREFERRED_RATE: 'incomeAtTaxRate',
+      REGULAR_RATE: 'incomeAtSpecialTaxRate',
+      CAPITAL: 'capitalLoss',
+    };
     // a fixed sequence, so a failure repeats
     let seed = 7;
     const next = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
@@ -345,10 +417,31 @@ describe('whole shekels of a year with a loss', () => {
           (adjustments.reserves ?? 0),
       };
       const model = buildDocument(documentInput({ amounts, form6111: form6111Of(amounts) }));
-      for (const key of ['adds-up', 'shown-sums', 'loss-presentation']) {
-        expect(check(model, key), JSON.stringify(amounts)).toMatchObject({ status: 'PASS' });
+      const about = JSON.stringify(amounts);
+      for (const key of ['adds-up', 'loss-presentation']) {
+        expect(check(model, key), about).toMatchObject({ status: 'PASS' });
       }
+      const shown = shownOf(model);
+      for (const basket of basketsOf(amounts)) {
+        const whole = wholeBasket(basket);
+        if (whole < 0) {
+          expect(shown[ROW_OF[basket.basket]], about).toBe(whole);
+        }
+      }
+      const rows = model.table.rows.filter(({ kind }) => kind === 'basket' || kind === 'split');
+      const gap = Math.abs(
+        (shown['profit'] ?? 0) +
+          (shown['addTotal'] ?? 0) -
+          (shown['deductTotal'] ?? 0) -
+          (rows.length > 0
+            ? rows.reduce((sum, row) => sum + row.figure!.shown, 0)
+            : (shown['taxableIncome'] ?? 0)),
+      );
+      const { status } = check(model, 'shown-sums');
+      statuses.add(status);
+      expect(status, about).toBe(gap === 0 ? 'PASS' : gap <= rows.length - 1 ? 'INFO' : 'FAIL');
     }
+    expect(statuses).toContain('INFO');
   });
 });
 
@@ -410,7 +503,7 @@ describe('the form-1344 check', () => {
     };
     expect(checkWith(LOSS, form1344Of(LOSS, typed, true))).toMatchObject({
       status: 'FAIL',
-      message: 'A loss printed here is not what form 1344 reports for the year.',
+      message: 'A loss printed here differs from form 1344 of the year, or the form is not complete.',
       details: ['The loss of the year printed here is 5,000 and column 164 of form 1344 has 4,000.'],
     });
   });
@@ -424,10 +517,30 @@ describe('the form-1344 check', () => {
     });
   });
 
-  it('only says so when nobody entered the losses of earlier years', () => {
+  const NOT_ENTERED =
+    'Losses of earlier years (row 1) are not entered in column 086 of form 1344, so the loss carried forward printed here is of this year alone. Type them there, or 0 when there are none.';
+  const BOOKS_KNOW =
+    'The books carry a deferred tax asset from earlier loss years, but no losses of earlier years are entered on form 1344 (row 1). Type them there, or 0 when there are none.';
+
+  it('fails a loss when nobody entered the losses of earlier years, until a 0 is typed', () => {
     expect(checkWith(LOSS, form1344Of(LOSS, {}))).toMatchObject({
+      status: 'FAIL',
+      details: [NOT_ENTERED],
+    });
+    expect(checkWith(LOSS, form1344Of(LOSS, {}, false, true))).toMatchObject({
+      status: 'FAIL',
+      details: [BOOKS_KNOW, NOT_ENTERED],
+    });
+    const typed = form1344Of(LOSS, { 'BUSINESS.OPENING': 0 }, false, true);
+    expect(checkWith(LOSS, typed)).toMatchObject({ status: 'PASS', details: [] });
+  });
+
+  it('does not fail a profit year for the losses of earlier years nobody entered', () => {
+    const amounts = { ...NO_AMOUNTS, profitBeforeTax: 1000, taxableIncome: 1000 };
+    expect(checkWith(amounts, form1344Of(amounts, {})).status).toBe('PASS');
+    expect(checkWith(amounts, form1344Of(amounts, {}, false, true))).toMatchObject({
       status: 'INFO',
-      details: [expect.stringContaining('(row 1) are not entered in column 086')],
+      details: [BOOKS_KNOW],
     });
   });
 

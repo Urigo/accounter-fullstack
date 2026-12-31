@@ -4,6 +4,8 @@ import { loadDocumentInput } from '../document-data.helper.js';
 import { readySettings } from './document-fixture.js';
 
 const DONATIONS_WARNING = 'The donations of 2025 earn no tax credit';
+/** The ledger of the years, which a test may add an earlier year to */
+const LEDGER_BY_YEAR = vi.hoisted(() => new Map<number, unknown[]>());
 const FOREIGN_TAX_WARNING = 'The foreign tax credit of 2025 may be wrong';
 
 vi.mock('../../../reports/helpers/company-identity.helper.js', () => ({
@@ -20,7 +22,7 @@ vi.mock('../../../reports/helpers/annual-tax-data.helper.js', () => {
     loadAnnualTaxData: async () => ({
       ownerId: 'owner',
       year: 2025,
-      ledgerByYear: new Map(),
+      ledgerByYear: LEDGER_BY_YEAR,
       profitLoss: { profitBeforeTax: line },
       researchAndDevelopmentAddBack: 0,
       taxAmounts: {
@@ -83,6 +85,36 @@ describe('loadDocumentInput', () => {
     expect(form1344?.columnOf).toEqual({ ALL: 'BUSINESS', CAPITAL: 'CAPITAL' });
     const capital = form1344?.columns.find(({ column }) => column === 'CAPITAL');
     expect(capital).toMatchObject({ field1214: '225', opening: { amount: 7, source: 'MANUAL' } });
+  });
+
+  it('passes on that the books know of losses of earlier years nobody entered', async () => {
+    const openingMissing = async (amounts: Record<string, number>) => {
+      const injector = {
+        get: () => ({
+          adminContextByOwnerIdLoader: {
+            load: async () => ({ authorities: { deferredTaxAssetTaxCategoryId: 'deferred' } }),
+          },
+          getRegimesByOwnerIdLoader: { load: async () => [] },
+          getProfileByOwnerAndYearLoader: {
+            load: async () => ({ amounts, other_loss_details: null }),
+          },
+        }),
+      } as unknown as Injector;
+      const { form1344 } = await loadDocumentInput(injector, {
+        ownerId: 'owner',
+        year: 2025,
+        settings: readySettings(2025),
+      });
+      return form1344?.openingMissing;
+    };
+    expect(await openingMissing({})).toBe(false);
+    LEDGER_BY_YEAR.set(2024, [{ debit_entity1: 'deferred', debit_local_amount1: '230' }]);
+    try {
+      expect(await openingMissing({})).toBe(true);
+      expect(await openingMissing({ 'CAPITAL.OPENING': 0 })).toBe(false);
+    } finally {
+      LEDGER_BY_YEAR.clear();
+    }
   });
 
   it('takes the prior-period adjustments from the tax report', async () => {

@@ -118,23 +118,27 @@ export function form1344Of(
     'CAPITAL.OPENING': 0,
   },
   technologyEnterprise = false,
+  /** the books carry a deferred tax asset from an earlier loss year */
+  deferredTaxAssetCarriedIn = false,
 ): DocumentForm1344 {
   const tax = taxOf(amounts);
   const books = form1344BooksOf(
     { ...tax, securitiesCapitalResult: { amount: amounts.capitalResult, records: [] } },
     {
       technologyEnterprise,
-      deferredTaxAssetCarriedIn: false,
+      deferredTaxAssetCarriedIn,
       lastYearCarried: {},
       lastYear1214Amounts: {},
       form1214Amounts: {},
     },
   );
+  const { columns, issues } = computeForm1344(books, typed, null);
   return {
-    columns: computeForm1344(books, typed, null).columns,
+    columns,
     columnOf: Object.fromEntries(
       tax.taxBaskets.map(({ basket }) => [basket, lossColumnOf(basket, { technologyEnterprise })]),
     ),
+    openingMissing: issues.some(({ code }) => code === 'OPENING_MISSING'),
   };
 }
 
