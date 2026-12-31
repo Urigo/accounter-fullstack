@@ -160,6 +160,12 @@ const update = (input: Record<string, unknown>) =>
   );
 const typed = (values: Record<string, string | null>) =>
   update({ cells: Object.entries(values).map(([cellId, value]) => ({ cellId, value })) });
+/** What the form needs before it can be finalized: the refund answer, and the dividend's country */
+const FILE_READY = {
+  'answer:refundDeclared': 'false',
+  'country:426:UNKNOWN': '0',
+  'country:426:US': '750',
+};
 const finalize = (reason?: string) =>
   execute<{ finalizeReport1323: Report }>(FINALIZE, { year: YEAR, reason }).then(
     data => data.finalizeReport1323,
@@ -631,24 +637,34 @@ describe('finalizing', () => {
     };
     const before = await form1214();
     expect(before.rules).toContain('refundUnanswered');
-    await typed({ 'answer:refundDeclared': 'false', 'country:420:FR': '100' });
+    await typed({ ...FILE_READY, 'country:420:FR': '100' });
     await finalize('The accountant looked at the form');
     const final = await form1214();
     expect(final.income).toBe(before.income! + 100);
     expect(final.rules).not.toContain('notFinal');
-    // the books can still move, and the form as computed now with them
-    await setTax(150);
+    // the form as computed now moves with the books; here it is without the typed values
+    const getCells = vi.spyOn(Report1323Provider.prototype, 'getCells').mockResolvedValue({});
     try {
       expect((await draft()).differsFromFinal).toBe(true);
       expect(await form1214()).toEqual(final);
     } finally {
-      await setTax(250);
+      getCells.mockRestore();
     }
+  });
+
+  it('is refused, whatever the reason, while the file of form 1214 cannot take the form', async () => {
+    const message = await refusal(FINALIZE, { year: YEAR, reason: 'As it is' });
+    expect(message).toContain('does not say whether the company received a refund of foreign tax');
+    expect(message).toContain('the country of an income in field 426 is not known');
+    expect(await read('FINAL')).toBeNull();
+    await typed(FILE_READY);
+    expect(await finalize('The accountant looked at the form')).toMatchObject({ status: 'FINAL' });
   });
 
   it('needs a reason when a check fails, stores one copy, and logs who finalized what', async () => {
     expect(await read('FINAL')).toBeNull();
-    expect(await refusal(FINALIZE, { year: YEAR })).toContain('refund-declaration');
+    await typed(FILE_READY);
+    expect(await refusal(FINALIZE, { year: YEAR })).toContain('income-read');
 
     await setLedgerLock('2025-12-31');
     const final = await finalize('The accountant looked at the form');
@@ -686,6 +702,7 @@ describe('finalizing', () => {
   });
 
   it('is refused when someone finalized the year after it was first looked at', async () => {
+    await typed(FILE_READY);
     await finalize('The first one');
     const getFinal = vi.spyOn(Report1323Provider.prototype, 'getFinal');
     // what the second one saw before the first was stored
@@ -709,7 +726,7 @@ describe('finalizing', () => {
 
 describe('row-level security', () => {
   it('hides the form of a business from another one, and refuses its writes', async () => {
-    await typed({ 'amount:494': '7' });
+    await typed({ ...FILE_READY, 'amount:494': '7' });
     await finalize('Only the storage matters here');
 
     const countAs = (businessId: string, table: string) =>

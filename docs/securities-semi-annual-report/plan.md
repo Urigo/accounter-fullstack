@@ -351,7 +351,8 @@ and its detail sheet, form 1325 (נספח ג(1)). `report1322` computes them (se
   `securitiesFormLeftOut` when something on it has to be mended, or `securitiesFormOnPaper` when it
   has more withholding accounts than the file has room for (four) and is filed on paper. Code 028
   counts the records and the forms the 1214 profile counts as not transmitted; a warning says when
-  both are there.
+  both are there. A form with something to mend cannot be finalized: a final copy can no longer be
+  changed.
 - **A person can type over a computed cell**, also in a year whose ledger is locked: that lock
   closes the books, not the form. The value is stored with the figure, and the number of units, it
   was typed over. When a later trade or another typed value changes that figure, a check fails and
@@ -400,7 +401,9 @@ prints it.
   `refundUnanswered`, `countryUnknown` (only field 439 may have an income of an unknown country),
   `tooManyCountries` (more than ten in a field) or `incomplete`. Another warning, `salesDiffer`,
   says that field 439 is not the sales on the forms 1322 of the file: form 1323 takes them from
-  forms 1322 as computed now, also when these have a final copy.
+  forms 1322 as computed now, also when these have a final copy. A form that would be left out for a
+  reason other than `tooManyCountries` cannot be finalized, whatever reason is given: a final copy
+  can no longer be changed.
 - **The foreign tax credit** of the tax computation counts the same foreign tax as the form, and
   records booked by hand on the withholding tax categories too. In a year whose ledger is locked it
   still counts all the tax booked there, Israeli tax included, as the year was reported. The form

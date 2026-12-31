@@ -23,7 +23,7 @@ export default gql`
       " what to change "
       input: UpdateReport1322Input!
     ): Report1322! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Finalizes a year's forms 1322 and 1325: computes them as report1322 does at that moment and stores them as the year's final copy, with who finalized them and when. The final copy no longer changes with the trades or the typed values. Refused for a year with no forms. Also refused when a check of the forms is FAIL, or the year has not ended, unless a reason is given; the reason is stored. Allowed in a year whose ledger is locked. A year is finalized once: after that its values cannot be changed, and finalizing again is refused. Returns the final copy "
+    " Finalizes a year's forms 1322 and 1325: computes them as report1322 does at that moment and stores them as the year's final copy, with who finalized them and when. The final copy no longer changes with the trades or the typed values. Refused for a year with no forms, and when the file of form 1214 cannot take one of them: the message says what to fix, and a reason does not help. Also refused when a check of the forms is FAIL, or the year has not ended, unless a reason is given; the reason is stored. Allowed in a year whose ledger is locked. A year is finalized once: after that its values cannot be changed, and finalizing again is refused. Returns the final copy "
     finalizeReport1322(
       " the tax year, such as 2025 "
       year: Int!
