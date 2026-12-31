@@ -69,17 +69,13 @@ export type Report1322Read = {
 };
 
 /** Forms 1322 and 1325 of a year: the draft, computed now, or the copy stored at finalizing */
-export function useReport1322(
-  year: number,
-  version: Report1322Version,
-  pause = false,
-): Report1322Read {
+export function useReport1322(year: number, version: Report1322Version): Report1322Read {
   const [{ data, fetching, error }, refetch] = useSectionQuery<UseReport1322Query>(
     reportQuery,
     { year, version },
-    { pause, quiet: true },
+    { quiet: true },
   );
-  const answer = pause ? undefined : data?.report1322;
+  const answer = data?.report1322;
   const report = useFragment<UseReport1322_report$key>(reportFragment, answer ?? null);
   return {
     // another year's forms are never shown as this one's

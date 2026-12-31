@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { Printer, TriangleAlert } from 'lucide-react';
 import { formatLongDate } from '../../../../helpers/dates.js';
 import { requestErrorMessage } from '../../../../helpers/response-error.js';
@@ -46,14 +46,22 @@ function Form1323Screen(): ReactElement {
   const computed = useReport1323(year, 'DRAFT');
   const { refetch: refetchDraft } = computed;
   const draft = computed.report;
-  const { view, chooseVersion } = useFormVersion(year, draft);
-  const finalCopy = useReport1323(year, 'FINAL', view !== 'FINAL');
+  const finalCopy = useReport1323(year, 'FINAL');
   const { refetch: refetchFinal } = finalCopy;
+  const { finalized, view, chooseVersion } = useFormVersion(year, draft, finalCopy.report);
   const shown = view === 'FINAL' ? finalCopy : computed;
   const { report } = shown;
+  // a draft that cannot be computed is no error yet while there may be a final copy to show
+  const error = report || !finalCopy.fetching ? shown.error : undefined;
+  const readAgain = useCallback(() => {
+    void refetchDraft();
+    void refetchFinal();
+  }, [refetchDraft, refetchFinal]);
 
   const { fetching: saving, updateReport1323 } = useUpdateReport1323();
-  const editable = !!draft && !draft.finalizedAt && !computed.error;
+  // from finalizing until both copies are read again, the draft still looks open
+  const [closing, setClosing] = useState(false);
+  const editable = !!draft && !finalized && !closing && !computed.error;
   const editing = useMemo<FormEditing | null>(
     () =>
       editable
@@ -69,8 +77,8 @@ function Form1323Screen(): ReactElement {
   const notEnded = notEndedUntil(`${year}-12-31`);
   const onFinalized = useCallback(() => {
     chooseVersion('FINAL');
-    void refetchDraft();
-    void refetchFinal();
+    setClosing(true);
+    void Promise.all([refetchDraft(), refetchFinal()]).finally(() => setClosing(false));
   }, [chooseVersion, refetchDraft, refetchFinal]);
   const failedChecks = useMemo(
     () => (draft?.checks ?? []).filter(check => check.status === 'FAIL'),
@@ -99,7 +107,7 @@ function Form1323Screen(): ReactElement {
         </AlertDescription>
       </Alert>
 
-      {shown.error && (
+      {error && (
         <Alert variant="destructive" className="print:hidden" data-testid="report-error">
           <AlertTitle>
             {report ? t('Could not read form 1323 again') : t('Could not load form 1323')}
@@ -112,21 +120,21 @@ function Form1323Screen(): ReactElement {
                 )}
               </p>
             )}
-            <p>{requestErrorMessage(shown.error)}</p>
+            <p>{requestErrorMessage(error)}</p>
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="mt-2 w-fit"
               disabled={shown.fetching}
-              onClick={() => void shown.refetch()}
+              onClick={readAgain}
             >
               {t('Try again')}
             </Button>
           </AlertDescription>
         </Alert>
       )}
-      {!report && !shown.error && <AccounterBarSpinner />}
+      {!report && !error && <AccounterBarSpinner />}
 
       {report && (
         <Tabs defaultValue={FORM_TAB} className="print:block">
@@ -143,14 +151,14 @@ function Form1323Screen(): ReactElement {
           </TabsList>
           <TabsContent value={FORM_TAB} className="flex flex-col gap-4 print:block">
             <div className="flex flex-wrap items-center justify-end gap-3 print:hidden">
-              {draft?.finalizedAt && (
+              {finalized && draft && (
                 <VersionSwitch
                   label={t('Which copy of the form to show')}
                   view={view}
                   onChoose={chooseVersion}
                 />
               )}
-              {draft && !draft.finalizedAt && (
+              {draft && !finalized && !closing && draft.hasContent && (
                 <FinalizeFormDialog
                   texts={{
                     title: t('Finalize form 1323 of {year}?', { year }),
@@ -187,6 +195,7 @@ function Form1323Screen(): ReactElement {
               report={report}
               failedChecks={failedChecks.length}
               movedOn={draft?.differsFromFinal === true}
+              draftFailed={finalized && !draft && !!computed.error}
             />
             <FormEditingContext.Provider value={editing}>
               <ReloadingFade fetching={shown.fetching || saving || !!shown.error}>
@@ -197,7 +206,15 @@ function Form1323Screen(): ReactElement {
             </FormEditingContext.Provider>
           </TabsContent>
           <TabsContent value={CHECKS_TAB} className="print:hidden">
-            {/* what there is to fix is on the draft, whichever copy the form tab shows */}
+            {finalized && draft && (
+              <Alert className="mb-4" data-testid="checks-of-draft">
+                <AlertDescription>
+                  {t(
+                    'The year is final. What is shown here is of the figures as computed now, not of the final copy.',
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
             <ChecksList checks={(draft ?? report).checks} testId="report-1323-checks" />
             {editing && draft && <TypedValueActions report={draft} editing={editing} />}
             <ForeignTaxCredit report={draft ?? report} />
@@ -213,11 +230,14 @@ function CopyNotice({
   report,
   failedChecks,
   movedOn,
+  draftFailed,
 }: {
   report: Report1323;
   failedChecks: number;
   /** Whether the draft of a finalized year now differs from its final copy */
   movedOn: boolean;
+  /** Whether a finalized year could not be computed now, so that only its final copy is known */
+  draftFailed: boolean;
 }): ReactElement {
   return (
     <div className="flex flex-col gap-3 empty:hidden print:hidden">
@@ -237,7 +257,16 @@ function CopyNotice({
         <Alert data-testid="differs-from-final">
           <AlertDescription>
             {t(
-              'The books have changed since the form was finalized. The final copy stays as it is.',
+              'The figures as computed now differ from the final copy. The final copy stays as it is.',
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {draftFailed && (
+        <Alert data-testid="draft-failed">
+          <AlertDescription>
+            {t(
+              'The figures could not be computed now, so the final copy is compared with nothing.',
             )}
           </AlertDescription>
         </Alert>

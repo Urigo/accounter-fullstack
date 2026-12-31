@@ -1158,8 +1158,9 @@
   "Less unused credit of earlier years": "בניכוי זיכוי משנים קודמות שלא נוצל",
   "Foreign tax of the books not credited this year": "מס זר מהספרים שלא זוכה השנה",
   "This cannot be undone: the values of the year can then no longer be changed, and it cannot be finalized again.": "לא ניתן לבטל פעולה זו: לאחריה אי אפשר לשנות את הערכים של השנה, ואי אפשר לסגור אותה סופית שוב.",
-  "The trades have changed since the forms were finalized. The final copy stays as it is.": "העסקאות השתנו מאז סגירת הטפסים. העותק הסופי נשאר כפי שהוא.",
-  "The books have changed since the form was finalized. The final copy stays as it is.": "הספרים השתנו מאז סגירת הטופס. העותק הסופי נשאר כפי שהוא.",
+  "The figures as computed now differ from the final copy. The final copy stays as it is.": "הסכומים כפי שהם מחושבים כעת שונים מהעותק הסופי. העותק הסופי נשאר כפי שהוא.",
+  "The figures could not be computed now, so the final copy is compared with nothing.": "לא ניתן היה לחשב את הסכומים כעת, ולכן אין למה להשוות את העותק הסופי.",
+  "The year is final. What is shown here is of the figures as computed now, not of the final copy.": "השנה סופית. מה שמוצג כאן מתייחס לסכומים כפי שהם מחושבים כעת, ולא לעותק הסופי.",
   "The forms of the year are final, so their values cannot be changed. This is how they would be computed now.": "הטפסים של השנה סופיים, ולכן אי אפשר לשנות את הערכים בהם. כך הם היו מחושבים כעת.",
   "The form of the year is final, so its values cannot be changed. This is how it would be computed now.": "הטופס של השנה סופי, ולכן אי אפשר לשנות את הערכים בו. כך הוא היה מחושב כעת."
 }

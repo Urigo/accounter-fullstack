@@ -130,6 +130,55 @@ describe('Form1323Report', () => {
     expect(find('cell-edit')).toBeNull();
   });
 
+  it('shows the final copy of a year whose draft cannot be computed', async () => {
+    answer(
+      { report: null, error: new Error('Made-up failure') },
+      { report: reportFixture({ status: 'FINAL', finalizedAt: FINALIZED_AT }) },
+    );
+    const el = await render(<Form1323Report />);
+    expect(find('finalized-line')).not.toBeNull();
+    expect(find('draft-failed')).not.toBeNull();
+    expect(find('report-error')).toBeNull();
+    expect(find('version-switch')).toBeNull();
+    expect(byTestId(el, 'print-form').hasAttribute('disabled')).toBe(false);
+  });
+
+  it('reads both copies again when neither could be read', async () => {
+    const failure = { report: null, error: new Error('Made-up failure') };
+    answer(failure, failure);
+    const el = await render(<Form1323Report />);
+    await click(byTestId(el, 'report-error').querySelector('button'));
+    expect(refetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that the checks of a final year are of the figures as computed now', async () => {
+    answer(
+      { report: reportFixture({ finalizedAt: FINALIZED_AT, differsFromFinal: false }) },
+      { report: reportFixture({ status: 'FINAL', finalizedAt: FINALIZED_AT }) },
+    );
+    const el = await render(<Form1323Report />);
+    await openChecks(el);
+    expect(find('checks-of-draft')).not.toBeNull();
+  });
+
+  it('cannot be typed in while the copies are read again after finalizing', async () => {
+    refetchMock.mockImplementation(() => new Promise(() => {}));
+    answer({ report: reportFixture({ checks: [] }) });
+    const el = await render(<Form1323Report />);
+    expect(find('cell-edit')).not.toBeNull();
+    await click(byTestId(el, 'open-finalize'));
+    await click(inDialog('confirm-finalize'));
+    expect(find('cell-edit')).toBeNull();
+    expect(find('open-finalize')).toBeNull();
+    refetchMock.mockImplementation(async () => undefined);
+  });
+
+  it('has nothing to finalize in a year with nothing on it', async () => {
+    answer({ report: reportFixture({ hasContent: false, amounts: [] }) });
+    await render(<Form1323Report />);
+    expect(find('open-finalize')).toBeNull();
+  });
+
   it('asks for a reason to finalize while a check fails', async () => {
     answer({ report: reportFixture() });
     const el = await render(<Form1323Report />);

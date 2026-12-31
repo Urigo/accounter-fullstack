@@ -38,9 +38,9 @@ type Props = {
 };
 
 /**
- * The Finalize button of a computed form and the dialog it opens. A year is
- * finalized once. The dialog says what finalizing does, the checks that fail, and the reason the server
- * asks for when one fails or the year has not ended.
+ * The Finalize button of a computed form and the dialog it opens. A year is finalized once. The
+ * dialog says what finalizing does, the checks that fail, and the reason the server asks for when one
+ * fails or the year has not ended.
  */
 export function FinalizeFormDialog({
   texts,

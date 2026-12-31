@@ -812,6 +812,8 @@
   "Code {0} is filled with {1} from form 1323 of {2}, and the accountant has not yet confirmed how that form states its amounts. Do not file it before that. To use another amount, set the code in the 1214 profile: 0 leaves it out": "קוד {0} מולא בסכום {1} מטופס 1323 לשנת {2}, ורואה החשבון עדיין לא אישר כיצד הסכומים נרשמים בטופס ההוא. אין להגיש אותו לפני כן. כדי להשתמש בסכום אחר, קבעו את הקוד בפרופיל 1214: 0 משמיט אותו",
   "The forms 1322 and 1325 of {0} are final, so their values can't be changed": "טופסי 1322 ו-1325 לשנת {0} סופיים, ולכן לא ניתן לשנות את הערכים בהם",
   "The forms 1322 and 1325 of {0} are already final, and can't be finalized again": "טופסי 1322 ו-1325 לשנת {0} כבר נסגרו סופית, ולא ניתן לסגור אותם שוב",
+  "There are no forms 1322 of {0} to finalize: no traded securities were sold": "אין טופסי 1322 לשנת {0} לסגירה: לא נמכרו ניירות ערך סחירים",
   "The form 1323 of {0} is final, so its values can't be changed": "טופס 1323 לשנת {0} סופי, ולכן לא ניתן לשנות את הערכים בו",
-  "The form 1323 of {0} is already final, and can't be finalized again": "טופס 1323 לשנת {0} כבר נסגר סופית, ולא ניתן לסגור אותו שוב"
+  "The form 1323 of {0} is already final, and can't be finalized again": "טופס 1323 לשנת {0} כבר נסגר סופית, ולא ניתן לסגור אותו שוב",
+  "The form 1323 of {0} has no income, tax or loss from abroad, so there is nothing to finalize": "בטופס 1323 לשנת {0} אין הכנסות, מס או הפסד מחו\"ל, ולכן אין מה לסגור"
 }

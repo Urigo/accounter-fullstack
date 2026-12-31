@@ -164,6 +164,13 @@ export const report1322Resolvers: Report_1322Module.Resolvers = {
           );
         }
         const model = buildReport1322({ ...data, settings });
+        // an empty final copy would close the year to sales that are read later
+        if (model.forms.length === 0) {
+          throw new GraphQLError(
+            `There are no forms 1322 of ${year} to finalize: no traded securities were sold`,
+            { extensions: { code: 'BAD_USER_INPUT' } },
+          );
+        }
         const typedReason = reason?.trim() || null;
         const failed = model.checks.filter(check => check.status === 'FAIL').map(({ key }) => key);
         const beforeYearEnd = todayTimelessDate() <= endOfTimelessYear(year);

@@ -7,6 +7,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { PriceIndexesProvider } from '../modules/price-indexes/providers/price-indexes.provider.js';
+import { Report1323Provider } from '../modules/report-1323/providers/report-1323.provider.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
@@ -649,6 +650,27 @@ describe('finalizing', () => {
       ),
     );
     expect(logs.map(log => log.action)).toEqual(['REPORT_1323_FINALIZED']);
+  });
+
+  it('is refused when someone finalized the year after it was first looked at', async () => {
+    await finalize('The first one');
+    const getFinal = vi.spyOn(Report1323Provider.prototype, 'getFinal');
+    // what the second one saw before the first was stored
+    getFinal.mockResolvedValueOnce(undefined);
+    try {
+      expect(await refusal(FINALIZE, { year: YEAR, reason: 'The second one' })).toContain(
+        'changed or finalized by someone else meanwhile',
+      );
+    } finally {
+      getFinal.mockRestore();
+    }
+    expect((await read('FINAL'))!.finalizeReason).toBe('The first one');
+  });
+
+  it('is refused for a year with nothing on it', async () => {
+    expect(await refusal(FINALIZE, { year: 2024, reason: 'Nothing there' })).toContain(
+      'there is nothing to finalize',
+    );
   });
 });
 

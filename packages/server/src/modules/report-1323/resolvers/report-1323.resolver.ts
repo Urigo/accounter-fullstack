@@ -180,6 +180,13 @@ export const report1323Resolvers: Report_1323Module.Resolvers = {
           );
         }
         const model = buildReport1323({ ...data, cells });
+        // an empty final copy would close the year to income that is read or typed later
+        if (!model.hasContent) {
+          throw new GraphQLError(
+            `The form 1323 of ${year} has no income, tax or loss from abroad, so there is nothing to finalize`,
+            { extensions: { code: 'BAD_USER_INPUT' } },
+          );
+        }
         const typedReason = reason?.trim() || null;
         const failed = model.checks.filter(check => check.status === 'FAIL').map(({ key }) => key);
         const beforeYearEnd = todayTimelessDate() <= endOfTimelessYear(year);
