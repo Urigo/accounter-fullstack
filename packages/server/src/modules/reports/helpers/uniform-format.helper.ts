@@ -193,7 +193,9 @@ function ledgerSides(records: readonly LedgerRecord[]): Sides {
  *   an entry), and are numbered 1, 2, 3 across all its ledger records (field 1354).
  * - Transaction numbers run from 1 over the charges that have lines, by the date of the first line
  *   and then by charge id, and the lines are returned in that order. The order the records come in
- *   changes nothing. Periods that start on the same day give a charge of both the same number.
+ *   changes nothing. Periods that start on the same day mostly give a shared charge the same number,
+ *   but not always: rounding can leave a charge of about an agora with lines in one and none in the
+ *   other, which moves the numbers after it.
  */
 export function journalFromLedgerRecords(
   ledgerRecords: readonly LedgerRecord[],

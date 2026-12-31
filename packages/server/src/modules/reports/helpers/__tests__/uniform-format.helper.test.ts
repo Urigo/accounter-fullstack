@@ -722,9 +722,9 @@ describe('uniform format export: transaction numbers and line numbers', () => {
   // charge b comes first by date, and its two records are not next to each other by date
   const books = [
     recordOf('charge-b', 'record-4', '2025-01-10', [['supplier', 117]], [['expense', 117]]),
-    recordOf('charge-c', 'record-3', '2025-02-01', [['revenue', 50]], [['customer', 50]]),
+    recordOf('charge-c', 'record-2', '2025-02-01', [['revenue', 50]], [['customer', 50]]),
     // one side in each record: only the charge as a whole balances
-    recordOf('charge-a', 'record-2', '2025-02-01', [['bank', 90]], []),
+    recordOf('charge-a', 'record-3', '2025-02-01', [['bank', 90]], []),
     recordOf('charge-a', 'record-5', '2025-02-01', [], [['settled', 90]]),
     recordOf('charge-b', 'record-1', '2025-03-01', [['bank', 117]], [['supplier', 117]]),
   ];
@@ -733,7 +733,7 @@ describe('uniform format export: transaction numbers and line numbers', () => {
     [1, 2, 'expense'],
     [1, 3, 'bank'],
     [1, 4, 'supplier'],
-    // charges that start on the same day follow their ids
+    // charges that start on the same day follow their ids, not the ids of their records
     [2, 1, 'bank'],
     [2, 2, 'settled'],
     [3, 1, 'revenue'],
@@ -822,6 +822,20 @@ describe('uniform format export: transaction numbers and line numbers', () => {
     expect(numbersOf(file)).toEqual([
       [1, 1, 'customer'],
       [1, 2, 'expense'],
+    ]);
+  });
+
+  it('orders charges by their first line that is written, not by their first record', async () => {
+    const file = await fileOf([
+      recordOf('charge-a', 'record-1', '2025-01-01', [['supplier', 0.001]], [['expense', 0.001]]),
+      recordOf('charge-b', 'record-2', '2025-01-20', [['revenue', 50]], [['customer', 50]]),
+      recordOf('charge-a', 'record-3', '2025-02-10', [['bank', 90]], [['settled', 90]]),
+    ]);
+    expect(numbersOf(file)).toEqual([
+      [1, 1, 'revenue'],
+      [1, 2, 'customer'],
+      [2, 1, 'bank'],
+      [2, 2, 'settled'],
     ]);
   });
 
