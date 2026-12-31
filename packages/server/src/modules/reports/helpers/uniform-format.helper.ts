@@ -97,6 +97,9 @@ export type UniformFormatJournal = {
   ledgerTotals: Map<string, { debit: number; credit: number }>;
 };
 
+/** Plain comparison of codes, for a fixed order: no locale takes part in it */
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 type LedgerRecord = Awaited<ReturnType<LedgerProvider['getLedgerRecordsByEntities']>>[number];
 
 /**
@@ -180,22 +183,29 @@ function ledgerSides(records: readonly LedgerRecord[]): Sides {
  *   largest line of the charge (the first of them, when several are as large), so the lines
  *   balance as written. A line that this leaves at zero is not written.
  * - The counter account is the first account of the other side.
+ * - A journal entry is the ledger of one charge, the unit that balances. Its lines share a
+ *   transaction number (field 1353, which by explanation 7 of the instructions links the lines of
+ *   an entry), and are numbered 1, 2, 3 across all its ledger records (field 1354).
+ * - Transaction numbers run from 1 over the charges that have lines, by the date of the first line
+ *   and then by charge id, and the lines are returned in that order. The order the records come in
+ *   changes nothing. Periods that start on the same day give a charge of both the same number.
  */
 export function journalFromLedgerRecords(
   ledgerRecords: readonly LedgerRecord[],
 ): UniformFormatJournal {
-  const entries: UniformFormatJournalEntry[] = [];
   const ledgerTotals: UniformFormatJournal['ledgerTotals'] = new Map();
   const charges = new Map<string, { ledger: Sides; lines: UniformFormatJournalEntry[] }>();
 
-  for (const record of ledgerRecords) {
+  const orderedRecords = ledgerRecords.toSorted(
+    (a, b) => compareText(a.invoice_date, b.invoice_date) || compareText(a.id, b.id),
+  );
+  for (const record of orderedRecords) {
     const isCrypto = isCryptoCurrency(record.currency.toUpperCase() as Currency);
     const firstCreditAccount = record.credit_entity1 ?? record.credit_entity2 ?? undefined;
     const firstDebitAccount = record.debit_entity1 ?? record.debit_entity2 ?? undefined;
     const charge = charges.get(record.charge_id) ?? { ledger: { debit: 0, credit: 0 }, lines: [] };
     charges.set(record.charge_id, charge);
 
-    let lineNumber = 1;
     for (const slot of slotsOf(record)) {
       const side = slot.isCredit ? 'credit' : 'debit';
       charge.ledger[side] += slot.amount;
@@ -207,13 +217,12 @@ export function journalFromLedgerRecords(
         continue;
       }
 
-      const entry: UniformFormatJournalEntry = {
+      // the transaction and line numbers are given once it is known which lines are written
+      charge.lines.push({
         id: `${slot.key}-${record.id}`,
         chargeId: record.charge_id,
         date: record.invoice_date,
         description: record.description ?? '',
-        transactionNumber: Number(record.id.replace(/\D/g, '').slice(-10)),
-        transactionLineNumber: lineNumber,
         batchNumber: 1,
         referenceDocument: record.reference1 ?? undefined,
         referenceDocument2: undefined,
@@ -228,15 +237,11 @@ export function journalFromLedgerRecords(
         matchingField1: record.charge_id,
         matchingField2: undefined,
         entryDate: dateToTimelessDateString(record.created_at),
-      };
-      entries.push(entry);
-      charge.lines.push(entry);
-      lineNumber++;
+      });
     }
   }
 
   // rounding each line on its own can leave a charge that balances an agora or a few apart
-  const dropped = new Set<UniformFormatJournalEntry>();
   for (const { ledger, lines } of charges.values()) {
     if (lines.length === 0 || Math.abs(ledger.debit - ledger.credit) >= BALANCE_TOLERANCE) {
       continue;
@@ -251,22 +256,23 @@ export function journalFromLedgerRecords(
       toAgorot(largest.amount) + (sideOf(largest) === 'debit' ? -surplusDebit : surplusDebit);
     largest.amount = corrected / 100;
     if (corrected === 0) {
-      dropped.add(largest);
+      lines.splice(lines.indexOf(largest), 1);
     }
   }
-  if (dropped.size === 0) {
-    return { journalEntries: entries, ledgerTotals };
-  }
 
-  // the lines of a record stay numbered 1, 2, 3 without the one that is not written
-  const lineNumbers = new Map<string, number>();
-  const journalEntries = entries.filter(entry => !dropped.has(entry));
-  for (const entry of journalEntries) {
-    const recordId = entry.id.slice(entry.id.indexOf('-') + 1);
-    const lineNumber = (lineNumbers.get(recordId) ?? 0) + 1;
-    lineNumbers.set(recordId, lineNumber);
-    entry.transactionLineNumber = lineNumber;
-  }
+  const journalEntries = [...charges]
+    .filter(([, { lines }]) => lines.length > 0)
+    .sort(
+      ([idA, a], [idB, b]) =>
+        compareText(a.lines[0].date, b.lines[0].date) || compareText(idA, idB),
+    )
+    .flatMap(([, { lines }], chargeIndex) =>
+      lines.map((line, lineIndex) => ({
+        ...line,
+        transactionNumber: chargeIndex + 1,
+        transactionLineNumber: lineIndex + 1,
+      })),
+    );
   return { journalEntries, ledgerTotals };
 }
 

@@ -615,13 +615,13 @@ describe('journalEntriesForUniformFormat: the amount of a line', () => {
     ]);
   });
 
-  it('numbers the lines of a record from 1 under one transaction number', async () => {
+  it('numbers the lines of a charge from 1 under one transaction number', async () => {
     const { lines } = await fileOf([supplierInvoice()]);
     expect(lines.map(line => line.line)).toEqual([1, 2, 3]);
     expect(new Set(lines.map(line => line.transaction)).size).toBe(1);
   });
 
-  it('writes lines whose debits equal their credits in every record', async () => {
+  it('writes lines whose debits equal their credits in every transaction', async () => {
     const { lines } = await fileOf([supplierInvoice(), customerInvoice()]);
     const byTransaction = Object.groupBy(lines, line => line.transaction);
     for (const transactionLines of Object.values(byTransaction)) {
@@ -702,6 +702,118 @@ describe('journalEntriesForUniformFormat: a negative amount', () => {
   });
 });
 
+describe('uniform format export: transaction numbers and line numbers', () => {
+  /** A record of a charge, both named by the test */
+  const recordOf = (
+    chargeId: string,
+    recordId: string,
+    invoice: string,
+    credit: Slot[],
+    debit: Slot[],
+  ) => ({
+    ...splitRecord({ credit, debit }, { invoice }),
+    id: recordId,
+    charge_id: chargeId,
+  });
+  const numbersOf = ({ lines }: Awaited<ReturnType<typeof fileOf>>) =>
+    lines.map(({ transaction, line, account }) => [Number(transaction), line, account]);
+
+  // charge b comes first by date, and its two records are not next to each other by date
+  const books = [
+    recordOf('charge-b', 'record-4', '2025-01-10', [['supplier', 117]], [['expense', 117]]),
+    recordOf('charge-c', 'record-3', '2025-02-01', [['revenue', 50]], [['customer', 50]]),
+    // one side in each record: only the charge as a whole balances
+    recordOf('charge-a', 'record-2', '2025-02-01', [['bank', 90]], []),
+    recordOf('charge-a', 'record-5', '2025-02-01', [], [['settled', 90]]),
+    recordOf('charge-b', 'record-1', '2025-03-01', [['bank', 117]], [['supplier', 117]]),
+  ];
+  const expected = [
+    [1, 1, 'supplier'],
+    [1, 2, 'expense'],
+    [1, 3, 'bank'],
+    [1, 4, 'supplier'],
+    // charges that start on the same day follow their ids
+    [2, 1, 'bank'],
+    [2, 2, 'settled'],
+    [3, 1, 'revenue'],
+    [3, 2, 'customer'],
+  ];
+
+  it('gives the lines of a charge one number and counts them across its records', async () => {
+    expect(numbersOf(await fileOf(books))).toEqual(expected);
+  });
+
+  it('writes the same file whatever order the records come in', async () => {
+    const inOrder = await fileOf(books);
+    expect(await fileOf(books.toReversed())).toEqual(inOrder);
+    expect(await fileOf([...books.slice(2), ...books.slice(0, 2)])).toEqual(inOrder);
+  });
+
+  it('puts the rounding difference on the same line whatever order the records come in', async () => {
+    // credit 10.00 + 10.00 against debit 5.01 + 5.01 + 10.00: three lines of 10.00, one in each
+    // record, and the first of them takes the difference
+    const charge = [
+      recordOf('charge-a', 'record-1', '2025-02-01', [['supplier', 10.004]], [['expense', 5.006]]),
+      recordOf('charge-a', 'record-2', '2025-02-01', [['customer', 10.004]], [['vat', 5.006]]),
+      recordOf('charge-a', 'record-3', '2025-02-01', [], [['bank', 9.996]]),
+    ];
+    const inOrder = await fileOf(charge);
+    expect(inOrder.lines[0]).toMatchObject({ account: 'supplier', amount: 10.02 });
+    expect(await fileOf(charge.toReversed())).toEqual(inOrder);
+  });
+
+  it('keeps two charges apart when the digits of their record ids are the same, or none', async () => {
+    const oneLine = (chargeId: string, recordId: string) =>
+      recordOf(chargeId, recordId, '2025-02-01', [['supplier', 10]], [['expense', 10]]);
+    const file = await fileOf([
+      oneLine('charge-a', 'aaaaaaaa-1234567890'),
+      oneLine('charge-b', 'bbbbbbbb-1234567890'),
+      oneLine('charge-c', 'cccccccc-0000000000'),
+      oneLine('charge-d', 'dddddddd'),
+    ]);
+    expect(file.lines.map(line => line.transaction)).toEqual([
+      '0000000001',
+      '0000000001',
+      '0000000002',
+      '0000000002',
+      '0000000003',
+      '0000000003',
+      '0000000004',
+      '0000000004',
+    ]);
+  });
+
+  it('skips no number for a charge or a line that is not written', async () => {
+    const file = await fileOf([
+      recordOf('charge-a', 'record-1', '2025-01-01', [['supplier', 0.001]], [['expense', 0.001]]),
+      // the difference leaves the first credit line at zero, and the next record counts on
+      recordOf(
+        'charge-b',
+        'record-2',
+        '2025-01-02',
+        [
+          ['supplier', 0.006],
+          ['customer', 0.006],
+        ],
+        [],
+      ),
+      recordOf('charge-b', 'record-3', '2025-01-02', [], [['expense', 0.012]]),
+    ]);
+    expect(numbersOf(file)).toEqual([
+      [1, 1, 'customer'],
+      [1, 2, 'expense'],
+    ]);
+  });
+
+  it('gives a charge the same number in periods that start on the same day', async () => {
+    const twoMonths: Period = { fromDate: '2025-01-01', toDate: '2025-02-28' };
+    const inYear = new Set(numbersOf(await fileOf(books)).map(row => row.join()));
+    const inPart = numbersOf(await fileOf(books, twoMonths)).map(row => row.join());
+    expect(inPart).toHaveLength(6);
+    expect(inPart.filter(row => !inYear.has(row))).toEqual([]);
+  });
+});
+
 describe('uniform format export: one cut for the lines and the accounts', () => {
   const invoicedBeforePaidInside = splitRecord(
     { credit: [['supplier', 40]], debit: [['expense', 40]] },
@@ -716,7 +828,7 @@ describe('uniform format export: one cut for the lines and the accounts', () => 
   it('includes a record by its invoice date, whatever its value date', async () => {
     const { lines } = await fileOf(records);
     expect(lines.filter(line => line.account === 'expense').map(line => line.amount)).toEqual([
-      60, 100,
+      100, 60,
     ]);
     expect(lines.map(line => line.valueDate)).toContain('20260103');
     expect(lines.map(line => line.valueDate)).not.toContain('20250105');
