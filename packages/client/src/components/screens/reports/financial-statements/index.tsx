@@ -193,6 +193,12 @@ function FinancialStatementsScreen(): ReactElement {
     void refetchDocument();
     void refetchFinal();
   }, [year, refetchDocument, refetchFinal]);
+  // Said on both copies, and quietly: nothing in the books or the settings changed.
+  const roundingNote = draft?.differsFromFinalByRounding ? (
+    <p className="text-gray-600" data-testid="differs-by-rounding">
+      {t('The final copy differs from the draft only by rounding')}
+    </p>
+  ) : null;
   const failedChecks = useMemo(
     () => (draft?.checks ?? []).filter(check => check.status === 'FAIL'),
     [draft?.checks],
@@ -418,6 +424,7 @@ function FinancialStatementsScreen(): ReactElement {
                             {t('Reason:')} <bdi dir="auto">{statements.finalizeReason}</bdi>
                           </p>
                         )}
+                        {roundingNote}
                       </div>
                     ) : statements.differsFromFinal ? (
                       <Alert data-testid="differs-from-final">
@@ -425,7 +432,11 @@ function FinancialStatementsScreen(): ReactElement {
                           {t('The books or settings changed since the statements were finalized')}
                         </AlertDescription>
                       </Alert>
-                    ) : null
+                    ) : (
+                      roundingNote && (
+                        <div className="rounded-xl border bg-white p-3 text-sm">{roundingNote}</div>
+                      )
+                    )
                   }
                 />
               )}

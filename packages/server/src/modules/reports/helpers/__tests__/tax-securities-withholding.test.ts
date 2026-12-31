@@ -762,10 +762,59 @@ describe('the warnings about tax withheld on foreign securities', () => {
   });
 });
 
+describe('the foreign tax by kind of income, which form 1323 is compared with', () => {
+  const byKind = async (books: Books) =>
+    (await yearTax(books)).securitiesIncomeForeignTax.map(({ kind, foreignTax, credited }) => [
+      kind,
+      Math.round(foreignTax),
+      credited,
+    ]);
+
+  it('has the credit of each kind, also when both are booked on one category', async () => {
+    const payments = [
+      payment('dividend', 1000, { foreign: 150 }),
+      payment('interest', 1000, { foreign: 50 }),
+    ];
+    const expected = [
+      ['DIVIDEND', 525, 525],
+      ['INTEREST', 175, 175],
+    ];
+    expect(await byKind({ payments })).toEqual(expected);
+    expect(
+      await byKind({
+        payments,
+        taxCategories: { ...CATEGORIES, FOREIGN_BOND_WITHHOLDING_TAX: DIVIDEND_WITHHOLDING },
+      }),
+    ).toEqual(expected);
+  });
+
+  it('takes a line edited down to the foreign tax as it is', async () => {
+    const payments = [payment('dividend', 1000, { foreign: 150, israeli: 80 })];
+    expect(await byKind({ payments, firstWithholding: 525 })).toContainEqual([
+      'DIVIDEND',
+      525,
+      525,
+    ]);
+  });
+});
+
 describe('a year whose ledger is locked', () => {
   const books: Books = {
     payments: [payment('dividend', 1000, { israeli: 230 }), disposal('sale', 1000, 2000)],
   };
+
+  it('counts all the withheld tax, and an open year the foreign tax alone', async () => {
+    const counted = async (ledgerLock?: Books['ledgerLock']) => {
+      const { securitiesIncomeForeignTax, creditsAllWithheldTax } = await yearTax({
+        ...books,
+        ...(ledgerLock ? { ledgerLock } : {}),
+      });
+      const dividends = securitiesIncomeForeignTax.find(({ kind }) => kind === 'DIVIDEND');
+      return { tax: Math.round(dividends?.foreignTax ?? NaN), creditsAllWithheldTax };
+    };
+    expect(await counted()).toEqual({ tax: 0, creditsAllWithheldTax: false });
+    expect(await counted('2025-12-31')).toEqual({ tax: 805, creditsAllWithheldTax: true });
+  });
 
   it('stays as it was reported, and says what it would be', async () => {
     const result = await yearTax({ ...books, ledgerLock: '2025-12-31' });

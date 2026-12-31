@@ -429,6 +429,59 @@ export const REPORTS: ReportDefinition[] = [
     rowKeys: { 'report1322.forms.rows': ['rowId'] },
   },
   {
+    key: 'form-1323',
+    title: 'Form 1323',
+    frequency: 'yearly',
+    query: /* GraphQL */ `
+      query ReplayReport1323($year: Int!, $ownerId: UUID) {
+        report1323(year: $year, ownerId: $ownerId, version: DRAFT) {
+          status
+          companyName
+          taxFileNumber
+          taxRate
+          hasContent
+          amounts {
+            field
+            amount
+            carried
+            countries {
+              cellId
+              amount
+            }
+          }
+          otherIncomeDescription
+          refundDeclared
+          foreignTaxCredit {
+            kind
+            income
+            incomeCounted
+            taxOnForm
+            taxCounted
+            israeliTax
+            otherTax
+            taxInBooks
+            carriedTax
+            typedTax
+            credited
+            unused
+          }
+          checks {
+            key
+            status
+            message
+            details
+          }
+        }
+      }
+    `,
+    variables: ({ ownerId, year }) => ({ ownerId, year }),
+    rowKeys: {
+      'report1323.amounts': ['field'],
+      'report1323.amounts.countries': ['cellId'],
+      'report1323.foreignTaxCredit': ['kind'],
+    },
+  },
+  {
     key: 'depreciation',
     title: 'Depreciation report and form 1342',
     frequency: 'yearly',

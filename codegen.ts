@@ -272,6 +272,7 @@ const config: CodegenConfig = {
           Report1214File: '../modules/report-1214/types.js#Report1214FileProto',
           Report1214Profile: '../modules/report-1214/types.js#Report1214ProfileProto',
           Report1322: '../modules/report-1322/types.js#Report1322Proto',
+          Report1323: '../modules/report-1323/types.js#Report1323Proto',
           Report973Profile: '../modules/report-973/types.js#Report973ProfileProto',
           ReportCommentaryRecord: '../modules/reports/types.js#CommentaryRecordProto',
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',

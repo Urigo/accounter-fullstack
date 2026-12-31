@@ -1,6 +1,11 @@
+import {
+  describeTypedChange,
+  type ReplacedValue,
+  type TypedCell,
+} from '../../reports/helpers/typed-cells.helper.js';
 import type { Form1322 } from './form-1322.helper.js';
 import type { Form1325Row } from './form-1325.helper.js';
-import { partsOfCellId, type ReplacedValue, type TypedCell } from './report-1322-cells.helper.js';
+import { partsOfCellId } from './report-1322-cells.helper.js';
 
 /*
  * How the checks of forms 1322 and 1325 name a line, a form, a cell and a value. The functions
@@ -38,6 +43,9 @@ export function describeForm(key: string): string {
   }
 }
 
+export const describeUnknownCell = (cellId: string) =>
+  `Forms 1322 and 1325 have no cell "${cellId}"`;
+
 /** A cell, as it stands in a sentence. Only cells that are computed can be asked for */
 function describeCell(cellId: string): string {
   const { field } = partsOfCellId(cellId);
@@ -65,20 +73,6 @@ function describeCell(cellId: string): string {
   }
 }
 
-/** A stored value of a cell, as it stands in a sentence */
-function describeValue(value: string | null): string {
-  switch (value) {
-    case null:
-      return 'an unknown value';
-    case 'true':
-      return 'yes';
-    case 'false':
-      return 'no';
-    default:
-      return value;
-  }
-}
-
 /** A line with no index ratio, as the index table does not reach its days */
 export const describeNoIndex = (line: Parameters<typeof describeLine>[0]) =>
   `${describeLine(line)}: Accounter has no price index for the purchase or the sale`;
@@ -94,16 +88,7 @@ export const describeGainTotal = (form: Pick<Form1322, 'key' | 'gain' | 'totalRe
   `${describeForm(form.key)}: field 13 is ${form.gain}, and the gains of its lines come to ${form.totalRealGain}`;
 
 /** A typed value whose cell comes to something else than when it was typed */
-export function describeChange(
+export const describeChange = (
   place: string,
-  { cellId, typed, now }: { cellId: string; typed: TypedCell; now: ReplacedValue },
-): string {
-  const cell = describeCell(cellId);
-  const value = describeValue(typed.value);
-  const was = describeValue(typed.replaced.computed);
-  const is = describeValue(now.computed);
-  const [unitsThen, unitsNow] = [typed.replaced.quantity, now.quantity];
-  return unitsThen != null && unitsNow != null && unitsThen !== unitsNow
-    ? `${place}: ${cell} was typed as ${value} over ${was} for ${unitsThen} units, and now comes to ${is} for ${unitsNow} units`
-    : `${place}: ${cell} was typed as ${value} over ${was}, and now comes to ${is}`;
-}
+  change: { cellId: string; typed: TypedCell; now: ReplacedValue },
+): string => describeTypedChange(place, describeCell(change.cellId), change);

@@ -15,6 +15,7 @@ const statementsDocumentQuery = graphql`
       finalizedAt
       finalizeReason
       differsFromFinal
+      differsFromFinalByRounding
       periodEnd
       checks {
         key

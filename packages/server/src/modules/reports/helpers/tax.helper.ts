@@ -525,7 +525,14 @@ export async function calculateTaxAmounts(
   // client already use for the rate of that "special" income)
   const regularTaxRate = Number(taxRateVariables.original_tax_rate) / 100;
 
-  const currentTaxWith = (foreignTaxOf: (kind: ForeignTaxOnIncome) => number) =>
+  const securitiesIncomeWith = (foreignTaxOf: (kind: ForeignTaxOnIncome) => number) =>
+    foreignTaxWithheld.income.map((income, index) => ({
+      kind: income.kind,
+      income: securitiesIncomeAmounts[index],
+      foreignTax: foreignTaxOf(income),
+      withholdingTaxCategoryId: income.withholdingTaxCategoryId,
+    }));
+  const currentTaxWith = (securitiesIncomeForeignTax: ReturnType<typeof securitiesIncomeWith>) =>
     computeCurrentTax({
       taxableIncomeAmount,
       taxRate,
@@ -533,17 +540,20 @@ export async function calculateTaxAmounts(
       specialTaxRate: regularTaxRate,
       capitalResultAmount: securitiesCapitalResult.amount,
       capitalLossOffsetRoom: securitiesIncome.amount,
-      securitiesIncomeForeignTax: foreignTaxWithheld.income.map((kind, index) => ({
-        income: securitiesIncomeAmounts[index],
-        foreignTax: foreignTaxOf(kind),
-        withholdingTaxCategoryId: kind.withholdingTaxCategoryId,
-      })),
+      securitiesIncomeForeignTax,
     });
-  const correctTax = currentTaxWith(kind => kind.foreignTax);
+  const correctSecuritiesIncome = securitiesIncomeWith(kind => kind.foreignTax);
+  const correctTax = currentTaxWith(correctSecuritiesIncome);
   // A locked year was reported with everything on the withholding categories credited as foreign
   // tax, and stays so: what it would be is only named
-  const currentTax = yearLocked ? currentTaxWith(kind => kind.balance) : correctTax;
-  const lockedForeignTaxCredit: LockedForeignTaxCredit | null = yearLocked
+  const creditsAllWithheldTax = yearLocked;
+  const securitiesIncomeForeignTax = creditsAllWithheldTax
+    ? securitiesIncomeWith(kind => kind.balance)
+    : correctSecuritiesIncome;
+  const currentTax = creditsAllWithheldTax
+    ? currentTaxWith(securitiesIncomeForeignTax)
+    : correctTax;
+  const lockedForeignTaxCredit: LockedForeignTaxCredit | null = creditsAllWithheldTax
     ? { reported: currentTax, corrected: correctTax }
     : null;
 
@@ -586,6 +596,13 @@ export async function calculateTaxAmounts(
     specialTaxRate: regularTaxRate,
     securitiesCapitalResult,
     ...currentTax,
+    /** The foreign securities income by kind: the tax on it that the credit counts, and the credit */
+    securitiesIncomeForeignTax: securitiesIncomeForeignTax.map((income, index) => ({
+      ...income,
+      credited: currentTax.foreignTaxCreditByIncome[index],
+    })),
+    /** Whether that tax is all that is booked on the withholding categories, Israeli tax included */
+    creditsAllWithheldTax,
     /** The year's tax after the credit for donations; before the foreign tax credit */
     currentTaxExpense: currentTax.currentTaxExpense - donationsTaxCredit.credit,
     donationsTaxCredit,
@@ -805,7 +822,8 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  *   tax that was already paid abroad, never more than the tax of the basket the income is in.
  * - `foreignTaxCreditByTaxCategory`: that credit by the withholding tax category the foreign tax
  *   is booked on (the kinds that name one), each to the cent. When the tax of the basket caps the
- *   credit, the kinds use it in their order.
+ *   credit, the kinds use it in their order. Two kinds can be booked on one category, so
+ *   `foreignTaxCreditByIncome` has the same credit by the order of `securitiesIncomeForeignTax`.
  * - `taxableLoss`: the year's losses over its baskets, as a positive amount, or 0.
  * - `taxableIncomeLoss` / `specialTaxableIncomeLoss`: the loss of each income, or 0, without the
  *   capital loss. With one rate the single loss is reported as `taxableIncomeLoss`.
@@ -882,10 +900,12 @@ export function computeCurrentTax({
   const foreignTaxCredit = Math.min(creditableForeignTax, securitiesBasketTax);
   let foreignTaxCreditLeft = foreignTaxCredit;
   const foreignTaxCreditByTaxCategory: { taxCategoryId: string; amount: number }[] = [];
+  const foreignTaxCreditByIncome: number[] = [];
   securitiesIncomeForeignTax.forEach(({ withholdingTaxCategoryId }, index) => {
     const amount = Math.min(creditableForeignTaxByKind[index], foreignTaxCreditLeft);
     foreignTaxCreditLeft -= amount;
     const cents = Math.round(amount * 100) / 100;
+    foreignTaxCreditByIncome.push(cents);
     if (withholdingTaxCategoryId && cents > 0) {
       foreignTaxCreditByTaxCategory.push({
         taxCategoryId: withholdingTaxCategoryId,
@@ -904,6 +924,7 @@ export function computeCurrentTax({
     capitalLoss,
     foreignTaxCredit,
     foreignTaxCreditByTaxCategory,
+    foreignTaxCreditByIncome,
     mixedRateLoss:
       separateBaskets &&
       rateBaskets.some(({ loss }) => loss > 0) &&

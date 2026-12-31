@@ -5,9 +5,10 @@ import { cn } from '../../../../lib/utils.js';
 import type { Form1322Sheet_form$key } from '../../../../relay/__generated__/Form1322Sheet_form.graphql.js';
 import type { Form1322Sheet_report$key } from '../../../../relay/__generated__/Form1322Sheet_report.graphql.js';
 import { FORM_BORDER, formatFormAmount, FormSheet } from '../tax-form-print-kit/index.js';
-import { EditableCell } from './cell-editor.js';
-import { Box, FormHeading, SignLine, Tick, YesNo } from './form-parts.js';
-import { bankName, type CellKind } from './helpers.js';
+import { EditableCell } from '../typed-form/cell-editor.js';
+import type { CellKind } from '../typed-form/cell-text.js';
+import { Box, FormHeading, SignLine, Tick, YesNo } from '../typed-form/form-parts.js';
+import { bankName } from './helpers.js';
 
 const reportFragment = graphql`
   fragment Form1322Sheet_report on Report1322 {
@@ -140,7 +141,7 @@ export function Form1322Sheet({
     <FormSheet
       testId={`form-1322-${form.key}`}
       breakBefore={breakBefore}
-      className="text-[9pt] leading-tight"
+      className="text-[9pt] leading-tight print:px-px"
     >
       <FormHeading
         formNumber={1322}

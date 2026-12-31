@@ -1,8 +1,3 @@
-import { t } from '../../../../i18n/index.js';
-
-/** What a cell of forms 1322 and 1325 holds: the server's kinds (`report-1322-cells.helper.ts`) */
-export type CellKind = 'AMOUNT' | 'RATIO' | 'DATE' | 'BOOLEAN' | 'COUNT';
-
 /** Form 1325 has room for ten lines; more of them take further sheets */
 export const LINES_PER_SHEET = 10;
 
@@ -13,33 +8,6 @@ export function sheetsOf<T>(rows: readonly T[]): T[][] {
     sheets.push(rows.slice(start, start + LINES_PER_SHEET));
   }
   return sheets;
-}
-
-export type ParsedCell = { value: string } | { error: string };
-
-/** What a person typed in a cell, as the server takes it, or why it cannot be saved */
-export function parseCellText(kind: CellKind, text: string): ParsedCell {
-  const typed = text.trim().replaceAll(',', '');
-  switch (kind) {
-    case 'AMOUNT':
-      return /^\d{1,12}$/.test(typed)
-        ? { value: typed }
-        : { error: t('Type a whole number of shekels, 0 or more') };
-    case 'COUNT':
-      return /^\d{1,3}$/.test(typed)
-        ? { value: typed }
-        : { error: t('Type a whole number, 0 or more') };
-    case 'RATIO':
-      return /^\d{1,4}(\.\d+)?$/.test(typed) && Number(typed) >= 1
-        ? { value: typed }
-        : { error: t('Type a number that is 1 or more, such as 1.05') };
-    case 'DATE':
-      return /^\d{4}-\d{2}-\d{2}$/.test(typed) ? { value: typed } : { error: t('Choose a date') };
-    case 'BOOLEAN':
-      return typed === 'true' || typed === 'false'
-        ? { value: typed }
-        : { error: t('Choose yes or no') };
-  }
 }
 
 const quantityFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });

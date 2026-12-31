@@ -98,6 +98,11 @@ export default gql`
     sortCode: SortCode
   }
 
+  extend type BusinessTransactionSum {
+    " the sort code the account had in the report's year: the year of toDate, or this year when toDate is omitted. It differs from business.sortCode, today's one, when the account was moved to another sort code after that year. It is the one that decides whether the account is a profit and loss account; null when the account had none "
+    sortCode: SortCode
+  }
+
   extend type TaxCategory {
     " the sort code (chart-of-accounts group) the tax category is reported under; null when none is set "
     sortCode: SortCode
