@@ -30,6 +30,7 @@ import {
   type EmployerDetails,
   type Form101ChildCounts,
   type Form101Data,
+  type Form101IncomeType,
   type Form102Data,
   type Form102NationalInsuranceColumn,
   type Form106Data,
@@ -53,7 +54,7 @@ import {
 } from '@accounter/masav-generator';
 import { instantToLocalDateTime } from '../../../shared/helpers/index.js';
 import type { RecordedFormMonth } from './form106-salary-records.helper.js';
-import { monthNumberOf, nextMonth, yearOf, type YearMonth } from './month.helper.js';
+import { monthNumberOf, monthOfDate, nextMonth, yearOf, type YearMonth } from './month.helper.js';
 import type { PayrollFormKind } from './payroll-access.helper.js';
 import {
   alimonyGivesPoint,
@@ -526,6 +527,33 @@ function childrenBySection(
   };
 }
 
+/** Section ד asks for the start of work in the tax year: 1 January for who started before it. */
+function startOfWorkInYear(startDate: string, year: number): string {
+  const newYear = `${year}-01-01`;
+  return startDate < newYear ? newYear : startDate;
+}
+
+/** The kinds of other income that Form 101 lists under the same name. The employee ticks others. */
+const FORM_101_OTHER_INCOME: Record<string, Form101IncomeType | undefined> = {
+  PARTIAL_JOB: 'partial',
+  SCHOLARSHIP: 'scholarship',
+  PENSION: 'pension',
+  ALLOWANCE: 'pension',
+};
+
+/** Section ה. Without a profile it is not known whether there is other income. */
+function otherIncomeOf(profile: EngineTaxProfile | null): Form101Data['otherIncome'] {
+  if (!profile?.hasOtherIncome) {
+    return profile ? { hasOtherIncome: false } : {};
+  }
+  const type = FORM_101_OTHER_INCOME[profile.otherIncomeKind ?? ''];
+  return {
+    hasOtherIncome: true,
+    ...(type ? { types: [type] } : {}),
+    creditPointsAgainst: profile.mainEmployer ? 'this-employer' : 'other-income',
+  };
+}
+
 function serviceStart(release: string, months: number): string {
   const date = new Date(`${release}T00:00:00Z`);
   date.setUTCMonth(date.getUTCMonth() - months);
@@ -545,6 +573,8 @@ export function form101FormData(params: {
   worker: FormWorker;
   year: number;
   taxProfile: EngineTaxProfile | null;
+  /** the tax year of the profile, when it is before `year` (`taxProfileForForm101`) */
+  factsFromYear?: number;
 }): Form101Data {
   const { worker, year, taxProfile: profile } = params;
   const gender = formGender(worker);
@@ -614,6 +644,7 @@ export function form101FormData(params: {
 
   return {
     taxYear: year,
+    ...(params.factsFromYear ? { factsFromYear: params.factsFromYear } : {}),
     employer: employerDetails(params.employer, 'Form 101'),
     employee: {
       id: worker.nationalId ?? '',
@@ -637,13 +668,11 @@ export function form101FormData(params: {
           })),
         }
       : {}),
-    incomeFromThisEmployer: { type: 'monthly', startDate: worker.startDate },
-    otherIncome: {
-      hasOtherIncome: profile?.hasOtherIncome ?? false,
-      ...(profile?.hasOtherIncome
-        ? { creditPointsAgainst: profile.mainEmployer ? 'this-employer' : 'other-income' }
-        : {}),
+    incomeFromThisEmployer: {
+      type: 'monthly',
+      startDate: startOfWorkInYear(worker.startDate, year),
     },
+    otherIncome: otherIncomeOf(profile),
     exemptions,
     ...(certificate ? { taxCoordination: { kind: 'assessing-officer-approval' } } : {}),
   };
@@ -1302,6 +1331,7 @@ export type PayrollFormRequest =
       worker: FormWorker;
       year: number;
       taxProfile: EngineTaxProfile | null;
+      factsFromYear?: number;
     }
   | {
       form: 'FORM_106';
@@ -1401,9 +1431,10 @@ export interface RunFilesResult {
 export interface RunWorker {
   worker: FormWorker;
   payslip: PayslipResult;
-  /** the fund terms of the month: for section 14 */
-  pensionSection14: boolean;
-  trainingFundSection14: boolean;
+  /** whether the pension account of the month has section 14 */
+  section14: boolean;
+  /** the day section 14 starts to apply; null when it applies from the start of employment */
+  section14From: string | null;
 }
 
 /**
@@ -1446,6 +1477,27 @@ function transferReference(companyId: string, fundCode: string, date: string): s
   return `0${companyId.padStart(9, '0')}${fundCode.slice(20, 24)}${date.replaceAll('-', '').slice(2)}`;
 }
 
+/**
+ * Section 14 as the pension file states it: from the start of employment, or from a later date,
+ * which it then has to give. A month before that date is still without section 14. A training fund
+ * holds no severance pay, so its file always says there is none.
+ */
+function pensionSection14(
+  { worker, section14, section14From }: RunWorker,
+  kind: 'pension' | 'training-fund',
+  month: YearMonth,
+): Pick<PensionDepositEmployee, 'section14' | 'section14Date'> {
+  if (kind === 'training-fund' || !section14) {
+    return { section14: 'not-signed' };
+  }
+  if (!section14From || section14From <= worker.startDate) {
+    return { section14: 'from-start' };
+  }
+  return monthOfDate(section14From) > month
+    ? { section14: 'not-signed' }
+    : { section14: 'from-date', section14Date: section14From };
+}
+
 function pensionEmployee(
   entry: RunWorker,
   kind: 'pension' | 'training-fund',
@@ -1481,7 +1533,6 @@ function pensionEmployee(
           ...component('employee', engine.trainingFund.employee),
           ...component('employer', engine.trainingFund.employer),
         ];
-  const section14 = kind === 'pension' ? entry.pensionSection14 : entry.trainingFundSection14;
   const policy = kind === 'pension' ? worker.pensionPolicyNumber : worker.trainingFundPolicyNumber;
   const ending = worker.endDate && worker.endDate.startsWith(month);
   return {
@@ -1493,7 +1544,7 @@ function pensionEmployee(
     mobile: phoneDigits(worker.phone) ?? '',
     gender: formGender(worker) ?? ('' as 'male'),
     employmentStartDate: worker.startDate,
-    section14: section14 ? 'from-start' : 'not-signed',
+    ...pensionSection14(entry, kind, month),
     salaryMonth: month,
     salary: wage,
     status: ending ? 'left-job' : 'monthly',

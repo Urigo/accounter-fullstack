@@ -7,6 +7,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { PriceIndexesProvider } from '../modules/price-indexes/providers/price-indexes.provider.js';
+import { Report1322Provider } from '../modules/report-1322/providers/report-1322.provider.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
@@ -16,7 +17,7 @@ import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
  * Forms 1322 and 1325 through the real application: from the bank's executions in the database to
- * the forms, the typed values and the two rules, the year lock, finalizing, and the row-level
+ * the forms, the typed values and the two rules, the ledger lock, finalizing, and the row-level
  * security of the two tables. The company, the securities and the trades are made up.
  */
 
@@ -62,7 +63,6 @@ const FIELDS = /* GraphQL */ `
   finalizedAt
   finalizeReason
   differsFromFinal
-  isYearLocked
   companyName
   taxRate
   withholdingRule
@@ -153,7 +153,7 @@ type Report = {
   finalizedAt: string | null;
   finalizeReason: string | null;
   differsFromFinal: boolean | null;
-  isYearLocked: boolean;
+  withholdingRule: string;
   salesTotal: number;
   annualTurnover: number;
   nonTradedSaleCount: number;
@@ -478,7 +478,6 @@ describe('the computed forms', () => {
       taxRate: 23,
       withholdingRule: 'BY_SALE',
       foreignAssetRule: 'BY_ISSUER',
-      isYearLocked: false,
       differsFromFinal: null,
       salesTotal: 6400,
       annualTurnover: 6400,
@@ -694,21 +693,20 @@ describe('typed values', () => {
     ).toContain('is not an amount');
   });
 
-  it('refuses a change in a locked year, and takes it again once the year is open', async () => {
-    const change = { year: YEAR, input: { cells: [{ cellId: 'form:LOCAL-H1:63', value: '7' }] } };
+  it('takes a change in a year whose ledger is locked', async () => {
     await setLedgerLock('2025-12-31');
-    expect(await refusal(UPDATE, change)).toContain('The year 2025 is locked');
-    expect(await draft()).toMatchObject({ isYearLocked: true });
-    expect(formOf(await draft(), 'LOCAL-H1').carriedLossOffset).toBe(0);
-
-    // a lock inside the year leaves the year open
-    await setLedgerLock('2025-06-30');
-    expect((await typed('form:LOCAL-H1:63', '7')).isYearLocked).toBe(false);
+    const changed = await typed('form:LOCAL-H1:63', '7');
+    expect(formOf(changed, 'LOCAL-H1').carriedLossOffset).toBe(7);
+    const cleared = await typed('form:LOCAL-H1:63', null);
+    expect(formOf(cleared, 'LOCAL-H1').carriedLossOffset).toBe(0);
+    expect((await update({ withholdingRule: 'ALL_WITHHELD' })).withholdingRule).toBe(
+      'ALL_WITHHELD',
+    );
   });
 });
 
 describe('finalizing', () => {
-  it('stores a copy that later changes leave as it is', async () => {
+  it('stores one copy, which nothing changes afterwards', async () => {
     expect(await read('FINAL')).toBeNull();
     const before = await draft();
 
@@ -717,8 +715,17 @@ describe('finalizing', () => {
     expect(final.finalizedAt).not.toBeNull();
     expect(await draft()).toMatchObject({ status: 'DRAFT', differsFromFinal: false });
 
-    const changed = await typed('form:LOCAL-H1:63', '7');
-    expect(changed.differsFromFinal).toBe(true);
+    const refused = "are final, so their values can't be changed";
+    const cells = [{ cellId: 'form:LOCAL-H1:63', value: '7' }];
+    expect(await refusal(UPDATE, { year: YEAR, input: { cells } })).toContain(refused);
+    expect(
+      await refusal(UPDATE, { year: YEAR, input: { withholdingRule: 'ALL_WITHHELD' } }),
+    ).toContain(refused);
+    expect(await refusal(FINALIZE, { year: YEAR, reason: 'Again' })).toContain(
+      "are already final, and can't be finalized again",
+    );
+    expect(await draft()).toMatchObject({ withholdingRule: 'BY_SALE', differsFromFinal: false });
+
     const stored = (await read('FINAL'))!;
     expect(formOf(stored, 'LOCAL-H1').carriedLossOffset).toBe(0);
     expect(stored.forms.map(form => form.salesTotal)).toEqual(
@@ -733,7 +740,6 @@ describe('finalizing', () => {
 
     const final = await finalize('The forms 867 are on their way');
     expect(final.finalizeReason).toBe('The forms 867 are on their way');
-    await finalize('Again');
 
     const { rows: logs } = await withClient(client =>
       client.query<{ action: string }>(
@@ -742,22 +748,40 @@ describe('finalizing', () => {
         [OWNER_ID],
       ),
     );
-    expect(logs.map(log => log.action)).toEqual([
-      'REPORT_1322_FINALIZED',
-      'REPORT_1322_FINAL_REPLACED',
-    ]);
+    expect(logs.map(log => log.action)).toEqual(['REPORT_1322_FINALIZED']);
     const { rows: finals } = await withClient(client =>
       client.query(
         `SELECT finalized_by FROM ${qualifyTable('report_1322_finals')} WHERE owner_id = $1`,
         [OWNER_ID],
       ),
     );
-    expect(finals).toEqual([{ finalized_by: USER_ID }, { finalized_by: USER_ID }]);
+    expect(finals).toEqual([{ finalized_by: USER_ID }]);
   });
 
   it('is allowed in a locked year', async () => {
     await setLedgerLock('2025-12-31');
-    expect(await finalize()).toMatchObject({ status: 'FINAL', isYearLocked: true });
+    expect(await finalize()).toMatchObject({ status: 'FINAL' });
+  });
+
+  it('is refused when someone finalized the year after it was first looked at', async () => {
+    await finalize('The first one');
+    const getFinal = vi.spyOn(Report1322Provider.prototype, 'getFinal');
+    // what the second one saw before the first was stored
+    getFinal.mockResolvedValueOnce(undefined);
+    try {
+      expect(await refusal(FINALIZE, { year: YEAR, reason: 'The second one' })).toContain(
+        'changed or finalized by someone else meanwhile',
+      );
+    } finally {
+      getFinal.mockRestore();
+    }
+    expect((await read('FINAL'))!.finalizeReason).toBe('The first one');
+  });
+
+  it('is refused for a year with nothing on it', async () => {
+    expect(await refusal(FINALIZE, { year: 2024, reason: 'Nothing there' })).toContain(
+      'There are no forms 1322 of 2024',
+    );
   });
 });
 

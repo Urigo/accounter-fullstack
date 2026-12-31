@@ -393,7 +393,9 @@ packages/opcn1214-generator/
 │   │   ├── generate.ts                 ← generate1214, generate1214Batch
 │   │   ├── validate.ts                 ← validate1214
 │   │   ├── parse.ts                    ← parse1214, parse1214Batch
+│   │   ├── read-records.ts             ← read1214Records
 │   │   └── response.ts                 ← parseResponseFile
+│   ├── official-form/                  ← fillOfficial1214: the official PDF, filled in (own export)
 │   ├── layout/
 │   │   ├── types.ts                    ← FieldDef, CodeDef, RecordDef, YearLayout, kinds
 │   │   ├── registry.ts                 ← getLayout(year), supportedTaxYears()
@@ -605,6 +607,11 @@ export function parse1214(content: string | Uint8Array, options?: ParseOptions):
 /** Parses an OPCN batch file (1–50 reports). */
 export function parse1214Batch(content: string | Uint8Array, options?: ParseOptions): ParseResult[]
 
+/** Reads a single-report file record by record, the 9999 record included: every header field with its
+ *  key, position, Hebrew name and value (null when empty), the code-amount pairs and the countries.
+ *  For showing what a file holds. Nothing is computed. Throws as parse1214 does. */
+export function read1214Records(content: string | Uint8Array, options?: ParseOptions): FileRecord[]
+
 /** Parses SHAAM's response file shumot.shg (§3.9): one ResponseRecord per non-blank line, in file
  *  order. Bytes decode as windows-1255; CRLF or LF; blank lines are skipped (A-35, unverified).
  *  Lines shorter than 15 characters (parse.lineLength) or with a non-digit file number, tax year or
@@ -666,6 +673,20 @@ export interface ParseResult {
   issues: Issue[] // validation of the parsed content (errors and warnings)
   saveDate: IsoDate // from 1000@165
   softwareName: string // from 1000@150
+}
+
+export interface FileRecord {
+  recordType: RecordType
+  recordIndex: number // 0-based among the records of its type
+  fields: Array<{
+    key: string // canonical key (§7.3)
+    position: number
+    kind: FieldKind
+    nameHe: string
+    value: string | null // natural units; dates YYYY-MM-DD; flag '1'; yes/no '1' / '2'; null: empty
+  }>
+  codes: Array<{ code: string; kind: CodeKind; value: number }> // file order, natural units
+  countries: Array<{ country: string; nameHe: string | null; income: number }> // 2200 only
 }
 
 export interface ResponseRecord {

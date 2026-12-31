@@ -59,6 +59,15 @@
 }
 
 /*
+ * Form 1325 (`forms-1322-report/form-1325-sheets.tsx`) prints on landscape A4 like the official
+ * form, between portrait pages of form 1322.
+ */
+@page form1325 {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+/*
  * The financial statements (`financial-statements/statements-document.tsx`): a running header with
  * the company's name, which the document hands over in `--statements-company`, and the page's
  * number at the bottom, and, while the statements are a draft, the draft mark in the top corner
@@ -107,6 +116,19 @@
 
   @bottom-center {
     content: none;
+  }
+}
+
+/*
+ * A document of portrait and landscape pages (forms 1322 and 1325): the browser lays every page out
+ * at the width of the first one, so a landscape sheet is wider than the document. With the Hebrew
+ * interface it would overflow to the left and be cut off; left to right, it fills its page. The
+ * element around the sheets needs `dir="ltr"` too, since the tabs set a direction in between; the
+ * sheets carry their own.
+ */
+@media print {
+  html:has([data-print-mixed-pages]) {
+    direction: ltr;
   }
 }
 

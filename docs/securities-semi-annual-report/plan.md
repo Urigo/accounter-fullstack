@@ -324,6 +324,85 @@ only.
   a security with no security business is counted, with a warning.
 - Form 1214 uses it as the computed amount of code 029; an amount set by hand wins.
 
+## Follow-up: forms 1322 and 1325
+
+The gains and losses behind that turnover are attached to the annual return on form 1322 (נספח ג)
+and its detail sheet, form 1325 (נספח ג(1)). `report1322` computes them (server module
+`report-1322`) and the screen `/reports/1322` prints them.
+
+- **One form 1322 per kind of sale**: tax withheld at source or not (then one per half-year), each
+  for securities in Israel and abroad. Two rules of the year say which sales are which, and a single
+  sale can be moved by hand. The note numbers below are those of the official form.
+- **One line of form 1325 per purchase a sale drew on**, first in, first out, in whole shekels. Each
+  column is worked out from the rounded ones before it, so the printed form adds up. The purchase
+  price is linked to the known index from purchase to sale; a fall of the index counts as no rise,
+  and a loss is not linked.
+- **The year's losses** are offset against its gains: a form's own first, then forms of the same
+  kind of asset (note 10), then the rest. What is left is shown as losses to carry forward. Which
+  code of form 1214 they go in belongs to form 1344.
+- **Field 56 is a part of code 029.** Code 029 is rounded first, half by half, and is then split
+  between the forms, so the fields 56 come to it to the shekel. A value typed in field 56 does not
+  change code 029: a check fails until the two are equal, and the screen shows both. Code 029 has
+  its own typed value, in the 1214 profile.
+- **A person can type over a computed cell**, also in a year whose ledger is locked: that lock
+  closes the books, not the form. The value is stored with the figure, and the number of units, it
+  was typed over. When a later trade or another typed value changes that figure, a check fails and
+  names the cell; the typed value stays in use until a person confirms it or goes back to the
+  computed one. A typed value whose line or form is gone is not used, and a check says so. So does a
+  typed gain (field 13) that is not the total of its lines.
+- **The price index**: a check fails when a line is linked by an older index than the one known on
+  its days, because a month is missing in Accounter. A purchase from before the index table keeps
+  its date and cost, and only its index is left to type.
+- **Finalizing** stores the forms as computed at that moment, once and for good: the server then
+  refuses every change of the year's values, and another finalizing. A failing check, or a year that
+  has not ended, needs a reason.
+- **Agents** can read the forms. The mutations are closed to them.
+
+The accountant is still to confirm these assumptions, each marked `TODO` in the code. Until then the
+screen says that the figures are not to be filed:
+
+| Assumption                                                                                            | Where                                  |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Commissions count in the prices of form 1325, and field 56 (code 029) is before them                  | `form-1325.helper.ts`                  |
+| Tax was withheld on the sales the bank withheld Israeli tax on                                        | the withholding rule, `BY_SALE`        |
+| A security of a foreign issuer is an asset abroad, also when it is held at an Israeli bank            | the foreign rule, `BY_ISSUER`          |
+| A loss is not reduced by dividends of the 24 months before the sale (s.94ג); a check names such sales | `form-1325.helper.ts`                  |
+| Sales of securities marked as Long-Term Investments are left out of the forms and of code 029         | `securities-annual-turnover.helper.ts` |
+
+## Follow-up: form 1323
+
+Income from abroad and the foreign tax paid on it are attached to the annual return on form 1323
+(נספח ד). `report1323` computes it (server module `report-1323`) and the screen `/reports/1323`
+prints it.
+
+- **From the books**: dividends (426, net of the foreign tax, with the tax in 404) and interest (423
+  and 403) of foreign issuers, by the issuer's country; sales of assets abroad (439) and their
+  foreign tax (429); and the capital loss from abroad (425). The sales and the loss are those of
+  forms 1322. Every other row is typed by a person.
+- **Incomes are typed by country**, because the Tax Authority's file asks for each country's part.
+  Incomes from several countries are listed on a third printed page.
+- **Earlier years** add to a tax field (unused credit of five years) or to the loss (425). They are
+  typed beside the year's own amount, and are not carried by themselves.
+- **Form 1214** takes its codes 290 and 299 from the form's two totals. An amount set by hand in the
+  1214 profile wins, with a warning when it differs.
+- **The foreign tax credit** of the tax computation counts the same foreign tax as the form, and
+  records booked by hand on the withholding tax categories too. In a year whose ledger is locked it
+  still counts all the tax booked there, Israeli tax included, as the year was reported. The form
+  does not change it. Checks fail when the two count different tax or income, and the Checks tab
+  names each cause.
+- Typed values, the ledger lock, finalizing and agents work as in forms 1322 and 1325.
+
+The accountant is still to confirm these assumptions, each marked `TODO` in `form-1323.helper.ts`:
+
+| Assumption                                                                                      | Fields        |
+| ----------------------------------------------------------------------------------------------- | ------------- |
+| Dividends are stated after the foreign tax, and interest before it                              | 426, 423      |
+| Income is stated before the capital loss offset and the expenses of the securities              | 426, 423      |
+| Income from customers abroad for work done in Israel is not from abroad                         | 420, 447, 494 |
+| Dividends and interest are from abroad when the issuer is; sales are when form 1322 says so     | 426, 423, 439 |
+| The capital loss from abroad is stated here, and also stays in the securities loss of form 1344 | 425, code 299 |
+| The dividend of field 445 is not a part of the total                                            | 445, code 290 |
+
 ## 4. Verification
 
 ```sh

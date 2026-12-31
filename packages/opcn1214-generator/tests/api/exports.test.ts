@@ -18,6 +18,7 @@ import type {
   EnumValue,
   FieldDef,
   FieldKind,
+  FileRecord,
   ForcedVirtualCurrencyAppendix,
   ForeignAppendix,
   ForeignAppendixCode,
@@ -75,6 +76,7 @@ describe('public API', () => {
         'parse1214',
         'parse1214Batch',
         'parseResponseFile',
+        'read1214Records',
         'earliestNoticeDate',
         'supportedTaxYears',
         'validate1214',
@@ -279,6 +281,9 @@ describe('public API', () => {
     expectTypeOf(api.parse1214Batch).toEqualTypeOf<
       (content: string | Uint8Array, options?: ParseOptions) => ParseResult[]
     >();
+    expectTypeOf(api.read1214Records).toEqualTypeOf<
+      (content: string | Uint8Array, options?: ParseOptions) => FileRecord[]
+    >();
     expectTypeOf(api.supportedTaxYears).toEqualTypeOf<() => readonly number[]>();
     expectTypeOf(api.getLayout).toEqualTypeOf<(taxYear: number) => YearLayout>();
     expect(api.supportedTaxYears()).toEqual([2024, 2025]);
@@ -340,6 +345,10 @@ describe('public API', () => {
         'RuleMeta',
         'Severity',
         // options and results
+        'FileRecord',
+        'FileRecordCode',
+        'FileRecordCountry',
+        'FileRecordField',
         'GenerateOptions',
         'GenerateResult',
         'ParseOptions',

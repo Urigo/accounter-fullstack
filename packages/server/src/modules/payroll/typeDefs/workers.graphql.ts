@@ -288,6 +288,8 @@ export default gql`
     disabilityRate: Float!
     " section 14 arrangement: severance deposits replace severance pay "
     section14: Boolean!
+    " the day section 14 starts to apply, when it was agreed after the employment started; null when it applies from the start of employment, or not at all "
+    section14From: TimelessDate
     " percent of severance pay section 14 covers (for example 72 or 100) "
     section14Coverage: Float
     " salary above which no contribution is made; training funds often stop at the tax-exempt ceiling "
@@ -491,7 +493,10 @@ export default gql`
     " pension only; defaults to 0 "
     severanceRate: Float
     disabilityRate: Float
+    " section 14 arrangement: severance deposits replace severance pay; pension only, defaults to false "
     section14: Boolean
+    " the day section 14 starts to apply, when it was agreed after the employment started; leave out when it applies from the start of employment. The pension files report it to the fund "
+    section14From: TimelessDate
     section14Coverage: Float
     salaryCap: Float
     notes: String

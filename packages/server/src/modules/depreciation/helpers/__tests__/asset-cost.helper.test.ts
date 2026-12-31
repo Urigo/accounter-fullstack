@@ -107,7 +107,9 @@ describe('resolveAssetLocalCost', () => {
 
     expect(result).toMatchObject({ rate: 3.8, rateDate: '2025-02-01', source: 'CONVERTED' });
     expect(result.cost).toBeCloseTo(3800);
-    expect(getExchangeRates).toHaveBeenCalledWith('USD', 'ILS', '2025-02-01');
+    expect(getExchangeRates).toHaveBeenCalledWith('USD', 'ILS', '2025-02-01', {
+      defaultLocalCurrency: 'ILS',
+    });
     expect(getChargeDocumentsMeta).not.toHaveBeenCalled();
   });
 

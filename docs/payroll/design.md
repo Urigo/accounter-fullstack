@@ -46,7 +46,8 @@ past month can be recalculated exactly as it was:
   salary, global overtime, recurring allowances and benefits (car, phone, meals, travel), which
   components are pensionable, work days per week.
 - **Funds** (`employee_fund_accounts` + terms): pension fund and policy, training fund and policy,
-  employee / employer / severance percentages, section 14, fund start dates.
+  employee / employer / severance percentages, section 14 and the day it starts to apply, fund start
+  dates.
 - **Tax profile per year** (`employee_tax_profiles`, Form 101 facts): marital status, children with
   birth dates and custody, disabled children, single parent, sole parent, share in the cost of
   children who live with the other parent, combat reserve days in the previous year, alimony to a
@@ -253,6 +254,22 @@ have, so the signed official form is the record.
 Section ג of the draft lists the children who have not turned 19 in the tax year, with their birth
 date, custody and child allowance. Accounter does not store their names or ID numbers, so the
 employee writes those.
+
+The marital status, children, other income and requests for credit come from the tax profile of the
+form's year. Employees need the draft in January, often before that year has a profile. The draft
+then takes the latest earlier profile, says on the page which year the facts are of, and asks the
+employee to check them. It leaves out:
+
+- what is given for one year only: reserve days in the previous year and tax coordination
+  certificates;
+- a request for credit that has run out by the form's year, by the calculator's rules: a degree, a
+  discharge from the army, immigration.
+
+Without any profile up to that year the draft says nothing about children or other income. Only the
+draft goes back a year: a payroll calculation still needs a profile of its own year.
+
+Section ד asks for the start of work in the tax year, so an employee who started in an earlier year
+gets 1 January.
 
 Accounter does not print on the official forms:
 

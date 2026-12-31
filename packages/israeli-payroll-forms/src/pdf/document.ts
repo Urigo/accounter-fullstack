@@ -1,7 +1,12 @@
 import { PDFDocument, rgb, StandardFonts, type Color, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import { hasRtl, toVisual, type TextDirection } from '../bidi.js';
-import { NOTO_SANS_HEBREW_BOLD, NOTO_SANS_HEBREW_REGULAR } from '../fonts/embedded.js';
+import {
+  hasRtl,
+  NOTO_SANS_HEBREW_BOLD,
+  NOTO_SANS_HEBREW_REGULAR,
+  toVisual,
+  type TextDirection,
+} from '@accounter/tax-form-pdf';
 
 /** A4 in points. */
 export const PAGE_WIDTH = 595.28;
@@ -70,7 +75,7 @@ export interface TableOptions {
   emptyText?: string;
 }
 
-/** A drawn piece of text, in logical order, for tests. */
+/** A drawn piece of text, in logical order, for tests. A ticked box is `☒`, just before its label. */
 export interface TraceEntry {
   page: number;
   text: string;
@@ -342,6 +347,7 @@ export class FormPdf {
   checkbox(x: number, top: number, checked: boolean, size = 8): void {
     this.rect(x, top, size, size, { stroke: COLORS.ink, borderWidth: 0.7, fill: COLORS.white });
     if (checked) {
+      this.trace.push({ page: this.pageNumber, text: '☒' });
       const pad = 1.6;
       const bottom = PAGE_HEIGHT - top - size;
       this.page.drawLine({

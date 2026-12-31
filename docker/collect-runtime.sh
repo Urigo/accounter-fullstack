@@ -13,6 +13,10 @@ target=$2
 copy_workspace() {
   mkdir -p "$target/packages/$1"
   cp -R "packages/$1/package.json" "packages/$1/dist" "$target/packages/$1/"
+  # The blank official tax forms a generator fills in.
+  if [ -d "packages/$1/templates" ]; then
+    cp -R "packages/$1/templates" "$target/packages/$1/"
+  fi
   # Versions that differ from the hoisted ones live in the workspace's own node_modules.
   if [ -d "packages/$1/node_modules" ]; then
     cp -R "packages/$1/node_modules" "$target/packages/$1/"

@@ -255,6 +255,18 @@ export const sidelinks: SideLink[] = [
         icon: <FileText size={18} />,
       },
       {
+        title: t('Forms 1322 and 1325'),
+        label: '',
+        href: ROUTES.REPORTS.FORMS_1322(),
+        icon: <FileText size={18} />,
+      },
+      {
+        title: t('Form 1323'),
+        label: '',
+        href: ROUTES.REPORTS.FORM_1323(),
+        icon: <FileText size={18} />,
+      },
+      {
         title: t('Form 1344 Report'),
         label: '',
         href: ROUTES.REPORTS.FORM_1344(),

@@ -209,9 +209,24 @@ const Shaam6111Report = lazyScreen(() =>
     default: m.Shaam6111Report,
   })),
 );
+const Form1214Signature = lazyScreen(() =>
+  import('../components/screens/reports/form-1214-signature/index.js').then(m => ({
+    default: m.Form1214Signature,
+  })),
+);
 const Form1214Report = lazyScreen(() =>
   import('../components/screens/reports/form-1214-report/index.js').then(m => ({
     default: m.Form1214Report,
+  })),
+);
+const Forms1322Report = lazyScreen(() =>
+  import('../components/screens/reports/forms-1322-report/index.js').then(m => ({
+    default: m.Forms1322Report,
+  })),
+);
+const Form1323Report = lazyScreen(() =>
+  import('../components/screens/reports/form-1323-report/index.js').then(m => ({
+    default: m.Form1323Report,
   })),
 );
 const Form1344Report = lazyScreen(() =>
@@ -804,10 +819,37 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: '1214',
-                    element: withSuspense(Form1214Report, <ReportSkeleton />),
+                    handle: { breadcrumb: t('Form 1214') },
+                    children: [
+                      {
+                        index: true,
+                        element: withSuspense(Form1214Report, <ReportSkeleton />),
+                        handle: { title: t('Form 1214 Report') },
+                      },
+                      {
+                        path: 'signature',
+                        element: withSuspense(Form1214Signature, <ReportSkeleton />),
+                        handle: {
+                          title: t('Form 1214 for signature'),
+                          breadcrumb: t('Form for signature'),
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    path: '1322',
+                    element: withSuspense(Forms1322Report, <ReportSkeleton />),
                     handle: {
-                      title: t('Form 1214 Report'),
-                      breadcrumb: t('Form 1214'),
+                      title: t('Forms 1322 and 1325'),
+                      breadcrumb: t('Forms 1322 and 1325'),
+                    },
+                  },
+                  {
+                    path: '1323',
+                    element: withSuspense(Form1323Report, <ReportSkeleton />),
+                    handle: {
+                      title: t('Form 1323'),
+                      breadcrumb: t('Form 1323'),
                     },
                   },
                   {

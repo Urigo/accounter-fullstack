@@ -1829,6 +1829,7 @@ describe('FinancialStatements', () => {
     expect(el.querySelectorAll('[data-testid="draft-mark"]').length).toBeGreaterThan(0);
     expect(el.querySelector('[data-testid="finalized-line"]')).toBeNull();
     // the draft equals the final copy: nothing to say
+    expect(el.querySelector('[data-testid="differs-by-rounding"]')).toBeNull();
     expect(el.querySelector('[data-testid="differs-from-final"]')).toBeNull();
     expect(finalPauses.at(-1)).toBe(true);
 
@@ -1849,8 +1850,29 @@ describe('FinancialStatements', () => {
     expect(byTestId(el, 'differs-from-final').textContent).toBe(
       'The books or settings changed since the statements were finalized',
     );
+    expect(el.querySelector('[data-testid="differs-by-rounding"]')).toBeNull();
     expect(byTestId(el, 'open-finalize').textContent).toBe('Finalize again');
     expect(el.querySelectorAll('[data-testid="draft-mark"]').length).toBeGreaterThan(0);
+  });
+
+  it('says quietly, on both copies, that they differ only by rounding', async () => {
+    documentAnswer = statementsFixture(
+      finalized({ differsFromFinal: false, differsFromFinalByRounding: true }),
+    );
+    finalAnswer = statementsFixture(finalized({ status: 'FINAL' }));
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    // the final copy still opens first, as for a year with no difference
+    expect(pressed(el)[1]).toEqual(['Final', 'true']);
+    const note = 'The final copy differs from the draft only by rounding';
+    expect(byTestId(el, 'finalized-line').textContent).toContain(note);
+    expect(byTestId(el, 'differs-by-rounding').closest('.print\\:hidden')).not.toBeNull();
+
+    await click(versionButton(el, 'DRAFT'));
+    expect(byTestId(el, 'differs-by-rounding').textContent).toBe(note);
+    expect(byTestId(el, 'differs-by-rounding').closest('.print\\:hidden')).not.toBeNull();
+    expect(byTestId(el, 'differs-by-rounding').closest('[role="alert"]')).toBeNull();
+    expect(el.querySelector('[data-testid="differs-from-final"]')).toBeNull();
   });
 
   it("always shows the draft's checks, whichever copy the document shows", async () => {

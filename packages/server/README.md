@@ -23,7 +23,7 @@ The build config exists because the test helpers under `src/__tests__` import
 
 ### Build the workspace generators first
 
-The server imports nine sibling packages by name:
+The server imports ten sibling packages by name:
 
 - `@accounter/green-invoice-graphql`
 - `@accounter/israeli-payroll`
@@ -32,6 +32,7 @@ The server imports nine sibling packages by name:
 - `@accounter/opcn1214-generator`
 - `@accounter/pcn874-generator`
 - `@accounter/shaam6111-generator`
+- `@accounter/tax-form-pdf` (through the form generators)
 - `@accounter/shaam-uniform-format-generator`
 - `@accounter/yoga-plugin-agent-api`
 
@@ -43,7 +44,7 @@ both read the same module resolution. Either one, run against unbuilt generators
 came from a generator).
 
 Every pipeline already orders this correctly — root `yarn build` runs `build:tools` before
-`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the nine explicitly.
+`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the ten explicitly.
 Only hand-run commands in a fresh clone need care:
 
 ```bash
@@ -54,7 +55,7 @@ yarn workspace @accounter/server typecheck
 
 ### The dev loop and the generators
 
-`yarn dev` watches the server's own `src` **and** the nine sibling packages' `dist` directories, so
+`yarn dev` watches the server's own `src` **and** the ten sibling packages' `dist` directories, so
 the loop differs depending on what you edit:
 
 | You edit                 | What happens                                                            |
@@ -66,7 +67,7 @@ the loop differs depending on what you edit:
 yarn workspace @accounter/pcn874-generator build # server rebuilds and restarts on its own
 ```
 
-There is no watch on the generators' _source_: rebuilding all nine on every server-source save would
+There is no watch on the generators' _source_: rebuilding all ten on every server-source save would
 cost more than it saves. Watching their build output instead means one explicit generator build is
 all it takes.
 

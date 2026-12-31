@@ -31,6 +31,7 @@ const FOLDERS = [
   'israeli-payroll-forms/src',
   'masav-generator/src',
   'opcn1214-generator/src',
+  'tax-form-pdf/src',
   'pcn874-generator/src',
   'shaam6111-generator/src',
 ];

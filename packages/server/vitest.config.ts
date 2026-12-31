@@ -36,6 +36,10 @@ export default defineConfig({
         replacement: path.resolve(__dirname, '../green-invoice-graphql/src/index.js'),
       },
       {
+        find: '@accounter/opcn1214-generator/official-form',
+        replacement: path.resolve(__dirname, '../opcn1214-generator/src/official-form/index.ts'),
+      },
+      {
         find: '@accounter/opcn1214-generator',
         replacement: path.resolve(__dirname, '../opcn1214-generator/src/index.ts'),
       },

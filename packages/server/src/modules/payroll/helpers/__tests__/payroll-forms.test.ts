@@ -290,6 +290,79 @@ describe('form101FormData', () => {
     expect(childrenWith(taxProfile())).toEqual([]);
   });
 
+  it('gives 1 January as the start of work in the tax year to who started before it', () => {
+    const startOfWork = (startDate: string) =>
+      form101FormData({
+        employer: employer(),
+        worker: formWorker({ startDate }),
+        year: 2027,
+        taxProfile: null,
+      }).incomeFromThisEmployer.startDate;
+    expect(startOfWork('2024-03-15')).toBe('2027-01-01');
+    expect(startOfWork('2026-12-31')).toBe('2027-01-01');
+    expect(startOfWork('2027-01-01')).toBe('2027-01-01');
+    expect(startOfWork('2027-03-15')).toBe('2027-03-15');
+  });
+
+  it('says which earlier year its facts are of, and only then', () => {
+    const request = {
+      employer: employer(),
+      worker: formWorker(),
+      year: 2027,
+      taxProfile: taxProfile(),
+    };
+    const data = form101FormData({ ...request, factsFromYear: 2026 });
+    expect(() => validateForm101(data)).not.toThrow();
+    expect(data.factsFromYear).toBe(2026);
+    expect(form101FormData(request)).not.toHaveProperty('factsFromYear');
+  });
+
+  it.each([
+    ['PARTIAL_JOB', ['partial']],
+    ['SCHOLARSHIP', ['scholarship']],
+    ['PENSION', ['pension']],
+    ['ALLOWANCE', ['pension']],
+    // the form has no kind of these names: the employee ticks one
+    ['OTHER_EMPLOYER', undefined],
+    ['OTHER', undefined],
+    [null, undefined],
+  ])('makes the form of a worker whose other income is %s', async (otherIncomeKind, types) => {
+    const request = {
+      form: 'FORM_101',
+      employer: employer(),
+      worker: formWorker(),
+      year: 2027,
+      taxProfile: taxProfile({ hasOtherIncome: true, otherIncomeKind }),
+    } as const;
+    expect(form101FormData(request).otherIncome).toEqual({
+      hasOtherIncome: true,
+      ...(types ? { types } : {}),
+      creditPointsAgainst: 'this-employer',
+    });
+    expect((await renderPayrollForm(request)).byteLength).toBeGreaterThan(0);
+  });
+
+  it('claims credit points in the other income when this is not the main employer', () => {
+    const { otherIncome } = form101FormData({
+      employer: employer(),
+      worker: formWorker(),
+      year: 2027,
+      taxProfile: taxProfile({ hasOtherIncome: true, mainEmployer: false }),
+    });
+    expect(otherIncome).toEqual({ hasOtherIncome: true, creditPointsAgainst: 'other-income' });
+  });
+
+  it('says that there is no other income only when a profile says so', async () => {
+    const request = { form: 'FORM_101', employer: employer(), worker: formWorker(), year: 2027 } as const;
+    expect(form101FormData({ ...request, taxProfile: taxProfile() }).otherIncome).toEqual({
+      hasOtherIncome: false,
+    });
+    expect(form101FormData({ ...request, taxProfile: null }).otherIncome).toEqual({});
+    expect(
+      (await renderPayrollForm({ ...request, taxProfile: null })).byteLength,
+    ).toBeGreaterThan(0);
+  });
+
   it.each([
     { who: 'a married father', gender: 'male', maritalStatus: 'MARRIED', allowance: true, section: 8 },
     { who: 'a married mother', gender: 'female', maritalStatus: 'MARRIED', allowance: false, section: 7 },
@@ -950,7 +1023,7 @@ describe('form102FormData', () => {
 
 describe('run files', () => {
   const entries: RunWorker[] = [
-    { worker: formWorker(), payslip: january, pensionSection14: true, trainingFundSection14: false },
+    { worker: formWorker(), payslip: january, section14: true, section14From: null },
     {
       worker: formWorker({
         id: SECOND_WORKER_ID,
@@ -963,8 +1036,8 @@ describe('run files', () => {
         workerMonth({ workerId: SECOND_WORKER_ID, trainingFund: null }),
         emptyYtdState(2026),
       ),
-      pensionSection14: true,
-      trainingFundSection14: false,
+      section14: true,
+      section14From: null,
     },
   ];
   const now = new Date('2026-02-05T10:00:00Z');
@@ -994,6 +1067,56 @@ describe('run files', () => {
     ]);
     const bl = bituachLeumiFileData({ employer: employer(), month: '2026-01', entries });
     expect(() => validateBituachLeumiMonthly(bl)).not.toThrow();
+  });
+
+  it('states in the pension file since when section 14 applies', () => {
+    const [entry] = entries;
+    const { startDate } = entry.worker;
+    const section14Of = (
+      section14: Pick<RunWorker, 'section14' | 'section14From'>,
+      fund = funds[0],
+    ): unknown => {
+      const data = pensionFileData({
+        employer: employer(),
+        month: '2026-01',
+        fund,
+        fundCode: pensionFundCode(fund)!,
+        entries: [{ ...entry, ...section14 }],
+        fileSequence: 1,
+        now,
+      });
+      expect(() => validatePensionDepositFile(data)).not.toThrow();
+      const [employee] = data.deposits[0].employees;
+      return [employee.section14, employee.section14Date];
+    };
+
+    expect(section14Of({ section14: false, section14From: null })).toEqual([
+      'not-signed',
+      undefined,
+    ]);
+    // no date, or the day the employment started: from the start
+    expect(section14Of({ section14: true, section14From: null })).toEqual([
+      'from-start',
+      undefined,
+    ]);
+    expect(section14Of({ section14: true, section14From: startDate })).toEqual([
+      'from-start',
+      undefined,
+    ]);
+    expect(section14Of({ section14: true, section14From: '2026-01-31' })).toEqual([
+      'from-date',
+      '2026-01-31',
+    ]);
+    // the salary month is before section 14 starts
+    expect(section14Of({ section14: true, section14From: '2026-02-01' })).toEqual([
+      'not-signed',
+      undefined,
+    ]);
+    // a training fund holds no severance pay
+    expect(section14Of({ section14: true, section14From: '2026-01-01' }, funds[1])).toEqual([
+      'not-signed',
+      undefined,
+    ]);
   });
 
   it('states how a fund was paid in its pension file', () => {

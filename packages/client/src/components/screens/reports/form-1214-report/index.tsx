@@ -12,6 +12,7 @@ import type { Form1214ReportQuery } from '../../../../relay/__generated__/Form12
 import type { Form1214ReportSupportedYearsQuery } from '../../../../relay/__generated__/Form1214ReportSupportedYearsQuery.graphql.js';
 import { RelayProvider } from '../../../../relay/relay-provider.js';
 import { useSectionQuery } from '../../../../relay/section-query.js';
+import { ROUTES } from '../../../../router/routes.js';
 import { AccounterSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Card, CardHeader } from '../../../ui/card.js';
@@ -24,6 +25,7 @@ import {
   SelectValue,
 } from '../../../ui/select.js';
 import { Spinner } from '../../../ui/spinner.js';
+import { FormForSignatureButton } from '../tax-form-print-kit/index.js';
 import { Form1214DownloadButton } from './download-button.js';
 import { Form1214ReportProvider, useForm1214DirtySections } from './report-context.js';
 import { Form1214ReportSections } from './report-sections.js';
@@ -225,7 +227,13 @@ function Form1214ReportScreen(): ReactElement {
               </SelectContent>
             </Select>
             {selectedYear !== undefined && (
-              <Form1214DownloadButton year={selectedYear} disabledReason={disabledReason} />
+              <>
+                <FormForSignatureButton
+                  href={ROUTES.REPORTS.FORM_1214_SIGNATURE(selectedYear)}
+                  disabled={!!disabledReason}
+                />
+                <Form1214DownloadButton year={selectedYear} disabledReason={disabledReason} />
+              </>
             )}
           </div>
         </CardHeader>

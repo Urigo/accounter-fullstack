@@ -15,6 +15,7 @@ import {
 } from '../helpers/charge-payroll.helper.js';
 import { monthClosedFor } from '../helpers/closed-month.helper.js';
 import { payslipToSalaryRecord } from '../helpers/finalize-mapping.helper.js';
+import { taxProfileForForm101 } from '../helpers/form101-tax-profile.helper.js';
 import { form106Warnings } from '../helpers/form106-coverage.helper.js';
 import {
   recordedFormMonths,
@@ -333,11 +334,12 @@ export async function generateRunFiles(
       continue;
     }
     const term = pickEffective(terms, month);
+    const pension = fundAccountInMonth(funds, 'PENSION', month);
     entries.push({
       worker: formWorker(worker, term ? Number(term.job_percentage) : null),
       payslip,
-      pensionSection14: fundAccountInMonth(funds, 'PENSION', month)?.section_14 ?? false,
-      trainingFundSection14: fundAccountInMonth(funds, 'TRAINING_FUND', month)?.section_14 ?? false,
+      section14: pension?.section_14 ?? false,
+      section14From: pension?.section_14_from ?? null,
     });
   }
   const [employer, funds, paymentOnCharge] = await Promise.all([
@@ -639,13 +641,12 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
             .get(EmployeeFactsProvider)
             .taxProfilesByWorkerLoader(ownerId)
             .load(worker!.business_id);
-          const profile = profiles.find(p => p.tax_year === year) ?? null;
           request = {
             form,
             employer,
             worker: formWorker(worker!),
             year,
-            taxProfile: toEngineTaxProfile(profile),
+            ...taxProfileForForm101(profiles, year),
           };
           break;
         }

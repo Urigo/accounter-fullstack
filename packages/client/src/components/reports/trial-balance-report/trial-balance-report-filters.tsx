@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
@@ -9,7 +9,6 @@ import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.j
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/user-context.js';
 import { DatePickerInput, PopUpModal } from '../../common/index.js';
 import { NegatableMultiSelect } from '../../common/inputs/negatable-multi-select.js';
 import { Button } from '../../ui/button.js';
@@ -17,6 +16,7 @@ import { Checkbox } from '../../ui/checkbox.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Switch } from '../../ui/switch.js';
+import { useActiveBusinessId, withOwners } from './report-owners.js';
 
 export type TrialBalanceReportFilters = BusinessTransactionsFilter & {
   isShowZeroedAccounts?: boolean;
@@ -33,17 +33,12 @@ function TrialBalanceReportFilterForm({
   setFilter,
   closeModal,
 }: TrialBalanceReportFilterFormProps): ReactElement {
-  const { userContext } = useContext(UserContext);
+  const activeBusinessId = useActiveBusinessId();
   const form = useForm<TrialBalanceReportFilters>({
-    defaultValues: {
-      ...filter,
-      // Seeded into the form rather than only into the input's `value`: the select
-      // rendered the default owner as selected while the form field stayed undefined,
-      // so submitting without touching it dropped the owner from the filter.
-      ownerIds:
-        filter.ownerIds ??
-        (userContext?.context.adminBusinessId ? [userContext.context.adminBusinessId] : undefined),
-    },
+    // The default owner is seeded into the form rather than only into the input's `value`: the
+    // select rendered it as selected while the form field stayed undefined, so submitting without
+    // touching it dropped the owner from the filter.
+    defaultValues: withOwners(filter, activeBusinessId),
   });
   const { control, handleSubmit } = form;
   const { selectableBusinesses: businesses, fetching: businessesLoading } = useGetBusinesses();
@@ -64,7 +59,9 @@ function TrialBalanceReportFilterForm({
   const onSubmit: SubmitHandler<TrialBalanceReportFilters> = data => {
     if (data.fromDate?.trim() === '') data.fromDate = undefined;
     if (data.toDate?.trim() === '') data.toDate = undefined;
-    setFilter(data);
+    // With every owner deselected the report is of the active business: name it in the filter, so
+    // the selector and the link say so.
+    setFilter(withOwners(data, activeBusinessId));
     closeModal();
   };
 

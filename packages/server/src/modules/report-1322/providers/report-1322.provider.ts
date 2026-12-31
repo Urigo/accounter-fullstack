@@ -3,10 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { endOfTimelessYear } from '../../../shared/helpers/timeless-date.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { isYearLocked } from '../../ledger/helpers/ledger-lock-date.helper.js';
 import type { Report1322Model, Report1322Settings } from '../helpers/report-1322.helper.js';
 import type {
   IGetReport1322FinalQuery,
@@ -81,10 +78,7 @@ function settingsOf(row: IGetReport1322ProfileResult | undefined): Report1322Set
   global: true,
 })
 export class Report1322Provider {
-  constructor(
-    private db: TenantAwareDBClient,
-    private adminContextProvider: AdminContextProvider,
-  ) {}
+  constructor(private db: TenantAwareDBClient) {}
 
   /** The year's settings, or null when nothing was saved for it */
   public async getSettings(ownerId: string, year: number): Promise<Report1322Settings | null> {
@@ -110,8 +104,9 @@ export class Report1322Provider {
 
   /**
    * Changes a year's settings, in one transaction that holds the year's row: `change` is given what
-   * is stored, so two saves of different cells both stay. Refused in a locked year: the lock date
-   * is read in the same transaction and cannot move until it ends. Returns the settings as saved.
+   * is stored, so two saves of different cells both stay. Refused once
+   * the year is final. The lock of the ledger is not asked: it closes the books, not the form.
+   * Returns the settings as saved.
    */
   public async changeSettings(params: {
     ownerId: string;
@@ -120,14 +115,14 @@ export class Report1322Provider {
   }): Promise<Report1322Settings> {
     const { ownerId, year, change } = params;
     return this.db.transaction(async client => {
-      const lockDate = await this.adminContextProvider.getLedgerLockForWrite(client, ownerId);
-      if (isYearLocked(endOfTimelessYear(year), lockDate)) {
+      const stored = await this.lockSettings(ownerId, year, client);
+      if (await this.getFinal(ownerId, year, client)) {
         throw new GraphQLError(
-          `The year ${year} is locked, so the values of its forms 1322 and 1325 can't be changed`,
-          { extensions: { code: 'LOCKED_PERIOD' } },
+          `The forms 1322 and 1325 of ${year} are final, so their values can't be changed`,
+          { extensions: { code: 'REPORT_FINALIZED' } },
         );
       }
-      const settings = change(await this.lockSettings(ownerId, year, client));
+      const settings = change(stored);
       await updateReport1322Profile.run(
         {
           ownerId,

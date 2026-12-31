@@ -20,8 +20,10 @@ import {
   accountOpeningBalance,
   handleBusinessTransaction,
   isProfitLossSortCode,
+  reportYearOfPeriod,
 } from '../helpers/business-transactions.helper.js';
 import { hashLedgerFingerprint } from '../helpers/ledger-fingerprint.helper.js';
+import { ClassificationHistoryProvider } from '../providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import type { FinancialEntitiesModule, IGetBusinessesByIdsResult } from '../types.js';
 import {
@@ -42,7 +44,7 @@ async function cardOpeningBalance(
   injector: Injector,
   filters: BusinessTransactionsFilter | null | undefined,
 ): Promise<FinancialAmount | null> {
-  const { businessIDs, fromDate, ownerIds } = filters ?? {};
+  const { businessIDs, fromDate, toDate, ownerIds } = filters ?? {};
   if (businessIDs?.length !== 1 || !fromDate) {
     return null;
   }
@@ -80,7 +82,12 @@ async function cardOpeningBalance(
     const balancesBeforeYear =
       fromDate === yearStart ? balancesBeforePeriod : await balancesBefore(yearStart);
 
-    const entities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
+    const [allEntities, timeline] = await Promise.all([
+      injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
+      injector.get(ClassificationHistoryProvider).getTimeline(),
+    ]);
+    // classified as on the trial balance of the same period, so that the card opens as its row does
+    const entities = timeline.entitiesAt(allEntities, reportYearOfPeriod(toDate));
     const profitLossEntityIds = new Set(
       entities.filter(entity => isProfitLossSortCode(entity.sort_code)).map(entity => entity.id),
     );
@@ -319,11 +326,20 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
         const currency = key as Currency;
         if (currency === defaultLocalCurrency) continue;
         const currencySum = rawSum[currency];
-        if (currencySum.credit || currencySum.debit) {
+        // set with the local opening balance, when opening balances were asked for
+        const opening = rawSum.foreignOpeningBalances
+          ? (rawSum.foreignOpeningBalances[currency] ?? 0)
+          : null;
+        if (currencySum.credit || currencySum.debit || opening) {
           currencies.push({
             credit: formatFinancialAmount(currencySum.credit, currency),
             debit: formatFinancialAmount(currencySum.debit, currency),
             total: formatFinancialAmount(currencySum.total, currency),
+            openingBalance: opening === null ? null : formatFinancialAmount(opening, currency),
+            closingBalance:
+              opening === null || rawSum.closedByIncomeTransfer
+                ? null
+                : formatFinancialAmount(opening + currencySum.total, currency),
             currency,
           });
         }

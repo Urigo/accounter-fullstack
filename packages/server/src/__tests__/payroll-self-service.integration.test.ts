@@ -868,8 +868,8 @@ describe('payroll self-service', () => {
       );
       await client.query(
         `INSERT INTO ${qualifyTable('employee_tax_profiles')}
-           (owner_id, employee_id, tax_year, effective_from, marital_status)
-         VALUES ($1, $2, 2025, '2025-01', 'SINGLE')`,
+           (owner_id, employee_id, tax_year, effective_from, marital_status, has_other_income)
+         VALUES ($1, $2, 2025, '2025-01', 'SINGLE', true)`,
         [OWNER_ID, WORKER_A],
       );
       for (const month of ['2025-01', '2025-02']) {
@@ -912,6 +912,13 @@ describe('payroll self-service', () => {
           : [],
       );
     }
+    // a year without a tax profile of its own has a Form 101 too, from the facts of 2025
+    const { payrollForm: nextYear } = await execute<{ payrollForm: { encodedContent: string } }>(
+      EMPLOYEE_A_USER,
+      YEAR_FORM,
+      { ...forms[0], year: 2026 },
+    );
+    expect(Buffer.from(nextYear.encodedContent, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
     // the worker started in 2025
     const { errors } = await executeRaw(EMPLOYEE_A_USER, YEAR_FORM, { ...forms[1], year: 2024 });
     expect(errors?.[0].message).toBe(
