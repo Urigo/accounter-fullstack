@@ -94,11 +94,15 @@ export function ChecksList({
                 <p dir="auto">{serverText(check.message)}</p>
                 {check.details.length > 0 && (
                   <ul className="list-disc ps-5 text-sm text-gray-600">
-                    {check.details.map((detail, index) => (
-                      <li key={index} dir="auto">
-                        {serverText(detail)}
-                      </li>
-                    ))}
+                    {check.details.map((detail, index) => {
+                      const text = serverText(detail);
+                      return (
+                        // a translated text can start with a Latin name, which "auto" would go by
+                        <li key={index} dir={text === detail ? 'auto' : undefined}>
+                          {text}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>

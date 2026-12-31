@@ -227,12 +227,12 @@ export function tradabilityIssues(
   const issues: SemiAnnualIssue[] = [];
   if (turnover.nonTradedSales.length > 0) {
     issues.push({
-      message: `The turnover leaves out the sales of securities marked as Long-Term Investments, which are taken as not traded (sales: ${turnover.nonTradedSales.length}, amount: ${turnover.nonTradedTotal}). The semi-annual reports count them`,
+      message: `The turnover leaves out the sales of securities marked as Long-Term Investments, which are taken as not traded (sales: ${turnover.nonTradedSales.length}, amount: ${turnover.nonTradedTotal}). The semi-annual reports count them. The Checks tab of forms 1322 and 1325 lists them`,
     });
   }
   if (turnover.unmarkedSaleCount > 0) {
     issues.push({
-      message: `Some sales are of securities that are not set up in Accounter, so nothing says whether they are traded (sales: ${turnover.unmarkedSaleCount}). The turnover counts them`,
+      message: `Some sales are of securities that are not set up in Accounter, so nothing says whether they are traded (sales: ${turnover.unmarkedSaleCount}). The turnover counts them. The Checks tab of forms 1322 and 1325 lists them`,
     });
   }
   return issues;

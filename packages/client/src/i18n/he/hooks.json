@@ -722,5 +722,11 @@
   "Charge created, but its ledger was generated with errors": "החיוב נוצר, אך הנהלת החשבונות שלו נוצרה עם שגיאות",
   "Charge created, but its ledger was not stored": "החיוב נוצר, אך הנהלת החשבונות שלו לא נשמרה",
   "Open the charge and regenerate its ledger": "פתחו את החיוב וצרו מחדש את הנהלת החשבונות שלו",
-  "Open the charge to see why": "פתחו את החיוב כדי לראות מדוע"
+  "Open the charge to see why": "פתחו את החיוב כדי לראות מדוע",
+  "Finalizing forms 1322 and 1325": "סגירת טפסים 1322 ו־1325",
+  "Error finalizing forms 1322 and 1325": "שגיאה בסגירת טפסים 1322 ו־1325",
+  "Forms 1322 and 1325 of {year} were finalized": "טפסים 1322 ו־1325 של {year} נסגרו",
+  "Saving the change of forms 1322 and 1325": "שמירת השינוי בטפסים 1322 ו־1325",
+  "Error saving the change of forms 1322 and 1325": "שגיאה בשמירת השינוי בטפסים 1322 ו־1325",
+  "The change of forms 1322 and 1325 was saved": "השינוי בטפסים 1322 ו־1325 נשמר"
 }
