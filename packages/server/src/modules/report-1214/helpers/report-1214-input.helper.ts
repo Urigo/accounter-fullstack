@@ -65,6 +65,7 @@ import {
   excessExpensesOnForm6111Issues,
   TURNOVER_CODE,
 } from './report-1214-defaults.helper.js';
+import { foreignAppendixOf } from './report-1214-foreign-appendix.helper.js';
 import {
   foreignIncomeIssues,
   loadReport1214ForeignIncome,
@@ -440,7 +441,7 @@ export interface AssembleReport1214InputParams {
   taxData?: Report1214TaxDataResult;
   /** The year's turnover of traded securities (code 029), with what went wrong reading it. */
   securitiesTurnover?: Report1214SecuritiesTurnover;
-  /** The totals of form 1323 (codes 290 and 299), with what went wrong computing it. */
+  /** Form 1323, for codes 290 and 299 and for the file, with what went wrong reading it. */
   foreignIncome?: Report1214ForeignIncome;
   /** The year's form 1344 (losses carried forward). Absent or `null`: it was not computed. */
   form1344?: Form1344Result | null;
@@ -818,12 +819,22 @@ export function assembleReport1214Input({
     profile,
     rows,
   );
-  mappingIssues.push(...securitiesAppendices.issues);
+  const foreignAppendix = foreignAppendixOf(
+    year,
+    foreignIncome?.source ?? null,
+    securitiesForms?.source ?? null,
+  );
+  mappingIssues.push(...securitiesAppendices.issues, ...foreignAppendix.issues);
   // 834 follows the turnover the report uses for 094 (an override of 094 included)
   mappingIssues.push(
     ...excessExpensesIssues(year, taxData?.tax ?? null, rows),
     ...securitiesTurnoverIssues(year, securitiesTurnover?.turnover ?? null, rows),
-    ...foreignIncomeIssues(year, foreignIncome?.totals ?? null, rows),
+    ...foreignIncomeIssues(
+      year,
+      foreignIncome?.totals ?? null,
+      rows,
+      foreignAppendix.appendix != null,
+    ),
     ...form1344Issues(year, form1344, rows),
     ...defaultAmountIssues(rows),
     ...applyForm6111ObligationDefault(
@@ -867,6 +878,7 @@ export function assembleReport1214Input({
       shareholderToInput(shareholder, payrollSalaries?.salaries[index]),
     ),
     rdInvestments: nonEmptyList(profile.rdInvestments),
+    foreignAppendix: foreignAppendix.appendix,
     capitalGains: nonEmptyList(securitiesAppendices.appendices),
   });
   return { input, mappingIssues, amounts: rows, bookAnswers };

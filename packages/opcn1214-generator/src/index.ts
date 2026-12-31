@@ -14,6 +14,7 @@ export {
 export { parseResponseFile, type ResponseRecord } from './api/response.js';
 export { validate1214, type ValidationResult } from './api/validate.js';
 export { getLayout, supportedTaxYears } from './layout/registry.js';
+export { isAllowedTextChar, normalizeText } from './normalize/text.js';
 export {
   Opcn1214Error,
   Opcn1214InternalError,

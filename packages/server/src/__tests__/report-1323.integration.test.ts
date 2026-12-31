@@ -96,7 +96,7 @@ const FINALIZE = /* GraphQL */ `
 `;
 const FORM_1214 = /* GraphQL */ `
   query Report1323Form1214Test($year: Int!) {
-    report1214(year: $year) { amounts { code amount source } validation { warnings { code message } } }
+    report1214(year: $year) { amounts { code amount source } validation { warnings { ruleId code message } } }
   }
 `;
 
@@ -533,6 +533,7 @@ describe('the computed form', () => {
       // no such amount without a word that it is not confirmed
       for (const { code, amount } of amounts) {
         expect(report1214.validation.warnings).toContainEqual({
+          ruleId: 'accounter.amounts.foreignIncomeUnconfirmed',
           code,
           message: expect.stringContaining(`Code ${code} is filled with ${amount} from form 1323`),
         });
@@ -613,6 +614,38 @@ describe('typed values', () => {
 });
 
 describe('finalizing', () => {
+  it('gives form 1214 the final copy, for its codes and its file, and not what changed since', async () => {
+    const form1214 = async () => {
+      const { report1214 } = await execute<{
+        report1214: {
+          amounts: { code: string; amount: number }[];
+          validation: { warnings: { ruleId: string }[] };
+        };
+      }>(FORM_1214, { year: YEAR });
+      return {
+        income: report1214.amounts.find(({ code }) => code === '290')?.amount,
+        rules: report1214.validation.warnings
+          .filter(({ ruleId }) => ruleId.startsWith('accounter.foreignAppendix.'))
+          .map(({ ruleId }) => ruleId.split('.').at(-1)),
+      };
+    };
+    const before = await form1214();
+    expect(before.rules).toContain('refundUnanswered');
+    await typed({ 'answer:refundDeclared': 'false', 'country:420:FR': '100' });
+    await finalize('The accountant looked at the form');
+    const final = await form1214();
+    expect(final.income).toBe(before.income! + 100);
+    expect(final.rules).not.toContain('notFinal');
+    // the books can still move, and the form as computed now with them
+    await setTax(150);
+    try {
+      expect((await draft()).differsFromFinal).toBe(true);
+      expect(await form1214()).toEqual(final);
+    } finally {
+      await setTax(250);
+    }
+  });
+
   it('needs a reason when a check fails, stores one copy, and logs who finalized what', async () => {
     expect(await read('FINAL')).toBeNull();
     expect(await refusal(FINALIZE, { year: YEAR })).toContain('refund-declaration');
