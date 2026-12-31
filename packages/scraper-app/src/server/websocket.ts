@@ -24,6 +24,7 @@ import {
   type Destination,
 } from './destinations.js';
 import type { ChangedTransaction, ScraperUploadResult } from './graphql/client.js';
+import { poalimIlsBatches } from './graphql/mutations.js';
 import { isAccountNotSetUp, UploadError } from './graphql/upload-error.js';
 import { appendRun, recordSessionRun } from './history.js';
 import {
@@ -595,20 +596,23 @@ function buildTask(
                   count: ilsCount,
                   businessId,
                 });
-                const r = await to.client.uploadPoalimIls(filteredIlsPayload);
+                // The rows left out as pending count as skipped, with the first batch
+                const uploaded = { inserted: 0, skipped: pendingIlsTxns.length };
+                for (const [index, batch] of poalimIlsBatches(filteredIlsPayload).entries()) {
+                  const r = await to.client.uploadPoalimIls(batch);
+                  const skipped = r.skipped + (index === 0 ? pendingIlsTxns.length : 0);
+                  // Batch by batch, so that one that fails does not hide the ones that are stored
+                  add(to, { ...r, skipped }, { accountId, txnType: 'ils' });
+                  uploaded.inserted += r.inserted;
+                  uploaded.skipped += r.skipped;
+                }
                 emit({
                   type: 'task-account-txns-done',
                   sourceId: src.id,
                   accountId,
                   txnType: 'ils',
-                  inserted: r.inserted,
-                  skipped: r.skipped + pendingIlsTxns.length,
+                  ...uploaded,
                 });
-                add(
-                  to,
-                  { ...r, skipped: r.skipped + pendingIlsTxns.length },
-                  { accountId, txnType: 'ils' },
-                );
               } else {
                 // Nothing to upload (a statement that could not be read, with the warning saying
                 // why, or no statement at all): the step still has to end.
