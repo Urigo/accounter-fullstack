@@ -294,8 +294,7 @@ describe('whole shekels of a year with a loss', () => {
     ]);
   });
 
-  it('fails a gap of more than a shekel for every basket but one', () => {
-    // One printed basket, so no gap is allowed: the 0.30 of the other one is not printed
+  it('says a shekel is rounding when the other basket is too small to print', () => {
     const amounts = {
       ...NO_AMOUNTS,
       profitBeforeTax: -49.3,
@@ -305,12 +304,13 @@ describe('whole shekels of a year with a loss', () => {
     };
     const model = buildDocument(documentInput({ amounts, form6111: form6111Of(amounts) }));
     expect(shownOf(model)).toMatchObject({ profit: -49, taxableIncome: -50, incomeAtTaxRate: -50 });
-    expect(check(model, 'shown-sums').status).toBe('FAIL');
-    expect(check(model, 'form-6111').status).toBe('FAIL');
-    expect(check(model, 'form-1344').status).toBe('PASS');
+    expect(notPassing(model)).toEqual([
+      ['form-6111', 'INFO'],
+      ['shown-sums', 'INFO'],
+    ]);
   });
 
-  it('fails a lone capital loss whose two parts on form 1344 round a shekel apart from it', () => {
+  it('says a shekel is rounding when form 1344 rounds the two parts of a lone capital loss', () => {
     // 50,000.60 less 10,000.40 is 40,000.20, and form 1344 has 50,001 less 10,000
     const amounts = {
       ...NO_AMOUNTS,
@@ -322,7 +322,41 @@ describe('whole shekels of a year with a loss', () => {
     };
     const model = buildDocument(documentInput({ amounts, form6111: form6111Of(amounts) }));
     expect(shownOf(model)).toMatchObject({ profit: -40_000, capitalLoss: -40_001 });
-    expect(check(model, 'shown-sums').status).toBe('FAIL');
+    expect(notPassing(model)).toEqual([
+      ['form-6111', 'INFO'],
+      ['shown-sums', 'INFO'],
+    ]);
+  });
+
+  it('fails a gap that rounding cannot explain', () => {
+    const amounts = {
+      ...NO_AMOUNTS,
+      profitBeforeTax: -99.2,
+      taxableIncome: -49.6,
+      taxRate: 0.075,
+      specialTaxableIncome: -49.6,
+      capitalResult: -49.6,
+    };
+    const statuses = (capitalLoss: number, over: Partial<YearAmounts> = {}) => {
+      const [preferred, ...others] = basketsOf(amounts);
+      const baskets = [
+        preferred!,
+        ...others.map(one => (one.basket === 'CAPITAL' ? { ...one, income: capitalLoss } : one)),
+      ];
+      const model = buildDocument(
+        documentInput({
+          amounts: { ...amounts, ...over },
+          baskets,
+          form6111: { profit: -99, taxableIncome: -99 },
+        }),
+      );
+      return [check(model, 'shown-sums').status, check(model, 'form-6111').status];
+    };
+    // two amounts rounded allow one shekel: -100 against -99, and not -101
+    expect(statuses(-49.6)).toEqual(['INFO', 'INFO']);
+    expect(statuses(-50.6)).toEqual(['FAIL', 'FAIL']);
+    // the same shekel is not rounding when the exact amounts do not add up either
+    expect(statuses(-49.6, { profitBeforeTax: -98.9 })[0]).toBe('FAIL');
   });
 
   it('allows line 500 a shekel of rounding between two baskets, and not two', () => {
@@ -428,18 +462,16 @@ describe('whole shekels of a year with a loss', () => {
           expect(shown[ROW_OF[basket.basket]], about).toBe(whole);
         }
       }
-      const rows = model.table.rows.filter(({ kind }) => kind === 'basket' || kind === 'split');
-      const gap = Math.abs(
+      const bottom = model.table.rows.filter(({ kind }) => kind === 'basket' || kind === 'total');
+      const gap =
         (shown['profit'] ?? 0) +
-          (shown['addTotal'] ?? 0) -
-          (shown['deductTotal'] ?? 0) -
-          (rows.length > 0
-            ? rows.reduce((sum, row) => sum + row.figure!.shown, 0)
-            : (shown['taxableIncome'] ?? 0)),
-      );
+        (shown['addTotal'] ?? 0) -
+        (shown['deductTotal'] ?? 0) -
+        bottom.reduce((sum, row) => sum + row.figure!.shown, 0);
       const { status } = check(model, 'shown-sums');
       statuses.add(status);
-      expect(status, about).toBe(gap === 0 ? 'PASS' : gap <= rows.length - 1 ? 'INFO' : 'FAIL');
+      // a year whose exact amounts add up never fails on its rounding
+      expect(status, about).toBe(gap === 0 ? 'PASS' : 'INFO');
     }
     expect(statuses).toContain('INFO');
   });

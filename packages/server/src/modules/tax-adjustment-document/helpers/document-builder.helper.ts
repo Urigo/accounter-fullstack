@@ -251,6 +251,18 @@ const printedBaskets = (baskets: readonly DocumentBasket[]) =>
     .map(basket => ({ ...basket, whole: wholeBasket(basket) }))
     .filter(({ whole }) => whole !== 0);
 
+/**
+ * The most shekels that rounding alone can put between the baskets, each rounded on its own, and
+ * their sum rounded once: a shekel for every amount rounded but one. A basket that prints nothing
+ * was rounded too, and a capital loss with an offset is two amounts (`wholeBasket`).
+ */
+function roundingAllowance(baskets: readonly DocumentBasket[]): number {
+  const rounded = baskets
+    .filter(({ income }) => !isNothing(income * 100))
+    .reduce((count, { offsetInYear = 0 }) => count + (isNothing(offsetInYear * 100) ? 1 : 2), 0);
+  return Math.max(0, rounded - 1);
+}
+
 const WHOLE = 1e-6;
 const floorOf = (amount: number): number => Math.floor(amount + WHOLE);
 const fractionOf = (amount: number): number => Math.max(0, amount - floorOf(amount));
@@ -906,26 +918,25 @@ function checksOf(
       .filter(row => row.kind === kind)
       .reduce((sum, row) => sum + (row.figure?.shown ?? 0), 0);
   const apart = model.table.rows.some(row => row.kind === 'basket');
-  // What rounding each basket on its own can explain: a shekel for every basket but one
-  const printedBasketCount = model.table.rows.filter(
-    row => row.kind === 'basket' || row.kind === 'split',
-  ).length;
-  const isRounding = (gap: number) => Math.abs(gap) <= Math.max(0, printedBasketCount - 1);
-  if (apart) {
-    const together = sumOf('basket');
+  const isRounding = (gap: number) => Math.abs(gap) <= roundingAllowance(input.baskets);
+  const compareBaskets = (name: string, printed: number | null) => {
     if (
-      comesTo !== together &&
-      isRounding(comesTo - together) &&
+      printed !== null &&
+      comesTo !== printed &&
+      isRounding(comesTo - printed) &&
       isNothing(found.exactDifference * 100)
     ) {
       sumInfoIssues.push(
-        `The printed rows come to ${wholeText(comesTo)} and the incomes and losses under them to ${wholeText(together)}: a difference of rounding, as each loss is printed as form 1344 has it.`,
+        `The printed rows come to ${wholeText(comesTo)} and the incomes and losses under them to ${wholeText(printed)}: a difference of rounding, as each loss is printed as form 1344 has it.`,
       );
     } else {
-      compare(labelOf('basketsHeading'), comesTo, together);
+      compare(name, comesTo, printed);
     }
+  };
+  if (apart) {
+    compareBaskets(labelOf('basketsHeading'), sumOf('basket'));
   } else {
-    compare(labelOf('taxableIncome'), comesTo, figure('taxableIncome'));
+    compareBaskets(labelOf('taxableIncome'), figure('taxableIncome'));
     if (model.table.rows.some(row => row.kind === 'split')) {
       compare(labelOf('splitHeading'), sumOf('split'), figure('taxableIncome'));
     }
