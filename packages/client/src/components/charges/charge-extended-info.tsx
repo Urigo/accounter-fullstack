@@ -64,6 +64,7 @@ import { ForeignSecuritiesInfo } from './extended-info/foreign-securities-info.j
 import { ChargeMiscExpensesTable } from './extended-info/misc-expenses.js';
 import { SalariesTable } from './extended-info/salaries-info.js';
 import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
+import { YearEndEstimateNotice } from './year-end-estimate-notice.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -540,6 +541,7 @@ export function ChargeExtendedInfoView({
         charge,
       ) && <ChargeErrors data={charge} onChange={onExtendedChange} />}
       {charge && <BankValueDateRestatementsNotice chargeId={charge.id} />}
+      {charge && chargeType === 'FinancialCharge' && <YearEndEstimateNotice chargeId={charge.id} />}
       {charge ? (
         <div className="flex flex-row">
           <Accordion

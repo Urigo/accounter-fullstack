@@ -13,6 +13,7 @@ import {
   stripStornoMark,
   withStornoMark,
 } from './storno-description.helper.js';
+import { hasEstimateMark, stripEstimateMark } from './year-end-estimate.helper.js';
 
 type LedgerRecord = IGetLedgerRecordsByChargesIdsResult;
 
@@ -150,11 +151,17 @@ export function reconcileLedgerWithLock(
   // The generated records that belong to a closed period. They are compared as generated, and
   // marked afterwards, so that a frozen record still books the generated one it was stored for.
   const forClosedPeriod = new Set<LedgerRecord>();
+  // An estimate that was locked as it is: once its period ends the generation has no mark, which
+  // alone is nothing to correct. Only what the amounts or accounts differ in is.
+  const isStillEstimate = generatedRecords.some(record => hasEstimateMark(record.description));
   const matching = ledgerRecordsGenerationFullMatchComparison(
-    frozenRecords.map(record => ({
-      ...moveToOpenPeriod(record, lockDate),
-      description: stripStornoMark(record.description),
-    })),
+    frozenRecords.map(record => {
+      const description = stripStornoMark(record.description);
+      return {
+        ...moveToOpenPeriod(record, lockDate),
+        description: isStillEstimate ? description : stripEstimateMark(description),
+      };
+    }),
     generatedRecords.map(record => {
       const moved = moveToOpenPeriod(record, lockDate);
       if (isLedgerDateLocked(closedDate, record.invoice_date, record.value_date)) {

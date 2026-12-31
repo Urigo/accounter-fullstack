@@ -215,11 +215,17 @@ export interface Form126Employee {
   jointHousehold?: boolean;
   /** Children by their age in the tax year, in the group of field 80 the parent belongs to. */
   children?: {
-    /** 80ב–80ז: of a married woman, or of a single parent who receives the child allowance. */
+    /**
+     * 80ב–80ז: at home with a married woman, a single parent who receives the child allowance, or a
+     * sole parent.
+     */
     marriedWomanOrAllowanceRecipient?: Form101ChildCounts;
     /** 80ח–80יב: of any other parent, a married father among them. */
     otherParent?: Form101ChildCounts;
-    /** 80יג–80יז: of a sole parent (הורה יחיד). */
+    /**
+     * 80יג–80יז: at home with a sole parent (הורה יחיד). The layout counts them out of the children in
+     * 80ב–80ו, so give them in both.
+     */
     soleParent?: Form101ChildCounts;
   };
   amounts: Form126EmployeeAmounts;

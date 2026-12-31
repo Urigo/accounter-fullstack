@@ -248,6 +248,38 @@ describe('useGenerateFinancialCharge charge that already exists', () => {
   });
 });
 
+describe('useGenerateFinancialCharge charge whose inputs are missing', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('says what is missing, for every type, and lets it be retried at once', async () => {
+    const message =
+      'Vacation reserves charge for 2024 was not generated, because data it is computed from is missing\nEmployee e1: gone';
+    const mutate = vi.fn().mockResolvedValue({
+      error: { graphQLErrors: [{ message, extensions: { code: 'YEAR_END_INPUTS_MISSING' } }] },
+    });
+    const hook = await renderHook(mutate);
+
+    for (const type of Object.values(FinancialChargeEnum)) {
+      const variables = { type, ownerId: 'owner-inputs', date: '2024-12-31' as const };
+      let created: boolean | undefined;
+      await act(async () => {
+        await hook().generateFinancialCharge(variables);
+        created = await hook().generateFinancialCharge(variables);
+      });
+      expect(created).toBe(false);
+      expect(toastMock.error).toHaveBeenLastCalledWith(
+        'Data is missing',
+        expect.objectContaining({ id: `generateFinancialCharge-${type}`, description: message }),
+      );
+    }
+    // twice for each type: the guard did not block the second
+    expect(mutate).toHaveBeenCalledTimes(Object.values(FinancialChargeEnum).length * 2);
+    expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+});
+
 describe('getFinancialChargeAlreadyExists', () => {
   it('ignores other errors, and one without the existing charge', () => {
     expect(getFinancialChargeAlreadyExists({ error: undefined })).toBeNull();

@@ -247,6 +247,26 @@ export function getFinancialChargeAlreadyExists(res: {
   return { message: graphqlError.message, chargeId };
 }
 
+/**
+ * The server's `extensions.code` when data the charge is computed from is missing
+ * (`YEAR_END_INPUTS_MISSING_CODE` in the server's year-end inputs helper)
+ */
+const YEAR_END_INPUTS_MISSING_CODE = 'YEAR_END_INPUTS_MISSING';
+
+/**
+ * What is missing, by a "year-end inputs missing" rejection, a line each after the first; `null`
+ * for any other result. The server refuses before creating anything.
+ */
+export function getYearEndInputsMissing(res: { error?: ResponseError }): string | null {
+  return (
+    res.error?.graphQLErrors?.find(error => error.extensions?.code === YEAR_END_INPUTS_MISSING_CODE)
+      ?.message ?? null
+  );
+}
+
+/** Stops a generation the server refused for its missing inputs; the message is for the user */
+class InputsMissingError extends Error {}
+
 export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
   // TODO: add authentication
   // TODO: add local data update method after chang e
@@ -307,9 +327,16 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
 
       /**
        * Explains a rejection of a charge the business already has, with a link to it. Nothing was
-       * created, so the guard is released at once.
+       * created, so the guard is released at once. A rejection for missing inputs is thrown: every
+       * type can get it.
        */
       const alreadyExists = (res: { error?: ResponseError }): boolean => {
+        const inputsMissing = getYearEndInputsMissing(res);
+        if (inputsMissing) {
+          // nothing was created: let the user retry once the data is entered
+          keepDedupeWindow = false;
+          throw new InputsMissingError(serverText(inputsMissing));
+        }
         const existing = getFinancialChargeAlreadyExists(res);
         if (!existing) {
           return false;
@@ -469,6 +496,16 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
           return true;
         }
       } catch (e) {
+        if (e instanceof InputsMissingError) {
+          toast.error(t('Data is missing'), {
+            id: notificationId,
+            description: e.message,
+            className: 'whitespace-pre-line',
+            duration: 100_000,
+            closeButton: true,
+          });
+          return false;
+        }
         console.error(`${message}: ${e}`);
         toast.error(t('Error'), {
           id: notificationId,

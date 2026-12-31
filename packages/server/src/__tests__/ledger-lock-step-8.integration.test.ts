@@ -651,6 +651,52 @@ describe('locking a year (step 8 of the annual audit)', () => {
     });
   });
 
+  it('is refused for a year-end charge that is still an estimate, unless with a reason', async () => {
+    await storeAllLedgers();
+    const register = (kind: string) =>
+      withSuperuserClient(client =>
+        client.query(
+          `INSERT INTO ${qualifyTable('year_end_financial_charges')} (owner_id, kind, period, charge_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (charge_id) DO UPDATE SET kind = EXCLUDED.kind`,
+          [OWNER_ID, kind, LOCK_DATE, LOCK_DAY_CHARGE],
+        ),
+      );
+    await register('DEPRECIATION');
+    try {
+      // the year is over and nothing the charge needs is missing: a charge like any other
+      expect((await readiness(LOCK_DATE)).blockers).toEqual([]);
+
+      // on the last day of the year its ledger is what a generation produces, and an estimate
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2024-12-31T10:00:00Z') });
+      const estimate = [{ charge: { id: LOCK_DAY_CHARGE }, reason: 'ESTIMATE' }];
+      expect((await readiness(LOCK_DATE)).blockers).toEqual(estimate);
+      expect((await lock(LOCK_DATE)).errors![0]!.message).toContain(
+        '1 year-end charge(s) still an estimate',
+      );
+      expect(await storedLock()).toBeNull();
+      vi.useRealTimers();
+
+      // after the year too while data it needs is missing: no corporate tax rate is stored
+      await register('TAX_EXPENSES');
+      expect((await readiness(LOCK_DATE)).blockers).toEqual(estimate);
+
+      expect((await lock(LOCK_DATE, 'filed on the estimate')).errors).toBeUndefined();
+      expect(await storedLock()).toBe(LOCK_DATE);
+      expect(await lockAuditDetails()).toMatchObject({
+        override: { blockers: [{ chargeId: LOCK_DAY_CHARGE, reason: 'ESTIMATE' }] },
+      });
+    } finally {
+      vi.useRealTimers();
+      await withSuperuserClient(client =>
+        client.query(
+          `DELETE FROM ${qualifyTable('year_end_financial_charges')} WHERE owner_id = $1`,
+          [OWNER_ID],
+        ),
+      );
+    }
+  });
+
   it('is not blocked by a record still missing after the date', async () => {
     await storeAllLedgers(SPANNING_CHARGE);
     // the payment of January 2025 has no record yet, and the year being locked is 2024

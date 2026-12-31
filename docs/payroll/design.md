@@ -278,6 +278,15 @@ A sole parent claims the children at home in both request 7 and request 8. The o
 request for a returning resident, so the draft has none. Credit points that the Tax Authority
 granted to one are entered in the tax profile, for payroll.
 
+The credit after a discharge from the army depends on the length of the service, which the tax
+profile may not have:
+
+- **Payroll gives no credit points without it, and does not guess.** Once the months of service are
+  entered, the next payslip makes up for the earlier months of the tax year. So the payslip warns in
+  the 36 months after the discharge, and until the end of the tax year in which they end.
+- **The draft still asks for the credit**, and leaves the start of service for the employee to
+  write.
+
 Section ד asks for the start of work in the tax year, so an employee who started in an earlier year
 gets 1 January.
 

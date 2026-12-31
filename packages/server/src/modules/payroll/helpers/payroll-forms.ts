@@ -530,20 +530,21 @@ function childCounts(children: EngineTaxProfile['children'], taxYear: number): F
 }
 
 /**
- * Whether a child is claimed in section 7 of Form 101 rather than in section 8. The form keeps
- * section 7 for a married woman, and for a parent in a single-parent family (single, divorced,
- * widowed or separated) who receives the child allowance for the child. Every other parent, a
- * married father among them, fills section 8, also for children who live with them.
+ * Whether a child is claimed in section 7 of Form 101, for children at home. The form keeps it for a
+ * married woman, a sole parent, and a parent in a single-parent family (single, divorced, widowed or
+ * separated) who receives the child allowance for the child. Every other parent, a married father
+ * among them, fills section 8 instead, also for children who live with them.
  */
 function isSection7Child(
   child: EngineTaxProfile['children'][number],
+  { soleParent }: EngineTaxProfile,
   gender: 'male' | 'female' | undefined,
   marital: MaritalStatus | undefined,
 ): boolean {
   if (!child.inCustody) {
     return false;
   }
-  return marital === 'married' ? gender === 'female' : child.receivesChildAllowance;
+  return soleParent || (marital === 'married' ? gender === 'female' : child.receivesChildAllowance);
 }
 
 /**
@@ -559,7 +560,7 @@ function childrenClaimed(
 ): Pick<Form101Data['exemptions'], 'childrenInCustody' | 'childrenNotInCustody'> {
   const children = childrenUnder19(profile.children, taxYear);
   const inSection7 = (child: (typeof children)[number]) =>
-    profile.soleParent ? child.inCustody : isSection7Child(child, gender, marital);
+    isSection7Child(child, profile, gender, marital);
   const section7 = childCounts(children.filter(inSection7), taxYear);
   const section8 = childCounts(
     children.filter(child => profile.soleParent || !inSection7(child)),
@@ -572,20 +573,25 @@ function childrenClaimed(
   };
 }
 
-/** The children under 19 for Form 126, which counts each child once: with section 7 or section 8. */
-function childrenBySection(
+/**
+ * The children under 19 in field 80 of Form 126: with those of section 7 or of section 8. A sole
+ * parent's children at home are counted a second time, in the fields for the children of one parent.
+ */
+function form126Children(
   profile: EngineTaxProfile,
   gender: 'male' | 'female' | undefined,
   marital: MaritalStatus | undefined,
   taxYear: number,
-): { section7?: Form101ChildCounts; section8?: Form101ChildCounts } {
+): NonNullable<Form126Employee['children']> {
   const { section7, section8 } = Object.groupBy(
     childrenUnder19(profile.children, taxYear),
-    child => (isSection7Child(child, gender, marital) ? 'section7' : 'section8'),
+    child => (isSection7Child(child, profile, gender, marital) ? 'section7' : 'section8'),
   );
+  const atHome = section7 && childCounts(section7, taxYear);
   return {
-    ...(section7 ? { section7: childCounts(section7, taxYear) } : {}),
-    ...(section8 ? { section8: childCounts(section8, taxYear) } : {}),
+    ...(atHome ? { marriedWomanOrAllowanceRecipient: atHome } : {}),
+    ...(atHome && profile.soleParent ? { soleParent: atHome } : {}),
+    ...(section8 ? { otherParent: childCounts(section8, taxYear) } : {}),
   };
 }
 
@@ -676,12 +682,11 @@ export function form101FormData(params: {
       };
     }
     if (profile.dischargedSoldierRelease) {
+      const { dischargedSoldierRelease: serviceEnd, militaryServiceMonths: months } = profile;
       exemptions.dischargedSoldier = {
-        serviceStart: serviceStart(
-          profile.dischargedSoldierRelease,
-          profile.militaryServiceMonths ?? 0,
-        ),
-        serviceEnd: profile.dischargedSoldierRelease,
+        // without the length of the service, the employee writes when it started
+        ...(months == null ? {} : { serviceStart: serviceStart(serviceEnd, months) }),
+        serviceEnd,
       };
     }
     const degree = [...profile.degrees].sort((a, b) =>
@@ -1022,9 +1027,6 @@ function creditPointReasons(
     { allowFallbackToLatestYear: true },
   );
   const givenFor = (code: CreditPointsLine['code']) => lines.some(line => line.code === code);
-  const { section7, section8 } = profile
-    ? childrenBySection(profile, gender, marital, yearOf(month))
-    : {};
   return {
     creditFlags: {
       resident: givenFor('RESIDENT'),
@@ -1037,12 +1039,7 @@ function creditPointReasons(
       disabledRelative: givenFor('DISABLED_CHILD'),
     },
     ...(givenFor('SINGLE_PARENT') ? { jointHousehold: false } : {}),
-    children: {
-      ...(profile?.soleParent
-        ? { soleParent: section7 }
-        : { marriedWomanOrAllowanceRecipient: section7 }),
-      otherParent: section8,
-    },
+    children: profile ? form126Children(profile, gender, marital, yearOf(month)) : {},
   };
 }
 

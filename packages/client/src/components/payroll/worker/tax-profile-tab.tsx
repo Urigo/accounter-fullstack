@@ -575,6 +575,7 @@ function TaxProfileForm({
     key: keyof FormState,
     label: string,
     props: React.ComponentProps<typeof Input> = {},
+    hint?: string,
   ): ReactElement => (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={`tax-${key}`}>{label}</Label>
@@ -582,8 +583,14 @@ function TaxProfileForm({
         id={`tax-${key}`}
         value={form[key] as string}
         onChange={event => set(key, event.target.value as never)}
+        aria-describedby={hint ? `tax-${key}-hint` : undefined}
         {...props}
       />
+      {hint && (
+        <p id={`tax-${key}-hint`} className="text-xs text-gray-500">
+          {hint}
+        </p>
+      )}
     </div>
   );
 
@@ -657,7 +664,16 @@ function TaxProfileForm({
             {input('newImmigrantSince', t('New immigrant since'), { type: 'date' })}
             {input('returningResidentSince', t('Returning resident since'), { type: 'date' })}
             {input('dischargedSoldierRelease', t('Discharged from service on'), { type: 'date' })}
-            {input('militaryServiceMonths', t('Months of service'), { type: 'number' })}
+            {input(
+              'militaryServiceMonths',
+              t('Months of service'),
+              { type: 'number' },
+              form.dischargedSoldierRelease
+                ? t(
+                    "Needed for the discharged soldier's credit points. Without it, payroll gives none.",
+                  )
+                : undefined,
+            )}
             {input('eligibleTown', t('Eligible town'))}
             {input('eligibleTownSince', t('Living there since'), { type: 'date' })}
             {year >= FIRST_COMBAT_RESERVE_YEAR &&

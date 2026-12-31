@@ -72,8 +72,8 @@ export interface Form101Exemptions {
   alimonyToFormerSpouse?: boolean;
   /** 13. I or my spouse are 16 but not yet 18. */
   age16To18?: boolean;
-  /** 14. Discharged soldier / national service. */
-  dischargedSoldier?: { serviceStart: IsoDate; serviceEnd: IsoDate };
+  /** 14. Discharged soldier / national service. Leave out a start that is not known: it prints blank. */
+  dischargedSoldier?: { serviceStart?: IsoDate; serviceEnd: IsoDate };
   /** 15. Completed an academic degree, internship or vocational studies (Form 119). */
   academicDegree?: {
     kind: 'academic-degree' | 'internship' | 'vocational';
@@ -280,6 +280,7 @@ export function validateForm101(data: Form101Data): void {
       v.date(
         exemptions.dischargedSoldier.serviceStart,
         'exemptions.dischargedSoldier.serviceStart',
+        { required: false },
       );
       v.date(exemptions.dischargedSoldier.serviceEnd, 'exemptions.dischargedSoldier.serviceEnd');
     }
@@ -310,6 +311,9 @@ export function validateForm101(data: Form101Data): void {
   v.date(data.declaration?.date, 'declaration.date', { required: false });
   v.done();
 }
+
+/** Room in a line of text for the employee to write in. */
+const BLANK = '_'.repeat(12);
 
 function counts(c: Form101ChildCounts | undefined, withAge18: boolean): string {
   if (!c) return '';
@@ -607,7 +611,7 @@ export async function buildForm101(
     { label: '12. בגין מזונות לבן/בת זוגי לשעבר', checked: !!x.alimonyToFormerSpouse },
     { label: '13. מלאו לי או לבן/בת זוגי 16 שנה וטרם מלאו 18', checked: !!x.age16To18 },
     {
-      label: `14. חייל/ת משוחרר/ת / שירות לאומי${x.dischargedSoldier ? `: מ-${date(x.dischargedSoldier.serviceStart)} עד ${date(x.dischargedSoldier.serviceEnd)}` : ''}`,
+      label: `14. חייל/ת משוחרר/ת / שירות לאומי${x.dischargedSoldier ? `: מ-${date(x.dischargedSoldier.serviceStart) || BLANK} עד ${date(x.dischargedSoldier.serviceEnd)}` : ''}`,
       checked: !!x.dischargedSoldier,
     },
     {
