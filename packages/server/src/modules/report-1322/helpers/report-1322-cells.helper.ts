@@ -82,7 +82,11 @@ export function partsOfCellId(cellId: string): { scope: string; item: string; fi
  */
 export function cellKind(cellId: string): CellKind | null {
   const { scope, item, field } = partsOfCellId(cellId);
-  if (!scope || !field || (scope === 'form' && !FORM_1322_KEYS.some(key => key === item))) {
+  if (
+    !scope ||
+    !field ||
+    (scope === 'form' && !(FORM_1322_KEYS as readonly string[]).includes(item))
+  ) {
     return null;
   }
   const fields: Record<string, CellKind> = CELLS[scope as keyof typeof CELLS];
