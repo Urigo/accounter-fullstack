@@ -73,7 +73,7 @@ export default gql`
     openingBalance: FinancialAmount
     " the balance at toDate: openingBalance plus total (credit minus debit, local currency). Null unless includeOpeningBalances was set with fromDate "
     closingBalance: FinancialAmount
-    " the same totals per foreign currency, for the currencies in which the entity has a credit or debit "
+    " the same totals per foreign currency, for the currencies in which the entity has a credit or debit, or an opening balance when includeOpeningBalances was set with fromDate "
     foreignCurrenciesSum: [ForeignCurrencySum!]!
     " sha256 fingerprint of the ledger records behind this sum; changes when their money, dates or counterparties change "
     ledgerFingerprint: String!
@@ -87,6 +87,10 @@ export default gql`
     debit: FinancialAmount!
     " credit minus debit in this currency "
     total: FinancialAmount!
+    " the balance at fromDate in this currency (credit minus debit): zero for a profit and loss account. priorYearsResult is in the local currency only and is not part of it. Null unless includeOpeningBalances was set with fromDate "
+    openingBalance: FinancialAmount
+    " the balance at toDate in this currency: openingBalance plus total. Null unless includeOpeningBalances was set with fromDate, and with afterIncomeTransfer null for a profit and loss account: it is closed, by a transfer in the local currency only "
+    closingBalance: FinancialAmount
     currency: Currency!
   }
 

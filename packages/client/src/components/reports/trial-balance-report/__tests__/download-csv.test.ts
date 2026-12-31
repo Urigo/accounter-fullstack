@@ -27,7 +27,25 @@ function account(
     total: money(total),
     openingBalance: opening == null ? null : money(opening),
     closingBalance: opening == null ? null : money(opening + total),
+    foreignCurrenciesSum: [],
   } as ExtendedBusiness;
+}
+
+/** The account with a balance in a foreign currency, of the given opening and movement */
+function withForeign(
+  record: ExtendedBusiness,
+  ...sums: { currency: string; opening: number; total: number }[]
+): ExtendedBusiness {
+  return {
+    ...record,
+    foreignCurrenciesSum: sums.map(({ currency, opening, total }) => ({
+      currency,
+      debit: money(Math.max(-total, 0)),
+      credit: money(Math.max(total, 0)),
+      openingBalance: money(opening),
+      closingBalance: money(opening + total),
+    })),
+  } as unknown as ExtendedBusiness;
 }
 
 const BANKS = { key: 100, name: 'Banks' };
@@ -87,7 +105,67 @@ describe('trial balance CSV', () => {
   });
 });
 
+describe('trial balance CSV with foreign currencies', () => {
+  const records = [
+    withForeign(
+      account('bank', 'Bank', BANKS, { debit: 40, credit: 0 }, -140),
+      { currency: 'USD', opening: -40, total: -10 },
+      { currency: 'ETH', opening: 0, total: -0.00012345 },
+    ),
+    withForeign(account('customer', 'Customer', CUSTOMERS, { debit: 0, credit: 0 }, -60), {
+      currency: 'USD',
+      opening: -20.1,
+      total: 0,
+    }),
+    // earned and settled within the year: no foreign balance on either date
+    withForeign(account('settled', 'Settled', CUSTOMERS, { debit: 5, credit: 5 }, 0), {
+      currency: 'EUR',
+      opening: 0,
+      total: 0,
+    }),
+  ];
+  const lines = convertToCSV(groupTrialBalance(records, csvOptions), true).trim().split('\r\n');
+  const rowOf = (id: string) => lines.find(line => line.includes(`,${id},`))!.split(',');
+
+  it('adds an opening and a closing column for each currency with a balance', () => {
+    expect(lines[0].split(',').slice(7)).toEqual([
+      'ETH Opening Balance (credit positive)',
+      'ETH Closing Balance (credit positive)',
+      'USD Opening Balance (credit positive)',
+      'USD Closing Balance (credit positive)',
+    ]);
+    expect(rowOf('bank').slice(7)).toEqual(['', '-0.00012345', '-40', '-50']);
+    expect(rowOf('customer').slice(7)).toEqual(['', '', '-20.1', '-20.1']);
+    expect(rowOf('settled').slice(7)).toEqual(['', '', '', '']);
+  });
+
+  it('leaves them empty on the totals, and every row as wide as the header', () => {
+    const width = lines[0].split(',').length;
+    expect(lines.every(line => line.split(',').length === width)).toBe(true);
+    expect(lines.at(-1)!.split(',').slice(7)).toEqual(['', '', '', '']);
+  });
+
+  it('adds none to a report without opening balances', () => {
+    const csv = convertToCSV(groupTrialBalance(records, csvOptions), false);
+    expect(csv).not.toContain('USD');
+  });
+});
+
 describe('groupTrialBalance on screen', () => {
+  it('keeps an account at zero in the local currency that has a foreign balance', () => {
+    const groups = groupTrialBalance(
+      [
+        withForeign(account('usd', 'Dollars', BANKS, { debit: 0, credit: 0 }, 0), {
+          currency: 'USD',
+          opening: 5,
+          total: 0,
+        }),
+      ],
+      { includeZeroedAccounts: false, includeZeroBalanceWithMovement: false },
+    );
+    expect(groups[100].sortCodes[100].records).toHaveLength(1);
+  });
+
   it('hides zero-balance accounts unless zeroed accounts are shown', () => {
     const hidden = groupTrialBalance(yearEnd, {
       includeZeroedAccounts: false,

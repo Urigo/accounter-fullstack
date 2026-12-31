@@ -51,6 +51,46 @@ export function accountBalance(record: ExtendedBusiness): number {
   return record.closingBalance?.raw ?? record.total.raw;
 }
 
+/** A foreign balance smaller than this is float noise; an amount of a crypto currency can be small. */
+const FOREIGN_EPSILON = 1e-6;
+
+/** Whether an amount in a foreign currency is one, and not zero */
+export function isForeignAmount(amount: number | null | undefined): amount is number {
+  return amount != null && Math.abs(amount) >= FOREIGN_EPSILON;
+}
+
+/**
+ * The foreign currencies an account opens or closes the period with a balance in, by currency code.
+ * None when the report has no opening balances: there is then only the period's movement.
+ */
+export function foreignBalances(
+  record: ExtendedBusiness,
+): ExtendedBusiness['foreignCurrenciesSum'] {
+  return record.foreignCurrenciesSum
+    .filter(
+      ({ openingBalance, closingBalance }) =>
+        isForeignAmount(openingBalance?.raw) || isForeignAmount(closingBalance?.raw),
+    )
+    .sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+/**
+ * The foreign currencies an account has a line for on screen: those it has a balance in, and those
+ * an account that the income transfer closed moved in. That one has no closing balance in them.
+ */
+export function foreignLines(record: ExtendedBusiness): ExtendedBusiness['foreignCurrenciesSum'] {
+  const balances = new Set(foreignBalances(record));
+  return record.foreignCurrenciesSum
+    .filter(
+      sum =>
+        balances.has(sum) ||
+        (sum.openingBalance &&
+          !sum.closingBalance &&
+          (isForeignAmount(sum.debit.raw) || isForeignAmount(sum.credit.raw))),
+    )
+    .sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
 export interface GroupOptions {
   /** keep the accounts whose balance is zero and that had no movement in the period */
   includeZeroedAccounts: boolean;
@@ -80,7 +120,11 @@ export function groupTrialBalance(
     const balance = accountBalance(record);
     const hadActivity = !isZero(opening) || !isZero(record.debit.raw) || !isZero(record.credit.raw);
     const keep =
-      !isZero(balance) || includeZeroedAccounts || (hadActivity && includeZeroBalanceWithMovement);
+      !isZero(balance) ||
+      // zero in the local currency, but not in a foreign one
+      record.foreignCurrenciesSum.some(sum => isForeignAmount(sum.closingBalance?.raw)) ||
+      includeZeroedAccounts ||
+      (hadActivity && includeZeroBalanceWithMovement);
     if (!keep) {
       continue;
     }

@@ -8,6 +8,24 @@ import type {
 } from '../../../shared/types/index.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../ledger/types.js';
 
+/** A foreign balance smaller than this is the float noise of many amounts, not a balance. */
+const MIN_FOREIGN_BALANCE = 1e-6;
+
+/** The balances of a sum in the foreign currencies that have one. */
+function foreignBalances(
+  sum: RawBusinessTransactionsSum,
+  defaultLocalCurrency: Currency,
+): Partial<Record<Currency, number>> {
+  const balances: Partial<Record<Currency, number>> = {};
+  for (const currency of Object.values(Currency)) {
+    const { total } = sum[currency];
+    if (currency !== defaultLocalCurrency && Math.abs(total) >= MIN_FOREIGN_BALANCE) {
+      balances[currency] = total;
+    }
+  }
+  return balances;
+}
+
 function emptyBusinessTransactionsSum(businessId: string): RawBusinessTransactionsSum {
   return {
     ...(Object.fromEntries(
@@ -129,7 +147,11 @@ export function closeProfitLossBalances(
  * balance, and the account gets a row even with no balance or movement of its own. Without it the
  * result is only returned, for a line of its own.
  *
- * All amounts are local currency, credit minus debit. Mutates and returns `periodSums`.
+ * A balance-sheet account also opens at its balance in each foreign currency. The prior years'
+ * result is in the local currency only, so it adds nothing to the foreign balances of the retained
+ * earnings account.
+ *
+ * All other amounts are local currency, credit minus debit. Mutates and returns `periodSums`.
  */
 export function applyOpeningBalances(
   periodSums: Record<string, RawBusinessTransactionsSum>,
@@ -140,6 +162,7 @@ export function applyOpeningBalances(
 ): { sums: Record<string, RawBusinessTransactionsSum>; priorYearsResult: number } {
   for (const sum of Object.values(periodSums)) {
     sum.openingBalance = 0;
+    sum.foreignOpeningBalances = {};
   }
 
   const { openingBalances, priorYearsResult } = closeProfitLossBalances(
@@ -152,6 +175,10 @@ export function applyOpeningBalances(
   for (const [entityId, openingBalance] of openingBalances) {
     periodSums[entityId] ??= emptyBusinessTransactionsSum(entityId);
     periodSums[entityId].openingBalance = openingBalance;
+    periodSums[entityId].foreignOpeningBalances = foreignBalances(
+      priorSums[entityId],
+      defaultLocalCurrency,
+    );
   }
 
   if (retainedEarningsAccountId) {
@@ -173,7 +200,8 @@ export function applyOpeningBalances(
  * With `retainedEarningsAccountId` the result is posted on that account's row, which is added when
  * the account has none. Without it the result is only returned, for a line of its own.
  *
- * Only the local currency sums change: the foreign currency sums keep the period's movement.
+ * Only the local currency sums change: the foreign currency sums keep the period's movement, and
+ * the closed accounts are marked as having no closing balance in them.
  * Amounts are credit minus debit. Mutates and returns `periodSums`.
  */
 export function transferIncomeToRetainedEarnings(
@@ -197,6 +225,7 @@ export function transferIncomeToRetainedEarnings(
       local.credit -= balance;
     }
     local.total = 0;
+    sum.closedByIncomeTransfer = true;
   }
 
   if (retainedEarningsAccountId) {

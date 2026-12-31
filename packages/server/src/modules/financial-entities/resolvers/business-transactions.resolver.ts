@@ -326,11 +326,20 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
         const currency = key as Currency;
         if (currency === defaultLocalCurrency) continue;
         const currencySum = rawSum[currency];
-        if (currencySum.credit || currencySum.debit) {
+        // set with the local opening balance, when opening balances were asked for
+        const opening = rawSum.foreignOpeningBalances
+          ? (rawSum.foreignOpeningBalances[currency] ?? 0)
+          : null;
+        if (currencySum.credit || currencySum.debit || opening) {
           currencies.push({
             credit: formatFinancialAmount(currencySum.credit, currency),
             debit: formatFinancialAmount(currencySum.debit, currency),
             total: formatFinancialAmount(currencySum.total, currency),
+            openingBalance: opening === null ? null : formatFinancialAmount(opening, currency),
+            closingBalance:
+              opening === null || rawSum.closedByIncomeTransfer
+                ? null
+                : formatFinancialAmount(opening + currencySum.total, currency),
             currency,
           });
         }
