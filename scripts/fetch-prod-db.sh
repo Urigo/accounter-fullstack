@@ -32,6 +32,9 @@
 # a container's environment or a file that outlives the run.
 # Optional:
 #   PROD_DUMP_PORT        default 5432
+#   PROD_DUMP_TUNNEL_PORT the port of this machine where a tunnel to the server is open. The script
+#                         then goes through it and leaves the firewall alone, also with --firewall
+#                         or --az
 #   PROD_DUMP_SSLMODE     default verify-full (checks the server certificate against the image's
 #                         system CAs). Anything weaker is refused unless PROD_DUMP_HOST is local
 #                         (localhost, 127.0.0.1, ::1, host.docker.internal), for testing the script
@@ -329,8 +332,15 @@ cmd_fetch() {
 
   : "${PROD_DUMP_HOST:?set PROD_DUMP_HOST (see docs/operations/prod-db-local-copy.md)}"
   : "${PROD_DUMP_DB:?set PROD_DUMP_DB}"
-  if [[ "$manage_firewall" == "1" ]]; then
+  local tunnel_port="${PROD_DUMP_TUNNEL_PORT:-}"
+  if [[ -n "$tunnel_port" ]]; then
+    [[ "$tunnel_port" =~ ^[0-9]{1,5}$ ]] || die "PROD_DUMP_TUNNEL_PORT is not a port: $tunnel_port"
+    manage_firewall=0
+  fi
+  if [[ "$use_az" == "1" || "$manage_firewall" == "1" ]]; then
     command -v az > /dev/null || die "--firewall and --az need the Azure CLI (az), which is not installed"
+  fi
+  if [[ "$manage_firewall" == "1" ]]; then
     command -v curl > /dev/null || die "--firewall and --az need curl, which is not installed"
   fi
   if [[ "$use_az" == "1" && -z "${PROD_DUMP_USER:-}" ]]; then
@@ -338,7 +348,7 @@ cmd_fetch() {
       || die "could not read your Azure account; run: az login"
   fi
   : "${PROD_DUMP_USER:?set PROD_DUMP_USER}"
-  local port="${PROD_DUMP_PORT:-5432}"
+  local port="${tunnel_port:-${PROD_DUMP_PORT:-5432}}"
   local sslmode="${PROD_DUMP_SSLMODE:-verify-full}"
   local image="${PROD_DUMP_PG_IMAGE:-$PG_CLIENT_IMAGE}"
   local backups_dir="${ACCOUNTER_BACKUPS_DIR:-$HOME/accounter-backups}"
@@ -397,7 +407,19 @@ cmd_fetch() {
   fi
   local remote=(docker run --rm --user "$(id -u):$(id -g)"
   -v "$SECRETS_DIR/pgpass":/run/pgpass:ro -e PGPASSFILE=/run/pgpass
-  -v "$backups_dir":/out "$image")
+  -v "$backups_dir":/out)
+  if [[ -n "$tunnel_port" ]]; then
+    info "Going through the tunnel at port $tunnel_port; the firewall stays as it is"
+    # The tunnel ends on this machine, so in the container the server's name has to lead here. The
+    # certificate is still checked for that name.
+    if [[ "$(uname -s)" == "Linux" ]]; then
+      # There, a container reaches this machine's 127.0.0.1 only when it shares its network.
+      remote+=(--network host --add-host "$PROD_DUMP_HOST:127.0.0.1")
+    else
+      remote+=(--add-host "$PROD_DUMP_HOST:host-gateway")
+    fi
+  fi
+  remote+=("$image")
 
   if [[ "$manage_firewall" == "1" ]]; then
     open_firewall
@@ -419,7 +441,7 @@ cmd_fetch() {
     done
     [[ "$reachable" == "1" ]] \
       || die "$PROD_DUMP_HOST does not answer, though the firewall was opened (does a VPN send this traffic from another IP?)"
-  else
+  elif [[ -z "$tunnel_port" ]]; then
     # Only then may someone have opened the firewall by hand.
     REACHED_PROD=1
   fi
@@ -433,7 +455,7 @@ cmd_fetch() {
            rolsuper OR rolcreaterole OR rolcreatedb
              OR coalesce(pg_has_role(current_user, to_regrole('azure_pg_admin'), 'MEMBER'), false)
     FROM pg_roles WHERE rolname = current_user")" \
-    || die "could not connect to $PROD_DUMP_HOST as $PROD_DUMP_USER; the error above says why (no answer: the firewall; a rejected login or a certificate: the guide's Troubleshooting)"
+    || die "could not connect to $PROD_DUMP_HOST as $PROD_DUMP_USER; the error above says why (no answer: the firewall, or the tunnel; a rejected login or a certificate: the guide's Troubleshooting)"
   IFS='|' read -r can_bypass more_than_read <<< "$role_info"
   [[ "$can_bypass" == "t" ]] \
     || die "$PROD_DUMP_USER is subject to row-level security; tables use FORCE RLS, so the dump would fail. Use the accounter_dump role from the guide"
