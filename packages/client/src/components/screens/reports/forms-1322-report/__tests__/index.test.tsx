@@ -234,7 +234,7 @@ describe('Forms1322Report', () => {
     expect(find('cell-form')).toBeNull();
   });
 
-  it('shows the final copy of a finalized year, read-only, and the draft on demand', async () => {
+  it('shows the final copy of a finalized year, and the draft on demand, both read-only', async () => {
     answer(
       { report: reportFixture({ finalizedAt: FINALIZED_AT, differsFromFinal: false }) },
       {
@@ -248,27 +248,31 @@ describe('Forms1322Report', () => {
     const el = await render(<Forms1322Report />);
     expect(byTestId(el, 'finalize-reason-line').textContent).toContain('Made-up reason');
     expect(find('draft-mark')).toBeNull();
+    expect(find('open-finalize')).toBeNull();
     expect(find('cell-edit')).toBeNull();
 
     await click(el.querySelector('[data-version="DRAFT"]'));
     expect(find('draft-mark')).not.toBeNull();
-    expect(find('cell-edit')).not.toBeNull();
+    expect(find('year-final')).not.toBeNull();
+    expect(find('cell-edit')).toBeNull();
+    expect(selects.get('BY_SALE')!.disabled).toBe(true);
   });
 
-  it('shows the draft first when it moved on from the final copy', async () => {
+  it('shows the final copy, and says so, when the trades moved on from it', async () => {
     answer(
       { report: reportFixture({ finalizedAt: FINALIZED_AT, differsFromFinal: true }) },
       { report: reportFixture({ status: 'FINAL', finalizedAt: FINALIZED_AT }) },
     );
     await render(<Forms1322Report />);
     expect(find('differs-from-final')).not.toBeNull();
-    expect(find('draft-mark')).not.toBeNull();
+    expect(find('draft-mark')).toBeNull();
   });
 
   it('asks for a reason to finalize while a check fails', async () => {
     answer({ report: reportFixture() });
     const el = await render(<Forms1322Report />);
     await click(byTestId(el, 'open-finalize'));
+    expect(inDialog('finalize-once').textContent).toContain('cannot be undone');
     expect(inDialog('finalize-failed-checks').textContent).toContain('A purchase is not known');
     expect(inDialog('confirm-finalize').hasAttribute('disabled')).toBe(true);
 

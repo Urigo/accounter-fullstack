@@ -198,6 +198,17 @@ const setLedgerLock = (date: string | null) =>
     ]),
   );
 
+/** Books another foreign tax beside the income of the seeded charge, which has 250 */
+const setTax = (amount: number) =>
+  withClient(client =>
+    client.query(
+      `UPDATE ${qualifyTable('ledger_records')}
+       SET debit_local_amount2 = $2, debit_local_amount1 = 1000 - $2::numeric
+       WHERE charge_id = $1`,
+      [CHARGE_ID, amount],
+    ),
+  );
+
 async function removeForm() {
   await withClient(async client => {
     for (const table of TABLES) {
@@ -569,15 +580,6 @@ describe('typed values', () => {
   });
 
   it('are flagged once the ledger under them changes', async () => {
-    const setTax = (amount: number) =>
-      withClient(client =>
-        client.query(
-          `UPDATE ${qualifyTable('ledger_records')}
-           SET debit_local_amount2 = $2, debit_local_amount1 = 1000 - $2::numeric
-           WHERE charge_id = $1`,
-          [CHARGE_ID, amount],
-        ),
-      );
     expect((await typed({ 'amount:404': '240' })).changedCells).toEqual([]);
     await setTax(150);
     try {
@@ -605,11 +607,12 @@ describe('typed values', () => {
   it('are taken in a year whose ledger is locked', async () => {
     await setLedgerLock('2025-12-31');
     expect(amountOf(await typed({ 'amount:494': '10' }), '494').amount).toBe(10);
+    expect(amountOf(await typed({ 'amount:494': null }), '494').amount).toBeNull();
   });
 });
 
 describe('finalizing', () => {
-  it('needs a reason when a check fails, stores a copy, and logs who finalized what', async () => {
+  it('needs a reason when a check fails, stores one copy, and logs who finalized what', async () => {
     expect(await read('FINAL')).toBeNull();
     expect(await refusal(FINALIZE, { year: YEAR })).toContain('refund-declaration');
 
@@ -622,10 +625,22 @@ describe('finalizing', () => {
     });
     expect(await draft()).toMatchObject({ status: 'DRAFT', differsFromFinal: false });
 
-    expect((await typed({ 'amount:494': '10' })).differsFromFinal).toBe(true);
-    expect(amountOf((await read('FINAL'))!, '494').amount).toBeNull();
+    const cells = [{ cellId: 'amount:494', value: '10' }];
+    expect(await refusal(UPDATE, { year: YEAR, input: { cells } })).toContain(
+      "is final, so its values can't be changed",
+    );
+    expect(await refusal(FINALIZE, { year: YEAR, reason: 'Again' })).toContain(
+      "is already final, and can't be finalized again",
+    );
+    // the books can still move; the final copy does not
+    await setTax(150);
+    try {
+      expect((await draft()).differsFromFinal).toBe(true);
+      expect(await read('FINAL')).toEqual(final);
+    } finally {
+      await setTax(250);
+    }
 
-    await finalize('Again');
     const { rows: logs } = await withClient(client =>
       client.query<{ action: string }>(
         `SELECT action FROM ${qualifyTable('audit_logs')}
@@ -633,10 +648,7 @@ describe('finalizing', () => {
         [OWNER_ID],
       ),
     );
-    expect(logs.map(log => log.action)).toEqual([
-      'REPORT_1323_FINALIZED',
-      'REPORT_1323_FINAL_REPLACED',
-    ]);
+    expect(logs.map(log => log.action)).toEqual(['REPORT_1323_FINALIZED']);
   });
 });
 

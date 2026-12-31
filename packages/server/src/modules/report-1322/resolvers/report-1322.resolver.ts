@@ -149,14 +149,20 @@ export const report1322Resolvers: Report_1322Module.Resolvers = {
         );
         assertYear(year);
         const provider = injector.get(Report1322Provider);
-        // the forms are computed before the transaction opens, and the settings and the final copy
-        // they were computed beside are compared again inside it
+        // the forms are computed before the transaction opens; inside it, the settings must still be
+        // those they were computed with, and the year not finalized
         const [finalBefore, stored, data] = await Promise.all([
           provider.getFinal(ownerId, year),
           provider.getSettings(ownerId, year),
           loadReport1322Data(injector, { ownerId, year }),
         ]);
         const settings = stored ?? DEFAULT_REPORT_1322_SETTINGS;
+        if (finalBefore) {
+          throw new GraphQLError(
+            `The forms 1322 and 1325 of ${year} are already final, and can't be finalized again`,
+            { extensions: { code: 'REPORT_FINALIZED' } },
+          );
+        }
         const model = buildReport1322({ ...data, settings });
         const typedReason = reason?.trim() || null;
         const failed = model.checks.filter(check => check.status === 'FAIL').map(({ key }) => key);
@@ -178,10 +184,9 @@ export const report1322Resolvers: Report_1322Module.Resolvers = {
         const final = await injector.get(TenantAwareDBClient).transaction(async client => {
           // the year's settings row is its lock: two finalizings of a year follow each other
           const locked = await provider.lockSettings(ownerId, year, client);
-          const replaced = await provider.getFinal(ownerId, year, client);
           if (
             !isDeepStrictEqual(locked, settings) ||
-            (replaced?.id ?? null) !== (finalBefore?.id ?? null)
+            (await provider.getFinal(ownerId, year, client))
           ) {
             throw new GraphQLError(
               `The forms 1322 of ${year} were changed or finalized by someone else meanwhile. Look at them again, then finalize`,
@@ -195,7 +200,7 @@ export const report1322Resolvers: Report_1322Module.Resolvers = {
             {
               ownerId,
               userId: userId ?? undefined,
-              action: replaced ? 'REPORT_1322_FINAL_REPLACED' : 'REPORT_1322_FINALIZED',
+              action: 'REPORT_1322_FINALIZED',
               entity: 'Report1322',
               entityId: `${ownerId}:${year}`,
               details: {
@@ -204,16 +209,6 @@ export const report1322Resolvers: Report_1322Module.Resolvers = {
                 failedChecks: failed,
                 ...(beforeYearEnd ? { beforeYearEnd: true } : {}),
                 ...(typedReason ? { reason: typedReason } : {}),
-                ...(replaced
-                  ? {
-                      replaced: {
-                        finalId: replaced.id,
-                        finalizedAt: replaced.finalized_at,
-                        finalizedBy: replaced.finalized_by,
-                        reason: replaced.finalize_reason,
-                      },
-                    }
-                  : {}),
               },
             },
             client,

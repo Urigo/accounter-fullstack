@@ -809,5 +809,9 @@
   "{0} comes to {1} in the books": "{0}: הסכום בספרים הוא {1}",
   "No income or tax from abroad is below zero in the books": "אין בספרים הכנסה או מס מחו\"ל שסכומם שלילי",
   "These amounts are below zero in the books, for example because income of an earlier year was reversed. The form takes no negative amount and leaves them out: ask the accountant how to state them, and type the amounts": "הסכומים האלה שליליים בספרים, למשל משום שבוטלה הכנסה של שנה קודמת. הטופס אינו מקבל סכום שלילי ומשמיט אותם: שאלו את רואה החשבון כיצד לרשום אותם, והקלידו את הסכומים",
-  "Code {0} is filled with {1} from form 1323 of {2}, and the accountant has not yet confirmed how that form states its amounts. Do not file it before that. To use another amount, set the code in the 1214 profile: 0 leaves it out": "קוד {0} מולא בסכום {1} מטופס 1323 לשנת {2}, ורואה החשבון עדיין לא אישר כיצד הסכומים נרשמים בטופס ההוא. אין להגיש אותו לפני כן. כדי להשתמש בסכום אחר, קבעו את הקוד בפרופיל 1214: 0 משמיט אותו"
+  "Code {0} is filled with {1} from form 1323 of {2}, and the accountant has not yet confirmed how that form states its amounts. Do not file it before that. To use another amount, set the code in the 1214 profile: 0 leaves it out": "קוד {0} מולא בסכום {1} מטופס 1323 לשנת {2}, ורואה החשבון עדיין לא אישר כיצד הסכומים נרשמים בטופס ההוא. אין להגיש אותו לפני כן. כדי להשתמש בסכום אחר, קבעו את הקוד בפרופיל 1214: 0 משמיט אותו",
+  "The forms 1322 and 1325 of {0} are final, so their values can't be changed": "טופסי 1322 ו-1325 לשנת {0} סופיים, ולכן לא ניתן לשנות את הערכים בהם",
+  "The forms 1322 and 1325 of {0} are already final, and can't be finalized again": "טופסי 1322 ו-1325 לשנת {0} כבר נסגרו סופית, ולא ניתן לסגור אותם שוב",
+  "The form 1323 of {0} is final, so its values can't be changed": "טופס 1323 לשנת {0} סופי, ולכן לא ניתן לשנות את הערכים בו",
+  "The form 1323 of {0} is already final, and can't be finalized again": "טופס 1323 לשנת {0} כבר נסגר סופית, ולא ניתן לסגור אותו שוב"
 }

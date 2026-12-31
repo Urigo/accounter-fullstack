@@ -696,6 +696,8 @@ describe('typed values', () => {
     await setLedgerLock('2025-12-31');
     const changed = await typed('form:LOCAL-H1:63', '7');
     expect(formOf(changed, 'LOCAL-H1').carriedLossOffset).toBe(7);
+    const cleared = await typed('form:LOCAL-H1:63', null);
+    expect(formOf(cleared, 'LOCAL-H1').carriedLossOffset).toBe(0);
     expect((await update({ withholdingRule: 'ALL_WITHHELD' })).withholdingRule).toBe(
       'ALL_WITHHELD',
     );
@@ -703,7 +705,7 @@ describe('typed values', () => {
 });
 
 describe('finalizing', () => {
-  it('stores a copy that later changes leave as it is', async () => {
+  it('stores one copy, which nothing changes afterwards', async () => {
     expect(await read('FINAL')).toBeNull();
     const before = await draft();
 
@@ -712,8 +714,17 @@ describe('finalizing', () => {
     expect(final.finalizedAt).not.toBeNull();
     expect(await draft()).toMatchObject({ status: 'DRAFT', differsFromFinal: false });
 
-    const changed = await typed('form:LOCAL-H1:63', '7');
-    expect(changed.differsFromFinal).toBe(true);
+    const refused = "are final, so their values can't be changed";
+    const cells = [{ cellId: 'form:LOCAL-H1:63', value: '7' }];
+    expect(await refusal(UPDATE, { year: YEAR, input: { cells } })).toContain(refused);
+    expect(
+      await refusal(UPDATE, { year: YEAR, input: { withholdingRule: 'ALL_WITHHELD' } }),
+    ).toContain(refused);
+    expect(await refusal(FINALIZE, { year: YEAR, reason: 'Again' })).toContain(
+      "are already final, and can't be finalized again",
+    );
+    expect(await draft()).toMatchObject({ withholdingRule: 'BY_SALE', differsFromFinal: false });
+
     const stored = (await read('FINAL'))!;
     expect(formOf(stored, 'LOCAL-H1').carriedLossOffset).toBe(0);
     expect(stored.forms.map(form => form.salesTotal)).toEqual(
@@ -728,7 +739,6 @@ describe('finalizing', () => {
 
     const final = await finalize('The forms 867 are on their way');
     expect(final.finalizeReason).toBe('The forms 867 are on their way');
-    await finalize('Again');
 
     const { rows: logs } = await withClient(client =>
       client.query<{ action: string }>(
@@ -737,17 +747,14 @@ describe('finalizing', () => {
         [OWNER_ID],
       ),
     );
-    expect(logs.map(log => log.action)).toEqual([
-      'REPORT_1322_FINALIZED',
-      'REPORT_1322_FINAL_REPLACED',
-    ]);
+    expect(logs.map(log => log.action)).toEqual(['REPORT_1322_FINALIZED']);
     const { rows: finals } = await withClient(client =>
       client.query(
         `SELECT finalized_by FROM ${qualifyTable('report_1322_finals')} WHERE owner_id = $1`,
         [OWNER_ID],
       ),
     );
-    expect(finals).toEqual([{ finalized_by: USER_ID }, { finalized_by: USER_ID }]);
+    expect(finals).toEqual([{ finalized_by: USER_ID }]);
   });
 
   it('is allowed in a locked year', async () => {

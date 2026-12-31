@@ -1,3 +1,4 @@
+import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
@@ -94,8 +95,9 @@ export class Report1323Provider {
 
   /**
    * Changes a year's typed values, in one transaction that holds the year's row: `change` is given what
-   * is stored, so two saves of different cells both stay. The lock of
-   * the ledger is not asked: it closes the books, not the form. Returns the values as saved.
+   * is stored, so two saves of different cells both stay. Refused once
+   * the year is final. The lock of the ledger is not asked: it closes the books, not the form.
+   * Returns the values as saved.
    */
   public async changeCells(params: {
     ownerId: string;
@@ -104,7 +106,14 @@ export class Report1323Provider {
   }): Promise<Report1323Cells> {
     const { ownerId, year, change } = params;
     return this.db.transaction(async client => {
-      const cells = change(await this.lockCells(ownerId, year, client));
+      const stored = await this.lockCells(ownerId, year, client);
+      if (await this.getFinal(ownerId, year, client)) {
+        throw new GraphQLError(
+          `The form 1323 of ${year} is final, so its values can't be changed`,
+          { extensions: { code: 'REPORT_FINALIZED' } },
+        );
+      }
+      const cells = change(stored);
       await updateReport1323Profile.run(
         {
           ownerId,

@@ -353,8 +353,9 @@ and its detail sheet, form 1325 (נספח ג(1)). `report1322` computes them (se
 - **The price index**: a check fails when a line is linked by an older index than the one known on
   its days, because a month is missing in Accounter. A purchase from before the index table keeps
   its date and cost, and only its index is left to type.
-- **Finalizing** stores the forms as computed at that moment, as the financial statements do. A
-  failing check, or a year that has not ended, needs a reason.
+- **Finalizing** stores the forms as computed at that moment, once and for good: the server then
+  refuses every change of the year's values, and another finalizing. A failing check, or a year that
+  has not ended, needs a reason.
 - **Agents** can read the forms. The mutations are closed to them.
 
 The accountant is still to confirm these assumptions, each marked `TODO` in the code. Until then the

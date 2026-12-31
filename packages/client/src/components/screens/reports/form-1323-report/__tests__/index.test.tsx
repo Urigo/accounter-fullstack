@@ -114,7 +114,7 @@ describe('Form1323Report', () => {
     expect(byTestId(el, 'print-form').hasAttribute('disabled')).toBe(true);
   });
 
-  it('shows the final copy of a finalized year, read-only, and the draft on demand', async () => {
+  it('shows the final copy of a finalized year, and the draft on demand, both read-only', async () => {
     answer(
       { report: reportFixture({ finalizedAt: FINALIZED_AT, differsFromFinal: false }) },
       { report: reportFixture({ status: 'FINAL', finalizedAt: FINALIZED_AT }) },
@@ -122,16 +122,19 @@ describe('Form1323Report', () => {
     const el = await render(<Form1323Report />);
     expect(find('finalized-line')).not.toBeNull();
     expect(find('draft-mark')).toBeNull();
+    expect(find('open-finalize')).toBeNull();
     expect(find('cell-edit')).toBeNull();
     await click(el.querySelector('[data-version="DRAFT"]'));
     expect(find('draft-mark')).not.toBeNull();
-    expect(find('cell-edit')).not.toBeNull();
+    expect(find('year-final')).not.toBeNull();
+    expect(find('cell-edit')).toBeNull();
   });
 
   it('asks for a reason to finalize while a check fails', async () => {
     answer({ report: reportFixture() });
     const el = await render(<Form1323Report />);
     await click(byTestId(el, 'open-finalize'));
+    expect(inDialog('finalize-once').textContent).toContain('cannot be undone');
     expect(inDialog('finalize-failed-checks').textContent).toContain('A country is not known');
     expect(inDialog('confirm-finalize').hasAttribute('disabled')).toBe(true);
     const reason = inDialog('finalize-reason') as HTMLTextAreaElement;
