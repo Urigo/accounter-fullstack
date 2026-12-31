@@ -232,6 +232,17 @@ describe('form101FormData', () => {
     expect(data.exemptions.spouseWithoutIncome).toBeUndefined();
   });
 
+  it('asks for the credit of a discharge whose length of service is missing, without its start', () => {
+    const data = form101FormData({
+      employer: employer(),
+      worker: formWorker(),
+      year: 2026,
+      taxProfile: taxProfile({ dischargedSoldierRelease: '2025-06-30' }),
+    });
+    expect(() => validateForm101(data)).not.toThrow();
+    expect(data.exemptions.dischargedSoldier).toEqual({ serviceEnd: '2025-06-30' });
+  });
+
   it.each([
     { stored: 'CLALIT', healthFund: { member: true, name: 'כללית' } },
     { stored: 'NONE', healthFund: { member: false } },

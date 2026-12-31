@@ -676,12 +676,11 @@ export function form101FormData(params: {
       };
     }
     if (profile.dischargedSoldierRelease) {
+      const { dischargedSoldierRelease: serviceEnd, militaryServiceMonths: months } = profile;
       exemptions.dischargedSoldier = {
-        serviceStart: serviceStart(
-          profile.dischargedSoldierRelease,
-          profile.militaryServiceMonths ?? 0,
-        ),
-        serviceEnd: profile.dischargedSoldierRelease,
+        // without the length of the service, the employee writes when it started
+        ...(months == null ? {} : { serviceStart: serviceStart(serviceEnd, months) }),
+        serviceEnd,
       };
     }
     const degree = [...profile.degrees].sort((a, b) =>

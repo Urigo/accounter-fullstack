@@ -336,6 +336,7 @@ export default gql`
     returningResidentSince: TimelessDate
     " release date from regular military or national service "
     dischargedSoldierRelease: TimelessDate
+    " length of that service in months. Null when not stated: payroll then gives no credit points for it "
     militaryServiceMonths: Int
     degrees: [TaxProfileDegree!]!
     " eligible town (Hebrew: יישוב מזכה) "
@@ -563,7 +564,9 @@ export default gql`
     disabled: Boolean
     newImmigrantSince: TimelessDate
     returningResidentSince: TimelessDate
+    " release date from regular military or national service "
     dischargedSoldierRelease: TimelessDate
+    " length of that service in months; payroll gives no credit points for the service without it "
     militaryServiceMonths: Int
     degrees: [TaxProfileDegreeInput!]
     eligibleTown: String

@@ -6,6 +6,7 @@ import {
   calculatePayslip,
   creditPointsFromForm101,
   daysInMonth,
+  dischargedSoldierPoints,
   employedDaysInMonth,
   emptyYtd,
   monthsBetween,
@@ -701,6 +702,14 @@ export function buildPayslipInput(worker: EngineWorkerMonth, ytdBefore: YtdState
       warnings.push(
         'Alimony gives no credit point here: the law gives it only to an employee who has remarried, and the marital status is not married',
       );
+    }
+    if (form101.dischargedSoldier && taxProfile?.militaryServiceMonths == null) {
+      const fullService = { ...form101.dischargedSoldier, serviceMonths: 24 };
+      if (dischargedSoldierPoints({ ...form101, dischargedSoldier: fullService }, month) > 0) {
+        warnings.push(
+          'Discharged-soldier credit points are not given: enter the months of service in the tax profile',
+        );
+      }
     }
   }
   if (taxProfile?.eligibleTown) {

@@ -154,6 +154,37 @@ describe('buildPayslipInput', () => {
     }
   });
 
+  it('says that a discharge gives no points while the length of the service is missing', () => {
+    const built = (overrides: Parameters<typeof taxProfile>[0]) =>
+      buildPayslipInput(
+        workerMonth({
+          month: '2026-01' as YearMonth,
+          taxProfile: taxProfile({ dischargedSoldierRelease: '2025-06-30', ...overrides }),
+        }),
+        ytd2026,
+      );
+    const missing = expect.stringContaining('Discharged-soldier credit points are not given');
+    expect(built({}).warnings).toContainEqual(missing);
+    // the length is not guessed
+    expect(built({}).input.form101?.dischargedSoldier?.serviceMonths).toBe(0);
+
+    // a length that was entered, also one that is too short for the credit
+    for (const militaryServiceMonths of [32, 6]) {
+      expect(built({ militaryServiceMonths }).warnings).not.toContainEqual(missing);
+    }
+    // the credit is for the 36 months after the month of the discharge
+    for (const dischargedSoldierRelease of ['2023-01-01', '2025-12-31']) {
+      expect(built({ dischargedSoldierRelease }).warnings).toContainEqual(missing);
+    }
+    for (const dischargedSoldierRelease of ['2022-12-31', '2026-01-01', null]) {
+      expect(built({ dischargedSoldierRelease }).warnings).not.toContainEqual(missing);
+    }
+    // the points do not come from Form 101
+    for (const elsewhere of [{ authorityCreditPoints: 4 }, { mainEmployer: false }]) {
+      expect(built(elsewhere).warnings).not.toContainEqual(missing);
+    }
+  });
+
   it('uses the credit points the Tax Authority granted instead of Form 101', () => {
     const { input } = buildPayslipInput(
       workerMonth({ taxProfile: taxProfile({ authorityCreditPoints: 4 }) }),

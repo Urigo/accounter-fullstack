@@ -94,7 +94,8 @@ is not known whether there are any.
 
 Section ח prints the requests as they are passed, so leave out a credit that gives no points in the
 tax year. A sole parent (request 9) claims the children at home in both request 7 and request 8.
-Request 4 is for a new immigrant only: the form has no request for a returning resident.
+Request 4 is for a new immigrant only: the form has no request for a returning resident. Leave out
+`dischargedSoldier.serviceStart` when it is not known: request 14 then has a blank to write it in.
 
 Leave out `employee.healthFund` when it is not known: the field stays empty, for the employee to
 fill in. `{ member: false }` prints that the employee is not a member of a health fund.
