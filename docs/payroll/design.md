@@ -46,7 +46,8 @@ past month can be recalculated exactly as it was:
   salary, global overtime, recurring allowances and benefits (car, phone, meals, travel), which
   components are pensionable, work days per week.
 - **Funds** (`employee_fund_accounts` + terms): pension fund and policy, training fund and policy,
-  employee / employer / severance percentages, section 14, fund start dates.
+  employee / employer / severance percentages, section 14 and the day it starts to apply, fund start
+  dates.
 - **Tax profile per year** (`employee_tax_profiles`, Form 101 facts): marital status, children with
   birth dates and custody, disabled children, single parent, sole parent, share in the cost of
   children who live with the other parent, combat reserve days in the previous year, alimony to a

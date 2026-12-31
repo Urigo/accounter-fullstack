@@ -333,11 +333,12 @@ export async function generateRunFiles(
       continue;
     }
     const term = pickEffective(terms, month);
+    const pension = fundAccountInMonth(funds, 'PENSION', month);
     entries.push({
       worker: formWorker(worker, term ? Number(term.job_percentage) : null),
       payslip,
-      pensionSection14: fundAccountInMonth(funds, 'PENSION', month)?.section_14 ?? false,
-      trainingFundSection14: fundAccountInMonth(funds, 'TRAINING_FUND', month)?.section_14 ?? false,
+      section14: pension?.section_14 ?? false,
+      section14From: pension?.section_14_from ?? null,
     });
   }
   const [employer, funds, paymentOnCharge] = await Promise.all([

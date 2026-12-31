@@ -436,6 +436,12 @@ export const workersResolvers: PayrollModule.Resolvers = {
       })) {
         assertRate(value, name);
       }
+      const section14 = input.section14 ?? false;
+      if (input.section14From && !section14) {
+        throw new GraphQLError('section14From needs section14 to be true', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
       return injector.get(EmployeeFactsProvider).upsertFundAccount({
         ownerId,
         workerId,
@@ -450,7 +456,8 @@ export const workersResolvers: PayrollModule.Resolvers = {
         employerRate: input.employerRate,
         severanceRate: input.kind === 'PENSION' ? (input.severanceRate ?? 0) : 0,
         disabilityRate: input.disabilityRate ?? 0,
-        section14: input.section14 ?? false,
+        section14,
+        section14From: input.section14From ?? null,
         section14Coverage: input.section14Coverage ?? null,
         salaryCap: input.salaryCap ?? null,
         notes: blankToNull(input.notes),
@@ -727,6 +734,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
     severanceRate: row => Number(row.severance_rate),
     disabilityRate: row => Number(row.disability_rate),
     section14: row => row.section_14,
+    section14From: row => row.section_14_from,
     section14Coverage: row => numberOrNull(row.section_14_coverage),
     salaryCap: row => numberOrNull(row.salary_cap),
   },
