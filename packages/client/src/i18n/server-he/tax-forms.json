@@ -847,5 +847,6 @@
   "The official form 1214 of {0} does not show the same values as its file, so it was not made final. Contact support": "הטופס הרשמי 1214 לשנת {0} אינו מציג את אותם ערכים כמו הקובץ שלו, ולכן לא נסגר סופית. פנו לתמיכה",
   "The form 1214 of {0} is not final": "טופס 1214 לשנת {0} אינו סופי",
   "Saving the draft of form {0} of {1} returned no row": "שמירת הטיוטה של טופס {0} לשנת {1} לא החזירה רשומה",
-  "Finalizing form {0} of {1} returned no row": "סגירת טופס {0} לשנת {1} לא החזירה רשומה"
+  "Finalizing form {0} of {1} returned no row": "סגירת טופס {0} לשנת {1} לא החזירה רשומה",
+  "The file of form {0} of {1} is incomplete: {2} of the report's warnings name what was left out of it. Resolve them, then finalize": "הקובץ של טופס {0} לשנת {1} אינו שלם: {2} מאזהרות הדוח מציינות מה הושמט ממנו. טפלו בהן, ואז סגרו אותו סופית"
 }

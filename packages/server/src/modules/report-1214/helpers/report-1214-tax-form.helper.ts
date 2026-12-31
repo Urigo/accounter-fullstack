@@ -8,7 +8,7 @@ import { report1214Cells } from './report-1214-cells.helper.js';
 import { form6111TurnoverThreshold } from './report-1214-defaults.helper.js';
 import { generateReport1214File, type Generated1214File } from './report-1214-file.helper.js';
 import type { Report1214FinalModel } from './report-1214-final-model.helper.js';
-import { collectReport1214Issues } from './report-1214-issues.helper.js';
+import { collectReport1214Issues, incompleteFileWarnings } from './report-1214-issues.helper.js';
 import { fillReport1214OfficialForm } from './report-1214-official-form.helper.js';
 import {
   loadReport1214,
@@ -80,9 +80,11 @@ export const report1214TaxForm: TaxFormAdapter = {
   snapshot: async (injector, { ownerId, year, draftFile }) => {
     const loaded = await loadReport1214(injector, ownerId, year);
     const file = generateReport1214File(loaded.built, draftFile);
+    const { errors, warnings } = collectReport1214Issues(loaded.built);
     return {
       cells: report1214Cells(loaded.params, loaded.built),
-      errorCount: collectReport1214Issues(loaded.built).errors.length,
+      errorCount: errors.length,
+      incompleteCount: incompleteFileWarnings(warnings).length,
       final: file && {
         file,
         model: () => finalModelOf(injector, ownerId, year, loaded, file),

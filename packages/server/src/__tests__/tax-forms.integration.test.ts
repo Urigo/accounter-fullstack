@@ -8,6 +8,7 @@ import { parse1214 } from '@accounter/opcn1214-generator';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
+import { report1214TaxForm } from '../modules/report-1214/helpers/report-1214-tax-form.helper.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
@@ -587,6 +588,27 @@ describe('the final copy', () => {
     await setBusiness({ phone_number: '03-7654321' });
     expect(await refusal(finalize({ fileHash: file!.contentHash }))).toMatchObject({
       code: 'TAX_FORM_FILE_CHANGED',
+    });
+    expect((await getReport()).final).toBeNull();
+  });
+
+  it('is refused while a warning says that the file is incomplete', async () => {
+    const { file } = await completeForm();
+    vi.spyOn(report1214TaxForm, 'snapshot').mockResolvedValueOnce({
+      cells: [],
+      errorCount: 0,
+      incompleteCount: 1,
+      final: {
+        file: {
+          bytes: new Uint8Array(),
+          fileName: 'made-up.txt',
+          stamp: { date: '2025-06-01', hash: file!.contentHash },
+        },
+        model: async () => ({}),
+      },
+    });
+    expect(await refusal(finalize({ fileHash: file!.contentHash }))).toMatchObject({
+      code: 'TAX_FORM_INCOMPLETE',
     });
     expect((await getReport()).final).toBeNull();
   });

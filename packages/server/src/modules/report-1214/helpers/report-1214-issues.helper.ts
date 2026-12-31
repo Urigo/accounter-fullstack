@@ -24,6 +24,20 @@ export function issueToGql(issue: Report1214IssueProto): Report1214Issue {
   };
 }
 
+/**
+ * The rules of the warnings that say a record was left out of the file, because the report lacks an
+ * answer for it. The file can be downloaded with them, but not made final. None exist yet.
+ */
+const INCOMPLETE_FILE_RULES: ReadonlySet<string> = new Set();
+
+/** The warnings that keep the form from being made final */
+export function incompleteFileWarnings(
+  warnings: readonly Report1214IssueProto[],
+  rules: ReadonlySet<string> = INCOMPLETE_FILE_RULES,
+): Report1214IssueProto[] {
+  return warnings.filter(({ ruleId }) => rules.has(ruleId));
+}
+
 /** The generator's rule for input that does not have the shape of `Report1214Input`. */
 const INPUT_SHAPE_RULE = 'input.shape';
 

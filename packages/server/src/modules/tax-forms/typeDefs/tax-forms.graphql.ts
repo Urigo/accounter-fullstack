@@ -11,7 +11,7 @@ export default gql`
       " the business; omitted = the request's active business, which an explicit one must equal for the write to go through "
       ownerId: UUID
     ): TaxFormDraft! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Finalizes a tax form of a year, once and for good, when it is signed or transmitted: stores all its data, the file for the tax authority and the official form filled in from it. There is one final copy per business, form and year; it is never changed, replaced or deleted, and the form's values can no longer be typed. Allowed in a year whose ledger is locked. Refused while the form has validation errors, before the year ends unless a reason is given, when the file is no longer the one named by fileHash, and (REPORT_FINALIZED) when the year's form is already final "
+    " Finalizes a tax form of a year, once and for good, when it is signed or transmitted: stores all its data, the file for the tax authority and the official form filled in from it. There is one final copy per business, form and year; it is never changed, replaced or deleted, and the form's values can no longer be typed. Allowed in a year whose ledger is locked. Refused while the form has validation errors or a warning that something was left out of the file, before the year ends unless a reason is given, when the file is no longer the one named by fileHash, and (REPORT_FINALIZED) when the year's form is already final "
     finalizeTaxForm(
       " the form "
       form: TaxForm!

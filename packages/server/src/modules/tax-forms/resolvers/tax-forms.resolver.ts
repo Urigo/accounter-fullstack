@@ -92,6 +92,12 @@ export const taxFormsResolvers: TaxFormsModule.Resolvers = {
             { extensions: { code: 'TAX_FORM_HAS_ERRORS' } },
           );
         }
+        if (snapshot.incompleteCount > 0) {
+          throw new GraphQLError(
+            `The file of form ${adapter.form} of ${year} is incomplete: ${snapshot.incompleteCount} of the report's warnings name what was left out of it. Resolve them, then finalize`,
+            { extensions: { code: 'TAX_FORM_INCOMPLETE' } },
+          );
+        }
         const { file, model: modelOf } = snapshot.final;
         const typedReason = reason?.trim() || null;
         const beforeYearEnd = todayTimelessDate() <= endOfTimelessYear(year);

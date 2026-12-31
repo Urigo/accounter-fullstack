@@ -56,6 +56,8 @@ export type TaxFormSnapshot = {
   cells: readonly TaxFormCellState[];
   /** How many errors the form has */
   errorCount: number;
+  /** How many warnings leave the file incomplete: a draft may have them, a final copy may not */
+  incompleteCount: number;
   /** The file, and all the data of the form as JSON takes it; null while the form has errors */
   final: { file: TaxFormFile; model: () => Promise<unknown> } | null;
 };
