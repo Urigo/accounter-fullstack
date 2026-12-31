@@ -545,6 +545,41 @@ describe('SHAAM 6111 report', () => {
     );
   });
 
+  it('reports a loss year with no tax expense: the loss in 500 and in the retained earnings', async () => {
+    // salaries of 150,000 against revenue of 100,000, and no tax entry, as the tax expense charge
+    // of a loss year books none
+    await withAdminClient(async client => {
+      await client.query(
+        `DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1 AND debit_entity1 = $2`,
+        [CHARGE_ID, idOf('taxes')],
+      );
+      await insertLedgerRecord(client, '2025-06-01', 'salaries', 'bank', 90_000);
+    });
+    const [{ shaam6111 }, { taxReport }] = await Promise.all([
+      execute<Shaam6111Response>(SHAAM_6111_QUERY, { year: 2025, businessId: ADMIN_ID }),
+      execute<{ taxReport: { report: { taxableIncome: { raw: number } } } }>(TAX_REPORT_QUERY, {
+        year: 2025,
+      }),
+    ]);
+    const { data, validation } = shaam6111;
+
+    expect(
+      validation.issues.filter(issue => issue.severity !== 'INFO' && !isAboutOtherSuites(issue)),
+    ).toEqual([]);
+    expect(validation.isValid).toBe(true);
+
+    const loss = 100_000 - 150_000 - 2000;
+    expect(amountOf(data.profitAndLoss, 6666)).toBe(loss);
+    expect(amountOf(data.profitAndLoss, 5600) ?? 0).toBe(0);
+    expect(amountOf(data.profitAndLoss, 5610) ?? 0).toBe(0);
+    // the gifts are added back
+    expect(amountOf(data.taxAdjustment, 500)).toBe(loss + 2000);
+    expect(Math.round(taxReport.report.taxableIncome.raw)).toBe(loss + 2000);
+    // the profit of 2024 less the whole loss of 2025
+    expect(amountOf(data.balanceSheet, 9980)).toBe(10_000 + loss);
+    expect(amountOf(data.balanceSheet, 8888)).toBe(amountOf(data.balanceSheet, 9999));
+  });
+
   // A manual amount on a tax-adjustment line changes 6111 lines 370, 400 and 500, while the tax
   // report (and the tax expense charge, which reads the same computation) keeps the taxable income
   // without it: the report is invalid and the file is refused until the two agree
