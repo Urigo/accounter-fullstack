@@ -8,7 +8,10 @@ import type {
 } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
-import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import {
+  ClassificationTimeline,
+  type EntityHistoryRow,
+} from '../../../financial-entities/helpers/classification-history.helper.js';
 import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
@@ -116,6 +119,7 @@ const ledgerReads: Record<string, unknown>[] = [];
 function makeContext(
   retainedEarningsTaxCategoryId: string | null = 'retained',
   records: IGetLedgerRecordsByChargesIdsResult[] = RECORDS,
+  history: EntityHistoryRow[] = [],
 ) {
   const allSortCodes = { ...SORT_CODES, ...MORE_SORT_CODES };
   const entities = Object.entries(allSortCodes).map(([id, sort_code]) => ({
@@ -129,7 +133,7 @@ function makeContext(
     general: { taxCategories: { retainedEarningsTaxCategoryId } },
   };
   const providers = new Map<unknown, unknown>([
-    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
+    [ClassificationHistoryProvider, { getTimeline: async () => new ClassificationTimeline(history) }],
     [
       ScopeProvider,
       {
@@ -222,11 +226,11 @@ const openings = (accounts: Record<string, { accountOpeningBalance: number }>) =
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 /** The year-end trial balance of the period, debit positive */
-async function trialBalance(period: Period) {
+async function trialBalance(period: Period, history: EntityHistoryRow[] = []) {
   const result = await businessTransactionsSumFromLedgerRecords!(
     {},
     { filters: { ownerIds: ['owner'], ...period, includeOpeningBalances: true } },
-    makeContext(),
+    makeContext('retained', RECORDS, history),
     {} as never,
   );
   if (!('businessTransactionsSum' in result)) {
@@ -333,6 +337,54 @@ describe('accountsForUniformFormat: a year, from 1 January', () => {
   it('needs no retained earnings account in the first year of the books', async () => {
     const accounts = await accountsById(FIRST_YEAR, null);
     expect(openings(accounts)).toEqual({ bank: 0, revenue: 0, expense: 0 });
+  });
+});
+
+describe('accountsForUniformFormat: an account that moved to another sort code', () => {
+  // an expense account until the end of 2025, and the loan account it is today since
+  const history: EntityHistoryRow[] = [
+    {
+      financial_entity_id: 'loan',
+      field: 'SORT_CODE',
+      until_year: 2025,
+      int_value: 940,
+      bool_value: null,
+    },
+  ];
+  const NEXT_YEAR: Period = { fromDate: '2026-01-01', toDate: '2026-12-31' };
+
+  async function accountsOf(period: Period) {
+    const { accounts, problems } = await accountsForUniformFormat(
+      makeContext('retained', RECORDS, history),
+      {} as never,
+      period.fromDate,
+      period.toDate,
+    );
+    expect(problems).toEqual([]);
+    return Object.fromEntries(accounts.map(account => [account.id, account]));
+  }
+
+  it('has the sort code of the year of the period, and opens by it', async () => {
+    const { loan, retained } = await accountsOf(YEAR);
+    expect(loan.sortCode.key).toBe('940');
+    expect(Object.is(loan.accountOpeningBalance, 0)).toBe(true);
+    // the 400 it held is part of the earlier years' result
+    expect(retained.accountOpeningBalance).toBe(50 - 1000 - 400);
+
+    const next = await accountsOf(NEXT_YEAR);
+    expect(next.loan.sortCode.key).toBe('300');
+    expect(next.loan.accountOpeningBalance).toBe(-250);
+  });
+
+  it('agrees with the year-end trial balance in both years', async () => {
+    for (const period of [YEAR, NEXT_YEAR]) {
+      const accounts = await accountsOf(period);
+      const expected = await trialBalance(period, history);
+      for (const [id, { opening }] of Object.entries(expected.accounts)) {
+        expect(accounts[id].accountOpeningBalance, id).toBeCloseTo(opening);
+      }
+      expect(sum(Object.values(openings(accounts)))).toBeCloseTo(0);
+    }
   });
 });
 

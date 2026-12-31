@@ -103,7 +103,7 @@ const timelineMock = (history: EntityHistoryRow[]) => ({
 function makeContext(
   retainedEarningsTaxCategoryId: string | null,
   readScope: string[],
-  history: EntityHistoryRow[],
+  history: EntityHistoryRow[] = [],
 ) {
   const providers = new Map<unknown, unknown>([
     [ClassificationHistoryProvider, timelineMock(history)],

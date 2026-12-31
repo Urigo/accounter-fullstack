@@ -2,6 +2,8 @@ import { GraphQLError } from 'graphql';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Currency } from '../../../../../shared/enums.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../../financial-entities/providers/classification-history.provider.js';
 import { AdminBusinessesProvider } from '../../../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../../financial-entities/providers/financial-entities.provider.js';
@@ -82,6 +84,7 @@ function goodBooks(): Books {
 function contextOf(books: Books) {
   const accounts = Object.entries(books.accounts).map(([id, account]) => ({ id, ...account }));
   const providers = new Map<unknown, unknown>([
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {
