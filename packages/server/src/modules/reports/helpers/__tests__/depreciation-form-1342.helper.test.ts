@@ -74,6 +74,7 @@ function asset(input: AssetInput): RoundedDepreciationReportAssetRecord {
     disposedCostById:
       input.disposedCostById ??
       (input.disposals?.length ? { [input.disposals[0].id]: disposedCost } : {}),
+    closedByDisposal: !!input.disposals?.length && totalDepreciableCosts === 0,
     costRefunds: input.costRefunds ?? [],
   };
 }

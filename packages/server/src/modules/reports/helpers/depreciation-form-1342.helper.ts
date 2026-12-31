@@ -365,20 +365,21 @@ function eventsInYear<T extends AssetEvent>(events: readonly T[], year: number):
 }
 
 /**
- * `מכ` and `גר` notes, one per sale or write-off, by date. One that removed only a part of the
- * asset's cost (`totalCost`, col 4) says so, with the cost that left.
+ * `מכ` and `גר` notes, one per sale or write-off, by date. Unless a single one removed all that was
+ * left of the asset, each says that it was of a part, with the cost that left.
  */
 function disposalNotes(
   disposals: readonly AssetEvent[],
-  disposedCostById: Readonly<Record<string, number>>,
-  totalCost: number,
+  {
+    disposedCostById,
+    closedByDisposal,
+  }: Pick<RoundedDepreciationReportAssetRecord, 'disposedCostById' | 'closedByDisposal'>,
 ): Form1342Note[] {
+  const isWhole = closedByDisposal && disposals.length === 1;
   return disposals.flatMap((disposal): Form1342Note[] => {
-    const disposedCost = disposedCostById[disposal.id] ?? 0;
-    const part =
-      disposedCost === totalCost
-        ? ''
-        : `חלק מהנכס, בעלות של ${formatForm1342Shekels(disposedCost)}, `;
+    const part = isWhole
+      ? ''
+      : `חלק מהנכס, בעלות של ${formatForm1342Shekels(disposedCostById[disposal.id] ?? 0)}, `;
     const date = formatForm1342Date(disposal.disposal_date);
     switch (disposal.type) {
       case 'SALE':
@@ -577,7 +578,7 @@ function assetRow(
 
   // Disposals by date, then the refund note, then the rate reason
   const notes: Form1342Note[] = [
-    ...disposalNotes(disposals, record.disposedCostById, amounts.totalDepreciableCost),
+    ...disposalNotes(disposals, record),
     ...(refundNote ? [refundNote] : []),
     ...(reason ? [{ code: null, text: reason }] : []),
   ];

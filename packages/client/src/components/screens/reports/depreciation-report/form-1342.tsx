@@ -218,7 +218,12 @@ function DataRow({ row, columns }: { row: Form1342Row; columns: Form1342Column[]
   return (
     <tr
       data-kind={row.kind}
-      className={cn('break-inside-avoid align-top', !isAsset && 'font-bold')}
+      className={cn(
+        'break-inside-avoid align-top',
+        !isAsset && 'font-bold',
+        // Kept on the page of the grand total it belongs to
+        row.kind === DepreciationForm1342RowKind.Disposed && 'break-before-avoid',
+      )}
     >
       {isAsset ? (
         subColumns.length > 0 ? (

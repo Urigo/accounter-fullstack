@@ -160,6 +160,11 @@ export type DepreciationReportAssetRecord = DepreciationReportAmounts & {
    * may not.
    */
   disposedCostById: Record<string, number>;
+  /**
+   * Internal, not on the schema: nothing of the cost was left right after the last of `disposals`.
+   * False when a later cost refund, not the disposal, removed the rest.
+   */
+  closedByDisposal: boolean;
   /** The year's cost refunds */
   costRefunds: IGetDepreciationDisposalsByIdsResult[];
 };
@@ -333,6 +338,27 @@ function isClosedBeforeYear(
   );
 }
 
+/**
+ * True when nothing of the asset's cost was left right after the year's last sale or write-off. A
+ * refund from its refund date can remove the rest later in the year, and then the closing cost is 0
+ * although the disposal was of a part only. (A refund from activation applies from the start of the
+ * year, before any disposal.) Events of one day follow their IDs, as in the engine.
+ */
+function isClosedByDisposal({ closingCost, disposals, costRefunds }: AssetYearResult): boolean {
+  const last = disposals.at(-1);
+  return (
+    last !== undefined &&
+    closingCost === 0 &&
+    !costRefunds.some(
+      refund =>
+        refund.mode === 'FROM_REFUND_DATE' &&
+        refund.costReduction > 0 &&
+        (refund.refundDate > last.disposalDate ||
+          (refund.refundDate === last.disposalDate && refund.id.localeCompare(last.id) > 0)),
+    )
+  );
+}
+
 /** A category with a 0% rate holds assets that are not depreciated, such as trademarks */
 function isDepreciated(category: Pick<IGetAllDepreciationCategoriesResult, 'percentage'>) {
   return Number(category.percentage) > 0;
@@ -486,6 +512,7 @@ async function computeDepreciationReport(
         disposedCostById: Object.fromEntries(
           yearResult.disposals.map(disposal => [disposal.id, disposal.disposedCost]),
         ),
+        closedByDisposal: isClosedByDisposal(yearResult),
         costRefunds: disposals.filter(disposal => yearRefundIds.has(disposal.id)),
       });
     }),

@@ -26,7 +26,7 @@ import { toExcelDate, XLSX_MIME_TYPE } from './report-xlsx.helper.js';
  * Every cell holds a plain value, total rows included, by decision: no SUM formulas.
  * `write-excel-file` cannot write a formula's cached result, so a viewer that does not recalculate
  * on open (LibreOffice by default, file previewers, importers) would show a SUM total as blank or
- * 0. The model's totals are the report's own, so they always agree with the rows above them.
+ * 0. The model's totals are the sums of the rows it prints, so they always agree with them.
  */
 
 export const FORM_1342_XLSX_SHEET_NAME = 'טופס 1342';

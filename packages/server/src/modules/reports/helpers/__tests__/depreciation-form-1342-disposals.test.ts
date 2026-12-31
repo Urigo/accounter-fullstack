@@ -298,6 +298,34 @@ describe('form 1342 in the year of a sale or write-off', () => {
       disposed: [4000, 1997, 2003],
     },
     {
+      name: 'a partial sale, then a refund of all that was left: the sale is still of a part',
+      asset: asset([
+        sale('2025-03-31', 4000, 3000),
+        refund('2025-09-30', 6000, 'FROM_REFUND_DATE'),
+      ]),
+      row: [10_000, -6000, 4000, 1095, 702, 1797, 2203],
+      rate: 27.4,
+      notes: [
+        'מכ - נמכר חלק מהנכס, בעלות של ₪4,000, בתאריך 31/03/2025 בתמורה לסך של ₪3,000',
+        'מ - מחיר מקורי לפני קיזוז ₪10,000',
+      ],
+      disposed: [4000, 1797, 2203],
+    },
+    {
+      name: 'a refund, then a sale of all that was left: a full sale',
+      asset: asset([
+        refund('2025-03-31', 1000, 'FROM_REFUND_DATE'),
+        sale('2025-06-30', 9000, 3000),
+      ]),
+      row: [10_000, -1000, 9000, 942, 4000, 4942, 4058],
+      rate: 10.5,
+      notes: [
+        'מכ - נמכר בתאריך 30/06/2025 בתמורה לסך של ₪3,000',
+        'מ - מחיר מקורי לפני קיזוז ₪10,000',
+      ],
+      disposed: [9000, 4942, 4058],
+    },
+    {
       name: 'a full write-off',
       asset: asset([writeOff('2025-06-30', 10_000)]),
       row: [10_000, null, 10_000, 992, 4000, 4992, 5008],

@@ -441,6 +441,9 @@ describe('Form1342', () => {
     const disposed = bodyRows().at(-1)!;
     expect(disposed.getAttribute('data-kind')).toBe('DISPOSED');
     expect(disposed.previousElementSibling).toBe(row('GRAND_TOTAL'));
+    // never at the top of a page, away from the grand total
+    expect(disposed.classList.contains('break-before-avoid')).toBe(true);
+    expect(row('GRAND_TOTAL').classList.contains('break-before-avoid')).toBe(false);
     expect(disposed.querySelector('td')?.getAttribute('colspan')).toBe('3');
     expect(cells(disposed)).toEqual([label, '', '', '4,000', '', '', '', '', '1,997', '2,003', '']);
   });

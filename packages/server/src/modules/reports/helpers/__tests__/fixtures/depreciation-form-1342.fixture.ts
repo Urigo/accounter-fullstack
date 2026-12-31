@@ -10,7 +10,8 @@ import {
 } from '../../depreciation-form-1342.helper.js';
 
 /*
- * A hand-built form 1342 model (two categories, a part-year asset, a sold asset with two notes, a
+ * A hand-built form 1342 model (two categories, a part-year asset, an asset sold in part and then written
+ * off, with two notes, a
  * 12.5% category), for testing renderers of the model without going through `buildForm1342`. Its
  * texts are the model's own (`FORM_1342_TEXTS` and the footer constants), so tests can take their
  * expectations from it.
@@ -78,8 +79,11 @@ const ROWS: Form1342Row[] = [
     totalDepreciation: 7001,
     netValue: 4366,
     notes: [
-      { code: 'מכ', text: 'נמכר בתאריך 30/06/2024 בתמורה לסך של ₪5,000' },
-      { code: null, text: 'השלמת הפחתה' },
+      {
+        code: 'מכ',
+        text: 'נמכר חלק מהנכס, בעלות של ₪8,000, בתאריך 30/06/2024 בתמורה לסך של ₪5,000',
+      },
+      { code: 'גר', text: 'נגרע חלק מהנכס, בעלות של ₪3,367, בתאריך 31/08/2024' },
     ],
   },
   {
