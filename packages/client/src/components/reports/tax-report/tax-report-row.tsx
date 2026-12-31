@@ -79,7 +79,13 @@ const ComputedRow = (props: Omit<Props, 'commentary'>): ReactElement => {
               <TableCell className="ps-8 whitespace-normal">
                 {t('Total: {name}', { name: label })}
               </TableCell>
-              <YearCells cells={years.map(year => value(year))} />
+              <YearCells
+                cells={years.map(year => (
+                  <bdi key={year.year} dir="ltr">
+                    {value(year)}
+                  </bdi>
+                ))}
+              />
             </TableRow>
           )}
         </>
@@ -105,10 +111,12 @@ const FigureRow = ({
         {label}
         {note}
       </Cell>
-      <Cell>{reported && value(reported)}</Cell>
+      <Cell>{reported && <bdi dir="ltr">{value(reported)}</bdi>}</Cell>
       <TableHead>{button}</TableHead>
       {reference.map(year => (
-        <Cell key={year.year}>{value(year)}</Cell>
+        <Cell key={year.year}>
+          <bdi dir="ltr">{value(year)}</bdi>
+        </Cell>
       ))}
     </TableRow>
   );
@@ -143,7 +151,7 @@ const ComponentCells = ({
     cells={byYear.map((component, index) =>
       component ? (
         <div key={index}>
-          {component.amount.formatted}
+          <bdi dir="ltr">{component.amount.formatted}</bdi>
           {component.base && component.rate != null && (
             <div className="text-xs text-muted-foreground">
               <bdi dir="ltr">

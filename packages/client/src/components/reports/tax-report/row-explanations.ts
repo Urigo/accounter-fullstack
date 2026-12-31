@@ -180,10 +180,10 @@ export const ROW_TEXTS = {
   },
   foreignTaxCredit: {
     meaning: t(
-      'Tax that was already paid abroad on dividends and bond interest, and covers part of the Annual Tax Expense.',
+      'Tax that was already paid abroad on foreign dividends and bond interest, and covers part of the Annual Tax Expense.',
     ),
     formula: t(
-      'The foreign tax withheld, less the part that is over the tax in Israel: the tax on each kind of this income, and the tax of the year on all the income that is taxed together with it.',
+      'The foreign tax withheld on this income, less the part that is over the tax in Israel: the tax on each kind of this income, and the tax of the year on all the income that is taxed together with it. Israeli tax that the bank withheld is not in it, and neither is tax withheld on bond redemptions. A year whose ledger is locked keeps the credit it was reported with, which is of all the tax booked as withheld, and a note above the table says so when that makes a difference.',
     ),
   },
 } as const satisfies Record<string, RowText>;

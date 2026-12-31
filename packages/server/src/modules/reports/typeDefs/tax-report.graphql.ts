@@ -203,7 +203,7 @@ export default gql`
     TAX_ON_TAXABLE_INCOME
     " the tax on specialTaxableIncome, when the two rates differ "
     TAX_ON_SPECIAL_TAXABLE_INCOME
-    " the foreign tax withheld that is booked on one withholding tax category, credited or not "
+    " the foreign tax withheld on one kind of foreign securities income, named by its withholding tax category, credited or not; for a year whose ledger is locked, all the tax booked on that category "
     FOREIGN_TAX_WITHHELD
     " the foreign tax withheld that is over the Israeli tax it can be credited against "
     FOREIGN_TAX_NOT_CREDITED

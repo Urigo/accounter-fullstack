@@ -1163,7 +1163,7 @@ export function computeCurrentTax({
     foreignTaxCredit,
     foreignTaxCreditByTaxCategory,
     foreignTaxCreditByIncome,
-    /** What `foreignTaxCredit` is made of: all the tax withheld, less what is over the Israeli tax */
+    /** What `foreignTaxCredit` is made of: the foreign tax given, less what is over the Israeli tax */
     foreignTaxCreditComponents: [
       ...securitiesIncomeForeignTax.map(({ foreignTax, withholdingTaxCategoryId }) => ({
         kind: 'FOREIGN_TAX_WITHHELD',

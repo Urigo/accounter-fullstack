@@ -8,6 +8,7 @@ import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpe
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { STANDARD_SORT_CODE_TAX_TREATMENTS } from '../../../sort-codes/helpers/tax-treatment.helper.js';
+import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { CommentaryProto } from '../../types.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
@@ -28,6 +29,7 @@ const YEAR = 2025;
 
 const ADMIN_CONTEXT = {
   ownerId: 'owner',
+  authorities: { taxBusinessId: 'tax-authority' },
   general: {
     taxCategories: {
       fineTaxCategoryId: 'fines',
@@ -49,6 +51,8 @@ const ADMIN_CONTEXT = {
 
 function mockInjector(taxRate: number): Injector {
   const providers = new Map<unknown, unknown>([
+    // no record is traced to a payment of the bank: withheld tax is foreign tax, as it is booked
+    [ForeignSecuritiesProvider, { executionsByChargeIdLoader: { load: async () => [] } }],
     [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       CorporateTaxesProvider,
