@@ -15,3 +15,6 @@ be changed, and `report1214(version: FINAL)` returns the stored copy. A locked l
 
 The file keeps the date of the last draft while the form does not change, so downloading it again
 gives the same file.
+
+The database now holds one final copy of forms 1322 and 1323 per business and year. Its migration
+stops, and changes nothing, where a year already has two.
