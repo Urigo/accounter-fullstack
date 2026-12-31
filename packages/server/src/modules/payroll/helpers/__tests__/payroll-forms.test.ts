@@ -1003,21 +1003,44 @@ describe('form126FormData for filing', () => {
     expect(mother.jointHousehold).toBe(false);
     expect(mother.children?.marriedWomanOrAllowanceRecipient).toEqual({ age4To5: 1 });
 
-    // counted once, in fields of its own, although Form 101 has the child in two sections
-    const widower = employeeOf({
-      worker: formWorker({ maritalStatus: 'WIDOWED' }),
-      taxProfile: taxProfile({
-        maritalStatus: 'WIDOWED',
-        soleParent: true,
-        children: [{ ...child, receivesChildAllowance: true }],
-      }),
-    });
-    expect(widower.children).toEqual({ soleParent: { age4To5: 1 } });
-
     // an additional job gives no credit points
     const additionalJob = employeeOf({ taxProfile: taxProfile({ mainEmployer: false }) });
     expect(additionalJob).not.toHaveProperty('creditFlags');
     expect(employeeOf({ taxProfile: null }).creditFlags).toMatchObject({ resident: true });
+  });
+
+  it("counts a sole parent's children at home as the layout does, in two groups", () => {
+    const child = {
+      birthDate: '2022-05-01',
+      inCustody: true,
+      receivesChildAllowance: false,
+      disabled: false,
+    };
+    const childrenOf = (
+      maritalStatus: string,
+      children: NonNullable<Form126Worker['taxProfile']>['children'],
+    ) =>
+      employeeOf({
+        worker: formWorker({ maritalStatus }),
+        taxProfile: taxProfile({ maritalStatus, soleParent: true, children }),
+      }).children;
+
+    // 80יג to 80יז count the children of one parent out of those in 80ב to 80ו
+    const atHome = {
+      marriedWomanOrAllowanceRecipient: { age4To5: 1 },
+      soleParent: { age4To5: 1 },
+    };
+    expect(childrenOf('WIDOWED', [{ ...child, receivesChildAllowance: true }])).toEqual(atHome);
+    // also without the child allowance on file, and for a father who married again
+    expect(childrenOf('WIDOWED', [child])).toEqual(atHome);
+    expect(childrenOf('MARRIED', [child])).toEqual(atHome);
+
+    // a child who lives elsewhere is counted as any other parent's
+    const elsewhere = { ...child, birthDate: '2015-05-01', inCustody: false };
+    expect(childrenOf('WIDOWED', [child, elsewhere])).toEqual({
+      ...atHome,
+      otherParent: { age6To17: 1 },
+    });
   });
 
   it.each([
