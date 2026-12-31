@@ -23,7 +23,8 @@ export const REPORT_1214_FORM_1344_RULES = {
  * Compares the losses carried to the next year with the year's form 1344, which fills them unless
  * the profile sets them (`CODE_SOURCES`), and says why a loss on form 1344 did not fill its field.
  * A loss set by hand is used, as with every other code, and a different one on form 1344 is a
- * warning: the two forms are filed together. Silent when form 1344 has no loss. Pure.
+ * warning: the two forms are filed together. When form 1344 has no loss at all, a loss set by hand is
+ * compared only with a column where something is typed, such as a 0 in row 1. Pure.
  */
 export function form1344Issues(
   year: number,
@@ -49,8 +50,9 @@ export function form1344Issues(
       if (carried === amount || (carried === null && status !== 'ERROR')) {
         continue;
       }
-      // Removing the amount is offered only where form 1344 then fills the field
-      switch (status) {
+      // Removing the amount is offered only where form 1344 then fills the field: not from a zero in
+      // row 1 when no column has a loss, as the form is not attached then
+      switch (status === 'CONFIRMED' && !form1344.required ? 'EMPTY' : status) {
         case 'CONFIRMED':
           warn(
             REPORT_1214_FORM_1344_RULES.differs,

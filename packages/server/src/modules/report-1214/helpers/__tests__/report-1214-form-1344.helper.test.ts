@@ -111,6 +111,16 @@ describe('form1344Issues', () => {
       expect(issue.message).not.toContain('remove');
     });
 
+    it('does not offer to remove it when row 1 is typed as 0 and no column has a loss', () => {
+      const noLoss = form({ 'BUSINESS.OPENING': 0 });
+      // form 1344 is not attached then, so it fills nothing
+      expect(amountsOf(noLoss)).toEqual({});
+      const issue = only(noLoss, '086', 500);
+      expect(issue).toMatchObject({ ruleId: differs, severity: 'warning', code: '086' });
+      expect(issue.message).toMatch(/set by hand to 500.*has no loss in its column/);
+      expect(issue.message).not.toContain('remove');
+    });
+
     it('asks for the loss on form 1344 when its column is empty', () => {
       const issue = only(form({ 'BUSINESS.OPENING': 0 }, loss), '225', 50) ;
       expect(issue).toMatchObject({ ruleId: differs, severity: 'warning', code: '225' });
