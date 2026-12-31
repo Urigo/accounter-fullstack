@@ -21,9 +21,6 @@ vi.mock('../../../relay/section-query.js', async importOriginal => ({
 vi.mock('../../../relay/relay-provider.js', () => ({
   RelayProvider: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock('../../../hooks/use-workspace-features.js', () => ({
-  useWorkspaceFeatures: () => ({ netSuite: true }),
-}));
 vi.mock('../../../hooks/use-netsuite-expenses.js', () => ({
   useSendExcessToNetSuite: () => ({ fetching: false, sendExcessToNetSuite: sendExcess }),
   useChargeTripToCompany: () => ({ fetching: false, chargeTripToCompany: charge }),

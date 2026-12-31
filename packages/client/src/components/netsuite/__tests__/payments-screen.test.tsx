@@ -8,22 +8,20 @@ import {
   NetSuitePaymentBatchStatus,
   NetSuitePaymentMethod,
 } from '../../../gql/schema-types.js';
+import { UserContext, type WorkspaceFeatures } from '../../../providers/user-context.js';
 import { clickOn, control, fillIn } from '../../../test-utils/forms.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { NetSuitePayments } from '../netsuite-payments/index.js';
 
-const { queryMock, refresh, create, makeFile, post, cancel, download, features } = vi.hoisted(
-  () => ({
-    queryMock: vi.fn(),
-    refresh: vi.fn(),
-    create: vi.fn(async () => true),
-    makeFile: vi.fn(),
-    post: vi.fn(async () => true),
-    cancel: vi.fn(async () => true),
-    download: vi.fn(),
-    features: { netSuite: true },
-  }),
-);
+const { queryMock, refresh, create, makeFile, post, cancel, download } = vi.hoisted(() => ({
+  queryMock: vi.fn(),
+  refresh: vi.fn(),
+  create: vi.fn(async () => true),
+  makeFile: vi.fn(),
+  post: vi.fn(async () => true),
+  cancel: vi.fn(async () => true),
+  download: vi.fn(),
+}));
 
 vi.mock('../../../relay/section-query.js', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -31,9 +29,6 @@ vi.mock('../../../relay/section-query.js', async importOriginal => ({
 }));
 vi.mock('../../../relay/relay-provider.js', () => ({
   RelayProvider: ({ children }: { children: ReactNode }) => children,
-}));
-vi.mock('../../../hooks/use-workspace-features.js', () => ({
-  useWorkspaceFeatures: () => features,
 }));
 vi.mock('../../../helpers/payroll.js', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -149,11 +144,19 @@ const batch = {
   ],
 };
 
+const CONNECTED: WorkspaceFeatures = {
+  employeeExpenses: true,
+  netSuite: true,
+  myExpenses: false,
+  myPayroll: false,
+};
+
 function show(
   address: string,
-  { batches = [], payables = [bill, report, noBank, taken] }: {
+  { batches = [], payables = [bill, report, noBank, taken], features = CONNECTED }: {
     batches?: Array<typeof batch>;
     payables?: readonly object[];
+    features?: WorkspaceFeatures | null;
   } = {},
 ): HTMLElement {
   queryMock.mockImplementation(({ query }: { query: string }) => [
@@ -166,7 +169,12 @@ function show(
     },
     refresh,
   ]);
-  return renderWithRouter(<NetSuitePayments />, { initialEntries: [address] }).container;
+  return renderWithRouter(
+    <UserContext.Provider value={{ userContext: null, setUserContext: () => undefined, features }}>
+      <NetSuitePayments />
+    </UserContext.Provider>,
+    { initialEntries: [address] },
+  ).container;
 }
 
 const choose = (container: ParentNode, label: string) =>
@@ -178,14 +186,18 @@ const dialog = () => document.body.querySelector('[role="dialog"], [role="alertd
 describe('paying what is open in NetSuite', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    features.netSuite = true;
   });
 
   it('says how to connect NetSuite to a business that did not', () => {
-    features.netSuite = false;
-    const container = show('/netsuite/payments');
+    const container = show('/netsuite/payments', { features: { ...CONNECTED, netSuite: false } });
     expect(container.textContent).toContain('NetSuite is not connected');
     expect(container.querySelector('table')).toBeNull();
+  });
+
+  it('does not say so when the server could not tell', () => {
+    const container = show('/netsuite/payments', { features: null });
+    expect(container.textContent).not.toContain('NetSuite is not connected');
+    expect(container.textContent).toContain('Example Supplies');
   });
 
   it('lets nobody pay twice what another batch has', () => {
