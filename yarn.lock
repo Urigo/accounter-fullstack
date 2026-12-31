@@ -78,7 +78,7 @@ __metadata:
     fast-myers-diff: "npm:3.2.0"
     graphql: "npm:17.1.0"
     happy-dom: "npm:21.0.4"
-    html2canvas-pro: "npm:2.7.0"
+    html2canvas-pro: "npm:2.8.0"
     json-bigint-patch: "npm:0.0.9"
     lucide-react: "npm:1.96.0"
     meros: "npm:1.3.2"
@@ -12779,10 +12779,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"html2canvas-pro@npm:2.7.0":
-  version: 2.7.0
-  resolution: "html2canvas-pro@npm:2.7.0"
-  checksum: 10c0/a389d5ae82ce59601957d88333cbbffaa9b974a0a661106b36c4442d7c4ed983b3e794099912eb81dc3e12a08b33cc1a488adfc8f9e823e7658c241173580977
+"html2canvas-pro@npm:2.8.0":
+  version: 2.8.0
+  resolution: "html2canvas-pro@npm:2.8.0"
+  checksum: 10c0/da444d2f9f507636cb6934328f43780cacd84dc20bfee7dde57e018594f671a5f760555cf2bc9e08adeb4ecb518edcaf952e1ec8ab67b21d89c4d7d9191aff68
   languageName: node
   linkType: hard
 
