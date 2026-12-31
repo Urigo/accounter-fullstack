@@ -26,6 +26,7 @@ import type {
   IGetLedgerRecordsByIdsQuery,
   IGetLedgerRecordsOfChargeForUpdateQuery,
   IGetLockedLedgerRecordsOfEntitiesQuery,
+  IGetUnbalancedChargesBeforeDateQuery,
   IInsertLedgerRecordsParams,
   IInsertLedgerRecordsQuery,
   ILockChargeForLedgerWriteQuery,
@@ -147,6 +148,27 @@ const getLedgerBalancesBeforeDate = sql<IGetLedgerBalancesBeforeDateQuery>`
     FROM grouped_entities
     WHERE entity_id IS NOT NULL
     GROUP BY entity_id;`;
+
+// An amount counts only in a slot that names an account, as in the balances above. A charge
+// balances under half an agora, the tolerance ledger generation has.
+const getUnbalancedChargesBeforeDate = sql<IGetUnbalancedChargesBeforeDateQuery>`
+    WITH record_sides AS (SELECT charge_id,
+                                 invoice_date < $beforeDate AS is_before,
+                                 CASE WHEN debit_entity1 IS NULL THEN 0 ELSE COALESCE(debit_local_amount1, 0) END
+                                   + CASE WHEN debit_entity2 IS NULL THEN 0 ELSE COALESCE(debit_local_amount2, 0) END AS debit,
+                                 CASE WHEN credit_entity1 IS NULL THEN 0 ELSE COALESCE(credit_local_amount1, 0) END
+                                   + CASE WHEN credit_entity2 IS NULL THEN 0 ELSE COALESCE(credit_local_amount2, 0) END AS credit
+                          FROM accounter_schema.ledger_records
+                          WHERE owner_id = $ownerId)
+    SELECT charge_id,
+           sum(debit) FILTER (WHERE is_before) AS debit_before,
+           sum(credit) FILTER (WHERE is_before) AS credit_before,
+           sum(debit) AS debit,
+           sum(credit) AS credit
+    FROM record_sides
+    GROUP BY charge_id
+    HAVING abs(sum(debit - credit) FILTER (WHERE is_before)) >= 0.005
+    ORDER BY charge_id;`;
 
 const updateLedgerRecord = sql<IUpdateLedgerRecordQuery>`
   UPDATE accounter_schema.ledger_records
@@ -517,6 +539,18 @@ export class LedgerProvider {
   }) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return getLedgerBalancesBeforeDate.run(reassureOwnerIdExists(params, ownerId), this.db);
+  }
+
+  /**
+   * The owner's charges whose ledger records dated strictly before `beforeDate` do not balance:
+   * what those records add up to on each side, and what the whole ledger of the charge does. The
+   * charge is dated across that date when its whole ledger balances, and is wrong when it does not.
+   */
+  public async getUnbalancedChargesBeforeDate(params: {
+    beforeDate: TimelessDateString;
+    ownerId: string;
+  }) {
+    return getUnbalancedChargesBeforeDate.run(params, this.db);
   }
 
   /**

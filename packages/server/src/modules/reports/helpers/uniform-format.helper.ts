@@ -115,6 +115,8 @@ const MAX_LISTED = 20;
 const BALANCE_TOLERANCE = 0.005;
 const toAgorot = (amount: number) => Math.round(amount * 100) || 0;
 const money = (agorot: number) => (agorot / 100).toFixed(2);
+/** An opening balance in agorot, rounded as the file writes an amount: half an agora up or down */
+const openingToAgorot = (amount: number) => Math.sign(amount) * toAgorot(Math.abs(amount)) || 0;
 
 type Sides = { debit: number; credit: number };
 const sideOf = (entry: JournalEntry) => (entry.debitCreditIndicator === '2' ? 'credit' : 'debit');
@@ -428,6 +430,43 @@ export function toDebitPositiveBalance(creditMinusDebit: number): number {
 }
 
 /**
+ * The charges that leave the opening balances of a period apart: those whose ledger records from
+ * before it do not balance. `gap` is what they add up to in agorot, credit minus debit, and
+ * `messages` has one for each of them. Under half an agora a charge balances, as everywhere in the
+ * ledger: what many such charges add up to is rounding, and no part of the gap.
+ */
+async function openingGap(
+  injector: Injector,
+  ownerId: string,
+  beforeDate: TimelessDateString,
+): Promise<{ gap: number; messages: string[] }> {
+  const charges = await injector
+    .get(LedgerProvider)
+    .getUnbalancedChargesBeforeDate({ beforeDate, ownerId });
+
+  let gap = 0;
+  // the mistakes come first, so that a long list is not cut before them
+  const mistakeWarnings: string[] = [];
+  const datedAcrossWarnings: string[] = [];
+  for (const charge of charges) {
+    const chargeId = charge.charge_id;
+    const before = { debit: Number(charge.debit_before), credit: Number(charge.credit_before) };
+    const whole = { debit: Number(charge.debit), credit: Number(charge.credit) };
+    gap += before.credit - before.debit;
+    if (Math.abs(whole.debit - whole.credit) < BALANCE_TOLERANCE) {
+      datedAcrossWarnings.push(
+        `Charge ${chargeId} (/charges/${chargeId}) is dated partly before the period and partly after its start, which is normal and needs no fix: its records from before the period are debit ${money(toAgorot(before.debit))}, credit ${money(toAgorot(before.credit))}`,
+      );
+    } else {
+      mistakeWarnings.push(
+        `The ledger of charge ${chargeId} (/charges/${chargeId}), from before the period, is a mistake to fix, because it does not balance: debit ${money(toAgorot(whole.debit))}, credit ${money(toAgorot(whole.credit))}`,
+      );
+    }
+  }
+  return { gap: openingToAgorot(gap), messages: [...mistakeWarnings, ...datedAcrossWarnings] };
+}
+
+/**
  * What goes in the tax number of an account (field 1419): the Israeli dealer number of a customer
  * or a supplier.
  *
@@ -460,6 +499,10 @@ function taxNumberOfAccount(
  * The account records of an export. `problems` lists every detail or setting the format requires and
  * the books lack, for the export to be refused with all of them at once: the accounts are complete
  * only when it is empty. `warnings` is what to know about files that can be produced.
+ *
+ * The opening balances are in whole agorot and add up to zero as written: the retained earnings
+ * account carries what rounding them leaves. Where it cannot, or where the ledger from before the
+ * period does not balance, a warning says by how much they are apart.
  */
 export async function accountsForUniformFormat(
   context: GraphQLModules.ModuleContext,
@@ -610,6 +653,61 @@ export async function accountsForUniformFormat(
     }
   }
 
+  const sortCodesMap = new Map(sortCodes.map(code => [code.key, code.name ?? '']));
+
+  // The openings are written in whole agorot, and rounding each on its own can leave them an agora
+  // or a few apart. The retained earnings account carries the difference, as on the financial
+  // statements. With a problem above, the earlier years' result is on no account, and there are no
+  // files to write.
+  if (problems.length === 0) {
+    const balances = [...businessesBalance.values()];
+    const unrounded = balances.reduce((total, { ILS }) => total + ILS.opening, 0);
+    // a difference the ledger itself has is not all rounding: some of its charges may be the cause
+    const { gap, messages } =
+      Math.abs(unrounded) >= BALANCE_TOLERANCE
+        ? await openingGap(injector, ownerId, fromDate)
+        : { gap: 0, messages: [] };
+
+    for (const { ILS } of balances) {
+      ILS.opening = openingToAgorot(ILS.opening) / 100;
+    }
+    const leftover =
+      gap - balances.reduce((total, { ILS }) => total + openingToAgorot(ILS.opening), 0);
+
+    if (leftover !== 0) {
+      const existing = businessesBalance.get(retainedEarningsAccountId ?? '');
+      const sortCode = financialEntitiesMap.get(retainedEarningsAccountId ?? '')?.sort_code;
+      if (
+        !retainedEarningsAccountId ||
+        isProfitLossAccount(retainedEarningsAccountId) ||
+        // a new row for an agora is not to be what refuses the export
+        (!existing && !(sortCode && sortCodesMap.get(sortCode)))
+      ) {
+        warnings.push(
+          `Rounding each opening balance to a whole agora leaves a difference of ${money(Math.abs(leftover))} between them, and no retained earnings account can carry it: it is not set, or its sort code is missing, has no name or is a profit and loss one`,
+        );
+      } else if (existing) {
+        existing.ILS.opening = (openingToAgorot(existing.ILS.opening) + leftover) / 100;
+      } else {
+        businessesBalance.set(retainedEarningsAccountId, {
+          ILS: { opening: leftover / 100, credit: 0, debit: 0 },
+        });
+      }
+    }
+
+    if (gap !== 0) {
+      const written = { debit: 0, credit: 0 };
+      for (const { ILS } of businessesBalance.values()) {
+        written[ILS.opening < 0 ? 'debit' : 'credit'] += Math.abs(openingToAgorot(ILS.opening));
+      }
+      const gapMessage =
+        messages.length === 1
+          ? `The opening balances add up to debit ${money(written.debit)} and credit ${money(written.credit)}, because the ledger records of one charge from before the period do not balance`
+          : `The opening balances add up to debit ${money(written.debit)} and credit ${money(written.credit)}, because the ledger records of ${messages.length} charges from before the period do not balance`;
+      warnings.push(gapMessage, ...listForMessage(messages));
+    }
+  }
+
   const businesses = await injector
     .get(BusinessesProvider)
     .getBusinessByIdLoader.loadMany(Array.from(businessesBalance.keys()));
@@ -618,8 +716,6 @@ export async function accountsForUniformFormat(
       business => [business.id, business],
     ),
   );
-
-  const sortCodesMap = new Map(sortCodes.map(code => [code.key, code.name ?? '']));
 
   /** The charges whose ledger records, up to the end of the period, use an account */
   const chargesOfAccount = async (accountId: string): Promise<string[]> => {

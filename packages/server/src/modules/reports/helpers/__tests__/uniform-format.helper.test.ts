@@ -119,11 +119,14 @@ const RECORDS: IGetLedgerRecordsByChargesIdsResult[] = [
 
 /** What each read of the ledger by dates was asked for */
 const ledgerReads: Record<string, unknown>[] = [];
+/** The date of each read of the charges that do not balance before it */
+const unbalancedChargeReads: string[] = [];
 
 function makeContext(
   retainedEarningsTaxCategoryId: string | null = 'retained',
   records: IGetLedgerRecordsByChargesIdsResult[] = RECORDS,
   history: EntityHistoryRow[] = [],
+  sortCodeName: (key: number) => string | null = key => `Sort code ${key}`,
 ) {
   const allSortCodes = { ...SORT_CODES, ...MORE_SORT_CODES };
   const entities = Object.entries(allSortCodes).map(([id, sort_code]) => ({
@@ -169,6 +172,37 @@ function makeContext(
             r => (!fromDate || r.invoice_date >= fromDate) && (!toDate || r.invoice_date <= toDate),
           );
         },
+        // as the SQL query groups them by charge
+        getUnbalancedChargesBeforeDate: async ({ beforeDate }: { beforeDate: string }) => {
+          unbalancedChargeReads.push(beforeDate);
+          const sides = (of: IGetLedgerRecordsByChargesIdsResult[]) => ({
+            debit: sum(
+              of.flatMap(r => [
+                Number((r.debit_entity1 && r.debit_local_amount1) ?? 0),
+                Number((r.debit_entity2 && r.debit_local_amount2) ?? 0),
+              ]),
+            ),
+            credit: sum(
+              of.flatMap(r => [
+                Number((r.credit_entity1 && r.credit_local_amount1) ?? 0),
+                Number((r.credit_entity2 && r.credit_local_amount2) ?? 0),
+              ]),
+            ),
+          });
+          return [...Map.groupBy(records, r => r.charge_id)]
+            .map(([charge_id, ledger]) => {
+              const before = sides(ledger.filter(r => r.invoice_date < beforeDate));
+              const whole = sides(ledger);
+              return {
+                charge_id,
+                debit_before: String(before.debit),
+                credit_before: String(before.credit),
+                debit: String(whole.debit),
+                credit: String(whole.credit),
+              };
+            })
+            .filter(c => Math.abs(Number(c.debit_before) - Number(c.credit_before)) >= 0.005);
+        },
         // the whole ledger of a charge, whatever its dates
         getLedgerRecordsByChargesIdLoader: {
           loadMany: async (chargeIds: string[]) =>
@@ -198,7 +232,7 @@ function makeContext(
       {
         getSortCodesByOwnerIdLoader: {
           load: async () =>
-            Object.values(allSortCodes).map(key => ({ key, name: `Sort code ${key}` })),
+            Object.values(allSortCodes).map(key => ({ key, name: sortCodeName(key) })),
         },
       },
     ],
@@ -472,7 +506,7 @@ describe('accountsForUniformFormat: the opening balance rule of the other report
       SECOND_HALF.fromDate,
       SECOND_HALF.toDate,
     );
-    expect(accounts.find(({ id }) => id === 'revenue')?.accountOpeningBalance).toBe(-52.035);
+    expect(accounts.find(({ id }) => id === 'revenue')?.accountOpeningBalance).toBe(-52.04);
   });
 });
 
@@ -625,7 +659,13 @@ async function fileOf(records: IGetLedgerRecordsByChargesIdsResult[], period: Pe
         { debit: monetary(row.slice(292, 307)), credit: monetary(row.slice(307, 322)) },
       ]),
   );
-  return { lines, totals };
+  // field 1414
+  const openingFields = Object.fromEntries(
+    rows
+      .filter(row => row.startsWith('B110'))
+      .map(row => [row.slice(22, 37).trim(), monetary(row.slice(277, 292))]),
+  );
+  return { lines, totals, openings: openingFields };
 }
 
 const linesOf = (lines: Awaited<ReturnType<typeof fileOf>>['lines']) =>
@@ -635,7 +675,10 @@ const linesOf = (lines: Awaited<ReturnType<typeof fileOf>>['lines']) =>
  * The lines of each account added up by side, to compare with the account totals. An account of
  * the file that has no line counts as zero on both sides.
  */
-function lineTotals({ lines, totals }: Awaited<ReturnType<typeof fileOf>>) {
+function lineTotals({
+  lines,
+  totals,
+}: Pick<Awaited<ReturnType<typeof fileOf>>, 'lines' | 'totals'>) {
   const result: Record<string, { debit: number; credit: number }> = Object.fromEntries(
     Object.keys(totals).map(account => [account, { debit: 0, credit: 0 }]),
   );
@@ -882,6 +925,196 @@ describe('uniform format export: whole agorot', () => {
       { account: 'customer', side: 'credit', amount: 50 },
       { account: 'bank', side: 'debit', amount: 50 },
     ]);
+  });
+});
+
+describe('uniform format export: opening balances in whole agorot', () => {
+  /** Two debts of 10.004 against 20.008 in the bank: one by one, -10.00, -10.00 and 20.01 */
+  const roundedApart = (invoice = '2024-05-01') =>
+    splitRecord(
+      {
+        credit: [
+          ['supplier', 10.004],
+          ['loan', 10.004],
+        ],
+        debit: [['bank', 20.008]],
+      },
+      { invoice },
+    );
+  /** In agorot, so that the sum of the written fields is exact */
+  const openingsInAgorot = async (
+    records: IGetLedgerRecordsByChargesIdsResult[],
+    period: Period = YEAR,
+  ) =>
+    Object.fromEntries(
+      Object.entries((await fileOf(records, period)).openings).map(([id, amount]) => [
+        id,
+        Math.round(amount * 100),
+      ]),
+    );
+  const accountsWith = (
+    records: IGetLedgerRecordsByChargesIdsResult[],
+    retainedEarnings: string | null = 'retained',
+    sortCodeName?: (key: number) => string | null,
+  ) =>
+    accountsForUniformFormat(
+      makeContext(retainedEarnings, records, [], sortCodeName),
+      {} as never,
+      YEAR.fromDate,
+      YEAR.toDate,
+    );
+  const openingsOf = (accounts: { id: string; accountOpeningBalance: number }[]) =>
+    openings(Object.fromEntries(accounts.map(account => [account.id, account])));
+
+  it('puts the leftover of the rounding on a retained earnings account that had no row', async () => {
+    expect(await openingsInAgorot([roundedApart()])).toEqual({
+      supplier: -1000,
+      loan: -1000,
+      bank: 2001,
+      retained: -1,
+    });
+    unbalancedChargeReads.length = 0;
+    const { problems, warnings } = await accountsWith([roundedApart()]);
+    expect({ problems, warnings }).toEqual({ problems: [], warnings: [] });
+    // the ledger itself balances, so no charge is looked for
+    expect(unbalancedChargeReads).toEqual([]);
+  });
+
+  it('adds the leftover to what the retained earnings account opens at', async () => {
+    const profit = record('2024-03-01', 'revenue', 'customer', 500);
+    expect(await openingsInAgorot([profit, roundedApart()])).toEqual({
+      customer: 50_000,
+      supplier: -1000,
+      loan: -1000,
+      bank: 2001,
+      retained: -50_001,
+    });
+  });
+
+  it('rounds half an agora away from zero on both sides, as the file writes it', async () => {
+    const half = splitRecord(
+      { credit: [['loan', 0.125]], debit: [['bank', 0.125]] },
+      { invoice: '2024-05-01' },
+    );
+    expect(await openingsInAgorot([half])).toEqual({ loan: -13, bank: 13 });
+  });
+
+  it('adds up to zero for a year, and for a period that starts after 1 January', async () => {
+    // amounts with fractions of an agora on every account, spread over two years
+    const ids = Object.keys({ ...SORT_CODES, ...MORE_SORT_CODES });
+    const records = Array.from({ length: 200 }, (_, index) =>
+      splitRecord(
+        {
+          credit: [[ids[index % ids.length], 10 + index / 7]],
+          debit: [[ids[(index * 7 + 3) % ids.length], 10 + index / 7]],
+        },
+        { invoice: `${2024 + (index % 2)}-0${1 + (index % 6)}-10` },
+      ),
+    );
+    for (const period of [YEAR, SECOND_HALF]) {
+      const written = await openingsInAgorot(records, period);
+      expect(Object.values(written).some(amount => amount !== 0)).toBe(true);
+      expect(sum(Object.values(written)), period.fromDate).toBe(0);
+    }
+    const { accounts, problems, warnings } = await accountsWith(records);
+    expect(sum(accounts.map(account => Math.round(account.accountOpeningBalance * 100)))).toBe(0);
+    expect({ problems, warnings }).toEqual({ problems: [], warnings: [] });
+  });
+
+  it('counts as rounding what many charges, each under half an agora off, add up to', async () => {
+    const records = Array.from({ length: 10 }, () =>
+      splitRecord(
+        { credit: [['supplier', 10.004]], debit: [['bank', 10]] },
+        { invoice: '2024-05-01' },
+      ),
+    );
+    expect(await openingsInAgorot(records)).toEqual({
+      supplier: -10_004,
+      bank: 10_000,
+      retained: 4,
+    });
+    expect((await accountsWith(records)).warnings).toEqual([]);
+  });
+
+  it('leaves the openings as they are, with a warning, when no account can carry the leftover', async () => {
+    const warning =
+      'Rounding each opening balance to a whole agora leaves a difference of 0.01 between them, and no retained earnings account can carry it: it is not set, or its sort code is missing, has no name or is a profit and loss one';
+    const results = [
+      await accountsWith([roundedApart()], null),
+      await accountsWith([roundedApart()], 'revenue'),
+      // a row for it would refuse the export, over an agora
+      await accountsWith([roundedApart()], 'retained', key =>
+        key === SORT_CODES.retained ? null : `Sort code ${key}`,
+      ),
+    ];
+    for (const { accounts, problems, warnings } of results) {
+      expect(openingsOf(accounts)).toEqual({ supplier: -10, loan: -10, bank: 20.01 });
+      expect({ problems, warnings }).toEqual({ problems: [], warnings: [warning] });
+    }
+  });
+
+  it('leaves the gap of a charge dated across the start of the period, and names the charge', async () => {
+    const leaves = splitRecord(
+      { credit: [['bank', 1000]], debit: [] },
+      { invoice: '2024-12-31' },
+    );
+    const arrives = splitRecord(
+      { credit: [], debit: [['settled', 1000]] },
+      { invoice: '2025-01-02' },
+    );
+    arrives.charge_id = leaves.charge_id;
+    const records = [roundedApart(), leaves, arrives];
+
+    // the bank is at 20.008 - 1000; only the rounding is on the retained earnings account
+    const written = await openingsInAgorot(records);
+    expect(written).toEqual({ supplier: -1000, loan: -1000, bank: -97_999, settled: 0, retained: -1 });
+    expect(sum(Object.values(written))).toBe(-100_000);
+    const { problems, warnings } = await accountsWith(records);
+    expect(problems).toEqual([]);
+    expect(warnings).toEqual([
+      'The opening balances add up to debit 0.00 and credit 1000.00, because the ledger records of one charge from before the period do not balance',
+      `Charge ${leaves.charge_id} (/charges/${leaves.charge_id}) is dated partly before the period and partly after its start, which is normal and needs no fix: its records from before the period are debit 0.00, credit 1000.00`,
+    ]);
+  });
+
+  it('names every charge from before the period whose whole ledger does not balance', async () => {
+    const unbalanced = () =>
+      splitRecord(
+        { credit: [['supplier', 117]], debit: [['bank', 100]] },
+        { invoice: '2024-05-01' },
+      );
+    const records = [unbalanced(), unbalanced()];
+    expect(await openingsInAgorot(records)).toEqual({ supplier: -23_400, bank: 20_000 });
+    const { problems, warnings } = await accountsWith(records);
+    expect(problems).toEqual([]);
+    expect(warnings).toEqual([
+      'The opening balances add up to debit 200.00 and credit 234.00, because the ledger records of 2 charges from before the period do not balance',
+      ...records.map(
+        ({ charge_id }) =>
+          `The ledger of charge ${charge_id} (/charges/${charge_id}), from before the period, is a mistake to fix, because it does not balance: debit 100.00, credit 117.00`,
+      ),
+    ]);
+  });
+
+  it('lists the first 20 charges and counts the rest, the mistakes before those that need no fix', async () => {
+    const across = Array.from({ length: 22 }, () => {
+      const leaves = splitRecord({ credit: [['bank', 10]], debit: [] }, { invoice: '2024-12-31' });
+      const arrives = splitRecord(
+        { credit: [], debit: [['settled', 10]] },
+        { invoice: '2025-01-02' },
+      );
+      arrives.charge_id = leaves.charge_id;
+      return [leaves, arrives];
+    });
+    const mistake = splitRecord(
+      { credit: [['supplier', 117]], debit: [['bank', 100]] },
+      { invoice: '2024-05-01' },
+    );
+    const { warnings } = await accountsWith([...across.flat(), mistake]);
+    expect(warnings).toHaveLength(22);
+    expect(warnings[0]).toContain('the ledger records of 23 charges from before the period');
+    expect(warnings[1]).toContain(`charge ${mistake.charge_id} `);
+    expect(warnings.at(-1)).toBe('And 3 more');
   });
 });
 
