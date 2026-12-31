@@ -345,6 +345,46 @@ describe('6111 header from stored settings', () => {
     expect(partner.partnershipProfitShare).toBe(30);
   });
 
+  it.each([
+    [0, '000000'],
+    [33.33, '003333'],
+    [50, '005000'],
+  ])("writes a partner's share of %s percent to the file as %s", (share, digits) => {
+    const partnership = headerFromSettings(
+      { auditOpinionType: 'UNQUALIFIED', partnershipCount: 2, partnershipProfitShare: share },
+      {
+        ...sharedFacts,
+        declarations1214: { appliesAccountingStandards: false, partnerInPartnership: true },
+      },
+    ).header;
+    const report = buildReport();
+    const file = generateReport(
+      convertLocalReportDataToShaam6111ReportData({
+        ...report,
+        header: { ...report.header, ...partnership, businessType: 'SERVICE', industryCode: '6201' },
+      }),
+      true,
+    );
+    expect(file.substring(128, 137)).toBe(`002${digits}`);
+    expect(parseReport(file, false).header.partnershipProfitShare).toBe(share);
+  });
+
+  it('writes no partnership details for a company that is not a partner, whatever is stored', () => {
+    const { header } = headerFromSettings(
+      { auditOpinionType: 'UNQUALIFIED', partnershipCount: 0, partnershipProfitShare: 0 },
+      sharedFacts,
+    );
+    const report = buildReport();
+    const file = generateReport(
+      convertLocalReportDataToShaam6111ReportData({
+        ...report,
+        header: { ...report.header, ...header, businessType: 'SERVICE', industryCode: '6201' },
+      }),
+      true,
+    );
+    expect(file.substring(128, 137)).toBe('999999999');
+  });
+
   it('fails SHAAM validation without a business type or industry code', () => {
     const report = buildReport();
     const { isValid } = validateShaam6111Report({

@@ -66,7 +66,7 @@ describe('parseHeaderRecord', () => {
     expect(result.ifrsImplementationYear).toBe('2025');
     expect(result.softwareRegistrationNumber).toBe('12345678');
     expect(result.partnershipCount).toBe(5);
-    expect(result.partnershipProfitShare).toBe(1000);
+    expect(result.partnershipProfitShare).toBe(10);
     expect(result.currencyType).toBe(CurrencyType.SHEKELS);
     expect(result.amountsInThousands).toBe(YesNo.YES);
   });

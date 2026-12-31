@@ -169,7 +169,7 @@ export interface HeaderRecord {
   softwareRegistrationNumber?: string;
   /** For partnership reports: number of partners (3 digits) - 999 if not applicable (דוח זה בגין שותפות: מספר השותפים) */
   partnershipCount?: number;
-  /** For partnership reports: share in partnership profits (6 digits, 2 decimal places) - 999999 if not applicable (דוח זה בגין שותפות: חלקי ברווחי השותפות) */
+  /** For partnership reports: share in partnership profits, in percent, such as 33.33 (in the file: 6 digits, the last 2 decimals) - 999999 if not applicable (דוח זה בגין שותפות: חלקי ברווחי השותפות) */
   partnershipProfitShare?: number;
   /** Currency reporting type (דיווח מטבע) */
   currencyType: CurrencyType;

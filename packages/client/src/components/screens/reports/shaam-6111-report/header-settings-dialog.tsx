@@ -126,7 +126,8 @@ function toHeaderInput(values: HeaderSettingsValues): Required<Shaam6111HeaderIn
   };
 }
 
-const toNumber = (value: string) => (value.trim() === '' ? null : Number.parseInt(value, 10));
+const toInteger = (value: string) => (value.trim() === '' ? null : Number.parseInt(value, 10));
+const toDecimal = (value: string) => (value.trim() === '' ? null : Number.parseFloat(value));
 
 /**
  * Edits the 6111 header fields only form 6111 prints. They are stored for the report's year; later
@@ -240,13 +241,13 @@ export function HeaderSettingsDialog({
                 label="מספר השותפים"
                 type="number"
                 value={values.partnershipCount}
-                onChange={value => set('partnershipCount', toNumber(value))}
+                onChange={value => set('partnershipCount', toInteger(value))}
               />
               <TextField
-                label="חלקי ברווחי השותפות"
+                label="חלקי ברווחי השותפות (באחוזים)"
                 type="number"
                 value={values.partnershipProfitShare}
-                onChange={value => set('partnershipProfitShare', toNumber(value))}
+                onChange={value => set('partnershipProfitShare', toDecimal(value))}
               />
             </>
           )}
