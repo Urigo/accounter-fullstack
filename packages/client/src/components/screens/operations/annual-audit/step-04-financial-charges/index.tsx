@@ -183,7 +183,7 @@ type ChargeState = {
   generatedWithErrors: boolean;
   /** The booked charge is not known to be final: out of date, incomplete or not checked yet */
   notFinal: boolean;
-  /** A required input is missing, so the charge cannot be generated */
+  /** A required input is missing: the charge cannot be created, and one that exists is incomplete */
   inputsMissing: boolean;
   /** The period has not ended, so the charge is an estimate and not final */
   estimate: boolean;
@@ -821,9 +821,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => onRegenerateClicked(item.chargeId!)}
-                                disabled={
-                                  regenerating || item.inputsMissing || status === 'loading'
-                                }
+                                disabled={regenerating || status === 'loading'}
                               >
                                 {t('Regenerate')}
                               </Button>
@@ -887,6 +885,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                       <MissingYearEndInputs
                         inputs={item.inputs}
                         year={year}
+                        exists={item.exists}
                         onCheckAgain={refetchInputs}
                       />
                       <EstimatedYearEndInputs inputs={item.inputs} year={year} />

@@ -29,11 +29,6 @@ export interface LedgerGenerationParams {
    * charge, see `attachPayrollToCharge`) only when the ledger is going to be stored.
    */
   storedByCaller?: boolean;
-  /**
-   * The caller made sure that the inputs a year-end entry needs are there (`assertYearEndInputs`),
-   * so they are not computed again. Only a generation that is stored checks them.
-   */
-  yearEndInputsChecked?: boolean;
 }
 
 /**

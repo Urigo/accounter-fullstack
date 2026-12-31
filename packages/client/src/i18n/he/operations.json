@@ -865,6 +865,7 @@
   "Asset register": "פנקס הרכוש הקבוע",
   "Corporate tax rate": "שיעור מס חברות",
   "Year-end charge": "חיוב סוף שנה",
+  "The charge exists, but data it is computed from is missing:": "החיוב קיים, אך חסרים נתונים שמהם הוא מחושב:",
   "The charge cannot be generated until what is missing is entered:": "לא ניתן ליצור את החיוב עד שיוזנו הנתונים החסרים:",
   "Worth checking before generating:": "כדאי לבדוק לפני היצירה:",
   "And {count} more: open the charge to see them all.": "ועוד {count}: פתחו את החיוב כדי לראות את כולם.",

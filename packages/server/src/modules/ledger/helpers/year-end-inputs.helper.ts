@@ -4,7 +4,6 @@ import type { YearEndFinancialChargeInputKind } from '../../../__generated__/typ
 import type { Currency } from '../../../shared/enums.js';
 import { getTimelessDateYear } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { BankDepositsProvider } from '../../bank-deposits/providers/bank-deposits.provider.js';
 import {
@@ -164,24 +163,6 @@ function namedInputIssue({ kind, subject, subjectId, issue }: YearEndInput): str
   }
   // the sentences about a rate or a year name it themselves
   return kind === 'SECURITY_PRICE' ? `${subject}: ${issue}` : (issue ?? '');
-}
-
-/** Throws `yearEndInputsMissingError` when the slot's entry lacks a required input */
-export async function assertYearEndInputs(
-  slot: YearEndInputsSlot,
-  context: GraphQLModules.Context,
-  info: GraphQLResolveInfo,
-): Promise<void> {
-  const adminContext = await context.injector
-    .get(AdminContextProvider)
-    .adminContextByOwnerIdLoader.load(slot.ownerId);
-  if (!adminContext) {
-    return;
-  }
-  const missing = missingRequiredInputs(await yearEndInputs(slot, adminContext, context, info));
-  if (missing.length > 0) {
-    throw yearEndInputsMissingError(slot, missing);
-  }
 }
 
 const EMPLOYEE_INPUT_KINDS: ReadonlySet<YearEndFinancialChargeInputKind> = new Set([

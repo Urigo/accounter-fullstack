@@ -157,10 +157,13 @@ const MISSING_SHOWN = 5;
 export function MissingYearEndInputs({
   inputs,
   year,
+  exists,
   onCheckAgain,
 }: {
   inputs: readonly YearEndInput[];
   year: number;
+  /** The charge exists: it can be regenerated without what is missing, only not created */
+  exists: boolean;
   onCheckAgain: () => void;
 }): ReactElement | null {
   const blocking = inputs.filter(isBlocking);
@@ -173,7 +176,9 @@ export function MissingYearEndInputs({
       <div className="flex items-center gap-2">
         {blocking.length > 0 ? (
           <p className="text-orange-700">
-            {t('The charge cannot be generated until what is missing is entered:')}
+            {exists
+              ? t('The charge exists, but data it is computed from is missing:')
+              : t('The charge cannot be generated until what is missing is entered:')}
           </p>
         ) : (
           <p className="text-muted-foreground">{t('Worth checking before generating:')}</p>

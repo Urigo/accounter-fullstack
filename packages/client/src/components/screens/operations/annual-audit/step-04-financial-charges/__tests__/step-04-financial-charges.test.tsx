@@ -1172,6 +1172,33 @@ describe('Step04FinancialCharges, what the charges are computed from', () => {
     expect(render(DONE, undefined, {}, {}, revaluation(true)).lastStatus()).toBe('completed');
   });
 
+  it('still offers to regenerate a charge that exists without a required input', () => {
+    render(
+      DONE,
+      undefined,
+      {},
+      { [YearEndFinancialChargeKind.Revaluation]: { status: YearEndFinancialChargeStatus.Stale } },
+      {
+        slots: [
+          {
+            kind: YearEndFinancialChargeKind.Revaluation,
+            inputs: [input({ kind: 'EXCHANGE_RATE', subject: 'USD', subjectId: null })],
+          },
+        ],
+      },
+    );
+    expand();
+    const row = rowOf('Revaluation Charge');
+    expect(row.textContent).toContain(
+      'The charge exists, but data it is computed from is missing:',
+    );
+    expect(row.textContent).not.toContain('cannot be generated');
+    const regenerate = [...row.querySelectorAll('button')].find(
+      button => button.textContent === 'Regenerate',
+    )!;
+    expect(regenerate.disabled).toBe(false);
+  });
+
   it('offers an estimate before the year ends, saying what it is made of, and stays open', () => {
     const estimated = input({
       kind: 'EXCHANGE_RATE',

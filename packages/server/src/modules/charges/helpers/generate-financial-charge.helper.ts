@@ -188,7 +188,8 @@ async function assertInputsForNewCharge(
  * it: two concurrent requests cannot both create the charge.
  *
  * An entry whose required inputs are missing (see `yearEndInputs`) is refused before anything is
- * created, with `yearEndInputsMissingError`.
+ * created, with `yearEndInputsMissingError`. Only the creation is: an entry that exists is regenerated
+ * from what there is, and stays incomplete on the annual audit's step 4 and in the lock check.
  *
  * The ledger is generated after the charge is committed, as before: a ledger generation failure
  * is not reported, and the charge is still returned.
@@ -266,7 +267,7 @@ export async function generateFinancialChargeOfKind(
 
     await generateLedgerRecordsForFinancialCharge(
       charge,
-      { insertLedgerRecordsIfNotExists: true, yearEndInputsChecked: true },
+      { insertLedgerRecordsIfNotExists: true },
       context,
       info,
     );
