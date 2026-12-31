@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   defaultKeyGenerator,
+  encodeA100,
+  encodeZ900,
   generateUniformFormatReport,
   parseUniformFormatFiles,
   type ReportInput,
@@ -45,19 +47,20 @@ describe('the primary identifier', () => {
     expect(first[0]).not.toBe(second[0]);
   });
 
-  it('can be set for the next report, and only for it', () => {
+  it('does not touch the shared generator, nor take its identifier from it', () => {
     const chosen = '123456789012345';
     defaultKeyGenerator.setPrimaryIdentifier(chosen);
-    expect(identifiersOf(generateUniformFormatReport(INPUT))).toEqual([chosen, chosen, chosen]);
     expect(identifiersOf(generateUniformFormatReport(INPUT))).not.toContain(chosen);
+    expect(defaultKeyGenerator.getPrimaryIdentifier()).toBe(chosen);
   });
 
-  it('is not carried over from a report that was refused', () => {
+  it('is the one of the shared generator for records encoded without one', () => {
     const chosen = '123456789012345';
     defaultKeyGenerator.setPrimaryIdentifier(chosen);
-    const invalid = { ...INPUT, business: { ...INPUT.business, name: '' } };
-    expect(() => generateUniformFormatReport(invalid)).toThrow();
-    expect(identifiersOf(generateUniformFormatReport(INPUT))).not.toContain(chosen);
+    const opening = { recordNumber: 1, vatId: '18', reserved: '' };
+    expect(encodeA100(opening).slice(22, 37)).toBe(chosen);
+    expect(encodeZ900({ ...opening, totalRecords: 2 }).slice(22, 37)).toBe(chosen);
+    expect(encodeA100(opening, '987654321098765').slice(22, 37)).toBe('987654321098765');
   });
 
   it('is accepted by the strict parser, with no software details given', () => {

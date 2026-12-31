@@ -139,10 +139,14 @@ export type A000Input = z.infer<typeof A000InputSchema>;
 /**
  * Encodes an A000 record to fixed-width string format
  * Total line width: 466 characters + CRLF
+ *
+ * @param primaryIdentifier - The identifier of the files, the same in A000, A100 and Z900. Default:
+ * the one of `defaultKeyGenerator`, which stays the same until it is reset
  */
-export function encodeA000(input: A000Input): string {
-  const primaryIdentifier = defaultKeyGenerator.getPrimaryIdentifier();
-
+export function encodeA000(
+  input: A000Input,
+  primaryIdentifier: string = defaultKeyGenerator.getPrimaryIdentifier(),
+): string {
   const fullRecord: A000 = {
     code: 'A000',
     primaryIdentifier,

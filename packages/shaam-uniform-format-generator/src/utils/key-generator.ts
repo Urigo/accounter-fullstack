@@ -70,7 +70,8 @@ export class KeyGeneratorContext {
 
 /**
  * Default key generator context instance
- * Use this for most cases to ensure consistency across records. `generateUniformFormatReport` resets
- * it after every report. Code that encodes the records itself resets it between files.
+ * Use this for most cases to ensure consistency across records. `generateUniformFormatReport` does
+ * not use it: every report gets an identifier of its own. Code that encodes the records itself and
+ * relies on this instance resets it between files.
  */
 export const defaultKeyGenerator = new KeyGeneratorContext();

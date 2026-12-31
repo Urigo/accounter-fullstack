@@ -26,7 +26,7 @@ import type {
   ReportInput,
   ReportOutput,
 } from '../types/index.js';
-import { defaultKeyGenerator } from '../utils/key-generator.js';
+import { generatePrimaryIdentifier } from '../utils/key-generator.js';
 import { ShaamFormatError } from '../validation/errors.js';
 import { validateInput } from '../validation/validate-input.js';
 
@@ -50,16 +50,6 @@ export function generateUniformFormatReport(
   input: ReportInput,
   options: GenerationOptions = {},
 ): ReportOutput {
-  try {
-    return generateFiles(input, options);
-  } finally {
-    // The records of one report share the identifier (fields 1004, 1103 and 1153), and the next
-    // report needs one of its own. Generating is synchronous, so two reports never overlap.
-    defaultKeyGenerator.reset();
-  }
-}
-
-function generateFiles(input: ReportInput, options: GenerationOptions): ReportOutput {
   // Validate input data first
   const validationMode = options.validationMode || 'fail-fast';
   const validationErrors = validateInput(input, validationMode);
@@ -74,6 +64,8 @@ function generateFiles(input: ReportInput, options: GenerationOptions): ReportOu
     throw new ShaamFormatError('Input validation failed', validationErrors);
   }
 
+  // One per report, passed to the three records that carry it (fields 1004, 1103 and 1153)
+  const primaryIdentifier = generatePrimaryIdentifier();
   const records: string[] = [];
   const iniRecords: string[] = [];
   const recordCounts: Record<string, number> = {};
@@ -132,7 +124,7 @@ function generateFiles(input: ReportInput, options: GenerationOptions): ReportOu
     baseCurrency: 'ILS',
     branchInfoFlag: '0', // No branches for now
   };
-  addIniRecord('A000', encodeA000(fileHeaderRecord));
+  addIniRecord('A000', encodeA000(fileHeaderRecord, primaryIdentifier));
 
   // Add A000Sum records for each record type to INI.TXT
   // Calculate expected counts based on input data
@@ -164,7 +156,7 @@ function generateFiles(input: ReportInput, options: GenerationOptions): ReportOu
     vatId: input.business.taxId,
     reserved: '',
   };
-  addRecord('A100', encodeA100(businessMetadata));
+  addRecord('A100', encodeA100(businessMetadata, primaryIdentifier));
 
   // TODO: 2. Summaries... (not implemented yet)
 
@@ -390,7 +382,7 @@ function generateFiles(input: ReportInput, options: GenerationOptions): ReportOu
     totalRecords: records.length + 1, // Count of records before Z900 is added
     reserved: '',
   };
-  addRecord('Z900', encodeZ900(closingRecord));
+  addRecord('Z900', encodeZ900(closingRecord, primaryIdentifier));
 
   // Build iniText and dataText using the assembler
   const iniText = assembleFile(iniRecords);

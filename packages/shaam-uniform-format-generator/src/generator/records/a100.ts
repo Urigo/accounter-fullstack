@@ -51,13 +51,17 @@ export type A100Input = z.infer<typeof A100InputSchema>;
 /**
  * Encodes an A100 record to fixed-width string format
  * Total line width: 95 characters + CRLF
+ *
+ * @param primaryIdentifier - The identifier of the files, the same in A000, A100 and Z900. Default:
+ * the one of `defaultKeyGenerator`, which stays the same until it is reset
  */
-export function encodeA100(input: A100Input): string {
-  const primaryIdentifier = parseInt(defaultKeyGenerator.getPrimaryIdentifier(), 10);
-
+export function encodeA100(
+  input: A100Input,
+  primaryIdentifier: string = defaultKeyGenerator.getPrimaryIdentifier(),
+): string {
   const fullRecord: A100 = {
     code: 'A100',
-    primaryIdentifier,
+    primaryIdentifier: parseInt(primaryIdentifier, 10),
     systemConstant: SHAAM_VERSION,
     ...input,
   };

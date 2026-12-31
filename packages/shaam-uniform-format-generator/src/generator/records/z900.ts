@@ -37,13 +37,17 @@ export type Z900Input = z.infer<typeof Z900InputSchema>;
 /**
  * Encodes a Z900 record to fixed-width string format
  * Total line width: 110 characters + CRLF
+ *
+ * @param primaryIdentifier - The identifier of the files, the same in A000, A100 and Z900. Default:
+ * the one of `defaultKeyGenerator`, which stays the same until it is reset
  */
-export function encodeZ900(input: Z900Input): string {
-  const uniqueId = parseInt(defaultKeyGenerator.getPrimaryIdentifier(), 10);
-
+export function encodeZ900(
+  input: Z900Input,
+  primaryIdentifier: string = defaultKeyGenerator.getPrimaryIdentifier(),
+): string {
   const fullRecord: Z900 = {
     code: 'Z900',
-    uniqueId,
+    uniqueId: parseInt(primaryIdentifier, 10),
     ...input,
   };
 
