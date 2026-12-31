@@ -88,6 +88,7 @@ function contextOf(books: Books) {
         getVerifiedAdminContext: async () => ({
           ownerId: 'owner',
           defaultLocalCurrency: Currency.Ils,
+          defaultTaxCategoryId: 'default',
           general: { taxCategories: { retainedEarningsTaxCategoryId: books.retainedEarnings } },
         }),
       },
@@ -232,6 +233,40 @@ describe('uniformFormat: what is missing refuses the export by name', () => {
       ]);
       expect(refusal.message).toContain('"Example supplier" (supplier) has no sort code');
     }
+  });
+
+  it('the default tax category, by the charges posted to it and not by its sort code', async () => {
+    const books = goodBooks();
+    books.accounts.default = { name: 'Default category', sort_code: null };
+    const [first, second] = [
+      record('2024-06-01', 'supplier', 'default', 40),
+      record('2025-06-01', 'supplier', 'default', 60),
+    ];
+    // two records of one charge count once
+    const sameCharge = {
+      ...record('2025-06-02', 'supplier', 'default', 5),
+      charge_id: second.charge_id,
+    };
+    books.records.push(first, second, sameCharge);
+    // 2030 has no record of it, and opens with its balance
+    for (const [year, charges] of [
+      [2024, 1],
+      [2025, 2],
+      [2030, 2],
+    ]) {
+      const refusal = await refusalOf(books, year);
+      expect(refusal.code).toBe('UNIFORM_FORMAT_MISSING_DETAILS');
+      expect(refusal.problems).toEqual([
+        `Account "Default category" (default) is the default tax category, which holds the ledger records of charges with no tax category. Choose a tax category for each of these charges and regenerate its ledger. Charges that use it: ${charges}, listed in /tax-categories/default?tab=charges`,
+      ]);
+    }
+  });
+
+  it('nothing, when the default tax category has a sort code', async () => {
+    const books = goodBooks();
+    books.accounts.default = { name: 'Default category', sort_code: 940 };
+    books.records.push(record('2025-06-01', 'supplier', 'default', 60));
+    await expect(exportOf(books)).resolves.toMatchObject({ warnings: [] });
   });
 
   it('a sort code with no name, once', async () => {
