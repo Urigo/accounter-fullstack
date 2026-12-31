@@ -55,6 +55,7 @@ describe('applyCarriedLosses', () => {
       taxSaved: 0,
       incomeOffset: 0,
       usedAtAnotherRate: false,
+      usedFrom: [],
     });
   });
 
@@ -150,40 +151,82 @@ describe('rollCarriedLosses', () => {
   });
 
   it.each(['NO_TAX_RATE', 'TAX_FAILED'] as const)(
-    'carries the losses over a year it cannot count, in doubt until they are typed: %s',
+    'uses no computed loss after a year it cannot count, until an opening is typed: %s',
     reason => {
       const years = rollCarriedLosses([
         { year: 2021, taxBaskets: basketsOf(-100_000) },
         { year: 2022, taxBaskets: reason },
-        { year: 2023, taxBaskets: basketsOf(30_000) },
+        { year: 2023, taxBaskets: basketsOf(100_000) },
+        { year: 2024, taxBaskets: basketsOf(-5000) },
+        { year: 2025, taxBaskets: basketsOf(100_000) },
         {
-          year: 2024,
-          taxBaskets: basketsOf(0),
+          year: 2026,
+          taxBaskets: basketsOf(30_000),
           form1344: typed({ 'BUSINESS.OPENING': 50_000, 'CAPITAL.OPENING': 0 }),
         },
+        { year: 2027, taxBaskets: basketsOf(100_000) },
       ]);
-      expect([...years.values()].map(({ doubts }) => doubts.map(({ year }) => year))).toEqual([
-        [],
-        [],
-        [2022],
-        [],
-      ]);
-      expect(years.get(2023)!.doubts[0].kind).toBe(reason);
-      expect(balances(years.get(2023)!)).toEqual({ ALL: [100_000, 30_000, 0, 70_000] });
+      const of = (year: number) => years.get(year)!;
+      expect(balances(of(2022))).toEqual({ ALL: [100_000, 0, 0, 0] });
+      expect(of(2023)).toMatchObject({ losses: [], taxSaved: 0, dependsOnYear: null });
+      // the loss of a year after it is not carried either: what it joins is not known
+      expect(balances(of(2024))).toEqual({ ALL: [0, 0, 5000, 0] });
+      expect(of(2025)).toMatchObject({ losses: [], taxSaved: 0, dependsOnYear: null });
+      for (const year of [2023, 2024, 2025]) {
+        expect(of(year).doubts).toMatchObject([{ kind: reason, year: 2022 }]);
+        expect(of(year).columnsToType).toEqual(['BUSINESS', 'CAPITAL']);
+      }
+      expect(of(2026)).toMatchObject({ doubts: [], columnsToType: [] });
+      expect(balances(of(2026))).toMatchObject({ ALL: [50_000, 30_000, 0, 20_000] });
+      expect(balances(of(2027))).toEqual({ ALL: [20_000, 20_000, 0, 0] });
     },
   );
 
-  it('carries an opening typed for a year it cannot count', () => {
+  it('uses the losses of a typed column again, and not those of a column still empty', () => {
     const years = rollCarriedLosses([
+      { year: 2021, taxBaskets: basketsOf(0, 0, { capitalResult: -900 }) },
+      { year: 2022, taxBaskets: 'TAX_FAILED' },
       {
-        year: 2019,
-        taxBaskets: 'NO_TAX_RATE',
-        form1344: typed({ 'BUSINESS.OPENING': 500_000 }),
+        year: 2023,
+        taxBaskets: basketsOf(0),
+        form1344: typed({ 'BUSINESS.OPENING': 70 }),
       },
-      { year: 2020, taxBaskets: basketsOf(200_000) },
+      { year: 2024, taxBaskets: basketsOf(100, 0, { capitalResult: 20 }) },
+      { year: 2025, taxBaskets: basketsOf(0), form1344: typed({ 'CAPITAL.OPENING': 900 }) },
     ]);
-    expect(balances(years.get(2020)!)).toEqual({ ALL: [500_000, 200_000, 0, 300_000] });
-    expect(years.get(2020)!.doubts).toMatchObject([{ kind: 'NO_TAX_RATE', year: 2019 }]);
+    expect(years.get(2024)!.columnsToType).toEqual(['CAPITAL']);
+    expect(balances(years.get(2024)!)).toEqual({ ALL: [70, 70, 0, 0] });
+    expect(years.get(2025)!.doubts).toEqual([]);
+  });
+
+  it('takes a technology loss typed alone as the typed business loss after such a year', () => {
+    const years = rollCarriedLosses([
+      { year: 2022, taxBaskets: 'TAX_FAILED' },
+      {
+        year: 2023,
+        taxBaskets: basketsOf(0),
+        form1344: typed({ 'TECHNOLOGY_ENTERPRISE.OPENING': 70 }),
+      },
+      { year: 2024, taxBaskets: basketsOf(100) },
+    ]);
+    expect(balances(years.get(2024)!)).toEqual({ ALL: [70, 70, 0, 0] });
+    expect(years.get(2024)!.columnsToType).toEqual(['CAPITAL']);
+  });
+
+  it('knows where the used losses come from', () => {
+    const years = rollCarriedLosses([
+      { year: 2020, taxBaskets: basketsOf(-100) },
+      { year: 2021, taxBaskets: basketsOf(100) },
+      { year: 2022, taxBaskets: basketsOf(-100) },
+      { year: 2023, taxBaskets: basketsOf(-100) },
+      { year: 2024, taxBaskets: basketsOf(50) },
+      { year: 2025, taxBaskets: basketsOf(50), form1344: typed({ 'BUSINESS.OPENING': 80 }) },
+    ]);
+    expect(years.get(2024)!.usedFrom).toEqual([
+      { year: 2022, rate: 0.23 },
+      { year: 2023, rate: 0.23 },
+    ]);
+    expect(years.get(2025)!.usedFrom).toEqual([{ year: 2025, rate: null }]);
   });
 
   it('knows when a loss is used at another rate than it was made at', () => {
@@ -343,13 +386,6 @@ describe('doubts settled by a typed opening', () => {
   it('settles them under a technology regime with the technology column typed too', () => {
     expect(doubtsAfter(ALL_COLUMNS, REGIME_FACTS)).toEqual([]);
     expect(doubtsAfter(BUSINESS_AND_CAPITAL, REGIME_FACTS)).toEqual([2022]);
-  });
-
-  it('keeps the doubt about a computed loss that no column of the form replaces', () => {
-    const regularLoss = basketsOf(0, -500, TWO_RATES);
-    expect(doubtsAfter(BUSINESS_AND_CAPITAL, TWO_RATES_FACTS, regularLoss)).toEqual([2022]);
-    // under the regime the business column is the loss at the regular rate
-    expect(doubtsAfter(ALL_COLUMNS, REGIME_FACTS, regularLoss)).toEqual([]);
   });
 
   it('settles a typed column nobody reads the same way', () => {

@@ -81,7 +81,7 @@ export default gql`
     foreignTaxCredit: FinancialAmount!
     " the two rates differ and one income is in a loss while the other has a profit: the year has both a tax to pay and a loss to carry forward, because a loss is never offset against income of the other rate "
     mixedRateLoss: Boolean!
-    " losses carried forward (הפסדים מועברים): what the year opens with from earlier years, uses, adds and carries to the next year, a row per kind of loss. Empty when the year has no loss, of its own or carried. Computed year by year from the start of the books, whether or not the earlier years are locked or their tax charges booked; an opening typed on form 1344 of a year (losses from before the books) replaces the computed one of its column from that year on. warnings says when the figures can still change, when they may be wrong (an earlier year has no tax rate or could not be computed, typed losses are not counted or may be counted twice), and when the ledger's deferred tax asset would save another amount of this year's tax "
+    " losses carried forward (הפסדים מועברים): what the year opens with from earlier years, uses, adds and carries to the next year, a row per kind of loss. Empty when the year has no loss, of its own or carried. Computed year by year from the start of the books, whether or not the earlier years are locked or their tax charges booked; an opening typed on form 1344 of a year (losses from before the books) replaces the computed one of its column from that year on. warnings says when the figures can still change, when computed losses are not used at all (an earlier year has no tax rate or could not be computed: from then on nothing computed is carried until an opening is typed), when typed losses are not counted or may be counted twice, and when the ledger's deferred tax asset would save another amount of this year's tax "
     carriedLosses: [TaxReportCarriedLoss!]!
     " the year's tax after the losses of earlier years are offset: annualTaxExpense less the tax they save, with donationsTaxCredit computed again on what is left. The same as annualTaxExpense when no loss is used. Before foreignTaxCredit, which can cover no more than this "
     taxAfterCarriedLosses: FinancialAmount!
@@ -111,7 +111,7 @@ export default gql`
     used: FinancialAmount!
     " the year's own loss of this kind "
     added: FinancialAmount!
-    " losses carried to the next year "
+    " losses carried to the next year; 0 while computed losses are not used after a year that could not be counted, see warnings "
     closing: FinancialAmount!
   }
 

@@ -103,6 +103,18 @@ const TYPE_ON_1344 = /* GraphQL */ `
     }
   }
 `;
+const CHARGE_WARNINGS = /* GraphQL */ `
+  query CarriedLossesChargeWarnings($id: UUID!) {
+    charge(chargeId: $id) {
+      ledger {
+        validate {
+          errors
+          warnings
+        }
+      }
+    }
+  }
+`;
 const GENERATE = /* GraphQL */ `
   mutation CarriedLossesTaxCharge($ownerId: UUID!, $year: TimelessDate!) {
     generateTaxExpensesCharge(ownerId: $ownerId, year: $year) {
@@ -305,8 +317,16 @@ async function seed() {
   });
 }
 
-const generateTaxCharge = (year: number) =>
-  execute(GENERATE, { ownerId: OWNER_ID, year: `${year}-12-31` });
+/** Generates the year's tax charge, and returns the errors and warnings its page shows */
+async function generateTaxCharge(year: number) {
+  const { generateTaxExpensesCharge } = await execute<{
+    generateTaxExpensesCharge: { id: string };
+  }>(GENERATE, { ownerId: OWNER_ID, year: `${year}-12-31` });
+  const { charge } = await execute<{
+    charge: { ledger: { validate: { errors: string[]; warnings: string[] } } };
+  }>(CHARGE_WARNINGS, { id: generateTaxExpensesCharge.id });
+  return charge.ledger.validate;
+}
 
 /** What the year's tax expenses charge booked, debits positive */
 async function booked(year: number, account: string): Promise<number> {
@@ -386,6 +406,51 @@ const typeOnForm1344 = (year: number, amount: number, column = 'BUSINESS') =>
   execute(TYPE_ON_1344, { year, input: { cells: [{ column, row: 'OPENING', amount }] } });
 
 const NOT_LOCKED = 'The losses carried into 2024 can still change: the ledger of 2023 is not locked';
+
+describe('the tax charge beside the losses of the tax report', () => {
+  it('does not use a loss whose year has no tax charge, and says which', async () => {
+    await givenBooks({ 2020: { main: -100_000 }, 2024: { main: 150_000 } });
+    expect(await generateTaxCharge(2024)).toEqual({
+      errors: [],
+      warnings: [
+        'This charge does not use the tax losses of 2020, because no deferred tax asset is booked for them: the tax report of 2024 shows 23000 less tax after losses of earlier years. To use them, generate the tax charges of those years in their order, and then this one again',
+      ],
+    });
+    expect(await booked(2024, TAX_EXPENSES)).toBe(34_500);
+  });
+
+  it('names only the loss year that is missing', async () => {
+    await givenBooks({
+      2022: { main: -10_000 },
+      2023: { main: -20_000 },
+      2024: { main: 150_000 },
+    });
+    await generateTaxCharge(2022);
+    const { warnings } = await generateTaxCharge(2024);
+    expect(warnings).toEqual([
+      expect.stringMatching(/^This charge does not use the tax losses of 2023, .* shows 4600 less/),
+    ]);
+  });
+
+  it('has nothing to say once the loss year has its charge', async () => {
+    await givenBooks({ 2023: { main: -100_000 }, 2024: { main: 150_000 } });
+    await generateTaxCharge(2023);
+    expect(await generateTaxCharge(2024)).toEqual({ errors: [], warnings: [] });
+    expect(await booked(2024, TAX_EXPENSES)).toBe(11_500);
+  });
+
+  it('does not use a loss that is only typed on form 1344, and says so', async () => {
+    await givenBooks({ 2024: { main: 150_000 } });
+    await typeOnForm1344(2024, 100_000);
+    expect(await generateTaxCharge(2024)).toEqual({
+      errors: [],
+      warnings: [
+        'This charge does not use all the losses of earlier years typed on form 1344: it uses only the deferred tax asset booked in the ledger, and the tax report of 2024 shows 23000 less tax after losses of earlier years. Ask the accountant how to book the deferred tax asset of those losses',
+      ],
+    });
+    expect(await booked(2024, TAX_EXPENSES)).toBe(34_500);
+  });
+});
 
 describe('losses carried to the next year', () => {
   it('uses the loss of a year that is not closed, and says it can change', async () => {
@@ -483,7 +548,7 @@ describe('losses carried to the next year', () => {
     expect(year.carriedLosses).toEqual([]);
     expect(year.taxAfterCarriedLosses.raw).toBe(year.annualTaxExpense.raw);
     expect(year.warnings).toEqual([
-      'The losses carried into 2024 may be wrong: no corporate tax rate is set for 2022, 2023, so neither the losses nor the profits of those years are counted. Set the rate, or type the losses of earlier years on form 1344 of 2024',
+      'Computed losses of earlier years (form 1344 columns 086, 225) are not used in 2024: no corporate tax rate is set for 2022, 2023, so it is not known what is left of them. Set the rate, or type the losses of earlier years in those columns of form 1344 of 2024 (row 1), 0 if there are none',
     ]);
   });
 
@@ -501,7 +566,7 @@ describe('losses carried to the next year', () => {
     const { report: year } = await report(2024);
     expect(balances(year)).toEqual({ ALL: [500_000, 50_000, 0, 450_000] });
     // the years in between have no books, so there is nothing of theirs to miss
-    expect(year.warnings.join()).not.toContain('may be wrong');
+    expect(year.warnings.join()).not.toContain('are not used');
   });
 
   it('says when a technology loss typed alone is added to the computed loss', async () => {
@@ -558,7 +623,11 @@ describe('losses carried to the next year', () => {
   });
 
   it('reports a year when an earlier one cannot be computed, and not that year itself', async () => {
-    await givenBooks({ 2022: { main: -100_000 }, 2023: { main: 1000 }, 2024: { main: 50_000 } });
+    await givenBooks({
+      2022: { main: -100_000 },
+      2023: { main: 100_000 },
+      2024: { main: 100_000 },
+    });
     vi.spyOn(BusinessTripsProvider.prototype, 'getBusinessTripsByDates').mockImplementation(
       async ({ fromDate }) => {
         if (fromDate?.startsWith('2023')) {
@@ -568,10 +637,18 @@ describe('losses carried to the next year', () => {
       },
     );
     const { report: year } = await report(2024);
-    expect(balances(year)).toEqual({ ALL: [100_000, 50_000, 0, 50_000] });
-    expect(year.warnings).toContain(
-      'The losses carried into 2024 may be wrong: the tax of 2023 could not be computed, so neither the losses nor the profits of those years are counted. Open the tax report of those years to see the error, or type the losses of earlier years on form 1344 of 2024',
-    );
+    // the profit of 2023 may have used the loss of 2022, so it is not used again
+    expect(balances(year)).toEqual({});
+    expect(year.taxAfterCarriedLosses.raw).toBe(23_000);
+    expect(year.warnings).toEqual([
+      'Computed losses of earlier years (form 1344 columns 086, 225) are not used in 2024: the tax of 2023 could not be computed, so it is not known what is left of them. Open the tax report of 2023 to see the error, or type the losses of earlier years in those columns of form 1344 of 2024 (row 1), 0 if there are none',
+    ]);
     await expect(report(2023)).rejects.toThrow();
+
+    await typeOnForm1344(2024, 40_000);
+    const { report: typed } = await report(2024);
+    expect(balances(typed)).toEqual({ ALL: [40_000, 40_000, 0, 0] });
+    expect(typed.taxAfterCarriedLosses.raw).toBe(13_800);
+    expect(typed.warnings).toContainEqual(expect.stringContaining('(form 1344 columns 225)'));
   });
 });

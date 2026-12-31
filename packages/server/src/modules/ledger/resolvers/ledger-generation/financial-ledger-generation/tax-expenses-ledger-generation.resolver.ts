@@ -23,6 +23,12 @@ import {
   type DeferredTaxByBasket,
   type TaxBasketKey,
 } from '../../../../reports/helpers/tax.helper.js';
+import { unbookedLossesWarnings } from '../../../../reports/helpers/unbooked-losses.helper.js';
+import {
+  DEFERRED_TAX_BASKET_REFERENCES,
+  deferredTaxBasketOf,
+  sumEntityDebitBalance,
+} from '../../../helpers/deferred-tax-asset.helper.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
@@ -32,17 +38,7 @@ import {
 } from '../../../providers/ledger.provider.js';
 import type { LedgerGenerator } from '../../../types.js';
 
-/**
- * The reference a deferred tax record carries for the basket whose loss it stands for. The
- * opening asset is read by it, so a carried loss lowers the tax of its own basket only. A record
- * with no such reference is the `ALL` asset: booked in a year with one rate, or before baskets
- * were kept apart.
- */
-export const DEFERRED_TAX_BASKET_REFERENCES = {
-  PREFERRED_RATE: 'deferred-tax:preferred-rate',
-  REGULAR_RATE: 'deferred-tax:regular-rate',
-  CAPITAL: 'deferred-tax:capital-loss',
-} as const satisfies Partial<Record<TaxBasketKey, string>>;
+export { DEFERRED_TAX_BASKET_REFERENCES, sumEntityDebitBalance };
 
 const DEFERRED_TAX_BASKET_LABELS: Record<TaxBasketKey, string> = {
   ALL: '',
@@ -51,42 +47,8 @@ const DEFERRED_TAX_BASKET_LABELS: Record<TaxBasketKey, string> = {
   CAPITAL: ' (capital loss, against capital gains only)',
 };
 
-const DEFERRED_TAX_BASKET_BY_REFERENCE = new Map<string, TaxBasketKey>(
-  Object.entries(DEFERRED_TAX_BASKET_REFERENCES).map(([basket, reference]) => [
-    reference,
-    basket as TaxBasketKey,
-  ]),
-);
-
-export const deferredTaxBasketOf = (reference: string | null | undefined): TaxBasketKey =>
-  (reference && DEFERRED_TAX_BASKET_BY_REFERENCE.get(reference)) || 'ALL';
-
 const deferredTaxEntries = (amounts: DeferredTaxByBasket) =>
   (Object.entries(amounts) as [TaxBasketKey, number][]).filter(([, amount]) => amount > 0);
-
-type LedgerRecordSides = {
-  debit_entity1: string | null;
-  debit_local_amount1: string | null;
-  debit_entity2: string | null;
-  debit_local_amount2: string | null;
-  credit_entity1: string | null;
-  credit_local_amount1: string | null;
-  credit_entity2: string | null;
-  credit_local_amount2: string | null;
-};
-
-/** What the records net to on an entity in local currency, debits positive */
-export function sumEntityDebitBalance(records: readonly LedgerRecordSides[], entityId: string) {
-  let balance = 0;
-  for (const record of records) {
-    if (record.debit_entity1 === entityId) balance += Number(record.debit_local_amount1 ?? 0);
-    if (record.debit_entity2 === entityId) balance += Number(record.debit_local_amount2 ?? 0);
-    if (record.credit_entity1 === entityId) balance -= Number(record.credit_local_amount1 ?? 0);
-    if (record.credit_entity2 === entityId) balance -= Number(record.credit_local_amount2 ?? 0);
-  }
-  // to the cent, so that a fully used asset nets to zero rather than to floating-point residue
-  return Math.round(balance * 100) / 100;
-}
 
 export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
   charge,
@@ -254,6 +216,23 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       deferredTaxAssetUtilized,
       incomeOffsetByLosses,
     } = computeDeferredTax({ taxBaskets, openingDeferredTaxAsset });
+
+    // Only losses the ledger has as an asset are used. The tax report computes the losses of earlier
+    // years also without their charges, so say when it uses losses that this charge does not
+    if (taxBeforeCredits > 0) {
+      warnings.push(
+        ...(await unbookedLossesWarnings(injector, {
+          adminContext,
+          year,
+          taxBaskets,
+          savedByAsset: deferredTaxEntries(deferredTaxAssetUtilized).reduce(
+            (total, [, amount]) => total + amount,
+            0,
+          ),
+          decoratedLedgerByYear,
+        })),
+      );
+    }
 
     // Foreign tax withheld on the year's income pays a part of its tax. It is never more than the
     // current tax: a tax that a carried loss covers is not there to credit
