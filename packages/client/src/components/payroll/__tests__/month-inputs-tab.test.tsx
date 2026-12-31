@@ -33,6 +33,7 @@ const inputs = (overrides: Partial<MonthInputs>): MonthInputs => ({
   reserveDutyPay: null,
   employeeNote: null,
   ownerNote: null,
+  submittedAt: null,
   ...overrides,
 });
 
@@ -66,6 +67,15 @@ describe('Monthly inputs tab', () => {
     expect(row.textContent).toContain('7,500');
     expect(row.textContent).toContain('Tax');
     expect(row.textContent).toContain('620');
+  });
+
+  it('says when the employee reported a month, also one without days off', () => {
+    const container = renderTab([
+      inputs({ submittedAt: '2026-05-31T10:00:00.000Z' }),
+      inputs({ id: 'm0', month: '2026-04' }),
+    ]);
+    const rows = [...container.querySelectorAll('[data-testid="month-inputs-row"]')];
+    expect(rows.map(row => row.textContent?.includes('Reported'))).toEqual([true, false]);
   });
 
   it('saves the month picked in the month picker', async () => {

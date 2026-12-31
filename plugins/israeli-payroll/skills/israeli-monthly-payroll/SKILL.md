@@ -94,9 +94,10 @@ query PayrollIds($id: UUID!) {
 The agent can read a month's payroll but cannot run, approve or finalize it: those stay with the
 owner and the payroll provider, in the app's Payroll screens.
 
-1. **Month inputs.** Employees with a login enter their own vacation, sickness and reserve days; the
-   owner enters the rest (one-off pay, benefit values) and approves the inputs. `unapprovedInputs`
-   below lists what is still waiting.
+1. **Month inputs.** Employees with a login enter their own vacation, sickness and reserve days, or
+   report that they had none; the owner enters the rest (one-off pay, benefit values) and approves
+   the inputs. Below, `unreportedWorkers` lists who has not reported yet and `unapprovedInputs` what
+   is still waiting for approval.
 2. **Preview.** Read the calculated month and every warning:
 
    ```graphql
@@ -134,6 +135,9 @@ owner and the payroll provider, in the app's Payroll screens.
          worker {
            name
          }
+       }
+       unreportedWorkers {
+         name
        }
        missingMonths {
          month

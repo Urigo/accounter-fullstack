@@ -13,6 +13,7 @@ import {
   finalizeContexts,
   reconcileChargePayroll,
 } from '../helpers/charge-payroll.helper.js';
+import { monthClosedFor } from '../helpers/closed-month.helper.js';
 import { payslipToSalaryRecord } from '../helpers/finalize-mapping.helper.js';
 import { form106Warnings } from '../helpers/form106-coverage.helper.js';
 import {
@@ -28,6 +29,7 @@ import {
 import { fundPaymentsOf } from '../helpers/fund-payments.helper.js';
 import { salaryChargesOfMonth } from '../helpers/month-salary-charges.helper.js';
 import {
+  currentMonth,
   monthRange,
   parseYearMonth,
   pickEffective,
@@ -388,6 +390,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         missingMonths: workersByMonth(calculation.missingMonths, calculation.workerMonths),
         lateMonths: workersByMonth(calculation.lateMonths, calculation.workerMonths),
         unapprovedInputs: calculation.unapprovedInputs,
+        unreportedWorkerIds: calculation.unreportedWorkerIds,
         previousMonthDiff: calculation.previousMonthDiff,
       };
     },
@@ -982,6 +985,18 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
   PayrollPreview: {
     id: preview => `payroll-preview:${preview.ownerId}:${preview.month}`,
     incompletePayslips: () => [],
+    unreportedWorkers: async ({ ownerId, month, unreportedWorkerIds }, _, { injector }) => {
+      const target = parseYearMonth(month);
+      if (target > currentMonth()) {
+        return [];
+      }
+      const isClosedFor = await monthClosedFor(injector, ownerId, target);
+      return Promise.all(
+        unreportedWorkerIds
+          .filter(workerId => !isClosedFor(workerId))
+          .map(workerId => requireWorker(injector, workerId)),
+      );
+    },
   },
   Payslip: {
     workerId: payslip => payslip.result.workerId,

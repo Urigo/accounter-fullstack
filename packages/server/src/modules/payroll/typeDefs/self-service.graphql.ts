@@ -7,7 +7,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Enter the caller's own vacation, sick and reserve-duty days for a month (YYYY-MM) and submit them for the owner's approval. Allowed until the month's payroll is finalized; submitting again replaces the days and needs approval again "
+    " Enter the caller's own vacation, sick and reserve-duty days for a month (YYYY-MM) and submit them for the owner's approval. Zeros report that the caller had no days off. Allowed until the month's payroll is finalized; submitting again replaces the days and needs approval again, unless they are the days that the owner approved already "
     submitMyMonthInputs(
       month: String!
       vacationDays: Float!

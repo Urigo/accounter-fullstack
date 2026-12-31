@@ -1,5 +1,5 @@
 import { useCallback, type ReactElement } from 'react';
-import { AlertTriangle, Receipt, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Receipt } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { Link, useNavigate, useParams } from 'react-router';
 import { PayrollRunStatus } from '../../../gql/schema-types.js';
@@ -22,6 +22,7 @@ import { EmployerSettingsButton } from '../employer-settings.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { MonthStepper } from '../period-pickers.js';
 import { RunLifecycle, RunStatusBadge } from '../status-badges.js';
+import { DaysOffAlerts } from './days-off-alerts.js';
 import { EarlierMonthsAlert } from './earlier-months-alert.js';
 import { LateMonthsAlert } from './late-months-alert.js';
 import { RunActions } from './run-actions.js';
@@ -121,16 +122,7 @@ const previewQuery = graphql`
         }
         reason
       }
-      unapprovedInputs {
-        id
-        vacationDays
-        sickDays
-        reserveDays
-        worker {
-          id
-          name
-        }
-      }
+      ...DaysOffAlerts_preview
       ...EarlierMonthsAlert_preview
       ...LateMonthsAlert_preview
     }
@@ -269,40 +261,8 @@ function PayrollMonthScreen(): ReactElement {
       {/* A run that is still without the month does not make up for it until it is recalculated. */}
       {preview && !leavesOutStoredMonth && <LateMonthsAlert preview={preview} />}
 
-      {preview && preview.unapprovedInputs.length > 0 && (
-        <Alert className="border-amber-300 bg-amber-50" data-testid="unapproved-inputs">
-          <ShieldAlert className="size-4" />
-          <AlertTitle>
-            {preview.unapprovedInputs.length > 1
-              ? t('{count} employees have days waiting for approval', {
-                  count: preview.unapprovedInputs.length,
-                })
-              : t('1 employee has days waiting for approval')}
-          </AlertTitle>
-          <AlertDescription>
-            <ul>
-              {preview.unapprovedInputs.map(input => (
-                <li key={input.id}>
-                  <Link
-                    className="text-blue-700 hover:underline"
-                    to={ROUTES.WORKERS.DETAIL(input.worker.id, 'inputs')}
-                  >
-                    {input.worker.name}
-                  </Link>
-                  :{' '}
-                  {t(
-                    '{vacation} vacation, {sick} sick, {reserve} reserve duty. Not counted until approved.',
-                    {
-                      vacation: input.vacationDays,
-                      sick: input.sickDays,
-                      reserve: input.reserveDays,
-                    },
-                  )}
-                </li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
+      {preview && (
+        <DaysOffAlerts month={month} preview={preview} canApprove={isOwner} onApproved={refresh} />
       )}
 
       {source && source.skippedWorkers.length > 0 && (

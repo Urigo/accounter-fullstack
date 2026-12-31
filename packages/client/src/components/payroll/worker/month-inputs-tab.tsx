@@ -14,7 +14,7 @@ import {
   useApproveMonthInputs,
   useSetPayrollMonthInputs,
 } from '../../../hooks/use-payroll-run-mutations.js';
-import { ltr, t } from '../../../i18n/index.js';
+import { ltr, numericDateLocale, t } from '../../../i18n/index.js';
 import type {
   MonthInputsTab_worker$data,
   MonthInputsTab_worker$key,
@@ -59,6 +59,7 @@ const workerFragment = graphql`
       reserveDutyPay
       employeeNote
       ownerNote
+      submittedAt
     }
   }
 `;
@@ -83,7 +84,7 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
       <div className="flex items-center justify-between">
         <p className="text-sm text-gray-600">
           {t(
-            'Employees submit their vacation, sick and reserve-duty days; they count once approved.',
+            'Employees report their days off, or that they had none, for the owner to approve. The calculation counts them before that too.',
           )}
         </p>
         {canEdit && (
@@ -122,6 +123,13 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
                   <TableCell>{formatMonth(input.month)}</TableCell>
                   <TableCell>
                     <InputsStatusBadge status={input.status} />
+                    {input.submittedAt && (
+                      <span className="block text-xs text-gray-500">
+                        {t('Reported {date}', {
+                          date: new Date(input.submittedAt).toLocaleDateString(numericDateLocale),
+                        })}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="text-end rtl:text-start tabular-nums">
                     {formatNumber(input.workDays)}

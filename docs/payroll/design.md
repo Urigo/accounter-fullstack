@@ -333,6 +333,16 @@ An owner invites an employee (`employee` role) linked to their own worker record
 and enters their vacation and sickness days for the month. Every payroll query checks the link on
 the server; nothing relies on the client hiding data.
 
+An employee without days off reports that too, with one click, so the owner can tell "none" from
+"not reported yet". A month counts as reported once the employee logged a day, typed totals, said
+that there were none, or confirmed the days that the owner entered (`submitted_at` of the month
+inputs). What the owner enters is not the employee's report, and neither is the removal of the last
+logged day. A report that equals the approved days keeps the approval; any other goes back to the
+owner. The payroll month lists who has not reported (`unreportedWorkers` of `payrollPreview`): the
+employees on that month's payroll, without those already paid for it.
+
+The preview and a run count submitted days before they are approved, and the payslip warns of it.
+
 The invitation is emailed if the server has an email provider. If it has none, the invite dialog
 shows the link once, to copy and send; the server keeps only a hash of the token. When the email
 already signs in to the business (the owner adding themself as a worker, say), no invitation is
