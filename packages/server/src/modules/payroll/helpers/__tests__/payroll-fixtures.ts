@@ -160,7 +160,7 @@ export function formWorker(overrides: Partial<FormWorker> = {}): FormWorker {
     israelResident: true,
     controllingShareholder: false,
     kibbutzMember: false,
-    healthFund: 'Clalit',
+    healthFund: 'CLALIT',
     jobPercentage: 100,
     pensionPolicyNumber: 'P-1',
     trainingFundPolicyNumber: 'T-1',

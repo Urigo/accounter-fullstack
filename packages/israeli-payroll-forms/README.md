@@ -92,6 +92,9 @@ by age. A child's `name` and `id` can be left out: they print as empty cells, fo
 write. An empty `children` list prints as "no children to report", so leave `children` out when it
 is not known whether there are any.
 
+Leave out `employee.healthFund` when it is not known: the field stays empty, for the employee to
+fill in. `{ member: false }` prints that the employee is not a member of a health fund.
+
 The start date of section ד is the start of work in the tax year: pass 1 January for an employee who
 started in an earlier year. The field's name asks for a date in the tax year. The Tax Authority's
 instructions for filling the form do not mention this case.

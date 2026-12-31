@@ -139,6 +139,19 @@ describe('renderForm101', () => {
     expect(unknown.some(text => text.startsWith('אין במערכת פרטי ילדים'))).toBe(true);
   });
 
+  it('leaves the health fund empty when it is not known', async () => {
+    const drawnWith = async (healthFund: (typeof exampleForm101)['employee']['healthFund']) => {
+      const employee = { ...exampleForm101.employee, healthFund };
+      const drawn = await texts(buildForm101({ ...exampleForm101, employee }));
+      const label = drawn.indexOf('חבר/ה בקופת חולים');
+      return drawn.slice(label + 1, drawn.indexOf('דואר אלקטרוני'));
+    };
+    expect(await drawnWith(undefined)).toEqual([]);
+    expect(await drawnWith({ member: false })).toEqual(['לא']);
+    expect(await drawnWith({ member: true })).toEqual(['כן']);
+    expect(await drawnWith({ member: true, name: 'קופה לדוגמה' })).toEqual(['כן – קופה לדוגמה']);
+  });
+
   it('says that it is a draft and that the official form is the one to sign', async () => {
     const drawn = await texts(buildForm101(exampleForm101));
     expect(drawn.some(text => text.startsWith('טיוטה, לא הטופס הרשמי.'))).toBe(true);

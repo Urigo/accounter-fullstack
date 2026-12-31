@@ -127,7 +127,8 @@ export interface Form101Data {
     maritalStatus: MaritalStatus;
     israeliResident: boolean;
     kibbutzMember: 'no' | 'income-transferred' | 'income-not-transferred';
-    healthFund: { member: boolean; name?: string };
+    /** Leave out when it is not known: the field stays empty, for the employee to fill in. */
+    healthFund?: { member: boolean; name?: string };
     email?: string;
     phone?: string;
     mobile?: string;
@@ -218,7 +219,7 @@ export function validateForm101(data: Form101Data): void {
       'income-transferred',
       'income-not-transferred',
     ]);
-    if (v.object(employee.healthFund, 'employee.healthFund')) {
+    if (employee.healthFund) {
       v.oneOf(employee.healthFund.member, 'employee.healthFund.member', [true, false]);
     }
   }
@@ -331,6 +332,13 @@ function counts(c: Form101ChildCounts | undefined, withAge18: boolean): string {
   return parts.map(([label, value]) => `${label}: ${value ?? 0}`).join(' · ');
 }
 
+/** The health fund of section ב; nothing when it is not known. */
+function healthFundText(fund: Form101Data['employee']['healthFund']): string | undefined {
+  if (!fund) return undefined;
+  if (!fund.member) return 'לא';
+  return fund.name ? `כן – ${fund.name}` : 'כן';
+}
+
 /**
  * Renders Form 101 as a PDF: a pre-filled draft in our own layout. The employee checks it, copies it
  * to the Tax Authority's official form and signs that one.
@@ -424,7 +432,7 @@ export async function buildForm101(
     },
     {
       label: 'חבר/ה בקופת חולים',
-      value: e.healthFund.member ? `כן${e.healthFund.name ? ` – ${e.healthFund.name}` : ''}` : 'לא',
+      value: healthFundText(e.healthFund),
       width: 1.6,
     },
     { label: 'דואר אלקטרוני', value: e.email, width: 1.7, valueAlign: 'left' },

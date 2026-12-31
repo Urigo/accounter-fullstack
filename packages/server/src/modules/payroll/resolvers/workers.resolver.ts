@@ -25,6 +25,7 @@ import {
   taxProfileInMonth,
   workerName,
 } from '../helpers/payroll-calculation.helper.js';
+import { healthFundOf } from '../helpers/payroll-forms.js';
 import {
   addPensionTotals,
   buildPensionOverview,
@@ -358,6 +359,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
         email: blankToNull(input.email),
         phone: blankToNull(input.phone),
         address: blankToNull(input.address),
+        healthFund: input.healthFund ?? null,
         israelResident: input.israelResident ?? null,
         controllingShareholder: input.controllingShareholder ?? null,
         rndEmployee: input.rndEmployee ?? null,
@@ -600,6 +602,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
     email: worker => worker.email,
     phone: worker => worker.phone_number,
     address: worker => worker.address,
+    healthFund: worker => healthFundOf(worker.kupat_holim) ?? null,
     israelResident: worker => worker.israel_resident,
     controllingShareholder: worker => worker.controlling_shareholder,
     rndEmployee: worker => worker.rnd_employee,
