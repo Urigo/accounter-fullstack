@@ -6,10 +6,12 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountsTab } from '../screens/config/accounts-tab.js';
 import { AccountRecord } from '../../server/check-accounts.js';
+import { clearServerToken } from '../lib/api.js';
+import { stubFetch } from './helpers/fetch.js';
 
 function mockFetch(initial: AccountRecord[]) {
   let accounts = [...initial];
-  const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+  const fetchMock = stubFetch(async (url: string, options?: RequestInit) => {
     if (url === '/api/vault/accounts') {
       return { ok: true, json: async () => accounts } as Response;
     }
@@ -22,7 +24,6 @@ function mockFetch(initial: AccountRecord[]) {
     }
     return { ok: false, json: async () => ({}) } as Response;
   });
-  vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
 
@@ -56,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearServerToken();
   vi.unstubAllGlobals();
 });
 

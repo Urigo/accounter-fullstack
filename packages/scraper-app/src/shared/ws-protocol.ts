@@ -3,6 +3,18 @@ import { SOURCE_TYPES } from './source-types.js';
 
 // ── Client → Server ──────────────────────────────────────────────────────────
 
+/**
+ * First message on every connection: the token from `GET /api/token`. Browsers cannot set
+ * headers on a WebSocket handshake, so the token is proven here instead of at upgrade time.
+ * Until it matches, the server ignores everything else and sends no `connected` ack.
+ */
+export const AuthMessageSchema = z.object({
+  type: z.literal('auth'),
+  token: z.string(),
+});
+
+export type AuthMessage = z.infer<typeof AuthMessageSchema>;
+
 export const CancelScrapeSchema = z.object({
   type: z.literal('cancel-scrape'),
 });

@@ -6,9 +6,11 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SourcesTab } from '../screens/config/sources-tab.js';
 import type { SourceConfig } from '../screens/config/source-types.js';
+import { clearServerToken } from '../lib/api.js';
+import { stubFetch } from './helpers/fetch.js';
 
 function mockFetch(sources: SourceConfig[]) {
-  const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+  const fetchMock = stubFetch(async (url: string, options?: RequestInit) => {
     const method = options?.method ?? 'GET';
 
     if (method === 'GET') {
@@ -38,7 +40,6 @@ function mockFetch(sources: SourceConfig[]) {
     return { ok: false, json: async () => ({}) } as Response;
   });
 
-  vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
 
@@ -47,6 +48,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearServerToken();
   vi.unstubAllGlobals();
 });
 
@@ -140,17 +142,14 @@ describe('SourcesTab', () => {
 
   it("shows the server's reason when it refuses a source", async () => {
     vi.unstubAllGlobals();
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_url: string, options?: RequestInit) =>
-        (options?.method ?? 'GET') === 'GET'
-          ? ({ ok: true, json: async () => [] } as Response)
-          : ({
-              ok: false,
-              status: 400,
-              json: async () => ({ error: 'Browser profile folder is inside the checkout.' }),
-            } as Response),
-      ),
+    stubFetch(async (_url: string, options?: RequestInit) =>
+      (options?.method ?? 'GET') === 'GET'
+        ? ({ ok: true, json: async () => [] } as Response)
+        : ({
+            ok: false,
+            status: 400,
+            json: async () => ({ error: 'Browser profile folder is inside the checkout.' }),
+          } as Response),
     );
     render(<SourcesTab />);
     await waitFor(() => screen.getByText(/no sources/i));

@@ -11,10 +11,12 @@ import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../index.js';
 
 let app: FastifyInstance;
+let token: string;
 
 beforeEach(async () => {
   app = await buildServer();
   await app.ready();
+  token = (await app.inject({ method: 'GET', url: '/api/token' })).json().token as string;
 });
 
 afterEach(async () => {
@@ -35,11 +37,23 @@ describe('SPA fallback', () => {
   });
 
   it('404s an unknown /api path rather than serving the SPA', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/nope' });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/nope',
+      headers: { 'x-scraper-token': token },
+    });
 
     expect(res.statusCode).toBe(404);
     expect(res.body).not.toContain('<!doctype');
     expect(res.json()).toMatchObject({ error: 'not-found', url: '/api/nope' });
+  });
+
+  it('rejects an unknown /api path without the token rather than serving the SPA', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/nope' });
+
+    expect(res.statusCode).toBe(401);
+    expect(res.body).not.toContain('<!doctype');
+    expect(res.json()).toEqual({ error: 'unauthorized' });
   });
 
   it('still routes requests that do match a route', async () => {
