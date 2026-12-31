@@ -24,7 +24,6 @@ export const reportFixture = (over: Record<string, unknown> = {}) => ({
   finalizedAt: null,
   finalizeReason: null,
   differsFromFinal: null,
-  isYearLocked: false,
   hasContent: true,
   companyName: 'חברה לדוגמה בע"מ',
   taxFileNumber: '515000000',

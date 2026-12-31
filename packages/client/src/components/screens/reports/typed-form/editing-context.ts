@@ -10,7 +10,7 @@ export type FormEditing = {
   saveCells: (cells: { cellId: string; value: string | null }[]) => Promise<boolean>;
 };
 
-/** Null when the form is read-only: the final copy, a locked year, or a failed read */
+/** Null when the form is read-only: the final copy, or a failed read */
 export const FormEditingContext = createContext<FormEditing | null>(null);
 
 export function useFormEditing(): FormEditing | null {

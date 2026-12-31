@@ -16,7 +16,7 @@ import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
  * Forms 1322 and 1325 through the real application: from the bank's executions in the database to
- * the forms, the typed values and the two rules, the year lock, finalizing, and the row-level
+ * the forms, the typed values and the two rules, the ledger lock, finalizing, and the row-level
  * security of the two tables. The company, the securities and the trades are made up.
  */
 
@@ -62,7 +62,6 @@ const FIELDS = /* GraphQL */ `
   finalizedAt
   finalizeReason
   differsFromFinal
-  isYearLocked
   companyName
   taxRate
   withholdingRule
@@ -153,7 +152,7 @@ type Report = {
   finalizedAt: string | null;
   finalizeReason: string | null;
   differsFromFinal: boolean | null;
-  isYearLocked: boolean;
+  withholdingRule: string;
   salesTotal: number;
   annualTurnover: number;
   nonTradedSaleCount: number;
@@ -478,7 +477,6 @@ describe('the computed forms', () => {
       taxRate: 23,
       withholdingRule: 'BY_SALE',
       foreignAssetRule: 'BY_ISSUER',
-      isYearLocked: false,
       differsFromFinal: null,
       salesTotal: 6400,
       annualTurnover: 6400,
@@ -694,16 +692,13 @@ describe('typed values', () => {
     ).toContain('is not an amount');
   });
 
-  it('refuses a change in a locked year, and takes it again once the year is open', async () => {
-    const change = { year: YEAR, input: { cells: [{ cellId: 'form:LOCAL-H1:63', value: '7' }] } };
+  it('takes a change in a year whose ledger is locked', async () => {
     await setLedgerLock('2025-12-31');
-    expect(await refusal(UPDATE, change)).toContain('The year 2025 is locked');
-    expect(await draft()).toMatchObject({ isYearLocked: true });
-    expect(formOf(await draft(), 'LOCAL-H1').carriedLossOffset).toBe(0);
-
-    // a lock inside the year leaves the year open
-    await setLedgerLock('2025-06-30');
-    expect((await typed('form:LOCAL-H1:63', '7')).isYearLocked).toBe(false);
+    const changed = await typed('form:LOCAL-H1:63', '7');
+    expect(formOf(changed, 'LOCAL-H1').carriedLossOffset).toBe(7);
+    expect((await update({ withholdingRule: 'ALL_WITHHELD' })).withholdingRule).toBe(
+      'ALL_WITHHELD',
+    );
   });
 });
 
@@ -757,7 +752,7 @@ describe('finalizing', () => {
 
   it('is allowed in a locked year', async () => {
     await setLedgerLock('2025-12-31');
-    expect(await finalize()).toMatchObject({ status: 'FINAL', isYearLocked: true });
+    expect(await finalize()).toMatchObject({ status: 'FINAL' });
   });
 });
 

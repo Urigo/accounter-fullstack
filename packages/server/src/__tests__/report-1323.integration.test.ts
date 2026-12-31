@@ -16,7 +16,7 @@ import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
  * Form 1323 through the real application: from the ledger and the bank's executions in the database
- * to the form, codes 290 and 299 of form 1214, the typed values, the year lock, finalizing, and
+ * to the form, codes 290 and 299 of form 1214, the typed values, the ledger lock, finalizing, and
  * the row-level security of the two tables. The company and all the figures are made up.
  */
 
@@ -65,7 +65,6 @@ const FIELDS = /* GraphQL */ `
   finalizedAt
   finalizeReason
   differsFromFinal
-  isYearLocked
   companyName
   taxRate
   hasContent
@@ -112,7 +111,6 @@ type Report = {
   finalizedAt: string | null;
   finalizeReason: string | null;
   differsFromFinal: boolean | null;
-  isYearLocked: boolean;
   amounts: Amount[];
   foreignTaxCredit: Record<string, number | string>[] | null;
   changedCells: { cellId: string; value: string }[];
@@ -473,7 +471,6 @@ describe('the computed form', () => {
       taxRate: 23,
       hasContent: true,
       refundDeclared: null,
-      isYearLocked: false,
       differsFromFinal: null,
     });
     // after the tax, with no country: nothing ties the ledger record to an execution
@@ -596,16 +593,18 @@ describe('typed values', () => {
     }
   });
 
-  it('are refused for a cell the form does not have, and in a locked year', async () => {
+  it('are refused for a cell the form does not have, and for what is not an amount', async () => {
     const change = (cellId: string, value: string) => ({
       year: YEAR,
       input: { cells: [{ cellId, value }] },
     });
     expect(await refusal(UPDATE, change('amount:426', '1'))).toContain('no cell "amount:426"');
     expect(await refusal(UPDATE, change('amount:494', '-1'))).toContain('is not an amount');
+  });
+
+  it('are taken in a year whose ledger is locked', async () => {
     await setLedgerLock('2025-12-31');
-    expect(await refusal(UPDATE, change('amount:494', '1'))).toContain('The year 2025 is locked');
-    expect(await draft()).toMatchObject({ isYearLocked: true });
+    expect(amountOf(await typed({ 'amount:494': '10' }), '494').amount).toBe(10);
   });
 });
 
@@ -618,13 +617,11 @@ describe('finalizing', () => {
     const final = await finalize('The accountant looked at the form');
     expect(final).toMatchObject({
       status: 'FINAL',
-      isYearLocked: true,
       finalizeReason: 'The accountant looked at the form',
       differsFromFinal: null,
     });
     expect(await draft()).toMatchObject({ status: 'DRAFT', differsFromFinal: false });
 
-    await setLedgerLock(null);
     expect((await typed({ 'amount:494': '10' })).differsFromFinal).toBe(true);
     expect(amountOf((await read('FINAL'))!, '494').amount).toBeNull();
 

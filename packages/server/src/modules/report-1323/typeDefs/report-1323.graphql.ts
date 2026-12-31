@@ -14,7 +14,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Changes what a person typed for a year's form 1323, over computed cells or in the rows Accounter does not fill. Only the cells that are sent change. Refused in a year whose ledger is locked. A finalized copy is not changed. Returns the form as computed with the change "
+    " Changes what a person typed for a year's form 1323, over computed cells or in the rows Accounter does not fill. Only the cells that are sent change. Allowed in a year whose ledger is locked. A finalized copy is not changed. Returns the form as computed with the change "
     updateReport1323(
       " the tax year, such as 2025 "
       year: Int!
@@ -98,8 +98,9 @@ export default gql`
     finalizeReason: String
     " on a draft of a finalized year: whether the form as computed now prints differently from the final copy. Null when the year is not finalized, and on the final copy itself "
     differsFromFinal: Boolean
-    " whether the ledger of the year is locked: typed values can then not be changed "
+    " whether the ledger of the year is locked; values can be typed either way "
     isYearLocked: Boolean!
+      @deprecated(reason: "The lock of the ledger does not concern the values typed in the form")
     " the company's name as form 1214 prints it; empty when none is set "
     companyName: String!
     " the company's tax file number (מספר תיק); null when it has none "

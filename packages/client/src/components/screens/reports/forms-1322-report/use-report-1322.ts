@@ -26,7 +26,6 @@ const reportFragment = graphql`
     finalizedAt
     finalizeReason
     differsFromFinal
-    isYearLocked
     withholdingRule
     foreignAssetRule
     salesTotal

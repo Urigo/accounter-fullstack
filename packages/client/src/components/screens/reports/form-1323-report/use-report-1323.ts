@@ -24,7 +24,6 @@ const reportFragment = graphql`
     finalizedAt
     finalizeReason
     differsFromFinal
-    isYearLocked
     hasContent
     checks {
       key

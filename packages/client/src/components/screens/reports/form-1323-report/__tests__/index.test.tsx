@@ -106,15 +106,6 @@ describe('Form1323Report', () => {
     expect(find('cell-form')).toBeNull();
   });
 
-  it('is read-only in a locked year, and can still be printed and finalized', async () => {
-    answer({ report: reportFixture({ isYearLocked: true }) });
-    const el = await render(<Form1323Report />);
-    expect(find('year-locked')).not.toBeNull();
-    expect(find('cell-edit')).toBeNull();
-    expect(byTestId(el, 'print-form').hasAttribute('disabled')).toBe(false);
-    expect(byTestId(el, 'open-finalize').hasAttribute('disabled')).toBe(false);
-  });
-
   it('can be typed in, and not printed, when the books have nothing from abroad', async () => {
     answer({ report: reportFixture({ hasContent: false, amounts: [] }) });
     const el = await render(<Form1323Report />);

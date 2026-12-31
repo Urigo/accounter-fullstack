@@ -80,7 +80,7 @@ function Forms1322Screen(): ReactElement {
     },
     [updateReport1322, year],
   );
-  const editable = view === 'DRAFT' && !!draft && !draft.isYearLocked && !computed.error;
+  const editable = view === 'DRAFT' && !!draft && !computed.error;
   const editing = useMemo<FormEditing | null>(
     () => (editable ? { saving, saveCells: cells => save({ cells }) } : null),
     [editable, saving, save],
@@ -355,13 +355,6 @@ function CopyNotice({
                 amount: formatFormAmount(report.nonTradedTurnover),
               },
             )}
-          </AlertDescription>
-        </Alert>
-      )}
-      {report.status === 'DRAFT' && report.isYearLocked && (
-        <Alert data-testid="year-locked">
-          <AlertDescription>
-            {t('The ledger of the year is locked, so the values of the forms cannot be changed.')}
           </AlertDescription>
         </Alert>
       )}

@@ -106,7 +106,6 @@ const reportFixture = (over: Record<string, unknown> = {}) => ({
   finalizedAt: null,
   finalizeReason: null,
   differsFromFinal: null,
-  isYearLocked: false,
   companyName: 'חברה לדוגמה בע"מ',
   taxFileNumber: '515000000',
   taxRate: 23,
@@ -233,16 +232,6 @@ describe('Forms1322Report', () => {
       input: { cells: [{ cellId: 'form:LOCAL-H1:63', value: '7' }] },
     });
     expect(find('cell-form')).toBeNull();
-  });
-
-  it('is read-only in a locked year, and can still be printed and finalized', async () => {
-    answer({ report: reportFixture({ isYearLocked: true }) });
-    const el = await render(<Forms1322Report />);
-    expect(find('year-locked')).not.toBeNull();
-    expect(el.querySelector('[data-testid="cell-edit"]')).toBeNull();
-    expect(selects.get('BY_SALE')!.disabled).toBe(true);
-    expect(byTestId(el, 'print-forms').hasAttribute('disabled')).toBe(false);
-    expect(byTestId(el, 'open-finalize').hasAttribute('disabled')).toBe(false);
   });
 
   it('shows the final copy of a finalized year, read-only, and the draft on demand', async () => {

@@ -53,7 +53,7 @@ function Form1323Screen(): ReactElement {
   const { report } = shown;
 
   const { fetching: saving, updateReport1323 } = useUpdateReport1323();
-  const editable = view === 'DRAFT' && !!draft && !draft.isYearLocked && !computed.error;
+  const editable = view === 'DRAFT' && !!draft && !computed.error;
   const editing = useMemo<FormEditing | null>(
     () =>
       editable
@@ -240,13 +240,6 @@ function CopyNotice({
             {t(
               'The books have no dividends, interest or sales of foreign securities this year. The form is filed only for a year with income, tax or losses from abroad: type them if there were any.',
             )}
-          </AlertDescription>
-        </Alert>
-      )}
-      {report.status === 'DRAFT' && report.isYearLocked && (
-        <Alert data-testid="year-locked">
-          <AlertDescription>
-            {t('The ledger of the year is locked, so the values of the form cannot be changed.')}
           </AlertDescription>
         </Alert>
       )}
