@@ -466,8 +466,9 @@ describe('a boot answer that went out of date', () => {
     expect(screenMounts).toBe(1);
   });
 
-  it('keeps the user context it has when such a re-read fails', async () => {
-    await openApp(() => (operations.length > 1 ? 'network-error' : activeBoot()));
+  it('keeps the user context and the menu it has when such a re-read fails', async () => {
+    const boot = activeBoot(USER_CONTEXT, ACTIVE_VIEWER, { netSuite: true });
+    await openApp(() => (operations.length > 1 ? 'network-error' : boot));
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-slot="refresh"]')?.click();
@@ -477,6 +478,7 @@ describe('a boot answer that went out of date', () => {
     expect(operations).toEqual(['SignedInUserProviderQuery', 'SignedInUserProviderQuery']);
     expect(container.textContent).toContain('Charges Page');
     expect(shown('context')).toBe('business-1/ILS');
+    expect(shown('features')).toBe('netSuite');
     expect(screenMounts).toBe(1);
   });
 });
