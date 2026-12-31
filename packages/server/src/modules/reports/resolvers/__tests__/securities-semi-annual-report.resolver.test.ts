@@ -108,6 +108,7 @@ type AnyResolver = (...args: unknown[]) => Promise<unknown>;
 type Report = {
   id: string;
   capitalLossOffsetRule: string;
+  capitalLossOffsetUnmatchedItemIds: string[];
   capitalLossOffsetAgainstIncome: { raw: number };
   foreignTaxCredit: { raw: number } | null;
   taxLiability: { raw: number } | null;
@@ -244,6 +245,7 @@ describe('securitiesSemiAnnualReport: the income the capital loss offsets', () =
     );
     expect(unmatched).toHaveLength(1);
     expect(unmatched[0]!.message).toMatch(/: gone-record, gone-charge$/);
+    expect(result.capitalLossOffsetUnmatchedItemIds).toEqual(['gone-record', 'gone-charge']);
   });
 
   it('finds a selected first-half record from the second half', async () => {

@@ -156,9 +156,10 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
       );
 
       const issues: SemiAnnualIssue[] = [];
+      let unmatched: string[] = [];
       if (lossOffsetSelection.rule === 'SELECTED_ITEMS') {
         // the selection is the year's: an id may name a record of the other half
-        let unmatched = unmatchedItemIds(lossOffsetSelection.itemIds, [
+        unmatched = unmatchedItemIds(lossOffsetSelection.itemIds, [
           ...securitiesIncome.income,
           ...(firstHalfIncome?.income ?? []),
         ]);
@@ -278,6 +279,7 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
         })),
         capitalLossOffsetAgainstIncome: int(declaration.capitalLossOffsetAgainstIncome),
         capitalLossOffsetRule: declaration.capitalLossOffsetRule,
+        capitalLossOffsetUnmatchedItemIds: unmatched,
         firstHalfCapitalLossOffsetAgainstIncome: int(
           declaration.firstHalfCapitalLossOffsetAgainstIncome,
         ),

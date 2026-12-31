@@ -68,13 +68,18 @@ export const lossOffsetKey = (item: LossOffsetItemIds) => item.executionId ?? it
 /**
  * The filter with an income record added to, or taken off, the capital loss offset selection.
  * Taking it off drops every id that names it, including a record id an older link selected it by.
+ * Either way it drops the ids the report found no record for (`unmatchedIds`), which no checkbox
+ * could clear.
  */
 export function toggleLossOffsetItem(
   filter: SemiAnnualFilter,
   item: LossOffsetItemIds,
   selected: boolean,
+  unmatchedIds: readonly string[] = [],
 ): SemiAnnualFilter {
-  const names = new Set([item.id, item.chargeId, item.executionId].filter(id => id != null));
+  const names = new Set(
+    [item.id, item.chargeId, item.executionId, ...unmatchedIds].filter(id => id != null),
+  );
   const others = (filter.lossOffsetItemIds ?? []).filter(id => !names.has(id));
   return { ...filter, lossOffsetItemIds: selected ? [...others, lossOffsetKey(item)] : others };
 }

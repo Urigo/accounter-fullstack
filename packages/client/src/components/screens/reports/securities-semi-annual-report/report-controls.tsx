@@ -21,7 +21,9 @@ const LOSS_OFFSET_RULE_LABELS: Record<SecuritiesCapitalLossOffsetRule, string> =
   [SecuritiesCapitalLossOffsetRule.NotCoveredByForeignTaxCredit]: t(
     'Income the foreign tax credit does not cover',
   ),
-  [SecuritiesCapitalLossOffsetRule.AllTaxableIncome]: t('All taxable income'),
+  [SecuritiesCapitalLossOffsetRule.AllTaxableIncome]: t(
+    'All taxable income (the earlier calculation, for reports already filed)',
+  ),
   [SecuritiesCapitalLossOffsetRule.SelectedItems]: t('Only the items selected in Appendix B'),
 };
 

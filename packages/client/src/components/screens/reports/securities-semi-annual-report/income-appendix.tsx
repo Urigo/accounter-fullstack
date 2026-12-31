@@ -26,6 +26,7 @@ const reportFragment = graphql`
   fragment IncomeAppendix_report on SecuritiesSemiAnnualReport {
     id
     capitalLossOffsetRule
+    capitalLossOffsetUnmatchedItemIds
     incomeItems {
       id
       ledgerRecordId
@@ -94,7 +95,7 @@ const RULE_NOTES: Record<SecuritiesCapitalLossOffsetRule, string> = {
   [SecuritiesCapitalLossOffsetRule.NotCoveredByForeignTaxCredit]:
     'כמו בחישוב השנתי, הפסד ההון של השנה לא קוזז מהכנסה שהמס עליה מכוסה בזיכוי ממס זר (המס הזר שניתן לזכות ÷ שיעור המס), ומה שלא קוזז מועבר הלאה.',
   [SecuritiesCapitalLossOffsetRule.AllTaxableIncome]:
-    'הפסד ההון של השנה קוזז מכל ההכנסות החייבות, תחילה מאלה שנוכה מהן הכי מעט מס זר.',
+    'החישוב הקודם, לשחזור דוחות שכבר הוגשו: הפסד ההון של השנה קוזז מכל ההכנסות החייבות, תחילה מאלה שנוכה מהן הכי מעט מס זר.',
   [SecuritiesCapitalLossOffsetRule.SelectedItems]: 'הפסד ההון של השנה קוזז רק מההכנסות שנבחרו.',
 };
 
@@ -108,8 +109,15 @@ type ToggleLossOffset = (item: LossOffsetItemIds, selected: boolean) => void;
 
 type Props = {
   data: IncomeAppendix_report$key;
-  /** When the accountant chooses the income the capital loss offsets: a record was (un)selected */
-  onToggleLossOffset?: ToggleLossOffset;
+  /**
+   * When the accountant chooses the income the capital loss offsets: a record was (un)selected.
+   * `unmatchedIds` are the selected ids the server found no record of the year for.
+   */
+  onToggleLossOffset?: (
+    item: LossOffsetItemIds,
+    selected: boolean,
+    unmatchedIds: readonly string[],
+  ) => void;
 };
 
 /**
@@ -120,9 +128,13 @@ export function IncomeAppendix({ data, onToggleLossOffset }: Props): ReactElemen
   const {
     incomeItems,
     capitalLossOffsetRule,
+    capitalLossOffsetUnmatchedItemIds,
     firstHalfIncomeItems,
     firstHalfCapitalLossOffsetAgainstOwnIncome,
   } = useFragment(reportFragment, data);
+  const toggle: ToggleLossOffset | undefined = onToggleLossOffset
+    ? (item, selected) => onToggleLossOffset(item, selected, capitalLossOffsetUnmatchedItemIds)
+    : undefined;
 
   return (
     <section
@@ -134,7 +146,7 @@ export function IncomeAppendix({ data, onToggleLossOffset }: Props): ReactElemen
         he="נספח ב׳ – פירוט הכנסות מדיבידנד ומריבית"
         en="Appendix B – dividend and interest income"
       />
-      <IncomeTables items={incomeItems} onToggleLossOffset={onToggleLossOffset} />
+      <IncomeTables items={incomeItems} onToggleLossOffset={toggle} />
       <p className="text-xs text-gray-500">
         לפי רישומי הספרים בקטגוריות המס של הכנסות מניירות ערך, לפי תאריך הרישום. סכום שלילי הוא
         ביטול. {RULE_NOTES[capitalLossOffsetRule]}
@@ -157,7 +169,7 @@ export function IncomeAppendix({ data, onToggleLossOffset }: Props): ReactElemen
               { amount: formatShekels(firstHalfCapitalLossOffsetAgainstOwnIncome?.raw ?? 0) },
             )}
           </p>
-          <IncomeTables items={firstHalfIncomeItems} onToggleLossOffset={onToggleLossOffset} />
+          <IncomeTables items={firstHalfIncomeItems} onToggleLossOffset={toggle} />
         </div>
       )}
     </section>

@@ -11,8 +11,11 @@ or `SELECTED_ITEMS` with ledger record, charge or execution ids). The default no
 tax computation: the loss does not offset the income whose tax the foreign tax credit covers (the
 creditable foreign tax divided by the rate, per kind and locality), and carries forward instead.
 Reports with foreign tax withheld on their dividends or interest can show a smaller offset and a
-larger loss carried than before; choose "All taxable income" to reproduce a report filed under the
-earlier rule. The selection applies to the whole
+larger loss carried than before; choose "All taxable income" to reproduce a report filed under the earlier rule: it keeps the earlier
+calculation exactly, the order the loss and the expenses are spread in included. One correction
+applies to every rule: a foreign tax withholding line edited down to the foreign tax alone is now
+read as all foreign tax, as the annual computation reads it, where it was split again into foreign
+and Israeli tax. The selection applies to the whole
 year, so in the second half it also decides what the first half's loss offset and carried. The
 report gives the rule it used and, for each income record, whether the loss could offset it and how
 much it did. An income record's `id` is now unique to the report, since its offset depends on the

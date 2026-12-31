@@ -47,7 +47,7 @@ export default gql`
   enum SecuritiesCapitalLossOffsetRule {
     " The default, as in the annual tax computation: the taxable dividends and interest less the part whose tax the foreign tax credit covers (the creditable foreign tax divided by the tax rate) "
     NOT_COVERED_BY_FOREIGN_TAX_CREDIT
-    " Every taxable dividend and interest, including what the foreign tax credit covers "
+    " The earlier calculation, to reproduce a report filed under it: every taxable dividend and interest, including what the foreign tax credit covers, the loss and the expenses spread in one pass "
     ALL_TAXABLE_INCOME
     " Only the dividends and interest named in itemIds "
     SELECTED_ITEMS
@@ -122,6 +122,8 @@ export default gql`
     capitalLossOffsetAgainstIncome: FinancialIntAmount!
     " The rule that chose the dividends and interest the capital loss could offset; see incomeItems for what it offset in each "
     capitalLossOffsetRule: SecuritiesCapitalLossOffsetRule!
+    " The itemIds of the SELECTED_ITEMS selection that name no dividend or interest record of the year (either half), so the loss offsets nothing for them. Empty with another rule "
+    capitalLossOffsetUnmatchedItemIds: [ID!]!
     " For the second half: what the first half's capital loss offset against the first half's own dividends and interest under this selection. The selection is the year's, so this must match the first half's report as filed; otherwise the second half carries a different loss than the first half left. Null in the first half "
     firstHalfCapitalLossOffsetAgainstOwnIncome: FinancialIntAmount
     " Of the capital loss offset against the dividends and interest, the part from the first half's loss, carried into the second (the older loss is used first); the rest is the half's own "

@@ -256,4 +256,13 @@ describe('toggleLossOffsetItem', () => {
       lossOffsetItemIds: ['execution-a', 'charge-b'],
     });
   });
+
+  it('drops the ids the report found no record for, on any toggle', () => {
+    const stale = { ...filter, lossOffsetItemIds: ['gone', 'charge-a'] };
+    expect(toggleLossOffsetItem(stale, b, true, ['gone']).lossOffsetItemIds).toEqual([
+      'charge-a',
+      lossOffsetKey(b),
+    ]);
+    expect(toggleLossOffsetItem(stale, b, false, ['gone']).lossOffsetItemIds).toEqual(['charge-a']);
+  });
 });

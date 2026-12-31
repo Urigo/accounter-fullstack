@@ -87,11 +87,14 @@ export type SemiAnnualIncomeFigures = {
  *   tax credit covers (the creditable foreign tax ÷ the rate), bucket by bucket. The offset would save
  *   no tax there, and would use up loss that can be carried forward. With no tax rate nothing is
  *   covered.
- * - `ALL_TAXABLE_INCOME`: every taxable dividend and interest, credit or not.
+ * - `ALL_TAXABLE_INCOME`: the earlier calculation, kept to reproduce the reports filed under it:
+ *   every taxable dividend and interest, credit or not, and the loss and the expenses spread in one
+ *   pass, the buckets with the least foreign tax per shekel first.
  * - `SELECTED_ITEMS`: only the records named, by the ledger record's id, its charge's or its
  *   execution's, whatever foreign tax they carry.
  *
- * Whatever the rule, the offset goes first to the income with the least foreign tax per shekel.
+ * Under the default and `SELECTED_ITEMS`, the loss first fills the income its bucket's foreign tax
+ * credit does not cover, then the rest (`spreadOverIncome`).
  *
  * The selection is the year's: in the second half it also decides what the first half's loss
  * offset there, and so what it carries.
@@ -353,6 +356,11 @@ function summarizeIncome(
  * The capital loss offset against each bucket, spread over the bucket's eligible records so the
  * report can say which records it offset: the records with the least foreign tax per shekel first,
  * then in the order given, each up to the part of it the selection lets the loss offset.
+ *
+ * The bucket's offset is worked out on its totals, which a reversal changes: one with more foreign
+ * tax per shekel than its bucket leaves the bucket more to offset than its records' own parts add
+ * up to. What is left then goes to the records the rule reaches (the selected ones, under
+ * `SELECTED_ITEMS`), up to their gross, so the records always add up to the bucket.
  */
 function spreadOffsetOverRecords(
   income: readonly SemiAnnualIncomeFigures[],
@@ -384,6 +392,35 @@ function spreadOffsetOverRecords(
       const take = Math.min(left, Math.max(0, offsettableIncome(record, selection, taxRate)));
       offsets[index]!.capitalLossOffset = take;
       left -= take;
+    }
+    if (left <= 0) {
+      return;
+    }
+    const reached = (record: SemiAnnualIncomeFigures) =>
+      selection.rule === 'SELECTED_ITEMS'
+        ? offsettableIncome(record, selection, taxRate) !== 0
+        : isTaxableIncome(record.kind, record.locality);
+    const rest = income
+      .map((record, index) => ({ record, index }))
+      .filter(
+        ({ record }) =>
+          record.kind === kind &&
+          record.locality === locality &&
+          record.gross > 0 &&
+          reached(record),
+      )
+      .sort(
+        (a, b) =>
+          Math.max(0, a.record.foreignTaxWithheld) / a.record.gross -
+            Math.max(0, b.record.foreignTaxWithheld) / b.record.gross || a.index - b.index,
+      );
+    for (const { record, index } of rest) {
+      const take = Math.min(left, record.gross - offsets[index]!.capitalLossOffset);
+      if (take > 0) {
+        offsets[index]!.capitalLossOffset += take;
+        offsets[index]!.eligible = true;
+        left -= take;
+      }
     }
   });
   return offsets;
@@ -451,6 +488,11 @@ function settleHalf(params: {
   priorYearsLosses: number;
   /** The year's capital loss the half starts with: the first half's unused loss, in the second */
   yearLoss: number;
+  /**
+   * Whether the loss and the expenses fill the income the foreign tax credit does not cover first.
+   * `ALL_TAXABLE_INCOME` reproduces the earlier calculation, which spread them in one pass.
+   */
+  uncoveredFirst: boolean;
 }) {
   let gain = Math.max(0, params.netRealCapitalGain);
   let yearLoss = params.yearLoss + Math.max(0, -params.netRealCapitalGain);
@@ -461,7 +503,9 @@ function settleHalf(params: {
   gain -= priorLossesOnGains;
 
   const lossRoom = params.buckets.map(bucket => (bucket.taxable ? bucket.offsettable : 0));
-  const uncoveredRoom = params.buckets.map(bucket => bucket.uncovered);
+  const uncoveredRoom = params.buckets.map(bucket =>
+    params.uncoveredFirst ? bucket.uncovered : Number.POSITIVE_INFINITY,
+  );
   const lossOffset = spreadOverIncome(params.buckets, lossRoom, uncoveredRoom, yearLoss);
   const room = params.buckets.map((bucket, index) =>
     bucket.taxable ? Math.max(0, bucket.gross) - lossOffset.taken[index]! : 0,
@@ -541,6 +585,8 @@ export function computeSemiAnnualDeclaration(
 ): SemiAnnualDeclaration {
   const { taxRate } = params;
   const selection = params.capitalLossOffset ?? NOT_COVERED_BY_FOREIGN_TAX_CREDIT;
+  // the earlier calculation, kept as it was for the reports filed under it
+  const uncoveredFirst = selection.rule !== 'ALL_TAXABLE_INCOME';
   const salesSummary = summarizeSemiAnnualSales(params.sales);
   const priorYearsLosses = shekels(Math.max(0, params.priorYearsLosses));
   const securitiesExpenses = shekels(params.expenses);
@@ -560,6 +606,7 @@ export function computeSemiAnnualDeclaration(
       expenses: 0,
       priorYearsLosses,
       yearLoss: 0,
+      uncoveredFirst,
     });
     carried = firstHalf.remaining;
     // the selection re-settles the first half: these show what it offset there, to compare with
@@ -581,6 +628,7 @@ export function computeSemiAnnualDeclaration(
     buckets,
     expenses: securitiesExpenses,
     ...carried,
+    uncoveredFirst,
   });
 
   const taxOn = (amount: number) =>

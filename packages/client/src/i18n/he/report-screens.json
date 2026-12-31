@@ -179,7 +179,7 @@
   "Company": "חברה",
   "Select a company": "בחירת חברה",
   "Losses carried forward from prior years (₪)": "הפסדים מועברים משנים קודמות (₪)",
-  "All taxable income": "כל ההכנסות החייבות",
+  "All taxable income (the earlier calculation, for reports already filed)": "כל ההכנסות החייבות (החישוב הקודם, לדוחות שכבר הוגשו)",
   "Income the foreign tax credit does not cover": "הכנסה שאינה מכוסה בזיכוי ממס זר",
   "Only the items selected in Appendix B": "רק הפריטים שנבחרו בנספח ב׳",
   "Capital loss offsets": "קיזוז הפסד הון",
