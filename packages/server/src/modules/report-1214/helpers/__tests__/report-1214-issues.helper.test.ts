@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Report1214IssueProto } from '../../types.js';
+import { REPORT_1214_FOREIGN_INCOME_RULES } from '../report-1214-foreign-income.helper.js';
 import { incompleteFileWarnings } from '../report-1214-issues.helper.js';
 
 const warning = (ruleId: string): Report1214IssueProto => ({
@@ -10,12 +11,9 @@ const warning = (ruleId: string): Report1214IssueProto => ({
 });
 
 describe('incompleteFileWarnings', () => {
-  it('picks the warnings of the given rules only', () => {
-    const warnings = [warning('leftOut'), warning('other')];
-    expect(incompleteFileWarnings(warnings, new Set(['leftOut']))).toEqual([warnings[0]]);
-  });
-
-  it('lets an ordinary warning through', () => {
-    expect(incompleteFileWarnings([warning('accounter.amounts.defaultUsed')])).toEqual([]);
+  it('picks the warnings that leave the file without a form, and no other', () => {
+    const { foreignIncomeFailed, foreignIncomeUnconfirmed } = REPORT_1214_FOREIGN_INCOME_RULES;
+    const warnings = [foreignIncomeFailed, foreignIncomeUnconfirmed].map(warning);
+    expect(incompleteFileWarnings(warnings)).toEqual([warnings[0]]);
   });
 });

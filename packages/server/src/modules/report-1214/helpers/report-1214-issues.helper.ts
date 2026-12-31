@@ -25,17 +25,25 @@ export function issueToGql(issue: Report1214IssueProto): Report1214Issue {
 }
 
 /**
- * The rules of the warnings that say a record was left out of the file, because the report lacks an
- * answer for it. The file can be downloaded with them, but not made final. None exist yet.
+ * The rules of the warnings that say the file is without one of its forms, because it could not be
+ * computed or lacks an answer. The file can be downloaded with them, but not made final. By name:
+ * the rules of the securities and foreign income records are written before those records exist.
  */
-const INCOMPLETE_FILE_RULES: ReadonlySet<string> = new Set();
+const INCOMPLETE_FILE_RULES: ReadonlySet<string> = new Set([
+  'accounter.amounts.foreignIncomeFailed',
+  'accounter.capitalGains.securitiesFormLeftOut',
+  'accounter.capitalGains.securitiesFormsFailed',
+  'accounter.foreignAppendix.countryUnknown',
+  'accounter.foreignAppendix.incomplete',
+  'accounter.foreignAppendix.refundUnanswered',
+  'accounter.foreignAppendix.tooManyCountries',
+]);
 
 /** The warnings that keep the form from being made final */
 export function incompleteFileWarnings(
   warnings: readonly Report1214IssueProto[],
-  rules: ReadonlySet<string> = INCOMPLETE_FILE_RULES,
 ): Report1214IssueProto[] {
-  return warnings.filter(({ ruleId }) => rules.has(ruleId));
+  return warnings.filter(({ ruleId }) => INCOMPLETE_FILE_RULES.has(ruleId));
 }
 
 /** The generator's rule for input that does not have the shape of `Report1214Input`. */
