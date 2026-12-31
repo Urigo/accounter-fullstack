@@ -1010,6 +1010,19 @@ describe('corrections by hand in a year with foreign tax only', () => {
     ]);
   });
 
+  it('says nothing about a booking by hand and its reversal', async () => {
+    const result = await yearTax({
+      ...books,
+      manual: [
+        [DIVIDEND_WITHHOLDING, BANK, 280],
+        [BANK, DIVIDEND_WITHHOLDING, 280],
+      ],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(525, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([]);
+  });
+
   it('says so when a line is not the foreign tax the bank reports', async () => {
     const result = await yearTax({ ...books, firstWithholding: 805 });
 

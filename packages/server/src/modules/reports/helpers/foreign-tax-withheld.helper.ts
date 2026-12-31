@@ -326,7 +326,15 @@ export async function collectForeignTaxWithheld(
         movedDates.push(date);
       } else {
         byHand += withheld;
-        byHandLines.push({ withheld, date });
+        // a booking and its reversal leave nothing to say
+        const reversed = byHandLines.findIndex(
+          line => Math.abs(line.withheld + withheld) < MIN_AMOUNT,
+        );
+        if (reversed === -1) {
+          byHandLines.push({ withheld, date });
+        } else {
+          byHandLines.splice(reversed, 1);
+        }
       }
     }
 
