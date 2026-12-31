@@ -601,9 +601,13 @@ computation; it also carries `finalizedAt` and `finalizeReason` of the final cop
 `differsFromFinal`: whether the draft prints differently from it (rows, labels, the text of the
 figures, notes, contents, auditor's report, approval, footnotes, the line under the statements; the
 checks and `priorSource` do not count, and neither does a figure that only prints the other whole
-shekel beside the same exact amount, see "Rounding"). It is null when the year is not finalized.
-`FINAL` returns the stored copy as it was stored, with its checks as they stood, or null when the
-year is not finalized.
+shekel beside the same exact amount, see "Rounding"). When that rounding is all that differs, with
+the same rows and the same exact amounts in both, `differsFromFinalByRounding` is true, and the
+screen says so in a plain line on both copies: it is no check, and the year need not be finalized
+again. It is false when an amount changed without moving its shekel, and when only one of the two
+prints a row under a shekel: the other does not hold that amount. Both are null when the year is not
+finalized. `FINAL` returns the stored copy as it was stored, with its checks as they stood, or null
+when the year is not finalized.
 
 The stored copy is read through a schema of the document (`final-model.helper.ts`), so it stays
 readable when the document grows: a field added later gets a default there, unknown properties are
@@ -814,8 +818,8 @@ type Block =
 ```
 
 In GraphQL the same document is typed (`FinancialStatements`), with `status` (`DRAFT` or `FINAL`),
-`finalizedAt`, `finalizeReason` and `differsFromFinal` beside it. The rows of a typed table are
-`tableRows` there, so that one query can ask for tables and breakdowns.
+`finalizedAt`, `finalizeReason`, `differsFromFinal` and `differsFromFinalByRounding` beside it. The
+rows of a typed table are `tableRows` there, so that one query can ask for tables and breakdowns.
 
 ## Output
 
