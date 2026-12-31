@@ -978,4 +978,32 @@ describe('report 973', () => {
       expect(json.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
     }
   });
+
+  it('leaves out of the taxable income what a charge marked with an earlier year books', async () => {
+    await insertRegime(preferredInArea('AREA_A'));
+    const mark = (belongsToYear: number | null) =>
+      execute(
+        /* GraphQL */ `
+          mutation Report973IntegrationMark($chargeId: UUID!, $belongsToYear: Int) {
+            setChargePriorPeriodYear(chargeId: $chargeId, belongsToYear: $belongsToYear) {
+              id
+            }
+          }
+        `,
+        { chargeId: CHARGE, belongsToYear },
+      );
+    await mark(YEAR - 1);
+    try {
+      const result = await report();
+      expect(cell(result.partF.cells, 'F.r36.c7_5')?.numberValue).toBe(US_REVENUE);
+      expect(result.reconciliation).toMatchObject({
+        booksTotal: US_REVENUE,
+        formTotal: US_REVENUE,
+        withinTolerance: true,
+      });
+    } finally {
+      await mark(null);
+    }
+    expect((await report()).reconciliation?.booksTotal).toBe(REVENUE);
+  });
 });

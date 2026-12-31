@@ -1184,6 +1184,7 @@ export async function getShaam6111Data(
       securitiesFairValue: taxAmounts.securitiesFairValue.amount,
       depreciation: bookDepreciation ?? depreciation.totalDepreciationYearlyAmount,
       donations: taxAmounts.donations.amount,
+      priorPeriodAdjustments: taxAmounts.priorPeriodAdjustments.amount,
       taxableIncome: taxAmounts.taxableIncomeAmount,
       hasPreferredTaxRate: taxAmounts.taxRate !== taxAmounts.specialTaxRate,
       // 585: the year's net debit of the dividend category (credit − debit, negated)

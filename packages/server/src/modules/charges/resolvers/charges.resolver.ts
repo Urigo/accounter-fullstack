@@ -34,6 +34,7 @@ import { getChargeLedgerValidationStatus } from '../helpers/ledger-validation-st
 import { mergeChargesExecutor } from '../helpers/merge-charges.helper.js';
 import { loadNode } from '../helpers/node.helper.js';
 import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
+import { ChargePriorPeriodProvider } from '../providers/charge-prior-period.provider.js';
 import { ChargeSpreadProvider } from '../providers/charge-spread.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import type {
@@ -550,6 +551,21 @@ export const chargesResolvers: ChargesModule.Resolvers &
           message,
         };
       }
+    },
+    setChargePriorPeriodYear: async (_, { chargeId, belongsToYear }, { injector }) => {
+      const changed = await injector
+        .get(ChargePriorPeriodProvider)
+        .setPriorPeriodYear(chargeId, belongsToYear ?? null);
+      const degraded = changed
+        ? await degradeChargesAccountantApproval(injector, [chargeId])
+        : undefined;
+      const charge =
+        degraded?.get(chargeId) ??
+        (await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId));
+      if (!charge) {
+        throw new GraphQLError(`Charge ID="${chargeId}" not found`);
+      }
+      return charge;
     },
     mergeCharges: async (_, { baseChargeID, chargeIdsToMerge, fields }, { injector }) => {
       try {

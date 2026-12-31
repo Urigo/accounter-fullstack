@@ -222,6 +222,7 @@
   "Error updating client ID [{businessId}]": "שגיאה בעדכון הלקוח [{businessId}]",
   "Client updated": "הלקוח עודכן",
   "Error updating charge ID [{chargeId}]": "שגיאה בעדכון החיוב [{chargeId}]",
+  "Prior period updated": "התקופה הקודמת עודכנה",
   "Charge updated": "החיוב עודכן",
   "Creating Client...": "יוצר לקוח...",
   "Error creating client [{businessId}]": "שגיאה ביצירת הלקוח [{businessId}]",

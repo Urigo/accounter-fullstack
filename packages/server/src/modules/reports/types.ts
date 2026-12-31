@@ -199,6 +199,8 @@ export type TaxReportYearProto = {
   nontaxableLinkage: CommentaryProto;
   /** Added back; they earn `donationsTaxCredit` */
   donations: CommentaryProto;
+  /** What charges of earlier tax years took off the profit (positive) or added to it (negative) */
+  priorPeriodAdjustments: CommentaryProto;
   /** The unrealized securities fair value gain or loss, taken out of taxable income */
   securitiesFairValue: CommentaryProto;
 

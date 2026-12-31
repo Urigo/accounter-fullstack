@@ -38,7 +38,7 @@ export default gql`
     untaxableGifts: ReportCommentary!
     " non-deductible business trip expenses, added back: the excess expenditure of the trips dated in the year, plus sort code 945 expenses on tax-excluded categories "
     businessTripsExcessExpensesAmount: FinancialAmount!
-    " problems that make the year's figures unreliable, each a whole sentence; empty when there are none. Today: business trips whose excess expenses may be missing from businessTripsExcessExpensesAmount, by name: a trip dated in the year whose summary reports a problem (see BusinessTripSummary.errors), and a trip with no attendee dates, which is in no year, that has ledger records in the year. Also, for a year whose ledger is locked: the part of the excess expenses of trips crossing the year end that the year leaves out. Why donations earned no tax credit in the year (see uncreditedDonations). And the tax the bank withheld on foreign securities that foreignTaxCredit does not count: Israeli tax and tax on bond redemptions, with what was assumed about amounts that could not be matched to the bank's tax and about records booked by hand "
+    " problems that make the year's figures unreliable, each a whole sentence; empty when there are none. Today: business trips whose excess expenses may be missing from businessTripsExcessExpensesAmount, by name: a trip dated in the year whose summary reports a problem (see BusinessTripSummary.errors), and a trip with no attendee dates, which is in no year, that has ledger records in the year. Also, for a year whose ledger is locked: the part of the excess expenses of trips crossing the year end that the year leaves out. Business trips with a refund of accommodation, a first class flight or school fees that belongs to an earlier year, whose excess expenses are to be checked by hand. Why donations earned no tax credit in the year (see uncreditedDonations). The foreign tax and Israeli tax withheld, donations, R&D and losses and expenses of securities within priorPeriodAdjustments, which give no credit, spread or offset. And the tax the bank withheld on foreign securities that foreignTaxCredit does not count: Israeli tax and tax on bond redemptions, with what was assumed about amounts that could not be matched to the bank's tax and about records booked by hand "
     warnings: [String!]!
     " non-deductible salary expenses, added back: the admin context's salary excess expenses tax category "
     salaryExcessExpensesAmount: FinancialAmount!
@@ -48,6 +48,8 @@ export default gql`
     nontaxableLinkage: ReportCommentary!
     " donations (תרומות), added back: the admin context's donations tax category, the amount form 6111 reports on line 183; a net refund is negative. They earn donationsTaxCredit instead "
     donations: ReportCommentary!
+    " prior-period adjustments: the income and expenses booked in the year by charges that belong to an earlier tax year (Charge.priorPeriodYear), taken out of taxable income: an expense as a positive amount, an income as a negative one. Their records are in no other adjustment, nor in the R&D spread of this year or the next two "
+    priorPeriodAdjustments: ReportCommentary!
     " the unrealized gain or loss of the year-end securities fair value charge and its reversal, and the year-end currency revaluation of the securities holding accounts, taken out of taxable income: a gain as a negative amount, a loss as a positive one "
     securitiesFairValue: ReportCommentary!
 

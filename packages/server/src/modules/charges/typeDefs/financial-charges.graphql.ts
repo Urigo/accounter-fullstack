@@ -134,6 +134,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
     " The year-end slot this charge fills (exchange revaluation, tax expenses, depreciation and so on, see annualFinancialCharges), with the status of its ledger; null for a FINANCIAL charge that fills none, such as a manual balance charge. After a generate...Charge mutation, select yearEndSlot { status generatedWithErrors failureReasons } to learn whether the new charge's ledger was generated, and whether in full. The slot's status is costly: it generates the charge's ledger "
