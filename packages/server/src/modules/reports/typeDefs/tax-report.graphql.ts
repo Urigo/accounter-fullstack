@@ -101,7 +101,9 @@ export default gql`
 
   " one kind of tax loss over a year, in local currency, as positive amounts: closing is opening less used plus added "
   type TaxReportCarriedLoss {
+    " identifies the kind of loss within the business and the year "
     id: ID!
+    " which income the loss can offset; the kinds never offset each other's income "
     kind: TaxLossKind!
     " losses of earlier years at the start of the year "
     opening: FinancialAmount!

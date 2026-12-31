@@ -19,8 +19,9 @@ After a year that has no corporate tax rate, or whose tax could not be computed,
 what is left of the losses: the report uses no computed losses from then on, and says so, until the
 losses of earlier years are typed on form 1344.
 
-The year-end tax charge uses only the losses booked in the ledger, as before. It now warns when the
-tax report offsets a loss that it does not, and names the years whose tax charge is missing.
+The year-end tax charge uses only the losses booked in the ledger, as before. It now warns when
+losses of earlier years save another amount of tax on the tax report than in the charge, and names
+the years whose tax charge is missing.
 
 The annual tax line itself and the booked tax charges do not change. New on `TaxReportYear`:
 `carriedLosses` and `taxAfterCarriedLosses`.

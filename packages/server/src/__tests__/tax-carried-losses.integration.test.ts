@@ -186,7 +186,8 @@ async function givenBooks(
   await withOwnerClient(async client => {
     await client.query(
       `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description)
-       VALUES ($1, $2, 'carried losses test')`,
+       VALUES ($1, $2, 'carried losses test')
+       ON CONFLICT DO NOTHING`,
       [BOOKS_CHARGE, OWNER_ID],
     );
     for (const [year, { main = 0, regular = 0 }] of Object.entries(books)) {
@@ -408,6 +409,9 @@ const typeOnForm1344 = (year: number, amount: number, column = 'BUSINESS') =>
 const NOT_LOCKED = 'The losses carried into 2024 can still change: the ledger of 2023 is not locked';
 
 describe('the tax charge beside the losses of the tax report', () => {
+  const savesAnotherAmount = (here: number, inReport: number) =>
+    `The deferred tax asset of earlier years saves ${here} in this charge, and the tax report of 2024 shows ${inReport} saved by losses of earlier years. See the warnings of that report. If the books of an earlier year changed after its tax charge was generated, generate the tax charges of the earlier years again in their order, and then this one`;
+
   it('does not use a loss whose year has no tax charge, and says which', async () => {
     await givenBooks({ 2020: { main: -100_000 }, 2024: { main: 150_000 } });
     expect(await generateTaxCharge(2024)).toEqual({
@@ -449,6 +453,41 @@ describe('the tax charge beside the losses of the tax report', () => {
       ],
     });
     expect(await booked(2024, TAX_EXPENSES)).toBe(34_500);
+  });
+
+  it('names the unbooked year and the typed losses when both are missing', async () => {
+    await givenBooks({ 2023: { main: -10_000 }, 2024: { main: 150_000 } });
+    await typeOnForm1344(2023, 20_000);
+    expect((await generateTaxCharge(2024)).warnings).toEqual([
+      expect.stringMatching(/^This charge does not use the tax losses of 2023, .* shows 6900 less/),
+      expect.stringMatching(/typed on form 1344: .* shows 6900 less/),
+    ]);
+  });
+
+  it('says when the booked asset is of a smaller loss than the books have now', async () => {
+    await givenBooks({ 2020: { main: -100_000 }, 2024: { main: 300_000 } });
+    await generateTaxCharge(2020);
+    // a late expense, after the tax charge of the loss year
+    await givenBooks({ 2020: { main: -100_000 } }, { taxRateFrom: '2000-01-02' });
+    expect(await generateTaxCharge(2024)).toEqual({
+      errors: [],
+      warnings: [savesAnotherAmount(23_000, 46_000)],
+    });
+    expect(await booked(2024, TAX_EXPENSES)).toBe(46_000);
+  });
+
+  it.each([
+    ['a part of the tax', 150_000, 11_500, 23_000],
+    ['the whole tax', 50_000, 0, 11_500],
+  ])('says when it uses an asset the report does not, for %s', async (_, profit, tax, saved) => {
+    await givenBooks({ 2023: { main: -100_000 }, 2024: { main: profit } });
+    await generateTaxCharge(2023);
+    await typeOnForm1344(2024, 0);
+    expect(await generateTaxCharge(2024)).toEqual({
+      errors: [],
+      warnings: [savesAnotherAmount(saved, 0)],
+    });
+    expect(await booked(2024, TAX_EXPENSES)).toBe(tax);
   });
 });
 

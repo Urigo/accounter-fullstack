@@ -1,4 +1,5 @@
 import type { AdminContextTaxCategoryRole } from '../../../../../__generated__/types.js';
+import { getLogger, serializeError } from '../../../../../observability/log.js';
 import { EMPTY_UUID } from '../../../../../shared/constants.js';
 import {
   currentTenantYear,
@@ -39,6 +40,8 @@ import {
 import type { LedgerGenerator } from '../../../types.js';
 
 export { DEFERRED_TAX_BASKET_REFERENCES, sumEntityDebitBalance };
+
+const { log } = getLogger(import.meta.url);
 
 const DEFERRED_TAX_BASKET_LABELS: Record<TaxBasketKey, string> = {
   ALL: '',
@@ -218,21 +221,34 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     } = computeDeferredTax({ taxBaskets, openingDeferredTaxAsset });
 
     // Only losses the ledger has as an asset are used. The tax report computes the losses of earlier
-    // years also without their charges, so say when it uses losses that this charge does not
-    if (taxBeforeCredits > 0) {
-      warnings.push(
-        ...(await unbookedLossesWarnings(injector, {
+    // years from the books, so say when it saves another amount by them than this charge
+    if (taxBaskets.some(({ tax }) => tax > 0)) {
+      try {
+        warnings.push(
+          ...(await unbookedLossesWarnings(injector, {
+            ownerId: charge.owner_id,
+            adminContext,
+            year,
+            taxBaskets,
+            savedByAsset: deferredTaxEntries(deferredTaxAssetUtilized).reduce(
+              (total, [, amount]) => total + amount,
+              0,
+            ),
+            decoratedLedgerByYear,
+          })),
+        );
+      } catch (error) {
+        // the charge itself does not depend on the comparison
+        log('warn', 'tax-charge-losses-check-failed', {
           ownerId: charge.owner_id,
-          adminContext,
+          chargeId: charge.id,
           year,
-          taxBaskets,
-          savedByAsset: deferredTaxEntries(deferredTaxAssetUtilized).reduce(
-            (total, [, amount]) => total + amount,
-            0,
-          ),
-          decoratedLedgerByYear,
-        })),
-      );
+          error: serializeError(error),
+        });
+        warnings.push(
+          `It could not be checked whether this charge uses the same losses of earlier years as the tax report of ${year}: compare the tax of the two`,
+        );
+      }
     }
 
     // Foreign tax withheld on the year's income pays a part of its tax. It is never more than the

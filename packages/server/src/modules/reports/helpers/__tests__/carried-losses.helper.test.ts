@@ -208,9 +208,16 @@ describe('rollCarriedLosses', () => {
         form1344: typed({ 'TECHNOLOGY_ENTERPRISE.OPENING': 70 }),
       },
       { year: 2024, taxBaskets: basketsOf(100) },
+      { year: 2025, taxBaskets: basketsOf(0), form1344: typed({ 'BUSINESS.OPENING': 0 }) },
     ]);
     expect(balances(years.get(2024)!)).toEqual({ ALL: [70, 70, 0, 0] });
     expect(years.get(2024)!.columnsToType).toEqual(['CAPITAL']);
+    // and says so until the business column is typed
+    const kinds = (year: number) => years.get(year)!.doubts.map(({ kind }) => kind);
+    for (const year of [2023, 2024]) {
+      expect(kinds(year)).toEqual(['TAX_FAILED', 'TYPED_WITHOUT_BUSINESS']);
+    }
+    expect(kinds(2025)).toEqual(['TAX_FAILED']);
   });
 
   it('knows where the used losses come from', () => {

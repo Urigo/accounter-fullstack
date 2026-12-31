@@ -13,12 +13,12 @@ import { decorateLedgerRecords, type DecoratedLedgerRecord } from './profit-and-
 import { calculateYearTax, type TaxBasket } from './tax.helper.js';
 
 /**
- * What the tax expenses charge of `year` has to say when the tax report offsets losses of earlier
- * years that the charge does not. The charge uses the deferred tax asset of the ledger only: a loss
- * whose year has no tax charge, or that is typed on form 1344, is not in it. The charge stays as it
- * is, and this names what to do.
- *
- * A difference that is only of the tax rates (`usedAtAnotherRate`) is left to the tax report.
+ * What the tax expenses charge of `year` has to say when the losses of earlier years save another
+ * amount of tax on the tax report than in the charge. The charge uses the deferred tax asset of the
+ * ledger only, and stays as it is:
+ * - a loss whose year has no tax charge, or that is typed on form 1344, is not in the asset;
+ * - the asset may be of books that changed since, or of losses the report does not use (after a year
+ *   that could not be counted, or replaced by a typed opening), so the charge can also save more.
  */
 export async function unbookedLossesWarnings(
   injector: Injector,
@@ -78,37 +78,56 @@ export async function unbookedLossesWarnings(
         ? { taxBaskets }
         : await calculateYearTax(injector, taxYear, ledgerByYear, profitLossByYear, adminContext),
   });
-  const { taxSaved, usedFrom } = carriedLosses.get(year) ?? NO_CARRIED_LOSSES;
+  const { taxSaved, usedFrom, usedAtAnotherRate } = carriedLosses.get(year) ?? NO_CARRIED_LOSSES;
   const missing = Math.round(taxSaved - savedByAsset);
-  if (missing < 1) {
-    return [];
+  const warnings: string[] = [];
+  if (Math.abs(missing) < 1) {
+    return warnings;
   }
 
-  const { deferredTaxAssetTaxCategoryId } = adminContext.authorities;
-  const hasAsset = (lossYear: number) =>
-    !!deferredTaxAssetTaxCategoryId &&
-    (ledgerByYear.get(lossYear) ?? []).some(
-      ({ debit_entity1, debit_entity2 }) =>
-        debit_entity1 === deferredTaxAssetTaxCategoryId ||
-        debit_entity2 === deferredTaxAssetTaxCategoryId,
-    );
-  const unbookedYears = [
-    ...new Set(
-      usedFrom
-        .filter(({ year: lossYear, rate }) => rate !== null && !hasAsset(lossYear))
-        .map(({ year: lossYear }) => lossYear),
-    ),
-  ]
-    .sort((a, b) => a - b)
-    .join(', ');
-  const warnings: string[] = [];
-  if (unbookedYears) {
+  if (missing > 0) {
+    const { deferredTaxAssetTaxCategoryId } = adminContext.authorities;
+    const hasAsset = (lossYear: number) =>
+      !!deferredTaxAssetTaxCategoryId &&
+      (ledgerByYear.get(lossYear) ?? []).some(
+        ({ debit_entity1, debit_entity2 }) =>
+          debit_entity1 === deferredTaxAssetTaxCategoryId ||
+          debit_entity2 === deferredTaxAssetTaxCategoryId,
+      );
+    const unbookedYears = [
+      ...new Set(
+        usedFrom
+          .filter(({ year: lossYear, rate }) => rate !== null && !hasAsset(lossYear))
+          .map(({ year: lossYear }) => lossYear),
+      ),
+    ]
+      .sort((a, b) => a - b)
+      .join(', ');
+    if (unbookedYears) {
+      warnings.push(
+        `This charge does not use the tax losses of ${unbookedYears}, because no deferred tax asset is booked for them: the tax report of ${year} shows ${missing} less tax after losses of earlier years. To use them, generate the tax charges of those years in their order, and then this one again`,
+      );
+    }
+    if (usedFrom.some(({ rate }) => rate === null)) {
+      warnings.push(
+        `This charge does not use all the losses of earlier years typed on form 1344: it uses only the deferred tax asset booked in the ledger, and the tax report of ${year} shows ${missing} less tax after losses of earlier years. Ask the accountant how to book the deferred tax asset of those losses`,
+      );
+    }
+    if (warnings.length > 0) {
+      return warnings;
+    }
+  }
+
+  // the asset is booked, and is not of the losses the report uses
+  const savedHere = Math.round(savedByAsset);
+  const savedInReport = Math.round(taxSaved);
+  if (usedAtAnotherRate) {
     warnings.push(
-      `This charge does not use the tax losses of ${unbookedYears}, because no deferred tax asset is booked for them: the tax report of ${year} shows ${missing} less tax after losses of earlier years. To use them, generate the tax charges of those years in their order, and then this one again`,
+      `The deferred tax asset of earlier years saves ${savedHere} in this charge, and the tax report of ${year} shows ${savedInReport} saved by losses of earlier years. One cause can be that the tax rate of ${year} is not the rate of the year the loss was made in: ask the accountant which of them is right. If the books of an earlier year changed after its tax charge was generated, generate the tax charges of the earlier years again in their order, and then this one`,
     );
-  } else if (usedFrom.some(({ rate }) => rate === null)) {
+  } else {
     warnings.push(
-      `This charge does not use all the losses of earlier years typed on form 1344: it uses only the deferred tax asset booked in the ledger, and the tax report of ${year} shows ${missing} less tax after losses of earlier years. Ask the accountant how to book the deferred tax asset of those losses`,
+      `The deferred tax asset of earlier years saves ${savedHere} in this charge, and the tax report of ${year} shows ${savedInReport} saved by losses of earlier years. See the warnings of that report. If the books of an earlier year changed after its tax charge was generated, generate the tax charges of the earlier years again in their order, and then this one`,
     );
   }
   return warnings;

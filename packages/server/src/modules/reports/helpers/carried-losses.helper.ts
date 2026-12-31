@@ -119,6 +119,14 @@ export type LossDoubt = {
       computed: number;
     }
   | {
+      /**
+       * After a year that could not be counted, only the technology column was typed: it is taken as
+       * the whole business loss
+       */
+      kind: 'TYPED_WITHOUT_BUSINESS';
+      typed: number;
+    }
+  | {
       /** The typed business column replaced computed losses that may be of another column */
       kind: 'TYPED_REPLACES_COMPUTED';
       computed: number;
@@ -444,6 +452,7 @@ export function rollCarriedLosses(
       { year, separateRates: false, technologyEnterprise: false, ...form1344 },
       carried,
     );
+    const wasStopped = doubts.some(doubt => isNotCounted(doubt) && doubt.baskets.includes('ALL'));
     doubts = [
       ...doubts
         .map(doubt => ({
@@ -454,6 +463,15 @@ export function rollCarriedLosses(
       ...typedOpening.doubts,
     ];
     const stopped = new Set(doubts.filter(isNotCounted).flatMap(({ baskets }) => baskets));
+    if (wasStopped && !stopped.has('ALL') && form1344?.amounts['BUSINESS.OPENING'] === undefined) {
+      const typedTechnology = form1344?.amounts['TECHNOLOGY_ENTERPRISE.OPENING'] ?? 0;
+      doubts.push({
+        kind: 'TYPED_WITHOUT_BUSINESS',
+        year,
+        baskets: ['ALL'],
+        typed: typedTechnology,
+      });
+    }
     for (const basket of pinned) {
       origins.delete(basket);
       movedIn.delete(basket);
@@ -688,6 +706,11 @@ function doubtWarnings(
       case 'TYPED_BESIDE_COMPUTED':
         warnings.push(
           `Losses of earlier years may be counted twice: ${doubt.typed} is typed in column ${technology} of form 1344 of ${doubt.year} (row 1), and as column ${business} is empty, the computed losses of ${Math.round(doubt.computed)} are counted as well. Type column ${business} too, 0 if it has none`,
+        );
+        break;
+      case 'TYPED_WITHOUT_BUSINESS':
+        warnings.push(
+          `Only column ${technology} of the business losses is typed on form 1344 of ${doubt.year} (row 1), so its ${doubt.typed} is counted as the whole business loss of earlier years. Type column ${business} too, 0 if it has none`,
         );
         break;
       case 'TYPED_REPLACES_COMPUTED':

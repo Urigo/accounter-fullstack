@@ -265,11 +265,25 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
     expect(sides(result).map(({ amount }) => amount)).toEqual([30_000, 20_000]);
   });
 
-  it('looks for unbooked losses only when there is a tax for them to lower', async () => {
+  it('compares the losses also when the asset covers the whole tax, and not in a loss year', async () => {
     vi.mocked(unbookedLossesWarnings).mockClear();
     await generate({ annualTaxExpenseAmount: -50_000 });
-    await generate({ annualTaxExpenseAmount: 50_000, assetRecords: [assetRecord(60_000, 0)] });
     expect(unbookedLossesWarnings).not.toHaveBeenCalled();
+    await generate({ annualTaxExpenseAmount: 50_000, assetRecords: [assetRecord(60_000, 0)] });
+    expect(unbookedLossesWarnings).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ savedByAsset: 50_000 }),
+    );
+  });
+
+  it('books the tax also when the losses cannot be compared, and says so', async () => {
+    vi.mocked(unbookedLossesWarnings).mockRejectedValueOnce(new Error('no comparison'));
+    const { result } = await generate({ annualTaxExpenseAmount: 50_000 });
+    expect(sides(result).map(({ amount }) => amount)).toEqual([50_000]);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      'It could not be checked whether this charge uses the same losses of earlier years as the tax report of 2024: compare the tax of the two',
+    ]);
   });
 
   it('uses the carried asset only up to the tax of the year', async () => {
