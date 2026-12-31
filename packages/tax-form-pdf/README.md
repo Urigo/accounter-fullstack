@@ -26,7 +26,8 @@ const { pdf, pages, placed } = await fillForm({
 - Every value has a box: page and edges in points from the top left. Text shrinks, then wraps, to
   fit it.
 - **Nothing is dropped.** A value too long for its box, or with no box at all, is written on a
-  continuation sheet after the form's own pages, and the box says so.
+  continuation sheet after the form's own pages, and the box says so. `continued` lists those
+  values: show them to whoever signs, before they sign.
 - A character the fonts cannot draw is an `UnprintableCharacterError`, never a blank. It names the
   value by `ref` and `label`, not by its text, which may be personal. Invisible characters, such as
   a zero-width space, are left out.

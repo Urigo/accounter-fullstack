@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023"],
+    "noEmit": true,
+    "rootDir": ".",
+    "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/shaam6111-generator.tsbuildinfo"
+  },
+  "include": ["src", "tests", "scripts", "vitest.config.ts"]
+}

@@ -79,6 +79,8 @@ export interface FilledForm {
   /** The pages of the official form; the continuation sheets follow them */
   formPages: number;
   pages: number;
+  /** The values the continuation sheets hold: for whoever offers the form to say so before it is signed */
+  continued: ListedValue[];
   /** Every text added to the blank form, labels and footers of the added sheets included */
   placed: PlacedValue[];
 }
@@ -99,7 +101,7 @@ const PADDING = 1.5;
 const CAP_HEIGHT = 0.72;
 
 const SHEET = { width: 595.28, height: 841.89, margin: 36, bottom: 806, gutter: 18 };
-const FOOTER = { size: 6, baseline: 829, gap: 4 };
+const FOOTER = { size: 6, baseline: 831, gap: 4 };
 
 class Pages {
   readonly placed: PlacedValue[] = [];
@@ -411,6 +413,7 @@ export async function fillForm(input: FillFormInput): Promise<FilledForm> {
     pdf: await pdf.save(),
     formPages,
     pages: pdf.getPageCount(),
+    continued: sections.flatMap(({ values }) => values),
     placed: pages.placed,
   };
 }

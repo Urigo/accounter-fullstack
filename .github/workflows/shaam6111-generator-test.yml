@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - 'packages/shaam6111-generator/**'
+      - 'packages/tax-form-pdf/**'
       - '.github/workflows/shaam6111-generator-test.yml'
   pull_request:
     paths:
       - 'packages/shaam6111-generator/**'
+      - 'packages/tax-form-pdf/**'
       - '.github/workflows/shaam6111-generator-test.yml'
 
 # A new push to a pull request cancels the runs of its older commits, so they don't hold runners
@@ -41,6 +43,15 @@ jobs:
       - name: Install dependencies
         run: |
           yarn install --immutable
+
+      # The generator resolves it through its `dist`.
+      - name: Build tax-form-pdf
+        run: |
+          yarn workspace @accounter/tax-form-pdf build
+
+      - name: Typecheck
+        run: |
+          yarn workspace @accounter/shaam6111-generator typecheck
 
       - name: Build
         run: |

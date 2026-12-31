@@ -391,8 +391,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@accounter/shaam6111-generator@workspace:packages/shaam6111-generator"
   dependencies:
+    "@accounter/tax-form-pdf": "workspace:^"
     iconv-lite: "npm:0.7.4"
     oxlint: "npm:1.99.0"
+    pdf-lib: "npm:1.17.1"
+    pdfjs-dist: "npm:6.5.438"
+    tsx: "npm:4.23.16"
     typescript: "npm:7.1.2"
     vitest: "npm:5.1.2"
     zod: "npm:4.6.7"

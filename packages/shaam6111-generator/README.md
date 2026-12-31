@@ -199,6 +199,42 @@ const decoded = fromWindows1255(readBuffer)
 console.log(decoded) // 'חברת תוכנה בע"מ'
 ```
 
+### Official Form for Signature
+
+`@accounter/shaam6111-generator/official-form` fills in the tax authority's own PDF of form 6111
+from a generated file. It is for Node; the main entry has no PDF code.
+
+```typescript
+import {
+  fillOfficial6111,
+  loadTemplate,
+  OFFICIAL_6111_TEMPLATES_DIRECTORY,
+  official6111Template
+} from '@accounter/shaam6111-generator/official-form'
+
+const { pdf, continued } = await fillOfficial6111({
+  file: bytes,
+  fileName,
+  fileId,
+  template: await loadTemplate(official6111Template(2025)!, OFFICIAL_6111_TEMPLATES_DIRECTORY),
+  company: { registeredName, businessAddress, booksAddress },
+  preparer: { name, profession, licensedDealerNumber },
+  creationDate: new Date()
+})
+```
+
+- Every figure is read from the file's bytes, with its sign, so the form and the file cannot differ.
+  `findOfficial6111Mismatches` reads a filled PDF back and lists what it shows otherwise.
+- `company` and `preparer` are not in the file. What is empty is left for a pen, as are the date and
+  the signatures.
+- What the form has no box for goes on a continuation sheet, and `continued` lists it: show it to
+  whoever signs.
+- A business type of 4 (more than one business) ticks the box the form numbers 99: both have the
+  same words.
+- The boxes of tax years 2024 and 2025 are in `src/official-form/boxes.ts` and `amount-rows.ts`.
+  `official6111Template` returns `undefined` for another year.
+- The blank PDFs are in [`templates/`](templates/README.md), but not in the npm package.
+
 ## API Reference
 
 ### Types

@@ -29,7 +29,8 @@ async function fill(
     template,
     values,
     continuation: { title: 'דף המשך', sections: [], tooLongTitle: 'המשך', ...continuation },
-    footer: ['מתוך הקובץ', 'report_2025.txt'],
+    // letters that a font draws closer together: the footer's boxes are as wide as their text
+    footer: ['מתוך הקובץ', 'AVATAR_2025.DAT'],
     title: 'test',
     creationDate: new Date('2026-01-01T00:00:00Z'),
   });
@@ -56,6 +57,7 @@ describe('fillForm', () => {
     const { mismatches, filled } = await fill([value('text', text, 100)]);
     expect(mismatches).toEqual([]);
     expect(filled.pages).toBe(1);
+    expect(filled.continued).toEqual([]);
   });
 
   it('writes one digit in each cell, from the right', async () => {
@@ -81,6 +83,10 @@ describe('fillForm', () => {
     expect(placed.get('see:name')).toMatchObject({ text: SEE_CONTINUATION[0], box: { page: 1 } });
     expect(placed.get('name')).toMatchObject({ text: long, box: { page: 2 } });
     expect(placed.get('digits')).toMatchObject({ text: '1234567890', box: { page: 2 } });
+    expect(filled.continued).toEqual([
+      { ref: 'name', label: 'name', text: long },
+      { ref: 'digits', label: 'digits', text: '1234567890' },
+    ]);
   });
 
   it('continues a long list on further pages, and adds places to sign', async () => {

@@ -39,6 +39,14 @@ interface Run {
   text: string;
 }
 
+/**
+ * How wide a run is drawn. Character by character: pdf-lib measures a run of a standard font with
+ * its kerning, but draws it without, so a name such as AVATAR would come out wider than its box.
+ */
+function runWidth({ font, text }: Run, size: number): number {
+  return [...text].reduce((sum, char) => sum + font.widthOfTextAtSize(char, size), 0);
+}
+
 export interface LineStyle {
   size: number;
   bold?: boolean;
@@ -131,10 +139,7 @@ export class TextWriter {
   }
 
   width(text: string, size: number, bold = false): number {
-    return this.runs(text, bold).reduce(
-      (sum, run) => sum + run.font.widthOfTextAtSize(run.text, size),
-      0,
-    );
+    return this.runs(text, bold).reduce((sum, run) => sum + runWidth(run, size), 0);
   }
 
   /** The largest size up to `size` at which the text is no wider than `width`; none from `min` up */
@@ -175,7 +180,7 @@ export class TextWriter {
     for (const { font, text: run } of this.runs(text, style.bold ?? false)) {
       const drawn = this.reversesRtl && hasRtl(run) ? [...run].reverse().join('') : run;
       page.drawText(drawn, { x: cursor, y, size: style.size, font, color: style.color });
-      cursor += font.widthOfTextAtSize(run, style.size);
+      cursor += runWidth({ font, text: run }, style.size);
     }
   }
 }
