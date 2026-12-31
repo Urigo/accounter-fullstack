@@ -3,6 +3,7 @@ import type { Injector } from 'graphql-modules';
 import type { EmployeeExpenseInput } from '../../../__generated__/types.js';
 import { todayTimelessDate } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { CloudinaryProvider, discardUploadsOnFailure } from '../../app-providers/cloudinary.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
   EmployeeExpensesProvider,
@@ -145,43 +146,46 @@ export async function saveExpense(
 
   const stored = receipt ? await storeReceipt(injector, receipt, ownerId) : null;
 
-  return injector.get(TenantAwareDBClient).transaction(async client => {
-    const fields = {
-      ownerId,
-      businessTripId: details.businessTripId,
-      typeId: type.id,
-      date: details.date,
-      amount: details.amount,
-      currency: input.amount.currency,
-      vatAmount: details.vat,
-      merchant: textOrNull(input.merchant),
-      description: textOrNull(input.description),
-      nights: details.nights,
-      flightClass: input.flightClass && details.flightClass ? input.flightClass : null,
-      businessClassPriceUsd: details.businessClassPriceUsd,
-      rentalDays: details.rentalDays,
-      isFuel: details.isFuel,
-      receiptFileUrl: stored?.fileUrl ?? null,
-      receiptImageUrl: stored?.imageUrl ?? null,
-      receiptHash: stored?.hash ?? null,
-      status: submit ? 'SUBMITTED' : 'DRAFT',
-      submittedBy: submit ? userId : null,
-      submittedAt: submit ? new Date() : null,
-    };
-    if (!current) {
-      const id = await expenses.insertExpense(
-        { ...fields, employeeId, source: 'ACCOUNTER', taxCodeId: null, netSuiteDocumentId: null },
+  // The receipt is already stored: if saving the expense fails, it is deleted with the rows
+  return discardUploadsOnFailure(injector.get(CloudinaryProvider), [stored?.upload], () =>
+    injector.get(TenantAwareDBClient).transaction(async client => {
+      const fields = {
+        ownerId,
+        businessTripId: details.businessTripId,
+        typeId: type.id,
+        date: details.date,
+        amount: details.amount,
+        currency: input.amount.currency,
+        vatAmount: details.vat,
+        merchant: textOrNull(input.merchant),
+        description: textOrNull(input.description),
+        nights: details.nights,
+        flightClass: input.flightClass && details.flightClass ? input.flightClass : null,
+        businessClassPriceUsd: details.businessClassPriceUsd,
+        rentalDays: details.rentalDays,
+        isFuel: details.isFuel,
+        receiptFileUrl: stored?.fileUrl ?? null,
+        receiptImageUrl: stored?.imageUrl ?? null,
+        receiptHash: stored?.hash ?? null,
+        status: submit ? 'SUBMITTED' : 'DRAFT',
+        submittedBy: submit ? userId : null,
+        submittedAt: submit ? new Date() : null,
+      };
+      if (!current) {
+        const id = await expenses.insertExpense(
+          { ...fields, employeeId, source: 'ACCOUNTER', taxCodeId: null, netSuiteDocumentId: null },
+          client,
+        );
+        return expenses.requireExpense(ownerId, id, client);
+      }
+      // Somebody may have approved it while the receipt was on its way.
+      const [locked] = await expenses.lockExpenses(ownerId, [current.id], client);
+      assertCanChange(locked!, { byEmployee });
+      await expenses.updateExpense(
+        { ...fields, id: current.id, keepManagerApproval: !byEmployee },
         client,
       );
-      return expenses.requireExpense(ownerId, id, client);
-    }
-    // Somebody may have approved it while the receipt was on its way.
-    const [locked] = await expenses.lockExpenses(ownerId, [current.id], client);
-    assertCanChange(locked!, { byEmployee });
-    await expenses.updateExpense(
-      { ...fields, id: current.id, keepManagerApproval: !byEmployee },
-      client,
-    );
-    return expenses.requireExpense(ownerId, current.id, client);
-  });
+      return expenses.requireExpense(ownerId, current.id, client);
+    }),
+  );
 }
