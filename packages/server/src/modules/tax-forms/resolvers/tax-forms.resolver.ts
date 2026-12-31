@@ -15,7 +15,7 @@ import {
 import { cellsToStore } from '../helpers/tax-form-cells.helper.js';
 import { taxFormDraftToGql, taxFormFinalToGql } from '../helpers/tax-form-to-gql.helper.js';
 import { taxFormIsFinal, TaxFormsProvider } from '../providers/tax-forms.provider.js';
-import type { TaxFormAdapter, TaxFormKey, TaxFormsModule } from '../types.js';
+import type { TaxFormAdapter, TaxFormFileStamp, TaxFormKey, TaxFormsModule } from '../types.js';
 
 const ADAPTERS: Record<TaxForm, TaxFormAdapter> = {
   FORM_1214: report1214TaxForm,
@@ -25,18 +25,23 @@ const badInput = (message: string) =>
   new GraphQLError(message, { extensions: { code: 'BAD_USER_INPUT' } });
 
 /** The form as it is computed now, with what tells whether its typed values changed since */
-async function takeSnapshot(injector: Injector, adapter: TaxFormAdapter, key: TaxFormKey) {
+async function takeSnapshot(
+  injector: Injector,
+  adapter: TaxFormAdapter,
+  key: TaxFormKey,
+  reviewedFile?: TaxFormFileStamp,
+) {
   const provider = injector.get(TaxFormsProvider);
   if (await provider.getFinal(key)) {
     throw taxFormIsFinal(key);
   }
   // before the form is computed: a value saved in between then shows
   const typedState = await adapter.typedState(injector, key.ownerId, key.year);
-  const draft = await provider.getDraft(key);
+  const earlierFile = reviewedFile ?? (await provider.getDraft(key))?.file ?? null;
   const snapshot = await adapter.snapshot(injector, {
     ownerId: key.ownerId,
     year: key.year,
-    draftFile: draft?.file ?? null,
+    earlierFile,
   });
   return { snapshot, typedState };
 }
@@ -76,7 +81,7 @@ export const taxFormsResolvers: TaxFormsModule.Resolvers = {
     },
     finalizeTaxForm: async (
       _,
-      { form, year, ownerId: requestedOwnerId, fileHash, reason },
+      { form, year, ownerId: requestedOwnerId, fileDate, fileHash, reason },
       { injector },
     ) => {
       const adapter = ADAPTERS[form];
@@ -85,7 +90,13 @@ export const taxFormsResolvers: TaxFormsModule.Resolvers = {
         adapter.assertYear(year);
         const key: TaxFormKey = { ownerId, form: adapter.form, year };
         const provider = injector.get(TaxFormsProvider);
-        const { snapshot, typedState } = await takeSnapshot(injector, adapter, key);
+        if (fileDate > todayTimelessDate()) {
+          throw badInput(`The file's day, ${fileDate}, has not come yet`);
+        }
+        const { snapshot, typedState } = await takeSnapshot(injector, adapter, key, {
+          date: fileDate,
+          hash: fileHash,
+        });
         if (!snapshot.final) {
           throw new GraphQLError(
             `The form ${adapter.form} of ${year} has validation errors (${snapshot.errorCount}). Fix them, then finalize`,

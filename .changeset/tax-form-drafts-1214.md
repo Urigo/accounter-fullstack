@@ -13,6 +13,9 @@ differently since the draft.
 official form filled in from it. After that the year's form 1214 details and shareholders can no longer
 be changed, and `report1214(version: FINAL)` returns the stored copy. A locked ledger stops neither.
 
+A file that was transmitted on one day can be made final on a later one: `finalizeTaxForm` takes the
+file's day, which `report1214.file.date` returns, with its hash.
+
 The file keeps the date of the last draft while the form does not change, so downloading it again
 gives the same file.
 

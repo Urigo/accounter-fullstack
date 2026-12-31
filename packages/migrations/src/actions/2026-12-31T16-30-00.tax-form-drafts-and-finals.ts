@@ -13,7 +13,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   holds all of it: the form's data, the bytes of the file that was filed and of the filled-in
  *   official form, their SHA-256, and which blank form it was printed on.
  * - A final copy never changes. The trigger refuses an update or a delete for every role, which row
- *   level security does not do for a superuser. The foreign key does not cascade, so a business that
+ *   level security does not do for a superuser. It does not cover TRUNCATE, which only the owner of
+ *   the tables may run and the demo seed uses. The foreign key does not cascade, so a business that
  *   filed a form cannot be deleted either.
  * - `saved_by` and `finalized_by` are user ids with no foreign key, as in `report_1322_finals`: a
  *   user who leaves the business keeps what they saved.

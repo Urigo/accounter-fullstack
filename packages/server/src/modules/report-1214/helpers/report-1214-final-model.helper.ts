@@ -100,8 +100,8 @@ const finalModel = z.object({
 
 export type Report1214FinalModel = z.infer<typeof finalModel>;
 
-/** Reads the data of a stored final copy, and refuses one that this code cannot read */
-export function readReport1214FinalModel(stored: unknown, year: number): Report1214FinalModel {
+/** The stored data, or null, with the reason in the log, when this code cannot read it */
+function parseFinalModel(stored: unknown, year: number): Report1214FinalModel | null {
   const result = finalModel.safeParse(stored);
   if (!result.success) {
     // the paths only: the values are the company's
@@ -109,9 +109,30 @@ export function readReport1214FinalModel(stored: unknown, year: number): Report1
       `The final form 1214 of ${year} cannot be read:`,
       result.error.issues.map(({ path }) => path.join('.')).join(', '),
     );
+    return null;
+  }
+  return result.data;
+}
+
+/** Reads the data of a stored final copy, and refuses one that this code cannot read */
+export function readReport1214FinalModel(stored: unknown, year: number): Report1214FinalModel {
+  const model = parseFinalModel(stored, year);
+  if (!model) {
     throw new GraphQLError(
       `The final copy of form 1214 of ${year} cannot be read. Nothing was changed in it; contact support`,
     );
   }
-  return result.data;
+  return model;
+}
+
+/** Refuses to store data that could not be read back: a final copy can never be replaced */
+export function assertReport1214FinalModelReadable(
+  model: Report1214FinalModel,
+  year: number,
+): void {
+  if (!parseFinalModel(JSON.parse(JSON.stringify(model)), year)) {
+    throw new GraphQLError(
+      `The data of form 1214 of ${year} could not be read back, so the form was not made final. Contact support`,
+    );
+  }
 }

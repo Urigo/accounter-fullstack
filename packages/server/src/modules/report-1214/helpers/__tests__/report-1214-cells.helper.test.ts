@@ -88,17 +88,40 @@ describe('report1214Cells', () => {
 
   it('computes nothing for a shareholder but the salary', () => {
     const cells = cellsOf({}, [shareholder]);
-    expect(cells['shareholders[0].fullName']).toEqual({
+    expect(cells['shareholders[123456782].fullName']).toEqual({
       value: 'ישראל ישראלי',
       computed: null,
       typed: true,
     });
-    expect(cells['shareholders[0].salaryMonths1To9']).toEqual({
+    expect(cells['shareholders[123456782].salaryMonths1To9']).toEqual({
       value: '0',
       computed: null,
       typed: true,
     });
-    expect(cells).not.toHaveProperty('shareholders[0].id');
-    expect(cells).not.toHaveProperty('shareholders[0].salaryMonths10To12');
+    expect(cells).not.toHaveProperty('shareholders[123456782].id');
+    expect(cells).not.toHaveProperty('shareholders[123456782].salaryMonths10To12');
+  });
+
+  it('names the cells of a shareholder alike after another one is removed or moved', () => {
+    const [first, second] = ['ראשון', 'שני'].map(fullName => ({
+      ...shareholder,
+      idNumber: '999999964',
+      fullName,
+    }));
+    const namesOf = (rows: ShareholderProto[]) =>
+      Object.entries(cellsOf({}, rows))
+        .filter(([cellId]) => cellId.endsWith('.fullName'))
+        .map(([cellId, { value }]) => [cellId, value]);
+    const all = namesOf([shareholder, first, second]);
+    expect(all).toEqual([
+      ['shareholders[123456782].fullName', 'ישראל ישראלי'],
+      ['shareholders[999999964 ראשון].fullName', 'ראשון'],
+      ['shareholders[999999964 שני].fullName', 'שני'],
+    ]);
+    expect(namesOf([second, shareholder])).toEqual([all[2], all[0]]);
+    expect(namesOf([first, first]).map(([cellId]) => cellId)).toEqual([
+      'shareholders[999999964 ראשון].fullName',
+      'shareholders[999999964 ראשון 2].fullName',
+    ]);
   });
 });

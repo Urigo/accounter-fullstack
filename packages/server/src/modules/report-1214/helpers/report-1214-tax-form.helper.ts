@@ -7,7 +7,10 @@ import { resolveReport1214Owner } from './owner.helper.js';
 import { report1214Cells } from './report-1214-cells.helper.js';
 import { form6111TurnoverThreshold } from './report-1214-defaults.helper.js';
 import { generateReport1214File, type Generated1214File } from './report-1214-file.helper.js';
-import type { Report1214FinalModel } from './report-1214-final-model.helper.js';
+import {
+  assertReport1214FinalModelReadable,
+  type Report1214FinalModel,
+} from './report-1214-final-model.helper.js';
 import { collectReport1214Issues, incompleteFileWarnings } from './report-1214-issues.helper.js';
 import { fillReport1214OfficialForm } from './report-1214-official-form.helper.js';
 import {
@@ -46,7 +49,7 @@ async function finalModelOf(
     loadReport1214CompanyDbValues(injector, ownerId),
     loadReport1214DeclarationDefaults(injector, ownerId, year, built),
   ]);
-  return {
+  const model: Report1214FinalModel = {
     version: 1,
     // a file was generated from it
     input: built.input!,
@@ -68,6 +71,8 @@ async function finalModelOf(
       code,
     })),
   };
+  assertReport1214FinalModelReadable(model, year);
+  return model;
 }
 
 /** Form 1214, for the drafts and the final copies of the tax forms */
@@ -77,14 +82,14 @@ export const report1214TaxForm: TaxFormAdapter = {
   resolveOwner: resolveReport1214Owner,
   typedState: (injector, ownerId, year, client) =>
     injector.get(Report1214ProfileProvider).getTypedState(ownerId, year, client),
-  snapshot: async (injector, { ownerId, year, draftFile }) => {
+  snapshot: async (injector, { ownerId, year, earlierFile }) => {
     const loaded = await loadReport1214(injector, ownerId, year);
-    const file = generateReport1214File(loaded.built, draftFile);
+    const file = generateReport1214File(loaded.built, earlierFile);
     const { errors, warnings } = collectReport1214Issues(loaded.built);
     return {
       cells: report1214Cells(loaded.params, loaded.built),
       errorCount: errors.length,
-      incompleteCount: incompleteFileWarnings(warnings).length,
+      incompleteCount: incompleteFileWarnings(warnings, loaded.built.amounts).length,
       final: file && {
         file,
         model: () => finalModelOf(injector, ownerId, year, loaded, file),

@@ -163,6 +163,8 @@ export default gql`
     omittedZeroCodes: [Report1214OmittedZeroCode!]!
     " SHA-256 of the file's bytes, in hex. The file holds the day it was generated, so the same report generated on another day has another hash; a report that did not change since its draft was saved keeps the file of that draft "
     contentHash: String!
+    " The day the file states it was generated: today, or the day of the draft while the report did not change since. finalizeTaxForm takes it "
+    date: TimelessDate!
     " When the file was generated: this request, or when the form was finalized "
     generatedAt: DateTime!
     " The official form 1214 filled in from this very file, for the company to sign: its values are read from the file's bytes, and each page carries the start of contentHash. On the final copy it is the form stored then. The signatories are those of the year's tax adjustment document, else those who approve the year's financial statements. Null (with a TAX_FORM_NOT_AVAILABLE error that says why) when the year's blank form is not available; the file itself is not affected "

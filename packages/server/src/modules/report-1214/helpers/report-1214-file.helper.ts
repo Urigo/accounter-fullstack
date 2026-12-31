@@ -28,22 +28,21 @@ function generateOn(input: Report1214Input, date: TimelessDateString): Generated
 
 /**
  * The file for the tax authority; null while the form has errors. The file states the day it was
- * generated, so a form that did not change since its draft was saved keeps the draft's day: it
- * gives the same file, byte for byte, and the one that was transmitted can still be made final on
- * a later day.
+ * generated. A form that still gives `earlier`, an earlier file (of the draft, or the one that was
+ * transmitted), when it is generated on that file's day gives that same file, byte for byte.
  */
 export function generateReport1214File(
   { input, mappingIssues }: Pick<Report1214BuildResult, 'input' | 'mappingIssues'>,
-  draftFile: TaxFormFileStamp | null,
+  earlier: TaxFormFileStamp | null,
 ): Generated1214File | null {
   if (!input || mappingIssues.some(({ severity }) => severity === 'error')) {
     return null;
   }
   try {
-    if (draftFile) {
-      const asDrafted = generateOn(input, draftFile.date);
-      if (asDrafted.stamp.hash === draftFile.hash) {
-        return asDrafted;
+    if (earlier) {
+      const again = generateOn(input, earlier.date);
+      if (again.stamp.hash === earlier.hash) {
+        return again;
       }
     }
     return generateOn(input, todayTimelessDate());

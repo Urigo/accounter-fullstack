@@ -5,6 +5,7 @@ import {
   REPORT_1214_MAPPING_RULES,
   type AssembleReport1214InputParams,
 } from './report-1214-input.helper.js';
+import { SHARED_PLACEHOLDER_ID_NUMBERS } from './shareholders.helper.js';
 
 const isPhone = (value: object): value is { prefix: string; number: string } =>
   'prefix' in value && 'number' in value;
@@ -99,8 +100,23 @@ function computedCells(params: AssembleReport1214InputParams): Map<string, strin
 }
 
 /** A shareholder's details that only a person gives: nothing is computed for them */
-const isShareholderDetail = (cellId: string) =>
-  cellId.startsWith('shareholders[') && !cellId.includes('.salaryMonths');
+const isShareholderDetail = (path: string) =>
+  path.startsWith('shareholders[') && !path.includes('.salaryMonths');
+
+/**
+ * What names each shareholder in the cell ids: the ID number, so that the cells of a row stay its
+ * own when another one is removed or moved. Several shareholders may share a placeholder number,
+ * and have their name after it, then a count.
+ */
+function shareholderKeys(shareholders: AssembleReport1214InputParams['shareholders']): string[] {
+  const seen = new Map<string, number>();
+  return shareholders.map(({ idNumber, fullName }) => {
+    const key = SHARED_PLACEHOLDER_ID_NUMBERS.has(idNumber) ? `${idNumber} ${fullName}` : idNumber;
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    return count === 1 ? key : `${key} ${count}`;
+  });
+}
 
 /** Every filled-in cell of the year's form 1214, with what is typed and what is computed */
 export function report1214Cells(
@@ -109,14 +125,17 @@ export function report1214Cells(
 ): TaxFormCellState[] {
   const typed = typedCells(params);
   const computed = computedCells(params);
-  return [...cellsOf(built)].map(([cellId, value]) =>
-    typed.has(cellId)
+  const keys = shareholderKeys(params.shareholders);
+  const idOf = (path: string) =>
+    path.replace(/^shareholders\[(\d+)\]/, (_, index) => `shareholders[${keys[Number(index)]}]`);
+  return [...cellsOf(built)].map(([path, value]) =>
+    typed.has(path)
       ? {
-          cellId,
+          cellId: idOf(path),
           value,
-          computed: isShareholderDetail(cellId) ? null : (computed.get(cellId) ?? null),
+          computed: isShareholderDetail(path) ? null : (computed.get(path) ?? null),
           typed: true,
         }
-      : { cellId, value, computed: value, typed: false },
+      : { cellId: idOf(path), value, computed: value, typed: false },
   );
 }

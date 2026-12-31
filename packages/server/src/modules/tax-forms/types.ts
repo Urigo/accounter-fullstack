@@ -78,10 +78,10 @@ export type TaxFormAdapter = {
     year: number,
     client?: PoolClient,
   ) => Promise<string>;
-  /** `draftFile` is of the last draft: a form that did not change since gives that same file again */
+  /** `earlierFile` is of the draft or the reviewed one: a form that did not change since gives it again */
   snapshot: (
     injector: Injector,
-    of: { ownerId: string; year: number; draftFile: TaxFormFileStamp | null },
+    of: { ownerId: string; year: number; earlierFile: TaxFormFileStamp | null },
   ) => Promise<TaxFormSnapshot>;
   /** Refuses a form that does not show what the file says */
   fillOfficialForm: (params: {

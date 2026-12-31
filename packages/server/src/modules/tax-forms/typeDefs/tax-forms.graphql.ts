@@ -19,6 +19,8 @@ export default gql`
       year: Int!
       " the business; omitted = the request's active business, which an explicit one must equal for the write to go through "
       ownerId: UUID
+      " the date of the file that was reviewed or transmitted, so that it can be made final on a later day. Not a day that has not come yet "
+      fileDate: TimelessDate!
       " the contentHash of the file that was reviewed or transmitted, so that no other one is made final "
       fileHash: String!
       " why the form is finalized although the year has not ended; required only then "
@@ -62,7 +64,7 @@ export default gql`
 
   " A cell of a tax form: what it shows, and what Accounter computes for it. A cell can be both overridden and changed since the draft "
   type TaxFormCell {
-    " the cell, as a path into the form such as company.phone, declarations.dividendDistributed or shareholders[0].salaryMonths1To9: the paths the validation issues name "
+    " the cell, as a path into the form such as company.phone, or declarations.dividendDistributed: the paths the validation issues name. A shareholder is named by ID number and not by row, as in shareholders[123456782].salaryMonths1To9; those who share a placeholder number have their name after it "
     cellId: String!
     " what the form shows, as text; null when the cell is empty "
     value: String

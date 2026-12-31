@@ -848,5 +848,7 @@
   "The form 1214 of {0} is not final": "טופס 1214 לשנת {0} אינו סופי",
   "Saving the draft of form {0} of {1} returned no row": "שמירת הטיוטה של טופס {0} לשנת {1} לא החזירה רשומה",
   "Finalizing form {0} of {1} returned no row": "סגירת טופס {0} לשנת {1} לא החזירה רשומה",
-  "The file of form {0} of {1} is incomplete: {2} of the report's warnings name what was left out of it. Resolve them, then finalize": "הקובץ של טופס {0} לשנת {1} אינו שלם: {2} מאזהרות הדוח מציינות מה הושמט ממנו. טפלו בהן, ואז סגרו אותו סופית"
+  "The file of form {0} of {1} is incomplete: {2} of the report's warnings name what was left out of it. Resolve them, then finalize": "הקובץ של טופס {0} לשנת {1} אינו שלם: {2} מאזהרות הדוח מציינות מה הושמט ממנו. טפלו בהן, ואז סגרו אותו סופית",
+  "The data of form 1214 of {0} could not be read back, so the form was not made final. Contact support": "לא ניתן היה לקרוא בחזרה את הנתונים של טופס 1214 לשנת {0}, ולכן הטופס לא נסגר. פנו לתמיכה",
+  "The file's day, {0}, has not come yet": "היום שמופיע בקובץ, {0}, עדיין לא הגיע"
 }

@@ -8,6 +8,8 @@ import { parse1214 } from '@accounter/opcn1214-generator';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
+import * as defaults from '../modules/report-1214/helpers/report-1214-defaults.helper.js';
+import * as turnover from '../modules/report-1214/helpers/report-1214-securities-turnover.helper.js';
 import { report1214TaxForm } from '../modules/report-1214/helpers/report-1214-tax-form.helper.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
@@ -127,6 +129,12 @@ const completeProfile = {
   amountOverrides: [...requiredAmounts, { code: '070', amount: 0 }],
 };
 
+/** Typed because checks of form 1323 fail, so nothing says that there was no income from abroad */
+const noForeignIncome = [
+  { code: '290', amount: 0 },
+  { code: '299', amount: 0 },
+];
+
 const shareholdersInput = [
   {
     idNumber: '123456782',
@@ -167,7 +175,7 @@ type Report = {
   amounts: Array<{ code: string; amount: number }>;
   cells: Cell[];
   validation: { isValid: boolean };
-  file: { encodedContent: string; contentHash: string } | null;
+  file: { encodedContent: string; contentHash: string; date: string } | null;
 };
 
 let db: TestDatabase;
@@ -244,6 +252,7 @@ const REPORT = /* GraphQL */ `
       file {
         encodedContent
         contentHash
+        date
       }
     }
   }
@@ -289,11 +298,12 @@ const SAVE_DRAFT = /* GraphQL */ `
   }
 `;
 const FINALIZE = /* GraphQL */ `
-  mutation TaxFormFinalize($ownerId: UUID, $year: Int!, $fileHash: String!, $reason: String) {
+  mutation TaxFormFinalize($ownerId: UUID, $year: Int!, $fileDate: TimelessDate!, $fileHash: String!, $reason: String) {
     finalizeTaxForm(
       form: FORM_1214
       ownerId: $ownerId
       year: $year
+      fileDate: $fileDate
       fileHash: $fileHash
       reason: $reason
     ) {
@@ -311,8 +321,16 @@ const updateProfile = (input: Record<string, unknown>, year = YEAR) =>
 const setShareholders = (shareholders: Array<Record<string, unknown>>, year = YEAR) =>
   send(SET_SHAREHOLDERS, { shareholders, year });
 const saveDraft = (app?: typeof yoga) => send(SAVE_DRAFT, {}, app);
-const finalize = (variables: { fileHash: string; reason?: string }, app?: typeof yoga) =>
-  send<{ finalizeTaxForm: { reason: string | null } }>(FINALIZE, variables, app);
+const finalize = (
+  file: { contentHash: string; date: string } | null,
+  reason?: string,
+  app?: typeof yoga,
+) =>
+  send<{ finalizeTaxForm: { reason: string | null } }>(
+    FINALIZE,
+    { fileHash: file!.contentHash, fileDate: file!.date, reason },
+    app,
+  );
 
 async function completeForm() {
   await ok(updateProfile(completeProfile));
@@ -321,7 +339,7 @@ async function completeForm() {
 }
 async function finalForm() {
   const report = await completeForm();
-  await ok(finalize({ fileHash: report.file!.contentHash }));
+  await ok(finalize(report.file));
   return report;
 }
 const cellOf = ({ cells }: Report, cellId: string) => cells.find(cell => cell.cellId === cellId);
@@ -495,6 +513,15 @@ describe('the draft', () => {
     });
   });
 
+  it('does not mark the other shareholders when one is removed', async () => {
+    await completeForm();
+    await ok(saveDraft());
+    await ok(setShareholders(shareholdersInput.slice(1)));
+    const { cells } = await getReport();
+    expect(cells.some(({ cellId }) => cellId.startsWith('shareholders[000000018].'))).toBe(true);
+    expect(cells.filter(cell => cell.changedSinceDraft)).toEqual([]);
+  });
+
   it('keeps the file of the draft on a later day, until the form changes', async () => {
     onDay('2025-06-01');
     const { file } = await completeForm();
@@ -512,7 +539,7 @@ describe('the draft', () => {
     expect((await getReport()).file!.contentHash).not.toBe(file!.contentHash);
     await setBusiness({ phone_number: '03-1234567' });
     // the file that was transmitted on the first day
-    await ok(finalize({ fileHash: file!.contentHash }));
+    await ok(finalize(file));
     expect((await getReport('FINAL')).file).toEqual(file);
   });
 });
@@ -520,7 +547,7 @@ describe('the draft', () => {
 describe('the final copy', () => {
   it('holds the form, its file and the official form, whatever changes later', async () => {
     const draft = await completeForm();
-    await ok(finalize({ fileHash: draft.file!.contentHash, reason: 'not needed' }));
+    await ok(finalize(draft.file, 'not needed'));
     await setBusiness({ email: 'new@example.com', phone_number: '03-7654321' });
 
     const final = await getReport('FINAL');
@@ -561,7 +588,7 @@ describe('the final copy', () => {
       () => updateProfile({ company: { email: 'other@example.com' } }),
       () => setShareholders([]),
       () => saveDraft(),
-      () => finalize({ fileHash: file!.contentHash }),
+      () => finalize(file),
     ];
     for (const change of refused) {
       expect(await refusal(change())).toEqual(isFinal);
@@ -581,53 +608,113 @@ describe('the final copy', () => {
   });
 
   it('is refused with errors, or for another file than the one reviewed', async () => {
-    expect(await refusal(finalize({ fileHash: 'any' }))).toMatchObject({
+    expect(await refusal(finalize({ contentHash: 'any', date: '2025-06-01' }))).toMatchObject({
       code: 'TAX_FORM_HAS_ERRORS',
     });
     const { file } = await completeForm();
     await setBusiness({ phone_number: '03-7654321' });
-    expect(await refusal(finalize({ fileHash: file!.contentHash }))).toMatchObject({
+    expect(await refusal(finalize(file))).toMatchObject({
       code: 'TAX_FORM_FILE_CHANGED',
     });
     expect((await getReport()).final).toBeNull();
   });
 
-  it('is refused while a warning says that the file is incomplete', async () => {
+  it('is refused while the file lacks an amount that failed to compute, until it is typed', async () => {
+    // the turnover of code 029 cannot be read
+    const failing = vi
+      .spyOn(turnover, 'loadReport1214SecuritiesTurnover')
+      .mockResolvedValue({
+        turnover: null,
+        issues: [
+          {
+            ruleId: turnover.REPORT_1214_SECURITIES_TURNOVER_RULES.securitiesTurnoverFailed,
+            severity: 'warning',
+            path: 'amounts["029"]',
+            code: '029',
+            message: 'A made-up failure',
+          },
+        ],
+      });
+    try {
+      const { file } = await completeForm();
+      expect(await refusal(finalize(file))).toMatchObject({ code: 'TAX_FORM_INCOMPLETE' });
+      expect((await getReport()).final).toBeNull();
+
+      await ok(
+        updateProfile({
+          amountOverrides: [
+            ...completeProfile.amountOverrides,
+            { code: '029', amount: 0 },
+          ],
+        }),
+      );
+      await ok(finalize((await getReport()).file));
+    } finally {
+      failing.mockRestore();
+    }
+  });
+
+  it('is made on a later day from the file of the first one, with no draft or a later one', async () => {
+    onDay('2025-06-01');
     const { file } = await completeForm();
-    vi.spyOn(report1214TaxForm, 'snapshot').mockResolvedValueOnce({
-      cells: [],
-      errorCount: 0,
-      incompleteCount: 1,
-      final: {
-        file: {
-          bytes: new Uint8Array(),
-          fileName: 'made-up.txt',
-          stamp: { date: '2025-06-01', hash: file!.contentHash },
-        },
-        model: async () => ({}),
-      },
+    onDay('2025-06-02');
+    await ok(saveDraft());
+    onDay('2025-06-03');
+    expect(await refusal(finalize({ ...file!, date: '2025-06-04' }))).toMatchObject({
+      code: 'BAD_USER_INPUT',
     });
-    expect(await refusal(finalize({ fileHash: file!.contentHash }))).toMatchObject({
-      code: 'TAX_FORM_INCOMPLETE',
+    expect(await refusal(finalize({ ...file!, date: '2025-06-02' }))).toMatchObject({
+      code: 'TAX_FORM_FILE_CHANGED',
     });
+    await ok(finalize(file));
+    expect((await getReport('FINAL')).file).toEqual(file);
+  });
+
+  it('is refused when the form is changed while it is being finalized', async () => {
+    const { file } = await completeForm();
+    const fill = report1214TaxForm.fillOfficialForm;
+    const changing = vi
+      .spyOn(report1214TaxForm, 'fillOfficialForm')
+      .mockImplementationOnce(async params => {
+        await ok(updateProfile({ company: { email: 'other@example.com' } }));
+        return fill(params);
+      });
+    expect((await refusal(finalize(file))).message).toContain('was changed by someone else');
+    changing.mockRestore();
+    expect((await getReport()).final).toBeNull();
+  });
+
+  it('is refused when its data could not be read back', async () => {
+    const { file } = await completeForm();
+    const unreadable = vi
+      .spyOn(defaults, 'form6111TurnoverThreshold')
+      .mockReturnValue('not a number' as never);
+    try {
+      expect((await refusal(finalize(file))).message).toContain('could not be read back');
+    } finally {
+      unreadable.mockRestore();
+    }
     expect((await getReport()).final).toBeNull();
   });
 
   it('needs a reason before the year ends, and keeps it', async () => {
     onDay(`${YEAR}-12-31`);
-    const { file } = await completeForm();
-    const fileHash = file!.contentHash;
-    expect(await refusal(finalize({ fileHash, reason: '  ' }))).toMatchObject({
+    await completeForm();
+    await ok(
+      updateProfile({ amountOverrides: [...completeProfile.amountOverrides, ...noForeignIncome] }),
+    );
+    const { file } = await getReport();
+    expect(await refusal(finalize(file, '  '))).toMatchObject({
       code: 'BAD_USER_INPUT',
     });
-    const { finalizeTaxForm } = await ok(finalize({ fileHash, reason: ' Dissolved in May ' }));
+    const { finalizeTaxForm } = await ok(finalize(file, ' Dissolved in May '));
     expect(finalizeTaxForm.reason).toBe('Dissolved in May');
   });
 
   it('is made once when two people finalize together, and is written to the audit log', async () => {
     const { file } = await completeForm();
     const fileHash = file!.contentHash;
-    const results = await Promise.all([finalize({ fileHash }), finalize({ fileHash })]);
+    const results = await Promise.all([finalize(file), finalize(file)]);
     const errors = results.flatMap(({ errors }) => errors ?? []);
     expect(errors.map(({ extensions }) => extensions?.code)).toEqual(['REPORT_FINALIZED']);
 
@@ -668,9 +755,8 @@ describe('the storage', () => {
     const report = await completeForm();
     await ok(saveDraft());
     expect((await refusal(saveDraft(otherYoga))).code).toBe('FORBIDDEN');
-    const fileHash = report.file!.contentHash;
-    expect((await refusal(finalize({ fileHash }, otherYoga))).code).toBe('FORBIDDEN');
-    await ok(finalize({ fileHash }));
+    expect((await refusal(finalize(report.file, undefined, otherYoga))).code).toBe('FORBIDDEN');
+    await ok(finalize(report.file));
 
     const countAs = (businessId: string, table: string) =>
       withClient(

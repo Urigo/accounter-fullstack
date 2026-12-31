@@ -168,6 +168,7 @@ export function draftReport1214(
         bytes: file.bytes,
         fileName: file.fileName,
         contentHash: file.stamp.hash,
+        date: file.stamp.date,
         generatedAt,
         warnings: [
           ...built.mappingIssues.filter(({ severity }) => severity !== 'error'),
@@ -211,6 +212,7 @@ export function finalReport1214(injector: Injector, row: TaxFormFinalRow): Repor
       bytes: (await documents()).file,
       fileName: row.fileName,
       contentHash: row.file.hash,
+      date: row.file.date,
       generatedAt: row.finalizedAt,
       warnings: model.fileWarnings,
       omittedZeroCodes: model.omittedZeroCodes,

@@ -14,6 +14,7 @@ import type {
   TaxFormForSignature,
   TaxFormVersion,
 } from '../../__generated__/types.js';
+import type { TimelessDateString } from '../../shared/types/index.js';
 import type { Report1214BookAnswers } from './helpers/report-1214-book-declarations.helper.js';
 import type { ShareholderPayrollSalary } from './helpers/shareholder-payroll-salary.helper.js';
 
@@ -182,6 +183,8 @@ export interface Report1214FileProto {
   bytes: Uint8Array;
   fileName: string;
   contentHash: string;
+  /** The day the file states it was generated */
+  date: TimelessDateString;
   generatedAt: Date;
   warnings: Report1214IssueProto[];
   omittedZeroCodes: Report1214OmittedZeroCode[];
