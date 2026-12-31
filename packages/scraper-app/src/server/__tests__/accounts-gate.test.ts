@@ -4,22 +4,24 @@ import { AccountsGate, type GateResult } from '../accounts-gate.js';
 import { UploadError } from '../graphql/upload-error.js';
 import { BlockedError } from '../scrape-runner.js';
 
-const MISSING = {
-  businessId: 'biz',
-  accounts: [
-    {
-      type: 'BANK_ACCOUNT' as const,
-      number: '111',
-      bankNumber: 10,
-      branchNumber: 800,
-      currencies: ['ILS'],
-      suggestedName: 'Leumi 111',
-      reason: 'NOT_SET_UP' as const,
-    },
-  ],
-};
+const MISSING = [
+  {
+    businessId: 'biz',
+    accounts: [
+      {
+        type: 'BANK_ACCOUNT' as const,
+        number: '111',
+        bankNumber: 10,
+        branchNumber: 800,
+        currencies: ['ILS'],
+        suggestedName: 'Leumi 111',
+        reason: 'NOT_SET_UP' as const,
+      },
+    ],
+  },
+];
 
-const clear: GateResult = { unknown: [], ignored: ['999'], missing: null };
+const clear: GateResult = { unknown: [], ignored: ['999'], missing: [] };
 
 let emitted: ServerMessage[];
 const emit = (msg: ServerMessage) => emitted.push(msg);
@@ -80,11 +82,11 @@ describe('AccountsGate', () => {
     let release = () => {};
     const evaluate = vi
       .fn<() => Promise<GateResult>>()
-      .mockResolvedValueOnce({ unknown: ['111', '222'], ignored: [], missing: null })
+      .mockResolvedValueOnce({ unknown: ['111', '222'], ignored: [], missing: [] })
       .mockImplementationOnce(
         () =>
           new Promise(resolve => {
-            release = () => resolve({ unknown: ['222'], ignored: [], missing: null });
+            release = () => resolve({ unknown: ['222'], ignored: [], missing: [] });
           }),
       );
     void gate.check({ sourceId: 's', sourceType: 'leumi', emit, evaluate }).catch(() => {});
@@ -112,7 +114,7 @@ describe('AccountsGate', () => {
         sourceId: 's',
         sourceType: 'poalim',
         emit,
-        evaluate: async () => ({ unknown: ['1-2'], ignored: [], missing: null }),
+        evaluate: async () => ({ unknown: ['1-2'], ignored: [], missing: [] }),
       })
       .catch((e: unknown) => e);
 
@@ -189,7 +191,7 @@ describe('AccountsGate', () => {
       sourceId: 's',
       sourceType: 'leumi',
       emit,
-      evaluate: async () => ({ unknown: ['111'], ignored: [], missing: null }),
+      evaluate: async () => ({ unknown: ['111'], ignored: [], missing: [] }),
       timeoutMs: 1000,
     });
     const outcome = check.catch((e: unknown) => e);
@@ -203,7 +205,7 @@ describe('AccountsGate', () => {
     const gate = new AccountsGate();
     const evaluate = vi
       .fn<() => Promise<GateResult>>()
-      .mockResolvedValueOnce({ unknown: ['111'], ignored: [], missing: null })
+      .mockResolvedValueOnce({ unknown: ['111'], ignored: [], missing: [] })
       .mockRejectedValueOnce(new Error('vault closed'));
     const check = gate.check({ sourceId: 's', sourceType: 'leumi', emit, evaluate });
     await flush();

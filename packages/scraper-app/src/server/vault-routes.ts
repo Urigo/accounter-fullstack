@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { VaultStatusResponse } from '../shared/types.js';
 import { registerAccountsRoutes } from './accounts-routes.js';
+import { registerBusinessesRoutes } from './businesses-routes.js';
+import { checkApiKey } from './graphql/check-api-key.js';
 import { isRunning } from './scrape-runner.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { registerSourcesRoutes } from './sources-routes.js';
@@ -10,7 +12,6 @@ import {
   exportVault,
   getChanges,
   getSessionInfo,
-  getVault,
   isCurrentSession,
   isLocked,
   markSaved,
@@ -18,7 +19,7 @@ import {
 } from './vault-store.js';
 
 type OpenBody = { blob: string; password: string; fileName?: string };
-type CreateBody = { password: string; serverUrl: string; apiKey: string };
+type CreateBody = { password: string; serverUrl?: string; apiKey?: string };
 type ExportBody = { sessionId: string };
 type CloseBody = { sessionId: string; discardChanges?: boolean };
 type SavedBody = { sessionId: string; revision: number; fileName?: string };
@@ -65,7 +66,7 @@ export async function registerVaultRoutes(app: FastifyInstance): Promise<void> {
       schema: {
         body: {
           type: 'object',
-          required: ['password', 'serverUrl', 'apiKey'],
+          required: ['password'],
           properties: {
             password: { type: 'string' },
             serverUrl: { type: 'string' },
@@ -75,9 +76,25 @@ export async function registerVaultRoutes(app: FastifyInstance): Promise<void> {
       },
     },
     async (req, reply) => {
-      const { password, serverUrl, apiKey } = req.body;
-      if (!createVault(password, serverUrl, apiKey)) {
-        return reply.status(409).send({ error: 'vault-already-open' });
+      const { password } = req.body;
+      const serverUrl = req.body.serverUrl?.trim() ?? '';
+      const apiKey = req.body.apiKey?.trim() ?? '';
+      const alreadyOpen = () => reply.status(409).send({ error: 'vault-already-open' });
+      if (!isLocked()) return alreadyOpen();
+
+      // A key is checked before the vault exists, so a mistyped one is corrected in the form.
+      // Without one the vault starts empty, and a business is added later.
+      let business: { apiKey: string; accounterId?: string; name?: string } | undefined;
+      if (apiKey) {
+        if (!serverUrl) {
+          return reply.status(400).send({ error: 'Enter the Accounter server address too.' });
+        }
+        const check = await checkApiKey(serverUrl, apiKey);
+        if (!check.ok) return reply.status(400).send({ error: check.error });
+        business = { apiKey, ...check.business };
+      }
+      if (!createVault(password, { serverUrl, ...(business && { business }) })) {
+        return alreadyOpen();
       }
       return reply.status(201).send({ ok: true, sessionId: getSessionInfo().sessionId });
     },
@@ -159,65 +176,8 @@ export async function registerVaultRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  app.get('/api/vault/test-connection', async (_req, reply) => {
-    if (isLocked()) return reply.status(401).send({ error: 'vault-locked' });
-    const { serverUrl, apiKey } = getVault().settings;
-    if (!serverUrl || !apiKey) {
-      return reply.status(400).send({ error: 'Server URL and API key are not configured' });
-    }
-    const t0 = Date.now();
-    try {
-      // Probe with the same header the upload client sends (see graphql/client.ts).
-      // The server takes the scraper key from `x-api-key`; an `Authorization: Bearer`
-      // header is claimed first and routed to JWT verification, so probing with Bearer
-      // would test a different code path than the one uploads actually use.
-      const res = await fetch(serverUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKey },
-        body: JSON.stringify({ query: '{ __typename }' }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      const latencyMs = Date.now() - t0;
-      const text = await res.text().catch(() => '');
-      if (!res.ok) {
-        return { ok: false, error: `HTTP ${res.status}: ${text || res.statusText}`, latencyMs };
-      }
-
-      // A 2xx is not enough: anything serving a SPA answers an unknown path with
-      // index.html and a 200. Only a parseable GraphQL result proves this URL is
-      // really the Accounter endpoint.
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        return {
-          ok: false,
-          error:
-            `${serverUrl} did not return JSON — it is probably not the Accounter GraphQL ` +
-            `endpoint. The URL must include the path, e.g. http://localhost:4000/graphql`,
-          latencyMs,
-        };
-      }
-
-      const body = parsed as {
-        data?: { __typename?: unknown } | null;
-        errors?: { message?: string }[] | null;
-      } | null;
-      const gqlError = body?.errors?.[0]?.message;
-      if (gqlError) {
-        return { ok: false, error: gqlError, latencyMs };
-      }
-      if (typeof body?.data?.__typename !== 'string') {
-        return { ok: false, error: `${serverUrl} did not return a GraphQL result`, latencyMs };
-      }
-      return { ok: true, latencyMs };
-    } catch (err) {
-      const latencyMs = Date.now() - t0;
-      return { ok: false, error: err instanceof Error ? err.message : String(err), latencyMs };
-    }
-  });
-
   await registerSourcesRoutes(app);
   await registerSettingsRoutes(app);
+  await registerBusinessesRoutes(app);
   await registerAccountsRoutes(app);
 }

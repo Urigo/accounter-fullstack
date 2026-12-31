@@ -218,7 +218,7 @@ describe('Run screen', () => {
       type: 'task-error',
       sourceId: 'src-1',
       message: '1 account is not set up in Accounter for this business.',
-      missingAccounts: {
+      missingAccounts: [{
         businessId: 'biz-1',
         accounts: [
           {
@@ -231,7 +231,7 @@ describe('Run screen', () => {
             reason: 'NOT_SET_UP',
           },
         ],
-      },
+      }],
     });
 
     await waitFor(() =>
@@ -273,7 +273,7 @@ describe('Run screen', () => {
       type: 'task-accounts-pending',
       sourceId: 'src-1',
       unknownAccounts: ['9999'],
-      missingAccounts: {
+      missingAccounts: [{
         businessId: 'biz-1',
         accounts: [
           {
@@ -286,7 +286,7 @@ describe('Run screen', () => {
             reason: 'NOT_SET_UP',
           },
         ],
-      },
+      }],
     });
 
     await waitFor(() => expect(screen.getByText('Needs accounts')).toBeTruthy());
@@ -345,6 +345,24 @@ describe('Run screen', () => {
     push({ type: 'task-restatements-resolved', sourceId: 'src-1' });
     await waitFor(() => expect(screen.getByText('Running…')).toBeTruthy());
     expect(screen.queryByRole('button', { name: /skip all/i })).toBeNull();
+  });
+
+  it('run-error → says why the run did not start, until the next try', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => [{ id: 'src-1', type: 'poalim', userCode: 'u', password: 'p' }],
+      }) as Response),
+    );
+    render(<RunWithSocket />);
+    await waitFor(() => screen.getByRole('button', { name: /^run$/i }));
+
+    push({ type: 'run-error', message: 'There is nowhere to upload to yet.' });
+    expect(screen.getByRole('alert').textContent).toBe('There is nowhere to upload to yet.');
+
+    await userEvent.click(screen.getByRole('button', { name: /^run$/i }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('task-notice → shown in the source\'s section', async () => {

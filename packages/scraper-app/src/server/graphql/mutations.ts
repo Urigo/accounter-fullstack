@@ -1882,6 +1882,20 @@ export function payoneerVars(data: PayoneerData): UploadPayoneerTransactionsMuta
   return { transactions: data.items.map(toPayoneerTransactionInput) };
 }
 
+// ── API key check ────────────────────────────────────────────────────────────
+
+/** The business an API key belongs to: the one membership the server gives a key. */
+export const API_KEY_BUSINESS = /* GraphQL */ `
+  query ScraperApiKeyBusiness {
+    userContext {
+      memberships {
+        businessId
+        businessName
+      }
+    }
+  }
+`;
+
 // ── Account set-up check ─────────────────────────────────────────────────────
 
 export const SCRAPER_ACCOUNTS_SET_UP = /* GraphQL */ `

@@ -394,10 +394,13 @@ const CHANGED_CARD_STYLE = {
 function RestatementsReview({
   restatements,
   kind = 'transactions',
+  businessName,
   onSubmit,
 }: {
   restatements: RestatementEntry[];
   kind?: RestatementKind;
+  /** Whose data it is, when the source uploads to several businesses. */
+  businessName?: string;
   onSubmit?: (updateIds: string[]) => void;
 }) {
   const [skippedIds, setSkippedIds] = useState<ReadonlySet<string>>(new Set());
@@ -426,6 +429,7 @@ function RestatementsReview({
       }
       style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.9em' }}
     >
+      {businessName && <strong>{businessName}</strong>}
       {kind === 'security-prices' ? (
         <p style={{ margin: 0 }}>
           The bank rewrote the price history of{' '}
@@ -656,6 +660,15 @@ export function TaskRow({
         )}
       </div>
 
+      {state.status === 'done' && (state.businesses?.length ?? 0) > 1 && (
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: '0.85em', color: '#555' }}>
+          {state.businesses!.map(business => (
+            <li key={business.id}>
+              {business.name}: {business.inserted} new / {business.skipped} skipped
+            </li>
+          ))}
+        </ul>
+      )}
       {(state.notices?.length ?? 0) > 0 && <TaskNotices notices={state.notices!} />}
       {(state.accountSteps?.length ?? 0) > 0 && (
         <CollapsibleSection
@@ -695,7 +708,7 @@ export function TaskRow({
           </p>
           {(state.pendingAccounts?.length ?? 0) > 0 && (
             <div className="notice notice-amber" style={{ margin: 0 }}>
-              <strong>Not approved yet:</strong> {state.pendingAccounts!.join(', ')}.{' '}
+              <strong>No business chosen yet:</strong> {state.pendingAccounts!.join(', ')}.{' '}
               {onNavigateAccounts ? (
                 <button type="button" className="btn-link" onClick={onNavigateAccounts}>
                   Go to Accounts tab
@@ -703,13 +716,15 @@ export function TaskRow({
               ) : (
                 'Go to Accounts tab'
               )}{' '}
-              to accept or ignore {state.pendingAccounts!.length === 1 ? 'it' : 'each one'}.
+              to choose where {state.pendingAccounts!.length === 1 ? 'it goes' : 'each one goes'},
+              or to ignore it.
             </div>
           )}
           {state.missingAccounts && (
             <MissingAccountsPanel
               missing={state.missingAccounts}
               accounterWebUrl={accounterWebUrl}
+              onNavigateAccounts={onNavigateAccounts}
               onNavigateSettings={onNavigateSettings}
               paused
             />
@@ -742,6 +757,7 @@ export function TaskRow({
         <RestatementsReview
           restatements={state.pendingRestatements ?? []}
           kind={state.restatementsKind}
+          businessName={state.restatementsBusiness}
           onSubmit={onSubmitRestatements}
         />
       )}
@@ -750,6 +766,7 @@ export function TaskRow({
         <MissingAccountsPanel
           missing={state.missingAccounts}
           accounterWebUrl={accounterWebUrl}
+          onNavigateAccounts={onNavigateAccounts}
           onNavigateSettings={onNavigateSettings}
           onRerun={onRerun}
           rerunDisabled={rerunDisabled}
@@ -888,7 +905,7 @@ export function TaskRow({
 
       {state.status === 'blocked' && (
         <div style={{ fontSize: '0.85em', color: '#713f12', paddingLeft: 4 }}>
-          <div>Unknown accounts: {(state.blockedAccounts ?? []).join(', ')}</div>
+          <div>No business chosen for: {(state.blockedAccounts ?? []).join(', ')}</div>
           {onNavigateAccounts ? (
             <button
               type="button"

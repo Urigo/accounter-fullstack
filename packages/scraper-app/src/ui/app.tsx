@@ -3,6 +3,8 @@ import { ErrorBoundary } from './components/error-boundary.js';
 import { UnsavedBanner } from './components/unsaved-banner.js';
 import { VaultMenu } from './components/vault-menu.js';
 import { useVault, VaultProvider } from './contexts/vault-context.js';
+import { checkBusiness } from './lib/api.js';
+import { useBusinesses } from './lib/use-businesses.js';
 import { useRunSocket } from './lib/ws.js';
 import { Config, type ConfigSection } from './screens/config/config.js';
 import { History } from './screens/history.js';
@@ -89,6 +91,23 @@ function useDiscoveredAccounts(runStatus: string): number {
   return discovered;
 }
 
+/**
+ * A vault from before it could hold several businesses knows its one API key, not whose it is.
+ * Accounter says so when the key is checked, so each unnamed business is checked once.
+ */
+function useBusinessNames(): void {
+  const { businesses } = useBusinesses();
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const { id, accounterId } of businesses ?? []) {
+      if (accounterId || asked.current.has(id)) continue;
+      asked.current.add(id);
+      // Without an answer it keeps its stand-in name; the Businesses tab says what is wrong.
+      void checkBusiness(id).catch(() => undefined);
+    }
+  }, [businesses]);
+}
+
 function AppUnlocked(): ReactElement {
   const [tab, setTab] = useState<AppTab>('run');
   // Config is mounted only while its tab is shown, so this picks the section it opens on.
@@ -98,9 +117,10 @@ function AppUnlocked(): ReactElement {
     setTab('config');
   }
   const socket = useRunSocket();
+  useBusinessNames();
   const { changes } = useVault();
   const discoveredAccounts = useDiscoveredAccounts(socket.runStatus);
-  // Every tracked change belongs to a Config section (credentials, accounts, settings).
+  // Every tracked change belongs to a section of Config.
   const configChanged = (changes?.items.length ?? 0) > 0;
 
   return (

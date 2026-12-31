@@ -418,6 +418,8 @@ export function reviewSecurityRestatements(
 
 export type SecurityPricesDeps = {
   sourceId: string;
+  /** The business the prices are uploaded to, when the source's accounts go to several. */
+  businessName?: string;
   emit: (msg: ServerMessage) => void;
   uploadClient: Pick<
     UploadClient,
@@ -434,6 +436,10 @@ export type SecurityPricesDeps = {
 };
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Two businesses' price steps are two rows of the same source, so each names its business. */
+const stepFor = (step: string, businessName: string | undefined) =>
+  businessName ? `${step} (${businessName})` : step;
 
 /** A sentence ends with one full stop. */
 const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
@@ -452,9 +458,9 @@ function applyFailure(error: unknown): string {
 }
 
 /**
- * The price step of a Poalim scrape, run once per source after its accounts uploaded, on the
- * scrape's open bank session: asks Accounter what to fetch, fetches it on one mytrade session,
- * uploads it, and asks the user about any history the bank rewrote.
+ * The price step of a Poalim scrape, run once per business the source's accounts go to, after
+ * they uploaded, on the scrape's open bank session: asks Accounter what to fetch, fetches it on
+ * one mytrade session, uploads it, and asks the user about any history the bank rewrote.
  *
  * It never throws, except for a closed browser: securities are opt-in, so a failure here
  * (Accounter, the bank, a schema change) is a warning that says what was NOT uploaded, and the
@@ -469,7 +475,7 @@ export async function runPoalimSecurityPrices(deps: SecurityPricesDeps): Promise
   const done = (step: string, inserted: number, skipped: number) =>
     emit({ type: 'task-month-uploaded', sourceId, month: step, inserted, skipped });
 
-  const step = SECURITY_PRICES_STEP;
+  const step = stepFor(SECURITY_PRICES_STEP, deps.businessName);
   emit({ type: 'task-month-fetching', sourceId, month: step });
 
   let targets: PoalimSecurityPriceTarget[];
@@ -557,7 +563,7 @@ async function applyApprovedRestatements(
   now: () => Date,
 ): Promise<void> {
   const { sourceId, emit, uploadClient } = deps;
-  const step = SECURITY_PRICE_RESTATEMENTS_STEP;
+  const step = stepFor(SECURITY_PRICE_RESTATEMENTS_STEP, deps.businessName);
   const warn = (message: string) => emit({ type: 'task-step-warning', sourceId, step, message });
   const done = (inserted: number, skipped: number) =>
     emit({ type: 'task-month-uploaded', sourceId, month: step, inserted, skipped });
@@ -568,6 +574,7 @@ async function applyApprovedRestatements(
     sourceId,
     emit,
     kind: 'security-prices',
+    ...(deps.businessName && { businessName: deps.businessName }),
     restatements: reviews.map(review => review.entry),
   });
   if (!answer.answered) {

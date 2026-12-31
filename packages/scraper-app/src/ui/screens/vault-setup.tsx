@@ -62,6 +62,9 @@ export function VaultSetup(): ReactElement {
   const [apiKey, setApiKey] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Whether the last attempt was for what the review shows now: going on from the server step
+  // clears it, so a corrected key is not shown as refused.
+  const [refused, setRefused] = useState(false);
   const [saveResult, setSaveResult] = useState<SaveOutcome | 'error' | null>(null);
 
   function handleStep1(e: React.FormEvent) {
@@ -81,6 +84,7 @@ export function VaultSetup(): ReactElement {
   function handleStep2(e: React.FormEvent) {
     e.preventDefault();
     setLocalError(null);
+    setRefused(false);
     setStep(3);
   }
 
@@ -89,6 +93,7 @@ export function VaultSetup(): ReactElement {
     setLoading(true);
     const ok = await vault.create(password, serverUrl, apiKey);
     setLoading(false);
+    setRefused(!ok);
     if (ok) setStep(4);
   }
 
@@ -233,7 +238,7 @@ export function VaultSetup(): ReactElement {
               <StepHeading
                 step={2}
                 title="Connect to your Accounter server"
-                hint="You can change these later in Config."
+                hint="You can also do this later, in Config → Businesses."
               />
               <div className="field">
                 <label htmlFor="setup-server-url">Server URL</label>
@@ -258,6 +263,9 @@ export function VaultSetup(): ReactElement {
                   onChange={e => setApiKey(e.target.value)}
                   autoComplete="off"
                 />
+                <span className="field-hint">
+                  The key of the business to upload to. More businesses can be added later.
+                </span>
               </div>
               {localError && <FormError message={localError} />}
               <div className="form-actions">
@@ -282,7 +290,7 @@ export function VaultSetup(): ReactElement {
                 <dt>API key</dt>
                 <dd>{apiKey ? '••••••••' : <span className="muted">(none)</span>}</dd>
               </dl>
-              {vault.error && <FormError message={vault.error} />}
+              {refused && vault.error && <FormError message={vault.error} />}
               <div className="form-actions">
                 <button
                   type="button"

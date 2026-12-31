@@ -21,7 +21,7 @@ export const BANK_DETAILS_WARNING = "Bank details in Accounter don't match: noth
 
 /** The warning for the step of an upload refused for its accounts. */
 export function refusedUploadWarning(error: UploadError): string {
-  const accounts = error.missingAccounts?.accounts ?? [];
+  const accounts = (error.missingAccounts ?? []).flatMap(m => m.accounts);
   return accounts.length > 0 && accounts.every(a => a.reason !== 'NOT_SET_UP')
     ? BANK_DETAILS_WARNING
     : NOT_SET_UP_WARNING;
@@ -29,39 +29,47 @@ export function refusedUploadWarning(error: UploadError): string {
 
 /**
  * Every account a task's uploads were refused for because it isn't set up in Accounter, so the
- * user sees all of them at once rather than one per run. `null` when there are none.
+ * user sees all of them at once rather than one per run: one entry per business, each with its
+ * own accounts, since an account has to be set up in the business it is uploaded to.
  */
-export function combineMissingAccounts(errors: readonly UploadError[]): MissingAccounts | null {
-  const missing = errors.flatMap(e => (e.missingAccounts ? [e.missingAccounts] : []));
-  const [first] = missing;
-  if (!first) return null;
-
-  const accounts: MissingAccount[] = [];
-  for (const account of missing.flatMap(m => m.accounts)) {
-    if (!accounts.some(a => isSameMissingAccount(a, account))) {
-      accounts.push(account);
+export function combineMissingAccounts(errors: readonly UploadError[]): MissingAccounts[] {
+  const combined = new Map<string, MissingAccounts>();
+  for (const missing of errors.flatMap(e => e.missingAccounts ?? [])) {
+    const business = combined.get(missing.businessId);
+    if (!business) {
+      combined.set(missing.businessId, { ...missing, accounts: [...missing.accounts] });
+      continue;
+    }
+    for (const account of missing.accounts) {
+      if (!business.accounts.some(a => isSameMissingAccount(a, account))) {
+        business.accounts.push(account);
+      }
     }
   }
-  return { businessId: first.businessId, accounts };
+  return [...combined.values()];
 }
 
-function accountsNotSetUpMessage(accounts: readonly MissingAccount[]): string {
+function accountsNotSetUpMessage(missing: readonly MissingAccounts[]): string {
+  const accounts = missing.flatMap(m => m.accounts);
+  // Each business's accounts are listed under its name, so the sentence names only a single one.
+  const [only] = missing.length === 1 ? missing : [];
+  const where = only ? ` for ${only.businessName ?? 'this business'}` : '';
   const count = accounts.length;
   const one = count === 1;
   const noun = `${count} ${one ? 'account' : 'accounts'}`;
   const toCreate = accounts.filter(a => a.reason === 'NOT_SET_UP').length;
   if (toCreate === count) {
-    return `${noun} ${one ? 'is' : 'are'} not set up in Accounter for this business. Create ${one ? 'it' : 'them'} in Accounter, then run this source again.`;
+    return `${noun} ${one ? 'is' : 'are'} not set up in Accounter${where}. Create ${one ? 'it' : 'them'} in Accounter, then run this source again.`;
   }
   if (toCreate === 0) {
     return `${noun} ${one ? 'is' : 'are'} set up in Accounter without matching bank details. Correct ${one ? 'its' : 'their'} bank details in Accounter, then run this source again.`;
   }
-  return `${noun} need fixing in Accounter for this business: create the ones that are missing and correct the bank details of the others, then run this source again.`;
+  return `${noun} need fixing in Accounter${where}: create the ones that are missing and correct the bank details of the others, then run this source again.`;
 }
 
 /** The task's error for accounts that aren't set up: one message, the accounts attached. */
-export function accountsNotSetUpError(missing: MissingAccounts): UploadError {
-  return new UploadError(accountsNotSetUpMessage(missing.accounts), 'Code: ACCOUNT_NOT_SET_UP', {
+export function accountsNotSetUpError(missing: readonly MissingAccounts[]): UploadError {
+  return new UploadError(accountsNotSetUpMessage(missing), 'Code: ACCOUNT_NOT_SET_UP', {
     missingAccounts: missing,
   });
 }
@@ -118,6 +126,7 @@ export function withLeumiDetails(
 export function leumiAccounterCandidates(found: LeumiFound): AccounterCandidate[] {
   return [
     ...found.accounts.map(account => ({
+      sourceType: 'leumi' as const,
       id: account.accountNumber,
       account: {
         type: 'BANK_ACCOUNT' as const,
@@ -130,6 +139,7 @@ export function leumiAccounterCandidates(found: LeumiFound): AccounterCandidate[
       },
     })),
     ...found.cards.map(card => ({
+      sourceType: 'leumi-credit-card' as const,
       id: card.cardLast4,
       account: {
         type: 'CREDIT_CARD' as const,

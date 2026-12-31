@@ -6,7 +6,8 @@ transactions to your Accounter server.
 ## Prerequisites
 
 - **Node.js** v26 (the version in the repo's `.node-version`)
-- A running [Accounter](../../README.md) server with a scraper API key configured
+- A running [Accounter](../../README.md) server, and a scraper API key for each business you upload
+  to (see [Businesses](#businesses))
 - Yarn Berry (v4) — the repo uses Yarn workspaces
 - **Playwright's Chromium**, which every scraper runs on. Install it once per machine and after
   every Playwright upgrade:
@@ -68,16 +69,17 @@ writes it to disk: when you open it, the server decrypts it in memory for the se
 When you open the app you choose one of two paths:
 
 - **Open my vault**: pick (or drag in) your vault file, then unlock it with its master password.
-- **Create a new vault**: choose a master password and enter your Accounter server URL and scraper
-  API key. Then save the new vault file somewhere safe. You can skip that step, but the vault exists
-  only in memory until you save it.
+- **Create a new vault**: choose a master password and enter your Accounter server URL and the API
+  key of the business to upload to. The app checks the key before it creates the vault; both can
+  also be left for later. Then save the new vault file somewhere safe. You can skip that step, but
+  the vault exists only in memory until you save it.
 
 ### Saving changes
 
-Adding credentials, classifying accounts, changing settings, and running a scrape that discovers new
-accounts all change the vault in memory. When the session has changes that your file does not, a
-banner at the top of every screen counts them. Expand it to see what changed, and rows that changed
-get a `New` / `Edited` tag in Config.
+Adding credentials or businesses, choosing where accounts go, changing settings, and running a
+scrape that discovers new accounts all change the vault in memory. When the session has changes that
+your file does not, a banner at the top of every screen counts them. Expand it to see what changed,
+and rows that changed get a `New` / `Edited` tag in Config.
 
 - **Save to <file>** overwrites the file you opened. This needs a Chromium-based browser (File
   System Access API). In other browsers the button reads **Download updated vault**: save the
@@ -94,6 +96,11 @@ is running. Tabs keep each other up to date, so a change or save made in one sho
 
 > Upgrading from an earlier version? Your existing `.vault` file (in the directory you ran the app
 > from) still works. Open it from the welcome screen. `VAULT_PATH` is no longer used.
+>
+> A vault from a version with a single API key opens as before: the key becomes the vault's first
+> business, and every accepted account goes to it. After you save the vault with this version, don't
+> go back to an older one with it: the older version finds no API key in it, and drops the
+> businesses and where each account goes when it saves.
 
 ## Adding bank sources
 
@@ -125,12 +132,38 @@ does:
   - A vault saved before this check can still hold such a folder: the run then stops before opening
     the browser and says so. Edit the source to fix it. Emptying the field removes the folder
     setting.
-- The first run discovers the Payoneer account (by its account holder ID) for you to accept or
-  ignore in **Config → Accounts**, like the banks' accounts. In Accounter, set the account up as a
-  `BANK_ACCOUNT` financial account whose number is that ID, and set the Payoneer business in the
-  admin context (`payoneerBusinessId`).
+- The first run finds the Payoneer account (by its account holder ID) and asks where it goes, like
+  the banks' accounts (see [Where each account goes](#where-each-account-goes)). In Accounter, set
+  the account up as a `BANK_ACCOUNT` financial account whose number is that ID, and set the Payoneer
+  business in the admin context (`payoneerBusinessId`).
 - Only completed activity is uploaded; an item still in progress is left for a later run. Re-running
   a range skips the items already uploaded.
+
+## Businesses
+
+One vault can upload to several Accounter businesses, for example a company's and its owner's. Add
+each one in **Config → Businesses** with its own API key. A key belongs to a single business, so
+create it while working in that business: in Accounter, under **Access Management → API Keys**, with
+the `scraper` role. The app checks the key and takes the business's name from Accounter. All the
+businesses are on the one Accounter server whose address is at the top of the tab.
+
+When a key expires or is revoked, use **Replace key**: the business's accounts stay as they are.
+Removing a business from the vault changes nothing in Accounter; the accounts that went to it ask
+where they go on the next run.
+
+### Where each account goes
+
+A login often reads several accounts. In **Config → Accounts**, choose for each one the business it
+is uploaded to, or **Ignore it**. One run then uploads each account to its own business, with one
+login and one OTP. The account also has to be set up in that business in Accounter.
+
+A run never guesses. When it finds an account you haven't decided about, it pauses that source with
+**Needs accounts** before anything of that account is uploaded. Choose where it goes, then click
+**Check again** on the task and the run carries on. A choice you change while a source is being
+uploaded counts from the next run, so one source's data is never split between two businesses.
+
+An account is known by its number: a card by its company and last four digits. Two cards of one
+company that end in the same digits share one entry, and so one business.
 
 ## Running a scrape
 
@@ -148,8 +181,9 @@ does:
    history the bank rewrote, as it does after a split. Choose **Update** or **Skip** for each entry,
    then **Apply**. A skipped entry, or one left unanswered for 15 minutes, is offered again on the
    next scrape.
-7. When the run completes, a summary shows total new / skipped transactions. Warnings stay listed
-   under each task; one about something left out says it was NOT uploaded.
+7. When the run completes, a summary shows total new / skipped transactions. A source that uploaded
+   to several businesses lists each one's totals. Warnings stay listed under each task; one about
+   something left out says it was NOT uploaded.
 
 ### Poalim securities
 
@@ -174,7 +208,7 @@ overwritten with nothing.
 ## Environment variables
 
 The app has no `.env` file: the server loads none, so set variables in the shell that starts it.
-Everything else (bank credentials, the Accounter server URL and its API key) is configured in the
+Everything else (bank credentials, the Accounter server URL and the API keys) is configured in the
 app and kept in the encrypted vault, not in the environment.
 
 `dev:ui` runs Vite, which does load `.env` files from this package on its own and exposes any

@@ -123,7 +123,8 @@ export type PoalimSecurityPricesApplyResult =
 export type PoalimSecurityBalancesUploadResult =
   UploadPoalimSecurityBalancesMutation['uploadPoalimSecurityBalances'];
 
-export function createUploadClient(serverUrl: string, apiKey: string) {
+/** `businessName`, the business the key belongs to, is named in the errors of its uploads. */
+export function createUploadClient(serverUrl: string, apiKey: string, businessName?: string) {
   const gql = {
     request: <T>(query: string, variables: object) =>
       requestGraphQL<T>({ url: serverUrl, query, variables, headers: { 'X-API-Key': apiKey } }),
@@ -138,7 +139,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
     try {
       data = await gql.request<GqlResponse<K>>(doc, vars);
     } catch (error) {
-      throw toUploadError(error, key, serverUrl);
+      throw toUploadError(error, key, serverUrl, businessName);
     }
     return extractResult(data, key);
   }
@@ -153,7 +154,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
     try {
       data = await gql.request<T>(doc, vars);
     } catch (error) {
-      throw toUploadError(error, key, serverUrl);
+      throw toUploadError(error, key, serverUrl, businessName);
     }
     const result = data?.[key];
     if (result == null) throw new Error(`GraphQL response missing field: ${key}`);
@@ -176,7 +177,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
         });
         return data.scraperAccountsSetUp;
       } catch (error) {
-        throw toUploadError(error, 'scraperAccountsSetUp', serverUrl);
+        throw toUploadError(error, 'scraperAccountsSetUp', serverUrl, businessName);
       }
     },
 
@@ -357,7 +358,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
           vars,
         );
       } catch (error) {
-        throw toUploadError(error, key, serverUrl);
+        throw toUploadError(error, key, serverUrl, businessName);
       }
       const result: OtsarCreditCardUploadResult | undefined = data[key];
       if (!result) throw new Error(`GraphQL response missing field: ${key}`);
@@ -390,7 +391,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
           { restatements },
         );
       } catch (error) {
-        throw toUploadError(error, key, serverUrl);
+        throw toUploadError(error, key, serverUrl, businessName);
       }
       return extractResult(data, key);
     },

@@ -32,6 +32,9 @@ gaps. This file adds what an agent must do differently from a person.
   Express blocks automated logins after a few in a row. After one failure, stop that source, tell
   the user what the page showed, and continue with the others.
 - One-time codes are entered by the owner.
+- The owner also chooses, in the scraper app, which business each account goes to. When one login
+  reads accounts of several businesses, ask which account belongs where; never assume they all go to
+  the business you are onboarding.
 
 ## Order of work
 

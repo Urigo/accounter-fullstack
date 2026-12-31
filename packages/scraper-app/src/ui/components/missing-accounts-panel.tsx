@@ -4,9 +4,11 @@ import type { MissingAccount, MissingAccounts } from '../../shared/ws-protocol.j
 import { buildAccountsTabUrl, buildCreateAccountUrl } from '../lib/accounter-link.js';
 
 type Props = {
-  missing: MissingAccounts;
+  /** By business: a source's accounts can go to several. */
+  missing: MissingAccounts[];
   /** The Accounter web app's address from the settings; without it there is nothing to link to. */
   accounterWebUrl?: string;
+  onNavigateAccounts?: () => void;
   onNavigateSettings?: () => void;
   onRerun?: () => void;
   rerunDisabled?: boolean;
@@ -43,34 +45,25 @@ const linkStyle = {
   textDecoration: 'none',
 } as const;
 
-/**
- * The accounts an upload was refused for. One that Accounter doesn't have gets a link that opens
- * its "New Account" form filled in; one it has with other bank details gets a link to the
- * accounts tab, to correct them, since creating a second account would not help. Nothing is
- * changed from here: the user does it in Accounter.
- */
-export function MissingAccountsPanel({
+/** The refused accounts of one business, each with a link to the page that fixes it. */
+function MissingInBusiness({
   missing,
   accounterWebUrl,
-  onNavigateSettings,
-  onRerun,
-  rerunDisabled,
-  paused,
-}: Props): ReactElement {
-  const toCreate = missing.accounts.filter(a => a.reason === 'NOT_SET_UP').length;
-  const one = missing.accounts.length === 1;
+}: {
+  missing: MissingAccounts;
+  accounterWebUrl: string | undefined;
+}): ReactElement {
+  const where = missing.businessName ?? 'Accounter';
   const accountsTabUrl = accounterWebUrl
     ? buildAccountsTabUrl(accounterWebUrl, missing.businessId)
     : null;
 
   return (
-    <section
-      aria-label="Accounts not set up in Accounter"
-      className="notice notice-amber"
-      style={{ margin: '4px 0 0', display: 'flex', flexDirection: 'column', gap: 8 }}
-    >
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <strong>
-        {toCreate === missing.accounts.length ? 'Not set up in Accounter' : 'To fix in Accounter'}
+        {missing.accounts.every(a => a.reason === 'NOT_SET_UP')
+          ? `Not set up in ${where}`
+          : `To fix in ${where}`}
       </strong>
       <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6 }}>
         {missing.accounts.map(account => {
@@ -110,6 +103,42 @@ export function MissingAccountsPanel({
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * The accounts an upload was refused for. One that Accounter doesn't have gets a link that opens
+ * its "New Account" form filled in; one it has with other bank details gets a link to the
+ * accounts tab, to correct them, since creating a second account would not help. Nothing is
+ * changed from here: the user does it in Accounter.
+ */
+export function MissingAccountsPanel({
+  missing,
+  accounterWebUrl,
+  onNavigateAccounts,
+  onNavigateSettings,
+  onRerun,
+  rerunDisabled,
+  paused,
+}: Props): ReactElement {
+  const accounts = missing.flatMap(business => business.accounts);
+  const one = accounts.length === 1;
+  const toCreate = accounts.some(a => a.reason === 'NOT_SET_UP');
+
+  return (
+    <section
+      aria-label="Accounts not set up in Accounter"
+      className="notice notice-amber"
+      style={{ margin: '4px 0 0', display: 'flex', flexDirection: 'column', gap: 8 }}
+    >
+      {missing.map(business => (
+        <MissingInBusiness
+          key={business.businessId}
+          missing={business}
+          accounterWebUrl={accounterWebUrl}
+        />
+      ))}
 
       {!accounterWebUrl && (
         <p style={{ margin: 0 }}>
@@ -126,8 +155,22 @@ export function MissingAccountsPanel({
         </p>
       )}
 
+      {toCreate && (
+        <p style={{ margin: 0 }}>
+          If {one ? 'it belongs' : 'one belongs'} to another business, change where it goes in{' '}
+          {onNavigateAccounts ? (
+            <button type="button" className="btn-link" onClick={onNavigateAccounts}>
+              Accounts
+            </button>
+          ) : (
+            'Accounts'
+          )}
+          .
+        </p>
+      )}
+
       <p style={{ margin: 0 }}>
-        {toCreate > 0 &&
+        {toCreate &&
           'Give each currency a tax category when you create the account: the ledger needs one. '}
         {paused ? 'Then click Check again: the scrape carries on.' : 'Then run this source again.'}
       </p>

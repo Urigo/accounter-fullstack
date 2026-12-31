@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import type { OtpManager } from '../otp-manager.js';
 import { scrapePoalim } from '../scrapers/poalim.js';
-import type { AccountRecord } from '../vault.js';
+import type { AccountRecord, Business } from '../vault.js';
+import { vaultOf } from './helpers/business.js';
 
 /**
  * An account ignored in the Accounts tab is not read at all: none of its transactions are
@@ -19,7 +20,7 @@ const { scraper, vault } = vi.hoisted(() => {
       getForeignTransactions: vi.fn(async () => empty),
       getForeignSwiftTransactions: vi.fn(async () => empty),
     },
-    vault: { accountRecords: [] as AccountRecord[] },
+    vault: { accountRecords: [] as AccountRecord[], businesses: [] as Business[] },
   };
 });
 
@@ -85,7 +86,7 @@ describe('Poalim and the Accounts tab', () => {
       accountNumber,
       status,
     });
-    vault.accountRecords = [record('600-111', 'ignored'), record('600-222', 'accepted')];
+    Object.assign(vault, vaultOf([record('600-111', 'ignored'), record('600-222', 'accepted')]));
 
     await run();
 

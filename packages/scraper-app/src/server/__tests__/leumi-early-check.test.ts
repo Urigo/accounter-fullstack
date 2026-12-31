@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LeumiFound, LeumiGate } from '../scrapers/leumi.js';
 import { registerWebSocketRoute } from '../websocket.js';
+import { BUSINESS } from './helpers/business.js';
 import { startRun } from './helpers/ws-run.js';
 
 /**
@@ -31,6 +32,7 @@ const record = (accountNumber: string, sourceType: 'leumi' | 'leumi-credit-card'
   sourceType,
   accountNumber,
   status,
+  ...(status === 'accepted' && { businessId: BUSINESS.id }),
 });
 
 const vault = {
@@ -44,13 +46,13 @@ const vault = {
   payoneerAccounts: [],
   leumiAccounts: [{ id: 'leumi-1', username: 'u', password: 'p' }],
   accountRecords: [] as ReturnType<typeof record>[],
+  businesses: [BUSINESS],
   settings: {
     showBrowser: false,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',
     serverUrl: 'http://accounter.test/graphql',
-    apiKey: 'key',
   },
 };
 
@@ -179,20 +181,23 @@ describe('Leumi run that checks its accounts early', () => {
       type: 'task-accounts-pending',
       sourceId: 'leumi-1',
       unknownAccounts: [],
-      missingAccounts: {
-        businessId: BUSINESS_ID,
-        accounts: [
-          {
-            type: 'BANK_ACCOUNT',
-            number: '333',
-            bankNumber: 10,
-            branchNumber: null,
-            currencies: ['USD'],
-            suggestedName: 'Leumi 333',
-            reason: 'NOT_SET_UP',
-          },
-        ],
-      },
+      missingAccounts: [
+        {
+          businessId: BUSINESS_ID,
+          businessName: BUSINESS.name,
+          accounts: [
+            {
+              type: 'BANK_ACCOUNT',
+              number: '333',
+              bankNumber: 10,
+              branchNumber: null,
+              currencies: ['USD'],
+              suggestedName: 'Leumi 333',
+              reason: 'NOT_SET_UP',
+            },
+          ],
+        },
+      ],
     });
 
     // The user creates it in Accounter, then checks again.
@@ -228,7 +233,7 @@ describe('Leumi run that checks its accounts early', () => {
     await run.next('run-complete');
     run.close();
 
-    expect(again.missingAccounts?.accounts).toEqual([
+    expect(again.missingAccounts?.[0]?.accounts).toEqual([
       {
         type: 'CREDIT_CARD',
         number: '1111',
@@ -307,7 +312,7 @@ describe('Leumi run that checks its accounts early', () => {
     await run.next('run-complete');
     run.close();
 
-    expect(error.missingAccounts?.accounts.map(a => a.number)).toEqual(['111']);
+    expect(error.missingAccounts?.[0]?.accounts.map(a => a.number)).toEqual(['111']);
     expect(fetched).toEqual([]);
   });
 
@@ -330,7 +335,7 @@ describe('Leumi run that checks its accounts early', () => {
     await run.next('run-complete');
     run.close();
 
-    expect(pending.missingAccounts?.accounts).toEqual([
+    expect(pending.missingAccounts?.[0]?.accounts).toEqual([
       {
         type: 'BANK_ACCOUNT',
         number: '222',

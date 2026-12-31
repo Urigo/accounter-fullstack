@@ -25,6 +25,7 @@ export function Run({
   taskStates,
   runStatus,
   summary,
+  runError,
   dismissOtp,
   onNavigateAccounts,
   onNavigateSettings,
@@ -214,6 +215,12 @@ export function Run({
       >
         {runStatus === 'running' ? 'Running…' : 'Run'}
       </button>
+
+      {runError && (
+        <p role="alert" className="notice notice-amber" style={{ margin: '0 0 24px' }}>
+          {runError}
+        </p>
+      )}
 
       {/* Task list */}
       {taskStates.size > 0 && (
