@@ -73,7 +73,7 @@ export type ForeignTaxWithheld = {
   untracedDisposals: AssumedLines;
   /** Lines that are neither the bank's whole tax nor its foreign part: split by the bank's shares */
   mismatched: AssumedLines;
-  /** Lines booked by hand beside tax that is not credited: taken as changes of the foreign tax */
+  /** Lines booked by hand that may not be foreign tax: taken as changes of the foreign tax */
   byHand: AssumedLines;
   /**
    * Amounts moved by hand to the tax authority that are not the tax that is not credited, and how
@@ -138,7 +138,7 @@ function settlementRate(
  *
  * The line is split by the execution's shares while it is the tax the bank reports. A line edited
  * down to the foreign tax alone is all foreign, and one that is neither is still split by the
- * shares, and reported.
+ * shares, and reported: also when the bank withheld one kind of tax only.
  */
 function israeliPart(
   record: DecoratedLedgerRecord,
@@ -151,16 +151,12 @@ function israeliPart(
   if (!execution || !parts || total === 0) {
     return { israeli: 0, doubt: 'UNTRACED' };
   }
-  if (parts.israeli === 0) {
-    return { israeli: 0, doubt: null };
-  }
   const byShares = (withheld * parts.israeli) / total;
-  if (parts.foreign === 0) {
-    return { israeli: byShares, doubt: null };
-  }
   const rate = settlementRate(record, execution, withholdingTaxCategoryId);
   if (rate == null) {
-    return { israeli: byShares, doubt: 'MISMATCHED' };
+    // one kind of tax needs no split, so an amount that cannot be compared leaves no doubt in it
+    const oneKind = parts.foreign === 0 || parts.israeli === 0;
+    return { israeli: byShares, doubt: oneKind ? null : 'MISMATCHED' };
   }
   if (near(withheld, total * rate)) {
     return { israeli: byShares, doubt: null };
@@ -261,7 +257,7 @@ export async function collectForeignTaxWithheld(
     let byHand = 0;
     let foreignTaxOnly = kinds.length === 1;
     const movedDates: string[] = [];
-    const byHandLines = noLines();
+    const byHandLines: { withheld: number; date: string }[] = [];
     for (const { record, withheld, execution } of lines) {
       for (const kind of kinds) {
         kind.balance += withheld;
@@ -330,7 +326,7 @@ export async function collectForeignTaxWithheld(
         movedDates.push(date);
       } else {
         byHand += withheld;
-        assume(byHandLines, withheld, [date]);
+        byHandLines.push({ withheld, date });
       }
     }
 
@@ -347,20 +343,25 @@ export async function collectForeignTaxWithheld(
 
     result.israeliTax += israeliTax;
     result.disposalForeignTax += disposalForeignTax;
-    // beside foreign tax on one kind of income only, a record by hand can be nothing else
-    if (Math.abs(notCredited) >= MIN_AMOUNT || !foreignTaxOnly) {
-      assume(result.byHand, byHandLines.amount, byHandLines.dates);
-      if (Math.abs(moved) >= MIN_AMOUNT && !near(moved, israeliTax) && !near(moved, notCredited)) {
-        assume(result.movedToAuthority, moved, movedDates);
-        result.movedToAuthority.taken += taken;
+    // beside foreign tax on one kind of income only, there is no other tax a record by hand could
+    // give back. One that adds tax may still be adding Israeli tax
+    const certain = Math.abs(notCredited) < MIN_AMOUNT && foreignTaxOnly;
+    for (const { withheld, date } of byHandLines) {
+      if (!certain || withheld > 0) {
+        assume(result.byHand, withheld, [date]);
       }
+    }
+    // more than this year's tax that is not credited, such as Israeli tax of an earlier year
+    if (Math.abs(moved) >= MIN_AMOUNT && !near(moved, israeliTax) && !near(moved, notCredited)) {
+      assume(result.movedToAuthority, moved, movedDates);
+      result.movedToAuthority.taken += taken;
     }
   }
 
   return result;
 }
 
-/** A locked year's figures as reported, and as they would be with only foreign tax on income credited */
+/** The figures of a year kept as it was reported, and as they would be with only foreign tax on income credited */
 export type LockedForeignTaxCredit = Record<
   'reported' | 'corrected',
   { foreignTaxCredit: number; currentTaxExpense: number; capitalLoss: number }
@@ -432,7 +433,7 @@ export function foreignTaxCreditWarnings(
   }
   if (some(movedToAuthority.amount)) {
     warnings.push(
-      `Records booked on ${shownDates(movedToAuthority.dates)} moved ${shown(movedToAuthority.amount)} between the withholding tax categories of foreign securities and the tax authority. Of it, ${shown(movedToAuthority.taken)} is taken as tax that is not credited, and the rest as a change of the foreign tax: check which tax was moved`,
+      `Records booked on ${shownDates(movedToAuthority.dates)} moved ${shown(movedToAuthority.amount)} between the withholding tax categories of foreign securities and the tax authority. Of it, ${shown(movedToAuthority.taken)} is taken as tax that is not credited, and the rest as a change of the foreign tax: check which tax was moved, and of which year`,
     );
   }
 

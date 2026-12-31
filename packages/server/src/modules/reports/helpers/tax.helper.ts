@@ -46,6 +46,15 @@ import {
  */
 const RESERVES_RND_CUTOVER_YEAR = 2025;
 
+/**
+ * The last tax year that was reported before two rules of the computation were changed: every tax
+ * on the foreign withholding categories was credited as foreign tax, and a business trip that
+ * crosses the year end was in neither year. Such a year stays as it was reported once its ledger is
+ * locked. A later year is computed by the current rules whether it is locked or not: the lock date
+ * does not say by which rules a year was reported, and locking a year must not change its figures.
+ */
+const LAST_YEAR_REPORTED_BY_EARLIER_RULES = 2024;
+
 type ProfitLossReportAmounts = ReturnType<typeof getProfitLossReportAmounts>;
 
 /**
@@ -525,13 +534,14 @@ export async function calculateTaxAmounts(
     }
   }
 
-  // A year whose ledger is locked stays as it was reported
-  const yearLocked =
-    !!ownerAdminContext.ledgerLock && ownerAdminContext.ledgerLock >= `${year}-12-31`;
+  const keptAsReported =
+    year <= LAST_YEAR_REPORTED_BY_EARLIER_RULES &&
+    !!ownerAdminContext.ledgerLock &&
+    ownerAdminContext.ledgerLock >= `${year}-12-31`;
 
-  // A trip that crosses the year end adds the part of its days in this year. A year whose ledger
-  // is locked was reported without it and stays so: the part is only named.
-  const yearEnd = yearEndBusinessTripParts(yearEndBusinessTrips, year, yearLocked);
+  // A trip that crosses the year end adds the part of its days in this year. A year that is kept as
+  // it was reported was reported without it: the part is only named.
+  const yearEnd = yearEndBusinessTripParts(yearEndBusinessTrips, year, keptAsReported);
   businessTripsExcessExpensesAmount += yearEnd.amount;
   unsummarisedBusinessTrips.push(...yearEnd.unsummarised);
 
@@ -646,9 +656,9 @@ export async function calculateTaxAmounts(
     });
   const correctSecuritiesIncome = securitiesIncomeWith(kind => kind.foreignTax);
   const correctTax = currentTaxWith(correctSecuritiesIncome);
-  // A locked year was reported with everything on the withholding categories credited as foreign
-  // tax, and stays so: what it would be is only named
-  const creditsAllWithheldTax = yearLocked;
+  // A year that is kept as it was reported was reported with everything on the withholding
+  // categories credited as foreign tax: what it would be is only named
+  const creditsAllWithheldTax = keptAsReported;
   const securitiesIncomeForeignTax = creditsAllWithheldTax
     ? securitiesIncomeWith(kind => kind.balance)
     : correctSecuritiesIncome;
@@ -784,13 +794,13 @@ export function businessTripDaysShareInYear(
  * year's days, and a trip is seldom paid for on the days it is taken: flights are bought ahead and
  * a card is debited weeks later.
  *
- * `locked`: the ledger of the year is locked. The year was reported without these trips, so its
- * part is left out of the amount and listed in `leftOut` for a warning.
+ * `keptAsReported`: the year is locked, and was reported without these trips, so its part is left
+ * out of the amount and listed in `leftOut` for a warning.
  */
 export function yearEndBusinessTripParts(
   trips: ReadonlyArray<YearEndBusinessTrip>,
   year: number,
-  locked: boolean,
+  keptAsReported: boolean,
 ): {
   amount: number;
   leftOut: Array<{ name: string; amount: number }>;
@@ -811,7 +821,7 @@ export function yearEndBusinessTripParts(
     if (part === 0) {
       continue;
     }
-    if (locked) {
+    if (keptAsReported) {
       leftOut.push({ name: trip.name, amount: part });
     } else {
       amount += part;

@@ -1,5 +1,5 @@
 import type { Injector } from 'graphql-modules';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SecuritiesTaxCategoryKey } from '../../../../__generated__/types.js';
 import { Currency } from '../../../../shared/enums.js';
 import type { LedgerRecordsProto, TimelessDateString } from '../../../../shared/types/index.js';
@@ -212,6 +212,8 @@ type Books = {
   ledgerLock?: TimelessDateString;
   /** The executions are no longer matched to the bank's rows when the tax is computed */
   untraceable?: boolean;
+  /** The tax year the books are of; the one of `DAY` by default */
+  year?: number;
   /** Other sort codes than the standard ones, by entity */
   sortCodes?: Record<string, number>;
 };
@@ -406,6 +408,7 @@ async function bookLedger(books: Books): Promise<IGetLedgerRecordsByDatesResult[
   );
   const { records, errors } = expectGeneratedRecords(result as LedgerRecordsProto);
   expect(errors).toEqual([]);
+  const day = `${books.year ?? YEAR}${DAY.slice(4)}` as TimelessDateString;
   return [
     ...(records as unknown as IGetLedgerRecordsByDatesResult[]).map((record, index) => ({
       ...record,
@@ -419,11 +422,12 @@ async function bookLedger(books: Books): Promise<IGetLedgerRecordsByDatesResult[
       handBooked(debit, credit, amount, index, reference),
     ),
     ...(books.revenue ? [handBooked(BANK, REVENUE, books.revenue, -1)] : []),
-  ];
+  ].map(record => ({ ...record, invoice_date: day, value_date: day }));
 }
 
 /** The year's tax computation, as the tax report and the tax expenses charge run it */
 async function yearTax(books: Books) {
+  const { year = YEAR } = books;
   const ledger = await bookLedger(books);
   const injector = booksInjector(books, ledger);
   const entities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
@@ -431,14 +435,15 @@ async function yearTax(books: Books) {
     ledger,
     new Map(entities.map(entity => [entity.id, entity])),
   );
-  return calculateYearTax(injector, YEAR, new Map([[YEAR, decorated]]));
+  return calculateYearTax(injector, year, new Map([[year, decorated]]));
 }
 
 /** The ledger of the year-end tax expenses charge */
 async function yearEndLedger(books: Books) {
+  const { year = YEAR } = books;
   const ledger = await bookLedger(books);
   const result = await generateLedgerRecordsForTaxExpenses(
-    { id: 'charge-tax', owner_id: OWNER, user_description: `Tax expenses for ${YEAR}` } as never,
+    { id: 'charge-tax', owner_id: OWNER, user_description: `Tax expenses for ${year}` } as never,
     { insertLedgerRecordsIfNotExists: false },
     { injector: booksInjector(books, ledger) } as never,
     {} as never,
@@ -800,12 +805,13 @@ describe('the foreign tax by kind of income, which form 1323 is compared with', 
   });
 });
 
-describe('a year whose ledger is locked', () => {
+describe('a year that was reported by the earlier rule, once its ledger is locked', () => {
   const books: Books = {
+    year: 2024,
     payments: [payment('dividend', 1000, { israeli: 230 }), disposal('sale', 1000, 2000)],
   };
 
-  it('counts all the withheld tax, and an open year the foreign tax alone', async () => {
+  it('counts all the withheld tax, and while it is open the foreign tax alone', async () => {
     const counted = async (ledgerLock?: Books['ledgerLock']) => {
       const { securitiesIncomeForeignTax, creditsAllWithheldTax } = await yearTax({
         ...books,
@@ -815,22 +821,22 @@ describe('a year whose ledger is locked', () => {
       return { tax: Math.round(dividends?.foreignTax ?? NaN), creditsAllWithheldTax };
     };
     expect(await counted()).toEqual({ tax: 0, creditsAllWithheldTax: false });
-    expect(await counted('2025-12-31')).toEqual({ tax: 805, creditsAllWithheldTax: true });
+    expect(await counted('2024-12-31')).toEqual({ tax: 805, creditsAllWithheldTax: true });
   });
 
   it('stays as it was reported, and says what it would be', async () => {
-    const result = await yearTax({ ...books, ledgerLock: '2025-12-31' });
+    const result = await yearTax({ ...books, ledgerLock: '2024-12-31' });
 
     expect(result.currentTaxExpense).toBeCloseTo(805, 6);
     expect(result.foreignTaxCredit).toBeCloseTo(805, 6);
     expect(result.capitalLoss).toBeCloseTo(3500, 6);
     expect(result.foreignTaxCreditWarnings).toEqual([
-      'The foreign tax credit of 2025, 805.00, is of everything booked on the withholding tax categories of foreign securities. Of the foreign tax on dividends and bond interest alone it is 0.00, the annual tax before it is 0.00 instead of 805.00, and the capital loss to carry forward is 0.00 instead of 3500.00. The ledger of 2025 is locked, so the year stays as it was reported: decide with the accountant whether to amend it',
+      'The foreign tax credit of 2024, 805.00, is of everything booked on the withholding tax categories of foreign securities. Of the foreign tax on dividends and bond interest alone it is 0.00, the annual tax before it is 0.00 instead of 805.00, and the capital loss to carry forward is 0.00 instead of 3500.00. The ledger of 2024 is locked, so the year stays as it was reported: decide with the accountant whether to amend it',
     ]);
   });
 
   it('is computed anew when only an earlier year is locked', async () => {
-    const result = await yearTax({ ...books, ledgerLock: '2024-12-31' });
+    const result = await yearTax({ ...books, ledgerLock: '2023-12-31' });
 
     expect(result.currentTaxExpense).toBeCloseTo(0, 6);
   });
@@ -838,12 +844,40 @@ describe('a year whose ledger is locked', () => {
   it('says nothing when all the withheld tax is foreign tax on income', async () => {
     const result = await yearTax({
       payments: [payment('dividend', 1000, { foreign: 150 })],
-      ledgerLock: '2025-12-31',
+      year: 2024,
+      ledgerLock: '2024-12-31',
     });
 
     expect(result.foreignTaxCredit).toBeCloseTo(525, 6);
     expect(result.foreignTaxCreditWarnings).toEqual([]);
   });
+});
+
+describe('a year reported by the current rule', () => {
+  const books: Books = {
+    payments: [
+      payment('dividend', 1000, { foreign: 150, israeli: 80 }),
+      disposal('redemption', 1500, 1000, { foreign: 100 }),
+      disposal('sale', 1000, 2000),
+    ],
+    revenue: 10_000,
+    rates: PREFERRED_RATE,
+  };
+
+  it.each(['2025-12-31', '2026-06-30'] as const)(
+    'does not change when its ledger is locked until %s',
+    async ledgerLock => {
+      // the records carry the time they were generated at
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-01') });
+      onTestFinished(() => void vi.useRealTimers());
+      const open = await yearTax(books);
+      const locked = await yearTax({ ...books, ledgerLock });
+
+      expect(open.foreignTaxCredit).toBeGreaterThan(0);
+      expect(open.foreignTaxCreditNotes).toHaveLength(1);
+      expect(locked).toEqual(open);
+    },
+  );
 });
 
 describe('corrections by hand beside Israeli tax', () => {
@@ -894,7 +928,7 @@ describe('corrections by hand beside Israeli tax', () => {
 
     expect(result.foreignTaxCredit).toBeCloseTo(420, 6);
     expect(result.foreignTaxCreditWarnings).toEqual([
-      `Records booked on ${DAY} moved 385.00 between the withholding tax categories of foreign securities and the tax authority. Of it, 280.00 is taken as tax that is not credited, and the rest as a change of the foreign tax: check which tax was moved`,
+      `Records booked on ${DAY} moved 385.00 between the withholding tax categories of foreign securities and the tax authority. Of it, 280.00 is taken as tax that is not credited, and the rest as a change of the foreign tax: check which tax was moved, and of which year`,
     ]);
   });
 
@@ -955,6 +989,49 @@ describe('corrections by hand beside Israeli tax', () => {
   });
 });
 
+describe('corrections by hand in a year with foreign tax only', () => {
+  const books: Books = { payments: [payment('dividend', 1000, { foreign: 150 })] };
+
+  it("says so when an earlier year's Israeli tax is moved to the tax authority", async () => {
+    const result = await yearTax({ ...books, manual: [[TAX_BUSINESS, DIVIDEND_WITHHOLDING, 280]] });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(245, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([
+      `Records booked on ${DAY} moved 280.00 between the withholding tax categories of foreign securities and the tax authority. Of it, 0.00 is taken as tax that is not credited, and the rest as a change of the foreign tax: check which tax was moved, and of which year`,
+    ]);
+  });
+
+  it('says so when tax is added by hand, as it may be Israeli', async () => {
+    const result = await yearTax({ ...books, manual: [[DIVIDEND_WITHHOLDING, BANK, 280]] });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(805, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([
+      `Records of 280.00 on the withholding tax categories of foreign securities (booked on ${DAY}) belong to no dividend, interest or redemption. They are taken as changes of the foreign tax on dividends and interest: check that they are not Israeli tax or tax on redemptions`,
+    ]);
+  });
+
+  it('says so when a line is not the foreign tax the bank reports', async () => {
+    const result = await yearTax({ ...books, firstWithholding: 805 });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(805, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([
+      expect.stringContaining('Tax of 805.00 withheld on foreign securities'),
+    ]);
+  });
+
+  it('says so when a line is not the Israeli tax the bank reports', async () => {
+    const result = await yearTax({
+      payments: [payment('dividend', 1000, { israeli: 80 })],
+      firstWithholding: 805,
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(0, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([
+      expect.stringContaining('is not the amount the bank reports'),
+    ]);
+  });
+});
+
 describe('a redemption at cost that cannot be traced', () => {
   it('is not credited against the interest, and is reported', async () => {
     const result = await yearTax({
@@ -1000,9 +1077,10 @@ describe('the warnings of the year-end charge', () => {
   it('says that a locked year is not corrected', async () => {
     const { warnings } = await yearEndLedger({
       payments: [payment('dividend', 1000, { israeli: 230 })],
-      ledgerLock: '2025-12-31',
+      year: 2024,
+      ledgerLock: '2024-12-31',
     });
 
-    expect(warnings).toEqual([expect.stringContaining('The ledger of 2025 is locked')]);
+    expect(warnings).toEqual([expect.stringContaining('The ledger of 2024 is locked')]);
   });
 });
