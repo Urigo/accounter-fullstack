@@ -1,16 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fillOfficial1214,
+  findOfficial1214Mismatches,
   loadTemplate,
   TemplateUnavailableError,
   UnprintableCharacterError,
 } from '@accounter/opcn1214-generator/official-form';
-import { report1214OfficialForm } from '../report-1214-official-form.helper.js';
+import {
+  fillReport1214OfficialForm,
+  report1214OfficialForm,
+} from '../report-1214-official-form.helper.js';
 
 vi.mock('@accounter/opcn1214-generator/official-form', async importOriginal => ({
   ...(await importOriginal<object>()),
   loadTemplate: vi.fn(),
   fillOfficial1214: vi.fn(),
+  findOfficial1214Mismatches: vi.fn(),
 }));
 
 const FILE = {
@@ -79,5 +84,38 @@ describe('report1214OfficialForm', () => {
     expect(error).toEqual(refusal('cannot show the character ☃'));
     expect((error as Error).message).toContain(where);
     expect((error as Error).message).toMatch(new RegExp(`Replace it in .*${edit}`));
+  });
+});
+
+describe('fillReport1214OfficialForm', () => {
+  const fill = () => fillReport1214OfficialForm(FILE, 2025, SIGNATORIES, { check: true });
+  const pdf = new TextEncoder().encode('the form');
+
+  it('reads the finished form back and names the blank it was filled on', async () => {
+    vi.mocked(fillOfficial1214).mockResolvedValue({ pdf, pages: 3 } as Awaited<
+      ReturnType<typeof fillOfficial1214>
+    >);
+    vi.mocked(findOfficial1214Mismatches).mockResolvedValue([]);
+    expect(await fill()).toEqual({
+      fileName: '1214_514000009_2025.pdf',
+      pdf,
+      pages: 3,
+      template: { year: 2025, hash: expect.stringMatching(/^[0-9a-f]{64}$/) },
+    });
+    expect(findOfficial1214Mismatches).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ file: FILE.bytes }),
+      pdf,
+    );
+  });
+
+  it('refuses a form that shows anything else than its file, without quoting it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(fillOfficial1214).mockResolvedValue({ pdf, pages: 3 } as Awaited<
+      ReturnType<typeof fillOfficial1214>
+    >);
+    vi.mocked(findOfficial1214Mismatches).mockResolvedValue(['a made-up name']);
+    await expect(fill()).rejects.toMatchObject({ extensions: { code: 'TAX_FORM_MISMATCH' } });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('a made-up name');
   });
 });

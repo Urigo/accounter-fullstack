@@ -2,12 +2,14 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " The owner's annual company report (form 1214, דוח שנתי לחברה) for a tax year: its data, validation and the file to upload to SHAAM. Built on each call from the books, the 1214 profile (report1214Profile), the year's shareholders and the tax incentive regimes; nothing is saved. Amounts are computed from the books only when the owner is the request's active business; for a year outside report1214SupportedYears the validation carries an error and there is no file "
+    " The owner's annual company report (form 1214, דוח שנתי לחברה) for a tax year: its data, validation and the file to upload to SHAAM. Built on each call from the books, the 1214 profile (report1214Profile), the year's shareholders and the tax incentive regimes; saveTaxFormDraft and finalizeTaxForm store it. Amounts are computed from the books only when the owner is the request's active business; for a year outside report1214SupportedYears the validation carries an error and there is no file "
     report1214(
       " the company; the request's active business when omitted. An explicit one must be within your read scope, with you as its owner or accountant "
       ownerId: UUID
       " the tax year, 2000 to 2100 "
       year: Int!
+      " which copy: DRAFT is the form as it is computed now, also in a year that is final; FINAL is the stored final copy, and an error (NOT_FOUND) in a year that has none "
+      version: TaxFormVersion! = DRAFT
     ): Report1214! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
     " Tax years form 1214 can be generated for "
     report1214SupportedYears: [Int!]!
@@ -22,6 +24,12 @@ export default gql`
     owner: Business!
     " The tax year "
     year: Int!
+    " Whether this is the form as it is computed now or the stored final copy "
+    version: TaxFormVersion!
+    " When the year's form was last saved as a draft (saveTaxFormDraft); null when it never was "
+    savedDraft: TaxFormDraft
+    " When and why the year's form was finalized (finalizeTaxForm); null when it is not final. A final form's values can't be changed "
+    final: TaxFormFinal
     " The stored form 1214 profile of the year (empty defaults when nothing is saved) "
     profile: Report1214Profile!
     " The answers the report gives by itself to declarations the profile leaves unset: item 9 (Capital Investment Law) from the business's tax incentive regimes of the year, and items 7 (losses carried forward, form 1344) and 10 (dividend distributed) from the books "
@@ -34,6 +42,8 @@ export default gql`
     shareholders: [Shareholder!]!
     " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes (code 094 is the year's revenue, code 029 its securities sales turnover, codes 086, 225, 160, 096, 126, 164 and 065 the losses form 1344 carries to the next year), replaced by the profile's overrides, and the codes' defaults where nothing else sets them "
     amounts: [Report1214Amount!]!
+    " Every filled-in cell of the form, with what a person typed and what Accounter computes for it now and computed when the draft was last saved. On the final copy the cells are those that were finalized "
+    cells: [TaxFormCell!]!
     " Issues found while building the report from the books and the profile, and the form's validation rules "
     validation: Report1214Validation!
     " The file to upload to SHAAM. Null (with a REPORT_1214_VALIDATION_FAILED error) while validation has errors, so the other fields still resolve "
@@ -151,11 +161,13 @@ export default gql`
     warnings: [Report1214Issue!]!
     " Codes with a 0 amount left out of the file (a 0 is written only for codes that allow it) "
     omittedZeroCodes: [Report1214OmittedZeroCode!]!
-    " SHA-256 of the file's bytes, in hex. The file holds the day it was generated, so the same report generated on another day has another hash "
+    " SHA-256 of the file's bytes, in hex. The file holds the day it was generated, so the same report generated on another day has another hash; a report that did not change since its draft was saved keeps the file of that draft "
     contentHash: String!
-    " When the file was generated: this request "
+    " The day the file states it was generated: today, or the day of the draft while the report did not change since. finalizeTaxForm takes it "
+    date: TimelessDate!
+    " When the file was generated: this request, or when the form was finalized "
     generatedAt: DateTime!
-    " The official form 1214 filled in from this very file, for the company to sign: its values are read from the file's bytes, and each page carries the start of contentHash. The signatories are those of the year's tax adjustment document, else those who approve the year's financial statements. Null (with a TAX_FORM_NOT_AVAILABLE error that says why) when the year's blank form is not available; the file itself is not affected "
+    " The official form 1214 filled in from this very file, for the company to sign: its values are read from the file's bytes, and each page carries the start of contentHash. On the final copy it is the form stored then. The signatories are those of the year's tax adjustment document, else those who approve the year's financial statements. Null (with a TAX_FORM_NOT_AVAILABLE error that says why) when the year's blank form is not available; the file itself is not affected "
     formForSignature: TaxFormForSignature
   }
 

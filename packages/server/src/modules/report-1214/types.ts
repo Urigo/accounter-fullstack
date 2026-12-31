@@ -7,14 +7,23 @@ import type {
   RelatedCompany,
   Report1214Input,
 } from '@accounter/opcn1214-generator';
-import type { Report1214Issue, Report1214OmittedZeroCode } from '../../__generated__/types.js';
+import type {
+  Report1214CompanyDetails,
+  Report1214OmittedZeroCode,
+  TaxFormCell,
+  TaxFormForSignature,
+  TaxFormVersion,
+} from '../../__generated__/types.js';
+import type { TimelessDateString } from '../../shared/types/index.js';
 import type { Report1214BookAnswers } from './helpers/report-1214-book-declarations.helper.js';
+import type { ShareholderPayrollSalary } from './helpers/shareholder-payroll-salary.helper.js';
 
 export type * from './__generated__/types.js';
 export type * from './__generated__/shareholders.types.js';
 export type {
   IGetReport1214ProfilesByOwnerAndYearsQuery,
   IGetReport1214ProfilesByOwnerAndYearsResult,
+  IGetReport1214TypedStateQuery,
   IUpsertReport1214ProfileQuery,
 } from './__generated__/report-1214-profile.types.js';
 
@@ -35,6 +44,8 @@ export interface ShareholderProto {
   salaryMonths10To12: number | null;
   otherPayments: number | null;
   sortOrder: number;
+  /** What payroll said when the form was finalized; absent on a stored row, which asks payroll. */
+  payrollSalary?: ShareholderPayrollSalary | null;
 }
 
 /**
@@ -137,24 +148,45 @@ export interface Report1214BuildResult {
   bookAnswers: Report1214BookAnswers;
 }
 
+/** GraphQL `Report1214DeclarationDefaults` parent. */
+export interface Report1214DeclarationDefaultsProto {
+  claimsCapitalInvestmentLawBenefits: boolean;
+  preferredEnterprise: boolean;
+  dividendDistributed: boolean | null;
+  form1344Attached: boolean | null;
+}
+
 /**
- * GraphQL `Report1214` parent. `build` runs the input build once per query and is shared by the
- * `validation` and `file` fields; it starts on first use.
+ * GraphQL `Report1214` parent: one version of the year's report. Each member loads its part on
+ * first use, so a part that fails leaves the others readable.
  */
 export interface Report1214Proto {
   ownerId: string;
   year: number;
-  build: () => Promise<Report1214BuildResult>;
+  version: TaxFormVersion;
+  profile: () => Promise<Report1214ProfileProto>;
+  shareholders: () => Promise<ShareholderProto[]>;
+  companyDbValues: () => Promise<Report1214CompanyDetails>;
+  declarationDefaults: () => Promise<Report1214DeclarationDefaultsProto>;
+  form6111TurnoverThreshold: () => Promise<number | null>;
+  amounts: () => Promise<Report1214AmountProto[]>;
+  cells: () => Promise<TaxFormCell[]>;
+  issues: () => Promise<{ errors: Report1214IssueProto[]; warnings: Report1214IssueProto[] }>;
+  file: () => Promise<Report1214FileProto>;
 }
 
-/** GraphQL `Report1214File` parent: a generated file, with its bytes for the form that is filled from it. */
+/** GraphQL `Report1214File` parent: a file, with the official form that is filled from it. */
 export interface Report1214FileProto {
   ownerId: string;
   year: number;
+  version: TaxFormVersion;
   bytes: Uint8Array;
   fileName: string;
   contentHash: string;
+  /** The day the file states it was generated */
+  date: TimelessDateString;
   generatedAt: Date;
-  warnings: Report1214Issue[];
+  warnings: Report1214IssueProto[];
   omittedZeroCodes: Report1214OmittedZeroCode[];
+  officialForm: () => Promise<TaxFormForSignature>;
 }

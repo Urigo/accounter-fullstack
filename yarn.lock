@@ -362,6 +362,7 @@ __metadata:
     nodemon: "npm:3.1.14"
     oidc-provider: "npm:9.16.3"
     openid-client: "npm:6.9.1"
+    pdfjs-dist: "npm:6.5.438"
     pg: "npm:8.23.1"
     pino-pretty: "npm:13.2.0"
     reflect-metadata: "npm:0.2.2"

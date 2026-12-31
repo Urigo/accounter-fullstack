@@ -3,6 +3,7 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { TaxFormsProvider } from '../../tax-forms/providers/tax-forms.provider.js';
 import {
   translateShareholdersWriteError,
   type ShareholderRowInput,
@@ -115,7 +116,10 @@ type OwnerYearKey = { ownerId: string; year: number };
   global: true,
 })
 export class ShareholdersProvider {
-  constructor(private db: TenantAwareDBClient) {}
+  constructor(
+    private db: TenantAwareDBClient,
+    private taxFormsProvider: TaxFormsProvider,
+  ) {}
 
   private async batchShareholdersByOwnerAndYears(keys: readonly OwnerYearKey[]) {
     const rows = await getShareholdersByOwnerAndYears.run(
@@ -140,7 +144,7 @@ export class ShareholdersProvider {
   /**
    * Replaces the owner's shareholders of a tax year with `rows`, in one transaction: the old rows
    * are deleted and the new ones inserted, with `sort_order` set to each row's index. An empty
-   * list clears the year. Rows must already be validated and normalized
+   * list clears the year. Refused once the year's form 1214 is final. Rows must already be validated and normalized
    * (`normalizeShareholderInputs`).
    */
   public async replaceShareholders(
@@ -150,6 +154,7 @@ export class ShareholdersProvider {
   ): Promise<IGetShareholdersByOwnerAndYearsResult[]> {
     try {
       return await this.db.transaction(async client => {
+        await this.taxFormsProvider.lockForChange({ ownerId, form: '1214', year }, client);
         await lockShareholdersOfOwnerAndYear.run({ ownerId, year }, client);
         await deleteShareholdersByOwnerAndYear.run({ ownerId, year }, client);
         if (rows.length === 0) {
@@ -190,7 +195,8 @@ export class ShareholdersProvider {
    * (the two salaries and the other payments) are not copied: a year's amount is never another
    * year's, and a stored salary would replace the payroll salary of `toYear`. Throws
    * `SHAREHOLDERS_TARGET_YEAR_NOT_EMPTY` when `toYear` already has shareholders (the caller is
-   * expected to confirm with the user and replace them with `replaceShareholders` instead). Returns
+   * expected to confirm with the user and replace them with `replaceShareholders` instead), and
+   * refuses a `toYear` whose form 1214 is final. Returns
    * an empty list when `fromYear` has none.
    */
   public async copyShareholders(
@@ -200,6 +206,7 @@ export class ShareholdersProvider {
   ): Promise<IGetShareholdersByOwnerAndYearsResult[]> {
     try {
       return await this.db.transaction(async client => {
+        await this.taxFormsProvider.lockForChange({ ownerId, form: '1214', year: toYear }, client);
         await lockShareholdersOfOwnerAndYear.run({ ownerId, year: toYear }, client);
         const existing = await getShareholdersByOwnerAndYears.run(
           { ownerIds: [ownerId], years: [toYear] },

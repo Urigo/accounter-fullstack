@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import {
   fillOfficial1214,
+  findOfficial1214Mismatches,
   loadTemplate,
   OFFICIAL_1214_TEMPLATES_DIRECTORY,
   official1214Template,
@@ -9,9 +10,17 @@ import {
 } from '@accounter/opcn1214-generator/official-form';
 import type { TaxFormForSignature } from '../../../__generated__/types.js';
 import type { TaxFormSignatory } from '../../reports/helpers/tax-form-signature.helper.js';
+import type { FilledTaxForm } from '../../tax-forms/types.js';
 
 /** The part of the file's hash that is printed on the form: enough to tell files apart by eye */
 const FILE_ID_LENGTH = 12;
+
+type SourceFile = {
+  bytes: Uint8Array;
+  fileName: string;
+  contentHash: string;
+  generatedAt: Date;
+};
 
 const notAvailable = (message: string): GraphQLError =>
   new GraphQLError(message, { extensions: { code: 'TAX_FORM_NOT_AVAILABLE' } });
@@ -19,12 +28,15 @@ const notAvailable = (message: string): GraphQLError =>
 /**
  * The tax authority's form 1214 filled in from a generated file, for the company to sign. Refused,
  * with the reason, for a year whose blank form is not here: another year's form is never used.
+ * `check` reads the finished PDF back and refuses one that shows anything else than the file, for
+ * the moment the two are made final together.
  */
-export async function report1214OfficialForm(
-  file: { bytes: Uint8Array; fileName: string; contentHash: string; generatedAt: Date },
+export async function fillReport1214OfficialForm(
+  file: SourceFile,
   year: number,
   signatories: readonly TaxFormSignatory[],
-): Promise<TaxFormForSignature> {
+  { check }: { check: boolean },
+): Promise<FilledTaxForm> {
   const template = official1214Template(year);
   if (!template) {
     throw notAvailable(
@@ -32,18 +44,33 @@ export async function report1214OfficialForm(
     );
   }
   try {
-    const { pdf, pages } = await fillOfficial1214({
+    const input = {
       file: file.bytes,
       fileName: file.fileName,
       fileId: file.contentHash.slice(0, FILE_ID_LENGTH),
       template: await loadTemplate(template, OFFICIAL_1214_TEMPLATES_DIRECTORY),
       signatories,
       creationDate: file.generatedAt,
-    });
+    };
+    const { pdf, pages } = await fillOfficial1214(input);
+    if (check) {
+      // loaded here, because only the lock needs it
+      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const mismatches = await findOfficial1214Mismatches(pdfjs, input, pdf);
+      if (mismatches.length > 0) {
+        // how many, and not which: they quote the form
+        console.error(`The official form 1214 of ${year} has ${mismatches.length} mismatches`);
+        throw new GraphQLError(
+          `The official form 1214 of ${year} does not show the same values as its file, so it was not made final. Contact support`,
+          { extensions: { code: 'TAX_FORM_MISMATCH' } },
+        );
+      }
+    }
     return {
       fileName: `${file.fileName.replace(/\.[^.]*$/, '')}.pdf`,
-      encodedContent: Buffer.from(pdf).toString('base64'),
+      pdf,
       pages,
+      template: { year, hash: template.sha256 },
     };
   } catch (error) {
     if (error instanceof TemplateUnavailableError) {
@@ -63,4 +90,16 @@ export async function report1214OfficialForm(
     }
     throw error;
   }
+}
+
+/** The official form as the web app takes it */
+export async function report1214OfficialForm(
+  file: SourceFile,
+  year: number,
+  signatories: readonly TaxFormSignatory[],
+): Promise<TaxFormForSignature> {
+  const { fileName, pdf, pages } = await fillReport1214OfficialForm(file, year, signatories, {
+    check: false,
+  });
+  return { fileName, encodedContent: Buffer.from(pdf).toString('base64'), pages };
 }

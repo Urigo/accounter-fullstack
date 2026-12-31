@@ -912,15 +912,15 @@ export async function resolveReport1214TaxData({
 }
 
 /**
- * Builds the form 1214 generator input of an owner and tax year from the books (business and
+ * Loads what the form 1214 of an owner and tax year is built from: the books (business and
  * admin-business identity), the stored 1214 profile and the shareholders. See
  * `assembleReport1214Input` for the mapping rules.
  */
-export async function buildReport1214Input(
+export async function loadReport1214Input(
   injector: Injector,
   ownerId: string,
   year: number,
-): Promise<Report1214BuildResult> {
+): Promise<AssembleReport1214InputParams> {
   const [
     business,
     adminBusiness,
@@ -959,7 +959,7 @@ export async function buildReport1214Input(
         profileRow: form1344ProfileRow,
       })
     : null;
-  return assembleReport1214Input({
+  return {
     year,
     business: business ?? null,
     adminBusiness: adminBusiness ?? null,
@@ -977,5 +977,5 @@ export async function buildReport1214Input(
       form6111Overrides: form6111Settings.taxAdjustmentOverrides,
       form1344,
     }),
-  });
+  };
 }

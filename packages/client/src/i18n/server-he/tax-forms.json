@@ -833,5 +833,22 @@
   "There are no forms 1322 of {0} to finalize: no traded securities were sold": "אין טופסי 1322 לשנת {0} לסגירה: לא נמכרו ניירות ערך סחירים",
   "The form 1323 of {0} is final, so its values can't be changed": "טופס 1323 לשנת {0} סופי, ולכן לא ניתן לשנות את הערכים בו",
   "The form 1323 of {0} is already final, and can't be finalized again": "טופס 1323 לשנת {0} כבר נסגר סופית, ולא ניתן לסגור אותו שוב",
-  "The form 1323 of {0} has no income, tax or loss from abroad, so there is nothing to finalize": "בטופס 1323 לשנת {0} אין הכנסות, מס או הפסד מחו\"ל, ולכן אין מה לסגור"
+  "The form 1323 of {0} has no income, tax or loss from abroad, so there is nothing to finalize": "בטופס 1323 לשנת {0} אין הכנסות, מס או הפסד מחו\"ל, ולכן אין מה לסגור",
+  "The form {0} of {1} is final, so it can't be changed": "טופס {0} לשנת {1} סופי, ולכן אי אפשר לשנות אותו",
+  "The form {0} of {1} was changed by someone else meanwhile. Look at it again, then save": "בינתיים מישהו אחר שינה את טופס {0} לשנת {1}. עברו עליו שוב, ואז שמרו",
+  "The form {0} of {1} was changed by someone else meanwhile. Look at it again, then finalize": "בינתיים מישהו אחר שינה את טופס {0} לשנת {1}. עברו עליו שוב, ואז סגרו אותו סופית",
+  "Failed to save the draft of form {0} of {1}": "שמירת הטיוטה של טופס {0} לשנת {1} נכשלה",
+  "The form {0} of {1} has validation errors ({2}). Fix them, then finalize": "בטופס {0} לשנת {1} יש שגיאות אימות ({2}). תקנו אותן, ואז סגרו אותו סופית",
+  "The year {0} has not ended. Finalize its form {1} after it ends, or give a reason to finalize it now": "שנת {0} טרם הסתיימה. סגרו את טופס {1} שלה לאחר סיומה, או ציינו סיבה לסגירתו כעת",
+  "The file of form {0} of {1} is no longer the one you reviewed: the form has changed. Look at it again, then finalize": "הקובץ של טופס {0} לשנת {1} כבר אינו זה שבדקתם: הטופס השתנה. עברו עליו שוב, ואז סגרו אותו סופית",
+  "Failed to finalize form {0} of {1}": "סגירת טופס {0} לשנת {1} נכשלה",
+  "The final copy of the form was not found": "העותק הסופי של הטופס לא נמצא",
+  "The final copy of form 1214 of {0} cannot be read. Nothing was changed in it; contact support": "אי אפשר לקרוא את העותק הסופי של טופס 1214 לשנת {0}. שום דבר בו לא השתנה; פנו לתמיכה",
+  "The official form 1214 of {0} does not show the same values as its file, so it was not made final. Contact support": "הטופס הרשמי 1214 לשנת {0} אינו מציג את אותם ערכים כמו הקובץ שלו, ולכן לא נסגר סופית. פנו לתמיכה",
+  "The form 1214 of {0} is not final": "טופס 1214 לשנת {0} אינו סופי",
+  "Saving the draft of form {0} of {1} returned no row": "שמירת הטיוטה של טופס {0} לשנת {1} לא החזירה רשומה",
+  "Finalizing form {0} of {1} returned no row": "סגירת טופס {0} לשנת {1} לא החזירה רשומה",
+  "The file of form {0} of {1} is incomplete: {2} of the report's warnings name what was left out of it. Resolve them, then finalize": "הקובץ של טופס {0} לשנת {1} אינו שלם: {2} מאזהרות הדוח מציינות מה הושמט ממנו. טפלו בהן, ואז סגרו אותו סופית",
+  "The data of form 1214 of {0} could not be read back, so the form was not made final. Contact support": "לא ניתן היה לקרוא בחזרה את הנתונים של טופס 1214 לשנת {0}, ולכן הטופס לא נסגר. פנו לתמיכה",
+  "The file's day, {0}, has not come yet": "היום שמופיע בקובץ, {0}, עדיין לא הגיע"
 }
