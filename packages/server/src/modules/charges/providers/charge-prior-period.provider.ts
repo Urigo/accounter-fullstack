@@ -6,20 +6,24 @@ import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { LedgerLockError } from '../../../shared/errors.js';
 import { getTimelessDateYear } from '../../../shared/helpers/index.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
+import { isYearLocked } from '../../ledger/helpers/ledger-lock-date.helper.js';
 import { isLedgerRecordFrozen } from '../../ledger/helpers/ledger-lock-reconcile.helper.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../ledger/types.js';
 import { PROFIT_LOSS_SORT_CODES } from '../../reports/helpers/profit-and-loss.helper.js';
+import { isKeptAsReported } from '../../reports/helpers/reported-year.helper.js';
 import type {
   IDeletePriorPeriodAdjustmentQuery,
   IGetPriorPeriodAdjustmentsByChargeIdsQuery,
   IGetPriorPeriodAdjustmentsByOwnerIdsQuery,
+  IGetTripsOverYearEndPaidByChargeQuery,
   IUpsertPriorPeriodAdjustmentQuery,
 } from '../types.js';
 
@@ -47,6 +51,25 @@ const deletePriorPeriodAdjustment = sql<IDeletePriorPeriodAdjustmentQuery>`
   DELETE FROM accounter_schema.charge_prior_period_adjustments
   WHERE charge_id = $chargeId! AND owner_id = $ownerId!
   RETURNING charge_id;`;
+
+// The trips are found by the expenses the charge paid, as the tax computation finds the charge of an
+// expense, and not by the trip the charge is linked to. A company event has no excess expenses
+const getTripsOverYearEndPaidByCharge = sql<IGetTripsOverYearEndPaidByChargeQuery>`
+  SELECT bt.name,
+    EXTRACT(YEAR FROM min(a.arrival))::INTEGER AS "from_year!",
+    EXTRACT(YEAR FROM max(a.departure))::INTEGER AS "to_year!"
+  FROM accounter_schema.business_trips bt
+  JOIN accounter_schema.business_trips_attendees a
+    ON a.business_trip_id = bt.id
+  WHERE bt.owner_id = $ownerId!
+    AND bt.kind <> 'WELFARE'
+    AND bt.id IN (
+      SELECT e.business_trip_id
+      FROM accounter_schema.extended_business_trip_transactions e
+      WHERE $chargeId! = ANY (e.charge_ids))
+  GROUP BY bt.id, bt.name
+  HAVING EXTRACT(YEAR FROM min(a.arrival)) < EXTRACT(YEAR FROM max(a.departure))
+  ORDER BY bt.name, bt.id;`;
 
 type LedgerRecordAccounts = Pick<
   IGetLedgerRecordsByDatesResult,
@@ -105,6 +128,8 @@ export class ChargePriorPeriodProvider {
    * Refused (`LedgerLockError`) when the change starts or stops counting a locked ledger record:
    * the tax of its year was reported. A record is counted when it is dated (invoice date) in a
    * later year than the mark's, so locked records of the earlier year itself are no obstacle.
+   * Refused in the same way when it would change a locked year's part of a business trip that
+   * crosses the year end, see `assertKeepsLockedTripYears`.
    *
    * Refused too when the charge has a ledger but books no income or expense after the year: the
    * mark would do nothing. A payment alone, in a later year than its invoice, is no reason for one.
@@ -152,6 +177,10 @@ export class ChargePriorPeriodProvider {
             `The prior period of charge ID="${chargeId}" cannot be changed: it has locked ledger records in ${getTimelessDateYear(locked.invoice_date)}, and the change would alter the tax of that year.`,
           );
         }
+        await this.assertKeepsLockedTripYears(
+          { chargeId, ownerId, before, after: belongsToYear, ledgerLock },
+          client,
+        );
         if (
           belongsToYear !== null &&
           records.length > 0 &&
@@ -176,6 +205,48 @@ export class ChargePriorPeriodProvider {
     } finally {
       this.getYearByChargeIdLoader.clear(chargeId);
       this.getYearsByOwnerIdLoader.clearAll();
+    }
+  }
+
+  /**
+   * Refuses a change that alters the excess expenses of a locked year in which the charge may book
+   * nothing. Each year of a trip that crosses the year end takes its part of the whole trip, less the
+   * expenses of charges that belong to a year before it (`calculateTaxAmounts`). A year that is kept
+   * as it was reported leaves such trips out, so nothing changes there.
+   */
+  private async assertKeepsLockedTripYears(
+    {
+      chargeId,
+      ownerId,
+      before,
+      after,
+      ledgerLock,
+    }: {
+      chargeId: string;
+      ownerId: string;
+      before: number | null;
+      after: number | null;
+      ledgerLock: TimelessDateString | null | undefined;
+    },
+    client: PoolClient,
+  ): Promise<void> {
+    if (!ledgerLock) {
+      return;
+    }
+    const belongsBefore = (mark: number | null, year: number) => mark !== null && mark < year;
+    const trips = await getTripsOverYearEndPaidByCharge.run({ chargeId, ownerId }, client);
+    for (const { name, from_year, to_year } of trips) {
+      for (let year = from_year; year <= to_year; year++) {
+        if (
+          belongsBefore(before, year) !== belongsBefore(after, year) &&
+          isYearLocked(`${year}-12-31` as TimelessDateString, ledgerLock) &&
+          !isKeptAsReported(year, ledgerLock)
+        ) {
+          throw new LedgerLockError(
+            `The prior period of charge ID="${chargeId}" cannot be changed: it paid expenses of the business trip "${name}", which is partly in the locked year ${year}, and the change would alter the tax of that year.`,
+          );
+        }
+      }
     }
   }
 

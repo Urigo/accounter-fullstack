@@ -37,6 +37,7 @@ import {
   isResearchAndDevelopmentSortCode,
   PROFIT_LOSS_SORT_CODES,
 } from './profit-and-loss.helper.js';
+import { isKeptAsReported } from './reported-year.helper.js';
 
 /**
  * First tax year that keeps reserves (the sort codes with the `RESERVES` tax treatment, 931 in the
@@ -45,15 +46,6 @@ import {
  * match what was filed.
  */
 const RESERVES_RND_CUTOVER_YEAR = 2025;
-
-/**
- * The last tax year that was reported before two rules of the computation were changed: every tax
- * on the foreign withholding categories was credited as foreign tax, and a business trip that
- * crosses the year end was in neither year. Such a year stays as it was reported once its ledger is
- * locked. A later year is computed by the current rules whether it is locked or not: the lock date
- * does not say by which rules a year was reported, and locking a year must not change its figures.
- */
-const LAST_YEAR_REPORTED_BY_EARLIER_RULES = 2024;
 
 type ProfitLossReportAmounts = ReturnType<typeof getProfitLossReportAmounts>;
 
@@ -303,7 +295,8 @@ export async function calculateTaxAmounts(
     });
   // trips that cross the start or the end of the year: the year gets the part of its days. A
   // charge booked in another year of the trip counts in that part, unless it belongs to a year
-  // before this one. A locked year leaves these trips out, so a mark never changes its amount
+  // before this one. So a mark can change a year the charge books nothing in: when that year is
+  // locked, `setPriorPeriodYear` refuses it
   const yearEndBusinessTripsPromise = injector
     .get(BusinessTripsProvider)
     .getBusinessTripsCrossingDates({
@@ -534,10 +527,7 @@ export async function calculateTaxAmounts(
     }
   }
 
-  const keptAsReported =
-    year <= LAST_YEAR_REPORTED_BY_EARLIER_RULES &&
-    !!ownerAdminContext.ledgerLock &&
-    ownerAdminContext.ledgerLock >= `${year}-12-31`;
+  const keptAsReported = isKeptAsReported(year, ownerAdminContext.ledgerLock);
 
   // A trip that crosses the year end adds the part of its days in this year. A year that is kept as
   // it was reported was reported without it: the part is only named.
@@ -548,7 +538,7 @@ export async function calculateTaxAmounts(
   const tripsWithUncheckedRefunds = [
     ...businessTrips,
     ...yearEndBusinessTrips.filter(
-      trip => !yearLocked && businessTripDaysShareInYear(trip.attendees, year) > 0,
+      trip => !keptAsReported && businessTripDaysShareInYear(trip.attendees, year) > 0,
     ),
   ]
     .filter(trip => trip.uncheckedRefund)
