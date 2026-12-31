@@ -27,6 +27,16 @@ export function shouldHaveCounterparty(chargeType: ChargeType): boolean {
   return true;
 }
 
+/**
+ * Whether a row says who was paid or who paid. A trip's charge needs no counterparty, but one that
+ * has it, such as an expense an employee paid, shows it.
+ */
+export function showsCounterparty(chargeType: ChargeType, counterparty: unknown): boolean {
+  return (
+    shouldHaveCounterparty(chargeType) || (chargeType === 'BusinessTripCharge' && !!counterparty)
+  );
+}
+
 export function shouldHaveTaxCategory(chargeType: ChargeType): boolean {
   switch (chargeType) {
     case 'DividendCharge':

@@ -3,7 +3,7 @@ import type { Injector } from 'graphql-modules';
 import type { ChargeFilter } from '../../../__generated__/types.js';
 import { ChargeSortByField, ChargeTypeEnum } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
-import { ChargesProvider } from '../providers/charges.provider.js';
+import { ChargesProvider, type ChargesSortColumn } from '../providers/charges.provider.js';
 import type { accountant_statusArray, IGetChargesByFiltersResult } from '../types.js';
 import { getChargeType, normalizeDbType } from './charge-type.js';
 
@@ -189,7 +189,7 @@ async function fetchChargesWindow(
   }
 
   // handle sort column
-  let sortColumn: 'event_date' | 'event_amount' | 'abs_event_amount' = 'event_date';
+  let sortColumn: ChargesSortColumn = 'event_date';
   switch (filters?.sortBy?.field) {
     case ChargeSortByField.Amount:
       sortColumn = 'event_amount';
@@ -199,6 +199,12 @@ async function fetchChargesWindow(
       break;
     case ChargeSortByField.Date:
       sortColumn = 'event_date';
+      break;
+    case ChargeSortByField.BusinessTrip:
+      sortColumn = 'business_trip';
+      break;
+    case ChargeSortByField.TripTraveller:
+      sortColumn = 'trip_traveller';
       break;
   }
 
@@ -230,6 +236,7 @@ async function fetchChargesWindow(
         chargeType: filters?.chargesType,
         businessIds: filters?.byBusinesses,
         businessTripIds: filters?.byBusinessTrips,
+        tripTravellerIds: filters?.byTripTravellers,
         accountIds: filters?.byFinancialAccounts,
         withMissingCounterparty: filters?.withMissingCounterparty,
         withInvoicePaymentCurrencyDiff: filters?.withInvoicePaymentCurrencyDiff,

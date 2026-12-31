@@ -323,6 +323,9 @@ export const ROUTES = {
     ROOT: '/business-trips',
     ALL: '/business-trips',
     DETAIL: (businessTripId: string) => `/business-trips/${businessTripId}`,
+    /** One traveller's part of a trip, as the report of a trip abroad states it. */
+    TRAVELLER_REPORT: (businessTripId: string, attendeeId: string) =>
+      `/business-trips/${businessTripId}/travellers/${attendeeId}`,
   },
 
   DOCUMENTS: {
@@ -435,6 +438,21 @@ export const ROUTES = {
   PENSIONS: (year?: number) => (year ? `/pensions?year=${year}` : '/pensions'),
   /** An employee's own payroll (self-service) */
   MY_PAYROLL: '/me/payroll',
+  /** An employee's own expenses, and those of the people they manage */
+  MY_EXPENSES: '/me/expenses',
+  /** What employees paid for the business, for whoever keeps the books */
+  EXPENSES: {
+    ROOT: '/expenses',
+    SETTINGS: '/expenses/settings',
+  },
+  /** A business that keeps its books in NetSuite */
+  NETSUITE: {
+    ROOT: '/netsuite',
+    PAYMENTS: '/netsuite/payments',
+    TRAVEL_REPORT: '/netsuite/travel-report',
+    BANK_FEED: '/netsuite/bank-feed',
+    SETTINGS: '/netsuite/settings',
+  },
   SECURITIES: '/securities',
   /** The 31/12 prices of the Marketable securities held at the end of `year`, for fair value */
   SECURITIES_YEAR_END_PRICES: (year?: number) =>

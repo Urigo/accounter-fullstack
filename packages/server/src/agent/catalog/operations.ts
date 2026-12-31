@@ -1470,8 +1470,8 @@ query salaryRecords($fromDate: TimelessDate!, $toDate: TimelessDate!, $employeeI
 """
 Every business trip: what it is called, its purpose, destination, dates and accountant status. No
 filter and no paging. A trip's dates and tax summary are computed per trip, so read the summary,
-the attendees and the expense lists of one trip with Query.businessTrip. For the charges of a
-trip use searchCharges with filters.byBusinessTrips.
+the attendees and the expenses of one trip with Query.businessTrip. For the charges of a trip use
+searchCharges with filters.byBusinessTrips, of a traveller filters.byTripTravellers.
 """
 query listBusinessTrips {
   allBusinessTrips {

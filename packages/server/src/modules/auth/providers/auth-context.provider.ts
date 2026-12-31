@@ -4,12 +4,17 @@ import { hashSecret, isSameSecret } from '../../../auth/secrets.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import type { RawAuth } from '../../../plugins/auth-plugin.js';
 import {
+  leaveOutEmployers,
   narrowReadScope,
   readScopeFromMemberships,
   resolveWriteTargetBusinessId,
 } from '../../../shared/helpers/auth-scope.js';
 import { ENVIRONMENT, RAW_AUTH } from '../../../shared/tokens.js';
-import type { AuthContext, BusinessMembership } from '../../../shared/types/auth.js';
+import type {
+  AuthContext,
+  AuthorizedReadScope,
+  BusinessMembership,
+} from '../../../shared/types/auth.js';
 import type { Environment } from '../../../shared/types/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import { ALLOWED_API_KEY_ROLES } from '../helpers/api-keys.helper.js';
@@ -295,7 +300,9 @@ export class AuthContextProvider {
   /**
    * Resolve the request's read scope and attach it to the context.
    *
-   * - Defaults to every business the user belongs to.
+   * - Defaults to every business the user belongs to, and never includes one they are only an
+   *   employee of, unless it is the one the request acts in: an employee does not read the books,
+   *   and the role that is checked is the one in the business the request acts in.
    * - When a valid `X-Business-Scope` header is present, narrows to that subset;
    *   rejects it if it requests a business outside the memberships
    *   or if the header was malformed.
@@ -311,7 +318,7 @@ export class AuthContextProvider {
 
     const requested = this.rawAuth.requestedBusinessScope;
     if (!requested || requested.kind === 'absent') {
-      return { ...context, activeReadScope: defaultScope };
+      return this.withReadScope(context, defaultScope);
     }
 
     if (requested.kind === 'invalid') {
@@ -336,17 +343,28 @@ export class AuthContextProvider {
       });
     }
 
+    return this.withReadScope(context, narrowed);
+  }
+
+  /**
+   * The context reading `scope`, less the businesses the person is only an employee of
+   * (`leaveOutEmployers`).
+   */
+  private withReadScope(context: AuthContext, scope: AuthorizedReadScope): AuthContext {
+    const memberships = context.memberships ?? [];
+    const activeReadScope = leaveOutEmployers(scope, memberships, context.tenant.businessId);
+
     // Re-point the single write-target / owning business to stay consistent with
     // the narrowed scope. Without this, `tenant.businessId` keeps pointing at the
     // primary membership even when it falls outside the requested scope, so any
     // consumer reading `tenant.businessId` directly would operate on the wrong
     // business. When the primary is still in scope this is a no-op.
-    const writeTargetId = resolveWriteTargetBusinessId(context.tenant.businessId, narrowed);
+    const writeTargetId = resolveWriteTargetBusinessId(context.tenant.businessId, activeReadScope);
     const targetMembership = writeTargetId
       ? memberships.find(m => m.businessId === writeTargetId)
       : undefined;
     if (!writeTargetId || writeTargetId === context.tenant.businessId) {
-      return { ...context, activeReadScope: narrowed };
+      return { ...context, activeReadScope };
     }
 
     const tenant = {
@@ -362,7 +380,7 @@ export class AuthContextProvider {
       roleId: targetMembership?.roleId ?? context.user.roleId,
     };
 
-    return { ...context, user, tenant, activeReadScope: narrowed };
+    return { ...context, user, tenant, activeReadScope };
   }
 
   private async resolveApiKeyContext(plaintextKey: string): Promise<AuthContext | null> {

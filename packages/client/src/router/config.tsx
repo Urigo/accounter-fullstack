@@ -22,11 +22,19 @@ import {
   chargeLoader,
   chartsRedirectLoader,
   contractsLoader,
+  expenseSettingsLoader,
+  expensesLoader,
   financialStatementsLoader,
   loadAllChargesScreen,
   loadBusinessScreen,
   loadTaxCategoryScreen,
+  myExpensesLoader,
   myPayrollLoader,
+  netSuiteBankFeedLoader,
+  netSuiteDocumentsLoader,
+  netSuitePaymentsLoader,
+  netSuiteSettingsLoader,
+  netSuiteTravelReportLoader,
   payrollAuditLoader,
   payrollMonthLoader,
   pensionsLoader,
@@ -39,6 +47,7 @@ import {
   shouldRevalidateRoot,
   shouldRevalidateVatMonthlyReport,
   taxCategoryLoader,
+  travellerReportLoader,
   vatMonthlyReportLoader,
   workerLoader,
   workersLoader,
@@ -131,6 +140,11 @@ const BusinessTrips = lazyScreen(() =>
 );
 const BusinessTrip = lazyScreen(() =>
   import('../components/business-trips/business-trip.js').then(m => ({ default: m.BusinessTrip })),
+);
+const TravellerReport = lazyScreen(() =>
+  import('../components/business-trips/traveller-report/index.js').then(m => ({
+    default: m.TravellerReport,
+  })),
 );
 
 // Documents
@@ -315,6 +329,48 @@ const Pensions = lazyScreen(() =>
 );
 const MyPayroll = lazyScreen(() =>
   import('../components/payroll/my-payroll/index.js').then(m => ({ default: m.MyPayroll })),
+);
+
+// Employee expenses
+const Expenses = lazyScreen(() =>
+  import('../components/employee-expenses/expenses/index.js').then(m => ({ default: m.Expenses })),
+);
+const ExpenseSettings = lazyScreen(() =>
+  import('../components/employee-expenses/expense-settings/index.js').then(m => ({
+    default: m.ExpenseSettings,
+  })),
+);
+const MyExpenses = lazyScreen(() =>
+  import('../components/employee-expenses/my-expenses/index.js').then(m => ({
+    default: m.MyExpenses,
+  })),
+);
+
+// NetSuite
+const NetSuiteDocuments = lazyScreen(() =>
+  import('../components/netsuite/netsuite-documents/index.js').then(m => ({
+    default: m.NetSuiteDocuments,
+  })),
+);
+const NetSuitePayments = lazyScreen(() =>
+  import('../components/netsuite/netsuite-payments/index.js').then(m => ({
+    default: m.NetSuitePayments,
+  })),
+);
+const NetSuiteTravelReport = lazyScreen(() =>
+  import('../components/netsuite/netsuite-travel-report/index.js').then(m => ({
+    default: m.NetSuiteTravelReport,
+  })),
+);
+const NetSuiteBankFeed = lazyScreen(() =>
+  import('../components/netsuite/netsuite-bank-feed/index.js').then(m => ({
+    default: m.NetSuiteBankFeed,
+  })),
+);
+const NetSuiteSettings = lazyScreen(() =>
+  import('../components/netsuite/netsuite-settings/index.js').then(m => ({
+    default: m.NetSuiteSettings,
+  })),
 );
 
 // Other
@@ -644,6 +700,15 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: t('Business Trip Details'),
                       breadcrumb: t('Details'),
+                    },
+                  },
+                  {
+                    path: ':businessTripId/travellers/:attendeeId',
+                    loader: travellerReportLoader,
+                    element: withSuspense(TravellerReport),
+                    handle: {
+                      title: t('Report of a trip abroad'),
+                      breadcrumb: t('Report of a trip abroad'),
                     },
                   },
                 ],
@@ -1080,6 +1145,77 @@ export const routes: RouteObject[] = [
                 shouldRevalidate: shouldRevalidateEntityScreen,
                 element: withSuspense(MyPayroll, <TableSkeleton />),
                 handle: { title: t('My Payroll'), breadcrumb: t('My Payroll') },
+              },
+              {
+                path: 'me/expenses',
+                loader: myExpensesLoader,
+                shouldRevalidate: shouldRevalidateEntityScreen,
+                element: withSuspense(MyExpenses, <TableSkeleton />),
+                handle: { title: t('My Expenses'), breadcrumb: t('My Expenses') },
+              },
+              {
+                path: 'expenses',
+                handle: { breadcrumb: t('Employee expenses') },
+                children: [
+                  {
+                    index: true,
+                    loader: expensesLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(Expenses, <TableSkeleton />),
+                    handle: { title: t('Employee expenses') },
+                  },
+                  {
+                    path: 'settings',
+                    loader: expenseSettingsLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(ExpenseSettings, <TableSkeleton />),
+                    handle: {
+                      title: t('Settings of employee expenses'),
+                      breadcrumb: t('Settings'),
+                    },
+                  },
+                ],
+              },
+              {
+                path: 'netsuite',
+                handle: { breadcrumb: 'NetSuite' },
+                children: [
+                  {
+                    index: true,
+                    loader: netSuiteDocumentsLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuiteDocuments, <TableSkeleton />),
+                    handle: { title: t('Expenses and trips in NetSuite') },
+                  },
+                  {
+                    path: 'payments',
+                    loader: netSuitePaymentsLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuitePayments, <TableSkeleton />),
+                    handle: { title: t('Pay open bills'), breadcrumb: t('Pay open bills') },
+                  },
+                  {
+                    path: 'travel-report',
+                    loader: netSuiteTravelReportLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuiteTravelReport, <TableSkeleton />),
+                    handle: { title: t('Travel report'), breadcrumb: t('Travel report') },
+                  },
+                  {
+                    path: 'bank-feed',
+                    loader: netSuiteBankFeedLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuiteBankFeed, <TableSkeleton />),
+                    handle: { title: t('Bank feed'), breadcrumb: t('Bank feed') },
+                  },
+                  {
+                    path: 'settings',
+                    loader: netSuiteSettingsLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuiteSettings, <TableSkeleton />),
+                    handle: { title: t('NetSuite Settings'), breadcrumb: t('Settings') },
+                  },
+                ],
               },
               {
                 path: 'securities',

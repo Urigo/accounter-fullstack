@@ -135,7 +135,9 @@ export function AddExpenseFields({
           <FormField
             name="currency"
             control={control}
-            defaultValue={Currency.Ils}
+            defaultValue={
+              (userContext?.context.defaultLocalCurrency as Currency | undefined) ?? Currency.Ils
+            }
             render={({
               field: currencyCodeField,
               fieldState: currencyCodeFieldState,

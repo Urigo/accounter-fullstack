@@ -227,7 +227,7 @@ describe('AuthContextProvider read-scope resolution', () => {
     const rows = [
       { user_id: 'u-1', business_id: 'b-1', role_id: 'owner' },
       { user_id: 'u-1', business_id: 'b-2', role_id: 'accountant' },
-      { user_id: 'u-1', business_id: 'b-3', role_id: 'employee' },
+      { user_id: 'u-1', business_id: 'b-3', role_id: 'business_owner' },
     ];
     const result = await makeProvider(rows, {
       kind: 'valid',
@@ -237,6 +237,51 @@ describe('AuthContextProvider read-scope resolution', () => {
     // primary (b-1) is out of scope → first scoped business becomes the tenant
     expect(result?.tenant.businessId).toBe('b-2');
     expect(result?.tenant.roleId).toBe('accountant');
+  });
+
+  describe('for someone who is an employee of one business and keeps the books of another', () => {
+    const accountant = { user_id: 'u-1', business_id: 'b-books', role_id: 'accountant' };
+    const employee = { user_id: 'u-1', business_id: 'b-employer', role_id: 'employee' };
+
+    it('does not read the employer next to the other one, whichever is the primary', async () => {
+      for (const rows of [
+        [accountant, employee],
+        [employee, accountant],
+      ]) {
+        const result = await makeProvider(rows).getAuthContext();
+        expect(result?.activeReadScope).toEqual({ businessIds: ['b-books'] });
+        expect(result?.tenant).toMatchObject({ businessId: 'b-books', roleId: 'accountant' });
+        expect(result?.user?.roleId).toBe('accountant');
+      }
+    });
+
+    it('leaves the employer out when both are asked for', async () => {
+      const result = await makeProvider([accountant, employee], {
+        kind: 'valid',
+        businessIds: ['b-employer', 'b-books'],
+      }).getAuthContext();
+      expect(result?.activeReadScope).toEqual({ businessIds: ['b-books'] });
+      expect(result?.user?.roleId).toBe('accountant');
+    });
+
+    it('acts as an employee when only the employer is asked for', async () => {
+      const result = await makeProvider([accountant, employee], {
+        kind: 'valid',
+        businessIds: ['b-employer'],
+      }).getAuthContext();
+      expect(result?.activeReadScope).toEqual({ businessIds: ['b-employer'] });
+      expect(result?.tenant).toMatchObject({ businessId: 'b-employer', roleId: 'employee' });
+      expect(result?.user?.roleId).toBe('employee');
+    });
+  });
+
+  it('reads one employer at a time for someone with two', async () => {
+    const result = await makeProvider([
+      { user_id: 'u-1', business_id: 'b-1', role_id: 'employee' },
+      { user_id: 'u-1', business_id: 'b-2', role_id: 'employee' },
+    ]).getAuthContext();
+    expect(result?.activeReadScope).toEqual({ businessIds: ['b-1'] });
+    expect(result?.tenant.businessId).toBe('b-1');
   });
 
   it('rejects a requested scope outside the user memberships', async () => {

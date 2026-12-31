@@ -27,8 +27,9 @@ export function AddTravelAndSubsistenceExpense(props: {
 
   return (
     <>
-      <Tooltip content={t('Add T&S Expense')}>
+      <Tooltip asChild content={t('Add T&S Expense')}>
         <Button
+          aria-label={t('Add T&S Expense')}
           variant="outline"
           size="icon"
           className="size-7.5"

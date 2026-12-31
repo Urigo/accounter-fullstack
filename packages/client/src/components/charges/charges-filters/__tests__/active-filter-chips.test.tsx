@@ -22,6 +22,7 @@ const SOURCES: ChipLabelSources = {
   financialAccounts: [],
   tags: [],
   businessTrips: [],
+  tripTravellers: [],
   chargeTypes: [],
   accountantStatus: [],
 };

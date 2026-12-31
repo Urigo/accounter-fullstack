@@ -9,8 +9,10 @@ import { decryptCredential, encryptCredential } from '../helpers/encryption.js';
 import {
   DeelPayloadSchema,
   GreenInvoicePayloadSchema,
+  NetSuitePayloadSchema,
   type DeelPayload,
   type GreenInvoicePayload,
+  type NetSuitePayload,
 } from '../helpers/payload-schemas.js';
 import {
   IDeleteProviderCredentialsQuery,
@@ -26,6 +28,7 @@ import {
 const PROVIDER_SCHEMAS = {
   green_invoice: GreenInvoicePayloadSchema,
   deel: DeelPayloadSchema,
+  netsuite: NetSuitePayloadSchema,
 } as const;
 
 export type ProviderKey = keyof typeof PROVIDER_SCHEMAS;
@@ -312,6 +315,10 @@ export class ProviderCredentialsProvider {
 
   async getDeelCredentials(): Promise<DeelPayload | null> {
     return this._getDecrypted<DeelPayload>('deel', DeelPayloadSchema);
+  }
+
+  async getNetSuiteCredentials(): Promise<NetSuitePayload | null> {
+    return this._getDecrypted<NetSuitePayload>('netsuite', NetSuitePayloadSchema);
   }
 
   private async _getDecrypted<T>(

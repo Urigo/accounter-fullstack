@@ -9,4 +9,5 @@ export * from './numeric-reference.js';
 export * from './promises.js';
 export * from './tenant-timezone.js';
 export * from './timeless-date.js';
+export * from './unique-violation.js';
 export * from './validators.js';

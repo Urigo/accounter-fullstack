@@ -29,7 +29,27 @@ const TRIP = {
   name: 'GraphQL Conf 2026 — San Francisco',
   dates: { start: '2026-09-08', end: '2026-09-14' },
   purpose: 'Speaking at GraphQL Conf and meeting the platform team',
-  destination: { id: 'dest-1', name: 'San Francisco, USA' },
+  kind: 'BUSINESS',
+  destination: { id: 'dest-1', code: 'USA', name: 'United States' },
+  destinationCity: 'San Francisco',
+  stops: [
+    {
+      id: 'stop-1',
+      country: { id: 'dest-1', code: 'USA', name: 'United States' },
+      city: 'San Francisco',
+      fromDate: '2026-09-08',
+      toDate: '2026-09-12',
+      businessDays: 4,
+    },
+    {
+      id: 'stop-2',
+      country: { id: 'dest-2', code: 'CAN', name: 'Canada' },
+      city: 'Vancouver',
+      fromDate: '2026-09-12',
+      toDate: '2026-09-14',
+      businessDays: 2,
+    },
+  ],
   accountantApproval: 'APPROVED',
 } as unknown as FragmentType<typeof BusinessTripReportHeaderFieldsFragmentDoc>;
 

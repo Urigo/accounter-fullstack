@@ -139,8 +139,10 @@ export async function resolveReportOwner(
 
   const scopeProvider = injector.get(ScopeProvider);
   if (access === 'read') {
-    await scopeProvider.getReadScope([ownerId]);
+    // The role first: an employer is not in its employee's read scope (`leaveOutEmployers`), and the
+    // role is the reason to give.
     await assertReportOwnerRole(injector, ownerId, options, access);
+    await scopeProvider.getReadScope([ownerId]);
     return ownerId;
   }
 

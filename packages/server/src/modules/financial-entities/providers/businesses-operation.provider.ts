@@ -1,9 +1,11 @@
+import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { BusinessTripAttendeesProvider } from '../../business-trips/providers/business-trips-attendees.provider.js';
 import { DividendsProvider } from '../../dividends/providers/dividends.provider.js';
+import { EmployeeExpensesProvider } from '../../employee-expenses/providers/employee-expenses.provider.js';
 import { BalanceCancellationProvider } from '../../ledger/providers/balance-cancellation.provider.js';
 import { UnbalancedBusinessesProvider } from '../../ledger/providers/unbalanced-businesses.provider.js';
 import { EmployeesProvider } from '../../salaries/providers/employees.provider.js';
@@ -36,6 +38,7 @@ export class BusinessesOperationProvider {
     private businessTripAttendeesProvider: BusinessTripAttendeesProvider,
     private balanceCancellationProvider: BalanceCancellationProvider,
     private unbalancedBusinessesProvider: UnbalancedBusinessesProvider,
+    private employeeExpensesProvider: EmployeeExpensesProvider,
   ) {}
 
   public async deleteBusinessById(businessId: string) {
@@ -79,36 +82,39 @@ export class BusinessesOperationProvider {
       dividendsPromise,
     ]);
 
-    // remove from charge unbalanced ledger businesses
-    const deleteUnbalancedChargesBusinesses =
-      this.unbalancedBusinessesProvider.deleteChargeUnbalancedBusinessesByBusinessId(businessId);
-
-    // remove from charge balance cancellation
-    const deleteBalanceCancellation =
-      this.balanceCancellationProvider.deleteBalanceCancellationByBusinessId(businessId);
-
-    // remove from business green invoice match
-    const deleteGreenInvoiceMatch = this.clientsProvider.deleteClient(businessId);
-
-    // TODO: remove when corporate: corporate-tax-variables
-    // TODO: remove when owner: financial entities, charges, business-tax-category, ledger
-
-    // TODO: should remove transactions, documents?
-
-    // remove business-tax-category matches
-    const deleteMatchingTaxCategory = this.taxCategoryProvider.deleteBusinessTaxCategory({
-      businessId,
-      ownerId,
+    const expenses = await this.employeeExpensesProvider.getExpenses(ownerId, {
+      employeeIds: [businessId],
     });
+    if (expenses.length > 0) {
+      throw new GraphQLError(
+        'This business is a person with expenses in Employee expenses, so it cannot be deleted',
+      );
+    }
 
-    await Promise.all([
-      deleteUnbalancedChargesBusinesses,
-      deleteBalanceCancellation,
-      deleteGreenInvoiceMatch,
-      deleteMatchingTaxCategory,
-    ]);
+    // One transaction: a business that something else still refers to is refused at the end, and
+    // then keeps all that is removed here.
+    await this.db.transaction(async () => {
+      // remove from charge unbalanced ledger businesses
+      await this.unbalancedBusinessesProvider.deleteChargeUnbalancedBusinessesByBusinessId(
+        businessId,
+      );
 
-    // delete businesses
-    await deleteBusiness.run({ businessId }, this.db);
+      // remove from charge balance cancellation
+      await this.balanceCancellationProvider.deleteBalanceCancellationByBusinessId(businessId);
+
+      // remove from business green invoice match
+      await this.clientsProvider.deleteClient(businessId);
+
+      // TODO: remove when corporate: corporate-tax-variables
+      // TODO: remove when owner: financial entities, charges, business-tax-category, ledger
+
+      // TODO: should remove transactions, documents?
+
+      // remove business-tax-category matches
+      await this.taxCategoryProvider.deleteBusinessTaxCategory({ businessId, ownerId });
+
+      // delete businesses
+      await deleteBusiness.run({ businessId }, this.db);
+    });
   }
 }

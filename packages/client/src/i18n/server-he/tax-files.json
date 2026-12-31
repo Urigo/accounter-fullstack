@@ -45,7 +45,7 @@
   "record of length {0}": "רשומה באורך {0}",
   "Form 126": "טופס 126",
   "Internal error: record \"{0}\" is {1} characters, not 128": "שגיאה פנימית: אורך הרשומה \"{0}\" הוא {1} תווים ולא 128",
-  "Cannot encode U+{0} in CP862": "לא ניתן לקודד את U+{0} ב-CP862",
+  "Cannot encode U+{0} in the file": "אי אפשר לכתוב את התו U+{0} בקובץ",
   "fails the Israeli ID check digit": "ספרת הביקורת של מספר הזהות הישראלי שגויה",
   "must be an integer number of agorot, got {0}": "חייב להיות מספר שלם של אגורות, התקבל {0}",
   "must be greater than zero": "חייב להיות גדול מאפס",

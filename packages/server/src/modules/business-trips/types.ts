@@ -20,6 +20,8 @@ export type * from './__generated__/business-trips-expenses-travel-and-subsisten
 export type * from './__generated__/business-trips-expenses-other.types.js';
 export type * from './__generated__/business-trips-employee-payments.types.js';
 export type * from './__generated__/business-trips-expenses-car-rental.types.js';
+export type * from './__generated__/business-trips-company-costs.types.js';
+export type * from './__generated__/business-trips-expense-shares.types.js';
 export type BusinessTripProto = Omit<IGetAllBusinessTripsResult, 'id' | 'name'> & {
   id: NonNullable<IGetAllBusinessTripsResult['id']>;
   name: NonNullable<IGetAllBusinessTripsResult['name']>;

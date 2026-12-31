@@ -1,6 +1,14 @@
 import { gql } from 'graphql-modules';
 
 export default gql`
+  " a trip expense that the company paid and that is booked outside Accounter "
+  type BusinessTripCompanyCost {
+    " who was paid "
+    supplier: String
+    " the number of the bill or the journal entry in the books "
+    reference: String
+  }
+
   " An expense of a business trip, in one of five categories (flight, accommodation, travel and subsistence, car rental, other). It is backed either by bank or card transactions matched to it, or by a manually entered payment that an employee made out of pocket. "
   interface BusinessTripExpense {
     id: UUID!
@@ -11,6 +19,8 @@ export default gql`
     valueDate: TimelessDate
     " expense total converted to the business's default fiat conversion currency (USD unless configured otherwise); negative for money spent. Null when it cannot be determined "
     amount: FinancialAmount
+    " the amount in the currency it was paid in, as a positive number; null when it was paid by transactions in several currencies "
+    paidAmount: FinancialAmount
     " the employee who paid out of pocket, when one is recorded "
     employee: FinancialEntity
     " bank and card transactions matched to this expense; null when there are none "
@@ -19,6 +29,14 @@ export default gql`
     charges: [Charge!]
     " true when no bank or card transaction is matched to the expense: it was entered manually as paid by an employee (Hebrew: שולם על ידי העובד) "
     payedByEmployee: Boolean
+    " where the cost was booked, for an expense the company paid outside Accounter, such as a supplier's bill in NetSuite; null for the others "
+    companyCost: BusinessTripCompanyCost
+    " true when it was booked from an approved expense of an employee (Query.employeeExpenses). Its date, amount, currency, employee and trip then come from there, and cannot be changed here "
+    isFromEmployeeExpense: Boolean!
+    " false when it was booked from an expense that was entered in Accounter: the type that was approved there decides its category. Then moveBusinessTripExpense refuses it "
+    canChangeCategory: Boolean!
+    " how the expense is split between the travellers, for the cost of the trip per person "
+    shares: [BusinessTripExpenseShare!]!
   }
 
   " an accommodation (lodging) expense of a business trip. Shared fields are described on BusinessTripExpense "
@@ -31,6 +49,8 @@ export default gql`
     valueDate: TimelessDate
     " expense total converted to the business's default fiat conversion currency (USD unless configured otherwise); negative for money spent. Null when it cannot be determined "
     amount: FinancialAmount
+    " the amount in the currency it was paid in, as a positive number; null when it was paid by transactions in several currencies "
+    paidAmount: FinancialAmount
     " the employee who paid out of pocket, when one is recorded "
     employee: FinancialEntity
     " bank and card transactions matched to this expense; null when there are none "
@@ -39,6 +59,14 @@ export default gql`
     charges: [Charge!]
     " true when no bank or card transaction is matched to the expense: it was entered manually as paid by an employee "
     payedByEmployee: Boolean
+    " where the cost was booked, for an expense the company paid outside Accounter, such as a supplier's bill in NetSuite; null for the others "
+    companyCost: BusinessTripCompanyCost
+    " true when it was booked from an approved expense of an employee (Query.employeeExpenses). Its date, amount, currency, employee and trip then come from there, and cannot be changed here "
+    isFromEmployeeExpense: Boolean!
+    " false when it was booked from an expense that was entered in Accounter: the type that was approved there decides its category. Then moveBusinessTripExpense refuses it "
+    canChangeCategory: Boolean!
+    " how the expense is split between the travellers, for the cost of the trip per person "
+    shares: [BusinessTripExpenseShare!]!
 
     " country of the accommodation "
     country: Country
@@ -58,6 +86,8 @@ export default gql`
     valueDate: TimelessDate
     " expense total converted to the business's default fiat conversion currency (USD unless configured otherwise); negative for money spent. Null when it cannot be determined "
     amount: FinancialAmount
+    " the amount in the currency it was paid in, as a positive number; null when it was paid by transactions in several currencies "
+    paidAmount: FinancialAmount
     " the employee who paid out of pocket, when one is recorded "
     employee: FinancialEntity
     " bank and card transactions matched to this expense; null when there are none "
@@ -66,6 +96,14 @@ export default gql`
     charges: [Charge!]
     " true when no bank or card transaction is matched to the expense: it was entered manually as paid by an employee "
     payedByEmployee: Boolean
+    " where the cost was booked, for an expense the company paid outside Accounter, such as a supplier's bill in NetSuite; null for the others "
+    companyCost: BusinessTripCompanyCost
+    " true when it was booked from an approved expense of an employee (Query.employeeExpenses). Its date, amount, currency, employee and trip then come from there, and cannot be changed here "
+    isFromEmployeeExpense: Boolean!
+    " false when it was booked from an expense that was entered in Accounter: the type that was approved there decides its category. Then moveBusinessTripExpense refuses it "
+    canChangeCategory: Boolean!
+    " how the expense is split between the travellers, for the cost of the trip per person "
+    shares: [BusinessTripExpenseShare!]!
 
     " ordered stops of the flight, origin first (free text) "
     path: [String!]
@@ -73,6 +111,8 @@ export default gql`
     class: String
     " trip attendees who took this flight "
     attendees: [BusinessTripAttendee!]!
+    " first class flights: what the same passengers would have paid in business class on the same flight, in USD. A first class ticket is deductible up to that price "
+    businessClassPriceUsd: Float
   }
 
   " a travel and subsistence (per diem, meals, local transport) expense of a business trip. Shared fields are described on BusinessTripExpense "
@@ -85,6 +125,8 @@ export default gql`
     valueDate: TimelessDate
     " expense total converted to the business's default fiat conversion currency (USD unless configured otherwise); negative for money spent. Null when it cannot be determined "
     amount: FinancialAmount
+    " the amount in the currency it was paid in, as a positive number; null when it was paid by transactions in several currencies "
+    paidAmount: FinancialAmount
     " the employee who paid out of pocket, when one is recorded "
     employee: FinancialEntity
     " bank and card transactions matched to this expense; null when there are none "
@@ -93,6 +135,14 @@ export default gql`
     charges: [Charge!]
     " true when no bank or card transaction is matched to the expense: it was entered manually as paid by an employee "
     payedByEmployee: Boolean
+    " where the cost was booked, for an expense the company paid outside Accounter, such as a supplier's bill in NetSuite; null for the others "
+    companyCost: BusinessTripCompanyCost
+    " true when it was booked from an approved expense of an employee (Query.employeeExpenses). Its date, amount, currency, employee and trip then come from there, and cannot be changed here "
+    isFromEmployeeExpense: Boolean!
+    " false when it was booked from an expense that was entered in Accounter: the type that was approved there decides its category. Then moveBusinessTripExpense refuses it "
+    canChangeCategory: Boolean!
+    " how the expense is split between the travellers, for the cost of the trip per person "
+    shares: [BusinessTripExpenseShare!]!
 
     " free-text kind of expense (Hebrew: סוג ההוצאה) "
     expenseType: String
@@ -108,6 +158,8 @@ export default gql`
     valueDate: TimelessDate
     " expense total converted to the business's default fiat conversion currency (USD unless configured otherwise); negative for money spent. Null when it cannot be determined "
     amount: FinancialAmount
+    " the amount in the currency it was paid in, as a positive number; null when it was paid by transactions in several currencies "
+    paidAmount: FinancialAmount
     " the employee who paid out of pocket, when one is recorded "
     employee: FinancialEntity
     " bank and card transactions matched to this expense; null when there are none "
@@ -116,11 +168,21 @@ export default gql`
     charges: [Charge!]
     " true when no bank or card transaction is matched to the expense: it was entered manually as paid by an employee "
     payedByEmployee: Boolean
+    " where the cost was booked, for an expense the company paid outside Accounter, such as a supplier's bill in NetSuite; null for the others "
+    companyCost: BusinessTripCompanyCost
+    " true when it was booked from an approved expense of an employee (Query.employeeExpenses). Its date, amount, currency, employee and trip then come from there, and cannot be changed here "
+    isFromEmployeeExpense: Boolean!
+    " false when it was booked from an expense that was entered in Accounter: the type that was approved there decides its category. Then moveBusinessTripExpense refuses it "
+    canChangeCategory: Boolean!
+    " how the expense is split between the travellers, for the cost of the trip per person "
+    shares: [BusinessTripExpenseShare!]!
 
-    " whether the expense is tax deductible (Hebrew: הוצאה מוכרת). Always null on read: the stored flag is not returned, and the trip summary counts every other expense as fully deductible "
+    " whether the expense is tax deductible (Hebrew: הוצאה מוכרת); null when nobody said. The trip summary does not use it: it counts every other expense as fully deductible "
     deductibleExpense: Boolean
     " free-text details of the expense (Hebrew: פירוט) "
     description: String
+    " for the school of a traveller's children (Hebrew: חינוך ילדים): the months it pays for, counted per child, so two children for five months are 10. When the traveller stays abroad for more than 10 months in a row, the trip summary recognises it up to a monthly ceiling per child; on a shorter stay it recognises none of it. Null for every other expense "
+    educationChildMonths: Int
   }
 
   " a car rental or fuel expense of a business trip. Shared fields are described on BusinessTripExpense "
@@ -133,6 +195,8 @@ export default gql`
     valueDate: TimelessDate
     " expense total converted to the business's default fiat conversion currency (USD unless configured otherwise); negative for money spent. Null when it cannot be determined "
     amount: FinancialAmount
+    " the amount in the currency it was paid in, as a positive number; null when it was paid by transactions in several currencies "
+    paidAmount: FinancialAmount
     " the employee who paid out of pocket, when one is recorded "
     employee: FinancialEntity
     " bank and card transactions matched to this expense; null when there are none "
@@ -141,6 +205,14 @@ export default gql`
     charges: [Charge!]
     " true when no bank or card transaction is matched to the expense: it was entered manually as paid by an employee "
     payedByEmployee: Boolean
+    " where the cost was booked, for an expense the company paid outside Accounter, such as a supplier's bill in NetSuite; null for the others "
+    companyCost: BusinessTripCompanyCost
+    " true when it was booked from an approved expense of an employee (Query.employeeExpenses). Its date, amount, currency, employee and trip then come from there, and cannot be changed here "
+    isFromEmployeeExpense: Boolean!
+    " false when it was booked from an expense that was entered in Accounter: the type that was approved there decides its category. Then moveBusinessTripExpense refuses it "
+    canChangeCategory: Boolean!
+    " how the expense is split between the travellers, for the cost of the trip per person "
+    shares: [BusinessTripExpenseShare!]!
 
     " number of rental days. The rental days of the non-fuel expenses set the car rental deductible ceiling in the trip summary "
     days: Int!
@@ -175,30 +247,35 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Update a flight expense of a business trip; returns its id. Fails when the id is not a flight expense. Omitted fields keep their values, the amount is never changed, and attendeeIds replaces the whole attendee list. date, valueDate, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them (or amount) for an expense backed by transactions fails. "
+    " Update a flight expense of a business trip; returns its id. Fails when the id is not a flight expense. Omitted fields keep their values, and attendeeIds replaces the whole attendee list. date, valueDate, amount, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them for an expense backed by transactions fails, and so does changing one of them when isFromEmployeeExpense is true. "
     updateBusinessTripFlightsExpense(fields: UpdateBusinessTripFlightsExpenseInput!): UUID!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Update an accommodation expense of a business trip; returns its id. Fails when the id is not an accommodation expense. attendeesStay is required and replaces the whole list of stays on every call; other omitted fields keep their values and the amount is never changed. date, valueDate, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them (or amount) for an expense backed by transactions fails. "
+    " Update an accommodation expense of a business trip; returns its id. Fails when the id is not an accommodation expense. attendeesStay is required and replaces the whole list of stays on every call; other omitted fields keep their values. date, valueDate, amount, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them for an expense backed by transactions fails, and so does changing one of them when isFromEmployeeExpense is true. "
     updateBusinessTripAccommodationsExpense(
       fields: UpdateBusinessTripAccommodationsExpenseInput!
     ): UUID! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
-    " Update an 'other' expense of a business trip; returns its id. Fails when the id is not an 'other' expense. Omitted fields keep their values and the amount is never changed. date, valueDate, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them (or amount) for an expense backed by transactions fails. "
+    " Update an 'other' expense of a business trip; returns its id. Fails when the id is not an 'other' expense. Omitted fields keep their values. date, valueDate, amount, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them for an expense backed by transactions fails, and so does changing one of them when isFromEmployeeExpense is true. "
     updateBusinessTripOtherExpense(fields: UpdateBusinessTripOtherExpenseInput!): UUID!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Update a travel and subsistence expense of a business trip; returns its id. Fails when the id is not a travel and subsistence expense. Omitted fields keep their values and the amount is never changed. date, valueDate, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them (or amount) for an expense backed by transactions fails. "
+    " Update a travel and subsistence expense of a business trip; returns its id. Fails when the id is not a travel and subsistence expense. Omitted fields keep their values. date, valueDate, amount, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them for an expense backed by transactions fails, and so does changing one of them when isFromEmployeeExpense is true. "
     updateBusinessTripTravelAndSubsistenceExpense(
       fields: UpdateBusinessTripTravelAndSubsistenceExpenseInput!
     ): UUID! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
-    " Update a car rental expense of a business trip; returns its id. Fails when the id is not a car rental expense. Omitted fields keep their values and the amount is never changed. date, valueDate, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them (or amount) for an expense backed by transactions fails. "
+    " Update a car rental expense of a business trip; returns its id. Fails when the id is not a car rental expense. Omitted fields keep their values. date, valueDate, amount, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them for an expense backed by transactions fails, and so does changing one of them when isFromEmployeeExpense is true. "
     updateBusinessTripCarRentalExpense(fields: UpdateBusinessTripCarRentalExpenseInput!): UUID!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Delete a business trip expense with its category details, transaction matches and employee payment, all together or not at all; returns true. Its transactions are listed in the trip's uncategorizedTransactions again. To move an expense to another category, delete it and categorize its transactions again with categorizeBusinessTripExpense. The charge generated for an employee payment (by an addBusinessTrip...Expense mutation) stays in place. "
+    " Move a business trip expense to another category, such as a rented car that is listed as a daily cost; returns its id. The category decides which tax ceiling the expense counts against. The date, amount, payer, charges, matched transactions and entered shares stay. What only the new category knows (nights, flight class, rental days) is read from the words of the expense as far as they tell it: complete it with the matching updateBusinessTrip...Expense mutation. An expense that came from NetSuite also gets a type of the new category. Fails when canChangeCategory is false. "
+    moveBusinessTripExpense(
+      businessTripExpenseId: UUID!
+      category: BusinessTripExpenseCategories!
+    ): UUID! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
+    " Delete a business trip expense with its category details, transaction matches and employee payment, all together or not at all; returns true. Its transactions are listed in the trip's uncategorizedTransactions again. To move an expense to another category, use moveBusinessTripExpense. The charge generated for an employee payment (by an addBusinessTrip...Expense mutation) stays in place. Fails when isFromEmployeeExpense is true: undoEmployeeExpenseApproval removes that one. "
     deleteBusinessTripExpense(businessTripExpenseId: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -277,7 +354,7 @@ export default gql`
     date: TimelessDate
     " value date (YYYY-MM-DD); employee-paid expenses only "
     valueDate: TimelessDate
-    " not applied: the amount of an existing expense cannot be changed by this mutation "
+    " amount the employee paid, as a positive number in the given currency; employee-paid expenses only. Regenerate the ledger of the charge after changing it "
     amount: Float
     " currency of the employee payment; employee-paid expenses only "
     currency: Currency
@@ -289,6 +366,8 @@ export default gql`
     flightClass: FlightClass
     " ids of the trip attendees who took the flight; replaces the whole list. An empty list on its own is ignored "
     attendeeIds: [UUID!]
+    " first class flights: what the same passengers would have paid in business class on the same flight, in USD "
+    businessClassPriceUsd: Float
   }
 
   " flight class of a flight expense. The trip summary counts ECONOMY, PREMIUM_ECONOMY and BUSINESS flights as fully deductible "
@@ -296,7 +375,7 @@ export default gql`
     ECONOMY
     PREMIUM_ECONOMY
     BUSINESS
-    " deductibility is not implemented for first class: the trip summary reports an error for such a flight and leaves it out of the totals "
+    " deductible up to the price of a business class ticket on the same flight: set businessClassPriceUsd, or the trip summary reports an error for the flight and leaves it out of the totals "
     FIRST_CLASS
   }
 
@@ -311,7 +390,7 @@ export default gql`
     date: TimelessDate
     " value date (YYYY-MM-DD); employee-paid expenses only "
     valueDate: TimelessDate
-    " not applied: the amount of an existing expense cannot be changed by this mutation "
+    " amount the employee paid, as a positive number in the given currency; employee-paid expenses only. Regenerate the ledger of the charge after changing it "
     amount: Float
     " currency of the employee payment; employee-paid expenses only "
     currency: Currency
@@ -337,7 +416,7 @@ export default gql`
     date: TimelessDate
     " value date (YYYY-MM-DD); employee-paid expenses only "
     valueDate: TimelessDate
-    " not applied: the amount of an existing expense cannot be changed by this mutation "
+    " amount the employee paid, as a positive number in the given currency; employee-paid expenses only. Regenerate the ledger of the charge after changing it "
     amount: Float
     " currency of the employee payment; employee-paid expenses only "
     currency: Currency
@@ -346,8 +425,10 @@ export default gql`
 
     " free-text details of the expense "
     description: String
-    " whether the expense is tax deductible. Stored, but not returned by BusinessTripOtherExpense.deductibleExpense and not used by the trip summary "
+    " whether the expense is tax deductible. Stored, but not used by the trip summary "
     deductibleExpense: Boolean
+    " only for the school of a traveller's children on a stay of more than 10 months: the months it pays for, counted per child (two children for five months are 10). Null turns it back into an ordinary expense "
+    educationChildMonths: Int
   }
 
   " the input for updating a business trip T&S expense "
@@ -361,7 +442,7 @@ export default gql`
     date: TimelessDate
     " value date (YYYY-MM-DD); employee-paid expenses only "
     valueDate: TimelessDate
-    " not applied: the amount of an existing expense cannot be changed by this mutation "
+    " amount the employee paid, as a positive number in the given currency; employee-paid expenses only. Regenerate the ledger of the charge after changing it "
     amount: Float
     " currency of the employee payment; employee-paid expenses only "
     currency: Currency
@@ -383,7 +464,7 @@ export default gql`
     date: TimelessDate
     " value date (YYYY-MM-DD); employee-paid expenses only "
     valueDate: TimelessDate
-    " not applied: the amount of an existing expense cannot be changed by this mutation "
+    " amount the employee paid, as a positive number in the given currency; employee-paid expenses only. Regenerate the ledger of the charge after changing it "
     amount: Float
     " currency of the employee payment; employee-paid expenses only "
     currency: Currency
@@ -416,6 +497,8 @@ export default gql`
     flightClass: FlightClass
     " ids of the trip attendees who took the flight "
     attendeeIds: [UUID!]
+    " first class flights: what the same passengers would have paid in business class on the same flight, in USD "
+    businessClassPriceUsd: Float
   }
 
   " the input for adding a new business trip accommodation expense "
@@ -458,8 +541,10 @@ export default gql`
 
     " free-text details of the expense "
     description: String
-    " whether the expense is tax deductible. Stored, but not returned by BusinessTripOtherExpense.deductibleExpense and not used by the trip summary "
+    " whether the expense is tax deductible. Stored, but not used by the trip summary "
     deductibleExpense: Boolean
+    " only for the school of a traveller's children on a stay of more than 10 months: the months it pays for, counted per child (two children for five months are 10) "
+    educationChildMonths: Int
   }
 
   " the input for adding a new business trip T&S expense "

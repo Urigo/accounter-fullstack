@@ -104,6 +104,10 @@ import { serverText } from '../../i18n/server-text.js'
   in `<bdi>` or give its element `dir="ltr"` when it would otherwise be reordered.
 - An amount always needs that: with nothing around it, `$ -468.00` shows as `468.00- $`. Write
   `<bdi dir="ltr">{amount.formatted}</bdi>`, or `ltr(amount.formatted)` for a value inside `t`.
+- Data that starts with a number and goes on in Latin letters (`2010 Accounts payable`) turns around
+  too. Write `<bdi>{name}</bdi>`, or `isolated(name)` where only a string fits, such as the label of
+  an option. Facts joined in one line take `inOneLine([country, nights])`, which leaves out the
+  empty ones and isolates each.
 - A column of amounts sits on the right in both languages, so the digits line up:
   `text-end rtl:text-start` on the cell, or `items-end rtl:items-start` when it is a flex column.
 

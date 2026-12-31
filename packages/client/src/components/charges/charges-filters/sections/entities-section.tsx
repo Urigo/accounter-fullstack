@@ -26,7 +26,11 @@ export function useEntitiesData() {
   const { selectableFinancialAccounts, fetching: financialAccountsFetching } =
     useGetFinancialAccounts();
   const { selectableTags, fetching: tagsFetching } = useGetTags();
-  const { selectableBusinessTrips, fetching: businessTripsFetching } = useGetBusinessTrips();
+  const {
+    selectableBusinessTrips,
+    selectableTravellers,
+    fetching: businessTripsFetching,
+  } = useGetBusinessTrips();
 
   const accountOptions = useMemo<NegatableMultiSelectOption[]>(
     () =>
@@ -49,6 +53,7 @@ export function useEntitiesData() {
     tags: selectableTags,
     tagsFetching,
     businessTrips: selectableBusinessTrips,
+    tripTravellers: selectableTravellers,
     businessTripsFetching,
     fetching:
       ownersFetching ||
@@ -68,15 +73,18 @@ export function EntitiesSection({
 }): ReactElement {
   const byChargeTypes = useWatch({ control, name: 'byChargeTypes' });
   const byBusinessTrips = useWatch({ control, name: 'byBusinessTrips' });
+  const byTripTravellers = useWatch({ control, name: 'byTripTravellers' });
   const byOwners = useWatch({ control, name: 'byOwners' });
 
   // A single-owner tenant has nothing to choose: show the one owner, locked, rather
   // than an input that pretends to offer a choice. Never hide a value that is already
   // set, or it becomes invisible and unremovable.
   const showOwners = data.owners.length > 0 || (byOwners?.length ?? 0) > 0;
-  // Same rule: keep the trip picker reachable whenever a trip is already selected.
+  // Same rule: keep the trip pickers reachable whenever a trip or a traveller is already selected.
   const showBusinessTrips =
-    (byChargeTypes ?? []).includes(ChargeType.BusinessTrip) || (byBusinessTrips?.length ?? 0) > 0;
+    (byChargeTypes ?? []).includes(ChargeType.BusinessTrip) ||
+    (byBusinessTrips?.length ?? 0) > 0 ||
+    (byTripTravellers?.length ?? 0) > 0;
 
   return (
     <>
@@ -128,15 +136,26 @@ export function EntitiesSection({
       />
 
       {showBusinessTrips && (
-        <MultiSelectField
-          control={control}
-          name="byBusinessTrips"
-          label={t('Business Trips')}
-          options={data.businessTrips}
-          loading={data.businessTripsFetching}
-          placeholder={t('All trips')}
-          searchPlaceholder={t('Search trips...')}
-        />
+        <>
+          <MultiSelectField
+            control={control}
+            name="byBusinessTrips"
+            label={t('Business Trips')}
+            options={data.businessTrips}
+            loading={data.businessTripsFetching}
+            placeholder={t('All trips')}
+            searchPlaceholder={t('Search trips...')}
+          />
+          <MultiSelectField
+            control={control}
+            name="byTripTravellers"
+            label={t('Travellers')}
+            options={data.tripTravellers}
+            loading={data.businessTripsFetching}
+            placeholder={t('All travellers')}
+            searchPlaceholder={t('Search travellers...')}
+          />
+        </>
       )}
     </>
   );

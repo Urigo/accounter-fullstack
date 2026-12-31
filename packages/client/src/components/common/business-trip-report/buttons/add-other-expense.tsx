@@ -17,19 +17,23 @@ import { Input } from '../../../ui/input.js';
 import { LoadingOverlay } from '../../../ui/overlay.js';
 import { Switch } from '../../../ui/switch.js';
 import { PopUpModal, Tooltip } from '../../index.js';
+import { EducationMonths } from '../parts/education-months.js';
 import { AddExpenseFields } from './add-expense-fields.js';
 
 export function AddOtherExpense(props: {
   businessTripId: string;
+  /** whether the trip is long enough for the school of children to be recognised */
+  isLongStay: boolean;
   onAdd?: () => void;
 }): ReactElement {
-  const { businessTripId, onAdd } = props;
+  const { businessTripId, isLongStay, onAdd } = props;
   const [opened, setOpened] = useState(false);
 
   return (
     <>
-      <Tooltip content={t('Add Other Expense')}>
+      <Tooltip asChild content={t('Add Other Expense')}>
         <Button
+          aria-label={t('Add Other Expense')}
           variant="outline"
           size="icon"
           className="size-7.5"
@@ -44,6 +48,7 @@ export function AddOtherExpense(props: {
       {opened && (
         <ModalContent
           businessTripId={businessTripId}
+          isLongStay={isLongStay}
           opened={opened}
           close={() => setOpened(false)}
           onAdd={onAdd}
@@ -58,9 +63,16 @@ type ModalProps = {
   close: () => void;
   onAdd?: () => void;
   businessTripId: string;
+  isLongStay: boolean;
 };
 
-function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): ReactElement {
+function ModalContent({
+  businessTripId,
+  isLongStay,
+  opened,
+  close,
+  onAdd,
+}: ModalProps): ReactElement {
   const form = useForm<AddBusinessTripOtherExpenseInput>({
     defaultValues: { businessTripId },
   });
@@ -100,6 +112,8 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
               </FormItem>
             )}
           />
+
+          {isLongStay && <EducationMonths control={control} />}
 
           <FormField
             control={form.control}

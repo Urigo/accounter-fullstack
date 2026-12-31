@@ -93,6 +93,7 @@ export function ChargesFiltersForm({
       financialAccounts: data.financialAccounts,
       tags: data.tags,
       businessTrips: data.businessTrips,
+      tripTravellers: data.tripTravellers,
       chargeTypes: chargeTypeNameOptions,
       accountantStatus: Object.values(accountantApprovalOptions),
     }),

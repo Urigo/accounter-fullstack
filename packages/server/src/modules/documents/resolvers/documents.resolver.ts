@@ -1,4 +1,7 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports -- type-only, for the transaction client
+import type { PoolClient } from 'pg';
 import type { Resolvers } from '../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import { DocumentType } from '../../../shared/enums.js';
@@ -18,6 +21,12 @@ import { discussionsToDeleteMismatch } from '../../charges/helpers/discussions-t
 import { ChargeDiscussionsProvider } from '../../charges/providers/charge-discussions.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
+import {
+  assertKeepsExpense,
+  assertNotInvoiceOfExpense,
+  followMovedInvoice,
+} from '../../employee-expenses/helpers/book-expense.helper.js';
+import { EmployeeExpensesProvider } from '../../employee-expenses/providers/employee-expenses.provider.js';
 import {
   AgentUploadError,
   buildAgentUploadTarget,
@@ -65,6 +74,41 @@ function recencyTime(document: { date: TimelessDateString | null; created_at: Da
   return (
     document.date ? timelessDateToTenantInstant(document.date) : document.created_at
   ).getTime();
+}
+
+/**
+ * Changes a document that was already loaded, as `DocumentsProvider.updateDocument` asks for. One
+ * that moves away from `formerChargeId` and is the invoice of an employee's expense takes the
+ * expense along, both or neither.
+ */
+async function changeDocument(
+  injector: Injector,
+  params: IUpdateDocumentParams & { documentId: string },
+  formerChargeId: string | undefined,
+) {
+  const { documentId, chargeId } = params;
+  return injector.get(TenantAwareDBClient).transaction(async client => {
+    const updated = await injector.get(DocumentsProvider).updateDocument(params, client);
+    if (chargeId && chargeId !== formerChargeId) {
+      await followMovedInvoice(injector, { documentId, chargeId }, client);
+    }
+    return updated;
+  });
+}
+
+/** Makes the charge of its own that a document moves to, in the transaction that moves it. */
+async function generateChargeForDocument(
+  injector: Injector,
+  { documentId, ownerId }: { documentId: string; ownerId: string },
+  client: PoolClient,
+): Promise<string> {
+  const newCharge = await injector
+    .get(ChargesProvider)
+    .generateCharge({ ownerId, userDescription: 'Document unlinked from charge' }, client);
+  if (!newCharge) {
+    throw new GraphQLError(`Failed to generate new charge for document ID="${documentId}"`);
+  }
+  return newCharge.id;
 }
 
 export const documentsResolvers: DocumentsModule.Resolvers &
@@ -328,27 +372,26 @@ export const documentsResolvers: DocumentsModule.Resolvers &
       const { injector } = context;
       try {
         let chargeId: string | undefined = undefined;
+        let ownerOfNewCharge: string | undefined = undefined;
+        const [document, expense] = await Promise.all([
+          injector.get(DocumentsProvider).getDocumentsByIdLoader.load(documentId),
+          injector.get(EmployeeExpensesProvider).getExpenseOfInvoice(documentId),
+        ]);
         // capture the document's current charge so it too gets re-flagged when
         // the document moves to (or is unlinked to) a different charge
-        const formerChargeId = await injector
-          .get(DocumentsProvider)
-          .getDocumentsByIdLoader.load(documentId)
-          .then(document => document?.charge_id ?? undefined);
+        const formerChargeId = document?.charge_id ?? undefined;
 
         if (fields.chargeId) {
           await refuseAgentMoveThatEmptiesCharge(
             context,
             [formerChargeId],
-            { documentIds: [documentId] },
+            { documentIds: [documentId], employeePaymentIds: [expense?.trip_expense_id] },
             [fields.chargeId],
           );
         }
 
         if (fields.chargeId === EMPTY_UUID) {
           // case unlinked from charge
-          const document = await injector
-            .get(DocumentsProvider)
-            .getDocumentsByIdLoader.load(documentId);
           if (!document) {
             throw new GraphQLError(`Document ID="${documentId}" not valid`);
           }
@@ -361,18 +404,7 @@ export const documentsResolvers: DocumentsModule.Resolvers &
                 `Former document's charge ID ("${fields.chargeId}") not valid`,
               );
             }
-
-            // generate new charge
-            const newCharge = await injector.get(ChargesProvider).generateCharge({
-              ownerId: charge.owner_id,
-              userDescription: 'Document unlinked from charge',
-            });
-            if (!newCharge) {
-              throw new GraphQLError(
-                `Failed to generate new charge for document ID="${documentId}"`,
-              );
-            }
-            chargeId = newCharge.id;
+            ownerOfNewCharge = charge.owner_id;
           }
         } else if (fields.chargeId) {
           // case new charge ID
@@ -385,9 +417,8 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           chargeId = charge.id;
         }
 
-        const adjustedFields: IUpdateDocumentParams = {
+        const adjustedFields = {
           documentId,
-          chargeId: chargeId ?? null,
           currencyCode: fields.amount?.currency ?? null,
           creditorId: fields.creditorId ?? null,
           debtorId: fields.debtorId ?? null,
@@ -405,8 +436,24 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           exchangeRateOverride: fields.exchangeRateOverride ?? null,
           description: fields.description ?? null,
           remarks: fields.remarks ?? null,
-        };
-        const res = await injector.get(DocumentsProvider).updateDocument({ ...adjustedFields });
+        } satisfies Omit<IUpdateDocumentParams, 'chargeId'>;
+        if (document && expense) {
+          assertKeepsExpense(document, adjustedFields);
+        }
+        const res = await injector.get(TenantAwareDBClient).transaction(async client => {
+          if (ownerOfNewCharge) {
+            chargeId = await generateChargeForDocument(
+              injector,
+              { documentId, ownerId: ownerOfNewCharge },
+              client,
+            );
+          }
+          return changeDocument(
+            injector,
+            { ...adjustedFields, chargeId: chargeId ?? null },
+            formerChargeId,
+          );
+        });
         if (!res || res.length === 0) {
           throw new Error(`Document ID="${documentId}" not found`);
         }
@@ -442,6 +489,7 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         if (!document) {
           throw new GraphQLError(`Document ID="${documentId}" not found`);
         }
+        await assertNotInvoiceOfExpense(injector, documentId);
         const chargeId = document.charge_id ?? null;
 
         // One transaction: the document's discussions move up to its charge, or, for a document
@@ -620,32 +668,26 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           return [];
         }
 
-        // for each of the remaining docs, create new charge and migrate the doc to the new charge in parallel
-        const spreadPromises = documentsToSpread.map(async document => {
-          const newCharge = await injector.get(ChargesProvider).generateCharge({
-            ownerId: document.owner_id ?? charge.owner_id,
-            userDescription: 'Document unlinked from charge',
-          });
-          if (!newCharge) {
-            throw new GraphQLError(
-              `Failed to generate new charge for document ID="${document.id}"`,
+        // for each of the remaining docs, create a new charge and move the doc there: all of them
+        // or, when one of them cannot move, none
+        await injector.get(TenantAwareDBClient).transaction(async client => {
+          for (const document of documentsToSpread) {
+            const newChargeId = await generateChargeForDocument(
+              injector,
+              { documentId: document.id, ownerId: document.owner_id ?? charge.owner_id },
+              client,
             );
+            const res = await changeDocument(
+              injector,
+              { documentId: document.id, chargeId: newChargeId },
+              chargeId,
+            );
+            if (!res || res.length === 0) {
+              throw new Error(`Document ID="${document.id}" not found`);
+            }
+            chargeIds.push(newChargeId);
           }
-
-          const adjustedFields: IUpdateDocumentParams = {
-            documentId: document.id,
-            chargeId: newCharge.id,
-          };
-          const res = await injector.get(DocumentsProvider).updateDocument({ ...adjustedFields });
-          if (!res || res.length === 0) {
-            throw new Error(`Document ID="${document.id}" not found`);
-          }
-
-          return newCharge.id;
         });
-
-        const newChargeIds = await Promise.all(spreadPromises);
-        chargeIds.push(...newChargeIds);
 
         // the original charge may be left empty once all its documents are spread - delete it to
         // avoid a ghost charge
@@ -658,6 +700,9 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         await degradeChargesAccountantApproval(injector, [chargeId]);
       } catch (e) {
         console.error(`Failed to spread documents for charge ID="${chargeId}":`, e);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
         throw new GraphQLError(`Failed to spread documents for charge ID="${chargeId}"`);
       }
 
