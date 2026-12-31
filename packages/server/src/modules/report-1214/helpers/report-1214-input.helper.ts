@@ -409,12 +409,20 @@ export function resolveReport1214CompanyDbValues({
       occupationDescription: identity.occupationDescription,
       mailingAddress: adminBusiness?.mailing_address?.trim() || identity.booksAddress,
       businessAddress: identity.booksAddress,
-      booksAddress: adminBusiness?.books_address?.trim() || undefined,
+      booksAddress: report1214BooksAddress({}, adminBusiness),
       withholdingFileNumber: selectWithholdingTaxFileNumber(adminBusiness, business?.vat_number),
     }),
     rawPhone,
     rawFax,
   });
+}
+
+/** Where the books are kept (record 1000): the profile's override, else the admin business's */
+export function report1214BooksAddress(
+  overrides: Report1214ProfileProto['company'],
+  adminBusiness: Pick<Report1214AdminBusinessIdentity, 'books_address'> | null | undefined,
+): string | undefined {
+  return overrides.booksAddress ?? (adminBusiness?.books_address?.trim() || undefined);
 }
 
 export interface AssembleReport1214InputParams {
@@ -545,7 +553,7 @@ function assembleCompany(
     occupationDescription: identity.occupationDescription,
     mailingAddress: mailingAddress!,
     businessAddress: businessAddress!,
-    booksAddress: overrides.booksAddress ?? db.booksAddress,
+    booksAddress: report1214BooksAddress(overrides, adminBusiness),
     email: identity.email,
     phone: phone!,
     fax,

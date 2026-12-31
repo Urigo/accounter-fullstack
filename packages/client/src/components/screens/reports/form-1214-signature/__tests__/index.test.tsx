@@ -36,7 +36,11 @@ const FILE = {
   fileName: '1214_514000009_2025.txt',
   encodedContent: btoa('the file'),
   contentHash: 'ab12cd34ef567890'.repeat(4),
-  formForSignature: { fileName: '1214_514000009_2025.pdf', encodedContent: btoa('the form') },
+  formForSignature: {
+    fileName: '1214_514000009_2025.pdf',
+    encodedContent: btoa('the form'),
+    onContinuationSheet: [] as string[],
+  },
 };
 
 function answer(validation: object | undefined, file?: object | null, error?: Error): void {
@@ -83,6 +87,19 @@ describe('Form1214Signature', () => {
       ['1214_514000009_2025.txt', 'application/octet-stream'],
     ]);
     expect(await Promise.all(files.map(file => file.text()))).toEqual(['the form', 'the file']);
+  });
+
+  it('names what is on the continuation sheet, before the form is signed', async () => {
+    answer(VALID, FILE);
+    const el = await render(<Form1214Signature />);
+    expect(el.querySelector('[data-testid="continuation-sheet"]')).toBeNull();
+    cleanup();
+
+    const onContinuationSheet = ['בעל מניות 6', 'קוד 999'];
+    answer(VALID, { ...FILE, formForSignature: { ...FILE.formForSignature, onContinuationSheet } });
+    const other = await render(<Form1214Signature />);
+    const items = other.querySelectorAll('[data-testid="continuation-sheet"] li');
+    expect([...items].map(item => item.textContent)).toEqual(onContinuationSheet);
   });
 
   it('has no form while the report has errors that block the file', async () => {

@@ -1,15 +1,21 @@
 import { GraphQLError } from 'graphql';
 import { encodeReportFile, generateReport, ValidationError } from '@accounter/shaam6111-generator';
+import { errorSimplifier } from '../../../shared/errors.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { isOverridableTaxAdjustmentCode } from '../helpers/shaam6111-computation.helper.js';
+import {
+  loadShaam6111FormDetails,
+  shaam6111OfficialForm,
+} from '../helpers/shaam6111-official-form.helper.js';
 import {
   convertLocalReportDataToShaam6111ReportData,
   getShaam6111Data,
   SHAAM_6111_FILE_NAME,
   validateShaam6111Report,
 } from '../helpers/shaam6111.helper.js';
+import { fileContentHash } from '../helpers/tax-form-signature.helper.js';
 import {
   Shaam6111SettingsProvider,
   type Shaam6111HeaderSettings,
@@ -106,7 +112,7 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
         });
     },
     data: ({ reportData }) => reportData,
-    file: ({ reportData, issues }) => {
+    file: ({ businessId, reportData, issues }) => {
       const validationFailed = () =>
         new GraphQLError(
           'The 6111 report does not pass SHAAM validation; see the report validation issues',
@@ -127,12 +133,15 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
         }
         throw error;
       }
+      const bytes = encodeReportFile(reportContent);
       return {
-        id: `shaam6111-${reportData.header.idNumber}-${reportData.header.taxYear}-file`,
+        businessId,
+        year: parseInt(reportData.header.taxYear, 10),
         reportContent,
-        diffContent: '', // TODO: implement diff content
+        bytes,
         fileName: SHAAM_6111_FILE_NAME,
-        encodedContent: Buffer.from(encodeReportFile(reportContent)).toString('base64'),
+        contentHash: fileContentHash(bytes),
+        generatedAt: new Date(),
       };
     },
     validation: ({ reportData, issues }) => validateShaam6111Report(reportData, issues),
@@ -141,6 +150,21 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
       Object.entries(taxAdjustmentOverrides)
         .map(([code, amount]) => ({ code: Number(code), amount }))
         .sort((a, b) => a.code - b.code),
+  },
+  Shaam6111File: {
+    // the content is part of the id: a client that caches by id never pairs the hash or the form of
+    // one file with the bytes of another
+    id: file => `shaam6111-${file.businessId}-${file.year}-file-${file.contentHash}`,
+    diffContent: () => '', // TODO: implement diff content
+    encodedContent: file => Buffer.from(file.bytes).toString('base64'),
+    formForSignature: async (file, _, { injector }) => {
+      try {
+        const details = await loadShaam6111FormDetails(injector, file.businessId, file.year);
+        return await shaam6111OfficialForm(file, details);
+      } catch (error) {
+        throw errorSimplifier(`Failed to fill in the official form 6111 of ${file.year}`, error);
+      }
+    },
   },
   Shaam6111Data: {
     id: reportData => `shaam6111-${reportData.header.idNumber}-${reportData.header.taxYear}-file`,

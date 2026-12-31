@@ -256,3 +256,14 @@ export type Shaam6111ReportProto = {
   /** The year's manual tax-adjustment amounts, by line code */
   taxAdjustmentOverrides: Record<string, number>;
 };
+
+/** GraphQL `Shaam6111File` parent: a generated file, with its bytes for the form filled from it */
+export type Shaam6111FileProto = {
+  businessId: string;
+  year: number;
+  reportContent: string;
+  bytes: Uint8Array;
+  fileName: string;
+  contentHash: string;
+  generatedAt: Date;
+};

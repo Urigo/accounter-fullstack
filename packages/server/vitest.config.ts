@@ -48,6 +48,10 @@ export default defineConfig({
         replacement: path.resolve(__dirname, '../pcn874-generator/src/index.ts'),
       },
       {
+        find: '@accounter/shaam6111-generator/official-form',
+        replacement: path.resolve(__dirname, '../shaam6111-generator/src/official-form/index.ts'),
+      },
+      {
         find: '@accounter/shaam6111-generator',
         replacement: path.resolve(__dirname, '../shaam6111-generator/src/index.js'),
       },

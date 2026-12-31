@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
+import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { UnprintableCharacterError, type FilledForm } from '@accounter/tax-form-pdf';
+import {
+  loadTemplate,
+  TemplateUnavailableError,
+  type OfficialTemplate,
+} from '@accounter/tax-form-pdf/templates';
+import type { TaxFormForSignature } from '../../../__generated__/types.js';
 import {
   FinancialStatementsProvider,
   storedSettings as storedStatementsSettings,
@@ -42,4 +50,67 @@ export async function getTaxFormSignatories(
 /** SHA-256 of a transmission file, in hex: ties a printed form to the file it was printed from */
 export function fileContentHash(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** The part of the file's hash that is printed on the form: enough to tell files apart by eye */
+const FILE_ID_LENGTH = 12;
+
+const notAvailable = (message: string): GraphQLError =>
+  new GraphQLError(message, { extensions: { code: 'TAX_FORM_NOT_AVAILABLE' } });
+
+/**
+ * The tax authority's own form, filled in from a generated file, for the company to sign. Refused,
+ * with the reason, for a year whose blank form is not here: another year's form is never used.
+ */
+export async function taxFormForSignature({
+  form,
+  year,
+  file,
+  template,
+  templatesDirectory,
+  fill,
+}: {
+  /** The number of the form, such as 1214 */
+  form: string;
+  year: number;
+  file: { fileName: string; contentHash: string };
+  template: OfficialTemplate | undefined;
+  templatesDirectory: string;
+  /** Fills in the blank form; `fileId` is printed on its pages */
+  fill: (template: Uint8Array, fileId: string) => Promise<FilledForm>;
+}): Promise<TaxFormForSignature> {
+  if (!template) {
+    throw notAvailable(
+      `The official form ${form} of ${year} cannot be filled in yet. The file for the tax authority is not affected`,
+    );
+  }
+  try {
+    const { pdf, pages, continued } = await fill(
+      await loadTemplate(template, templatesDirectory),
+      file.contentHash.slice(0, FILE_ID_LENGTH),
+    );
+    return {
+      fileName: `${file.fileName.replace(/\.[^.]*$/, '')}.pdf`,
+      encodedContent: Buffer.from(pdf).toString('base64'),
+      pages,
+      onContinuationSheet: continued.map(({ label }) => label),
+    };
+  } catch (error) {
+    if (error instanceof TemplateUnavailableError) {
+      console.error(error.message);
+      throw notAvailable(
+        `The blank official form ${form} of ${year} is not installed on the server. The file for the tax authority is not affected`,
+      );
+    }
+    if (error instanceof UnprintableCharacterError) {
+      const { label = '' } = error;
+      // the message says which value, never its text: it is logged, and the text may be a name
+      throw notAvailable(
+        error.ref?.startsWith('signatory:')
+          ? `The form ${form} cannot show the character ${error.character} in the name or role of a signatory. Replace it in the signatories of the tax adjustment document or of the financial statements`
+          : `The form ${form} cannot show the character ${error.character} in "${label}". Replace it in the form 1214 report`,
+      );
+    }
+    throw error;
+  }
 }

@@ -1,7 +1,6 @@
 import { useEffect, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
-import { Link, useNavigate, useSearchParams } from 'react-router';
-import { requestErrorMessage } from '../../../../helpers/response-error.js';
+import { useNavigate, useSearchParams } from 'react-router';
 import { parseYearSearchParam } from '../../../../helpers/search-params.js';
 import { t } from '../../../../i18n/index.js';
 import type { Form1214SignatureFileQuery } from '../../../../relay/__generated__/Form1214SignatureFileQuery.graphql.js';
@@ -9,17 +8,7 @@ import type { Form1214SignatureQuery } from '../../../../relay/__generated__/For
 import { RelayProvider } from '../../../../relay/relay-provider.js';
 import { useSectionQuery } from '../../../../relay/section-query.js';
 import { ROUTES } from '../../../../router/routes.js';
-import { PageLayout } from '../../../layout/page-layout.js';
-import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
-import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
-import { Button } from '../../../ui/button.js';
-import {
-  DownloadFormButton,
-  DownloadSignedFile,
-  FormBlockedNotice,
-  FormIssues,
-  OfficialFormPages,
-} from '../tax-form-print-kit/index.js';
+import { FormSignaturePage } from '../tax-form-print-kit/index.js';
 
 const validationQuery = graphql`
   query Form1214SignatureQuery($year: Int!) {
@@ -56,6 +45,7 @@ const fileQuery = graphql`
         formForSignature {
           fileName
           encodedContent
+          onContinuationSheet
         }
       }
     }
@@ -97,48 +87,23 @@ function Form1214SignatureScreen(): ReactElement {
     { pause: !isValid, quiet: true },
   );
   const file = isValid ? fileResult.data?.report1214.file : undefined;
-  const form = file?.formForSignature ?? null;
   const error = validation.error ?? fileResult.error;
-  const loading = !error && (validation.fetching || fileResult.fetching) && !file;
 
   return (
-    <PageLayout
+    <FormSignaturePage
       title={t('Form 1214 for signature')}
-      description={t(
-        'The official form of the tax authority, filled in from the file that is transmitted to it. Download the PDF to print and sign.',
-      )}
-      headerActions={<DownloadFormButton form={form} />}
-    >
-      <div className="flex flex-col gap-6 pb-10">
-        {year !== undefined && (
-          <div>
-            <Button asChild variant="link" className="px-0">
-              <Link to={ROUTES.REPORTS.FORM_1214(year)}>
-                {t('Back to the form 1214 report of {year}', { year })}
-              </Link>
-            </Button>
-          </div>
-        )}
-        {loading && <AccounterBarSpinner className="mx-auto h-12 w-40" />}
-        {error && (
-          <Alert variant="destructive" data-testid="form-error">
-            <AlertTitle>{t('The form for signature is not available')}</AlertTitle>
-            <AlertDescription>{requestErrorMessage(error)}</AlertDescription>
-          </Alert>
-        )}
-        {checked && !isValid && (
-          <>
-            <FormBlockedNotice />
-            <FormIssues issues={checked.errors} />
-          </>
-        )}
-        {file && form && (
-          <>
-            <DownloadSignedFile file={file} />
-            <OfficialFormPages encodedContent={form.encodedContent} />
-          </>
-        )}
-      </div>
-    </PageLayout>
+      back={
+        year === undefined
+          ? undefined
+          : {
+              href: ROUTES.REPORTS.FORM_1214(year),
+              label: t('Back to the form 1214 report of {year}', { year }),
+            }
+      }
+      blockingIssues={checked && !isValid ? checked.errors : undefined}
+      file={file}
+      error={error}
+      loading={!error && (validation.fetching || fileResult.fetching) && !file}
+    />
   );
 }

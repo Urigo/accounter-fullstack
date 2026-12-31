@@ -343,6 +343,7 @@ const config: CodegenConfig = {
           PaginatedSecurityExecutions:
             '../modules/foreign-securities/types.js#PaginatedSecurityExecutionsProto',
           SecurityIdentifier: '../modules/foreign-securities/types.js#SecurityIdentifierRow',
+          Shaam6111File: '../modules/reports/types.js#Shaam6111FileProto',
           Shaam6111Report: '../modules/reports/types.js#Shaam6111ReportProto',
           Shareholder: '../modules/report-1214/types.js#ShareholderProto',
           SortCode: '../modules/sort-codes/types.js#IGetSortCodesByIdsResult',

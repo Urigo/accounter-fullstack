@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  fillOfficial1214,
-  loadTemplate,
-  TemplateUnavailableError,
-  UnprintableCharacterError,
-} from '@accounter/opcn1214-generator/official-form';
+import { fillOfficial1214 } from '@accounter/opcn1214-generator/official-form';
+import { UnprintableCharacterError } from '@accounter/tax-form-pdf';
+import { loadTemplate, TemplateUnavailableError } from '@accounter/tax-form-pdf/templates';
 import { report1214OfficialForm } from '../report-1214-official-form.helper.js';
 
 vi.mock('@accounter/opcn1214-generator/official-form', async importOriginal => ({
   ...(await importOriginal<object>()),
-  loadTemplate: vi.fn(),
   fillOfficial1214: vi.fn(),
+}));
+vi.mock('@accounter/tax-form-pdf/templates', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  loadTemplate: vi.fn(),
 }));
 
 const FILE = {
@@ -37,11 +37,13 @@ describe('report1214OfficialForm', () => {
     vi.mocked(fillOfficial1214).mockResolvedValue({
       pdf: new TextEncoder().encode('the form'),
       pages: 3,
-    } as Awaited<ReturnType<typeof fillOfficial1214>>);
+      continued: [{ ref: 'x', label: 'בעל מניות', text: 'דוגמה' }],
+    } as unknown as Awaited<ReturnType<typeof fillOfficial1214>>);
     expect(await report1214OfficialForm(FILE, 2025, SIGNATORIES)).toEqual({
       fileName: '1214_514000009_2025.pdf',
       encodedContent: btoa('the form'),
       pages: 3,
+      onContinuationSheet: ['בעל מניות'],
     });
     expect(fillOfficial1214).toHaveBeenCalledWith(
       expect.objectContaining({

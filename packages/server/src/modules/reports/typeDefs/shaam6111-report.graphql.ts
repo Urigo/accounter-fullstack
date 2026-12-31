@@ -93,6 +93,10 @@ export default gql`
     fileName: String!
     " The full file (record + CR LF + EOF marker), Windows-1255 encoded, as base64 "
     encodedContent: String!
+    " SHA-256 of the file's bytes, in hex; its first 12 characters are printed on the form for signature "
+    contentHash: String!
+    " The tax authority's own form 6111 of the year (PDF), filled in from this very file. A report transmitted online does not need it: what is signed and attached to the return is the page with the barcode that the transmission gives. Null, with an error that says why, for a year whose form is not available "
+    formForSignature: TaxFormForSignature
   }
 
   " Result of validating a Shaam6111 report "

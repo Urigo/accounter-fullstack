@@ -1,7 +1,15 @@
+import { createHash } from 'node:crypto';
 import { createYoga } from 'graphql-yoga';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  findOfficial6111Mismatches,
+  loadTemplate,
+  OFFICIAL_6111_TEMPLATES_DIRECTORY,
+  official6111Template,
+} from '@accounter/shaam6111-generator/official-form';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
@@ -47,6 +55,10 @@ const WITHHOLDING_FILE_NUMBER = '937000008';
 const BUSINESS_DESCRIPTION = 'פיתוח תוכנה לבדיקות';
 /** The company's registered name, in Hebrew, as the year's form 1214 profile overrides it */
 const REGISTERED_NAME = 'דוגמה לבדיקות בע"מ';
+const BUSINESS_ADDRESS = 'רחוב הדוגמה 1, תל אביב';
+const BOOKS_ADDRESS = 'רחוב הדוגמה 2, חיפה';
+/** Who prepared the return, as the year's form 1214 profile names them */
+const PREPARER = { name: 'דנה דוגמה', profession: 'רואת חשבון', licensedDealerNumber: '123456782' };
 /** The industry code (מספר ענף) set on the admin business */
 const INDUSTRY_CODE = '6201';
 
@@ -316,15 +328,18 @@ async function seedFixture() {
     );
     // 882 (accounting standards) and 876 (partnership) are answered in the year's 1214 profile
     await client.query(
-      `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company, declarations)
-       VALUES ($1, 2025, $2, $3)`,
+      `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company, declarations, preparer)
+       VALUES ($1, 2025, $2, $3, $4)`,
       [
         ADMIN_ID,
         JSON.stringify({
           occupationDescription: BUSINESS_DESCRIPTION,
           registeredName: REGISTERED_NAME,
+          businessAddress: BUSINESS_ADDRESS,
+          booksAddress: BOOKS_ADDRESS,
         }),
         JSON.stringify({ appliesAccountingStandards: false, partnerInPartnership: false }),
+        JSON.stringify(PREPARER),
       ],
     );
     // the audit opinion is the 6111's own, set every year
@@ -630,6 +645,68 @@ describe('SHAAM 6111 report', () => {
     expect(new TextDecoder('windows-1255').decode(bytes.subarray(0, 8612))).toBe(reportContent);
     expect(reportContent.slice(0, 9)).toBe(COMPANY_NUMBER);
     expect(reportContent.slice(9, 13)).toBe('2025');
+  });
+
+  it("fills in the tax authority's form, which shows the figures of the file", async () => {
+    const { shaam6111 } = await execute<{
+      shaam6111: {
+        file: {
+          id: string;
+          fileName: string;
+          encodedContent: string;
+          contentHash: string;
+          formForSignature: {
+            fileName: string;
+            encodedContent: string;
+            pages: number;
+            onContinuationSheet: string[];
+          };
+        };
+      };
+    }>(
+      /* GraphQL */ `
+        query Shaam6111IntegrationForm($year: Int!, $businessId: UUID) {
+          shaam6111(year: $year, businessId: $businessId) {
+            file {
+              id
+              fileName
+              encodedContent
+              contentHash
+              formForSignature {
+                fileName
+                encodedContent
+                pages
+                onContinuationSheet
+              }
+            }
+          }
+        }
+      `,
+      { year: 2025, businessId: ADMIN_ID },
+    );
+    const { file } = shaam6111;
+    const form = file.formForSignature;
+    const bytes = new Uint8Array(Buffer.from(file.encodedContent, 'base64'));
+    expect(file.contentHash).toBe(createHash('sha256').update(bytes).digest('hex'));
+    expect(file.id).toContain(file.contentHash);
+    expect(form).toMatchObject({ fileName: '6111_2025.pdf', pages: 10, onContinuationSheet: [] });
+
+    // the printed text is read back from the PDF and compared with the bytes that are transmitted
+    const expected = {
+      file: bytes,
+      fileName: file.fileName,
+      fileId: file.contentHash.slice(0, 12),
+      template: await loadTemplate(official6111Template(2025)!, OFFICIAL_6111_TEMPLATES_DIRECTORY),
+      company: {
+        registeredName: REGISTERED_NAME,
+        businessAddress: BUSINESS_ADDRESS,
+        booksAddress: BOOKS_ADDRESS,
+      },
+      preparer: PREPARER,
+      creationDate: new Date(),
+    };
+    const pdf = new Uint8Array(Buffer.from(form.encodedContent, 'base64'));
+    expect(await findOfficial6111Mismatches(pdfjs, expected, pdf)).toEqual([]);
   });
 
   it('flags entities without an IRS code and blocks the file', async () => {

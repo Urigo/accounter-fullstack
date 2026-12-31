@@ -28,6 +28,10 @@ const alias = [
     replacement: resolve(__dirname, 'packages/shaam6111-generator/src/code-names.ts'),
   },
   {
+    find: '@accounter/shaam6111-generator/official-form',
+    replacement: resolve(__dirname, 'packages/shaam6111-generator/src/official-form/index.ts'),
+  },
+  {
     find: '@accounter/israeli-payroll-forms',
     replacement: resolve(__dirname, 'packages/israeli-payroll-forms/src/index.ts'),
   },

@@ -32,7 +32,7 @@ The server imports ten sibling packages by name:
 - `@accounter/opcn1214-generator`
 - `@accounter/pcn874-generator`
 - `@accounter/shaam6111-generator`
-- `@accounter/tax-form-pdf` (through the form generators)
+- `@accounter/tax-form-pdf`
 - `@accounter/shaam-uniform-format-generator`
 - `@accounter/yoga-plugin-agent-api`
 
