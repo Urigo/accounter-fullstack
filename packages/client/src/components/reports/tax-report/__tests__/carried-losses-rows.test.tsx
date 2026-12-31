@@ -69,6 +69,17 @@ describe('CarriedLossesRows', () => {
     ]);
   });
 
+  it('keeps every amount left to right on a Hebrew screen', async () => {
+    await rowsOf([year(2024, 0, [['ALL', 900, 750, 150]]), year(2023, 40)]);
+    const amounts = [...container.querySelectorAll('td, th')].filter(cell =>
+      /₪/.test(cell.textContent ?? ''),
+    );
+    expect(amounts).toHaveLength(5);
+    for (const cell of amounts) {
+      expect(cell.querySelector('bdi[dir="ltr"]')?.textContent).toBe(cell.textContent);
+    }
+  });
+
   it('shows nothing when no year has a loss', async () => {
     expect(await rowsOf([year(2024, 100), year(2023, 50)])).toEqual([]);
   });

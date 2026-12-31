@@ -255,7 +255,9 @@ export type TypedOpening = {
   pinned: Set<TaxBasketKey>;
   /**
    * The baskets no earlier doubt is about any more: the pinned ones, and those that carry nothing
-   * computed and have no column of their own once the business loss is typed
+   * computed and have no column of their own once the business loss is typed. With two rates and no
+   * technology regime that is the regular rate: a loss at it from before a year that could not be
+   * counted is then left out, which can only show too much tax, as the form has no cell for it
    */
   settled: Set<TaxBasketKey>;
   doubts: LossDoubt[];
@@ -513,8 +515,9 @@ export type YearTax = Awaited<ReturnType<typeof calculateYearTax>>;
 
 /**
  * The year's tax after the losses of earlier years and after the credit for donations, before the
- * foreign tax credit: what the tax expenses charge books as current tax. The credits are computed
- * again in the charge's order, as the losses leave less income and less tax for them.
+ * foreign tax credit. The credits are computed again in the order of the tax expenses charge, as the
+ * losses leave less income and less tax for them. The charge books another amount when the ledger's
+ * deferred tax asset is not of the same losses (`unbookedLossesWarnings`).
  */
 export function taxAfterCarriedLosses(
   year: number,

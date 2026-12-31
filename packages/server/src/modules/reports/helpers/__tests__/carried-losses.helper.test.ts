@@ -383,6 +383,39 @@ describe('doubts settled by a typed opening', () => {
     expect(doubtsAfter({ 'CAPITAL.OPENING': 0 }, TWO_RATES_FACTS)).toEqual([2022]);
   });
 
+  it('starts the regular rate from nothing once the columns the form has are typed', () => {
+    const amounts = BUSINESS_AND_CAPITAL;
+    const years = rollCarriedLosses([
+      { year: 2021, taxBaskets: basketsOf(0, -700, TWO_RATES) },
+      { year: 2022, taxBaskets: 'TAX_FAILED' },
+      {
+        year: 2023,
+        taxBaskets: basketsOf(0, -300, TWO_RATES),
+        form1344: { amounts, ...TWO_RATES_FACTS },
+      },
+      { year: 2024, taxBaskets: basketsOf(0, 1000, TWO_RATES) },
+    ]);
+    // the form has no cell for the 700, so they are left out; the 300 made since are carried
+    expect(years.get(2024)).toMatchObject({ doubts: [], columnsToType: [] });
+    expect(balances(years.get(2024)!)).toMatchObject({ REGULAR_RATE: [300, 300, 0, 0] });
+  });
+
+  it('names every column to type, the technology one under a technology regime', () => {
+    const columnsIn2023 = (facts: Facts) =>
+      rollCarriedLosses([
+        { year: 2022, taxBaskets: 'TAX_FAILED' },
+        {
+          year: 2023,
+          taxBaskets: basketsOf(0, 0, TWO_RATES),
+          form1344: { amounts: {}, ...facts },
+        },
+      ]).get(2023)!.columnsToType;
+    expect(new Set(columnsIn2023(TWO_RATES_FACTS))).toEqual(new Set(['BUSINESS', 'CAPITAL']));
+    expect(new Set(columnsIn2023(REGIME_FACTS))).toEqual(
+      new Set(['BUSINESS', 'TECHNOLOGY_ENTERPRISE', 'CAPITAL']),
+    );
+  });
+
   it('settles them under a technology regime with the technology column typed too', () => {
     expect(doubtsAfter(ALL_COLUMNS, REGIME_FACTS)).toEqual([]);
     expect(doubtsAfter(BUSINESS_AND_CAPITAL, REGIME_FACTS)).toEqual([2022]);
