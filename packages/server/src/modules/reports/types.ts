@@ -9,6 +9,7 @@ import type { TimelessDateString } from '../../shared/types/index.js';
 import type { IGetChargesByIdsResult } from '../charges/types.js';
 import type { IGetLedgerRecordsByDatesResult } from '../ledger/types.js';
 import type { IGetNormalizedBalanceTransactionsResult } from './__generated__/balance-report.types.js';
+import type { CarriedLoss } from './helpers/carried-losses.helper.js';
 import type { DepreciationReportData } from './helpers/depreciation-report-data.helper.js';
 import type { Shaam6111Issue } from './helpers/shaam6111-computation.helper.js';
 import type {
@@ -218,6 +219,10 @@ export type TaxReportYearProto = {
   capitalLoss: number;
   foreignTaxCredit: number;
   mixedRateLoss: boolean;
+  /** The losses carried in, used, added and carried on, by basket; empty when there are none */
+  carriedLosses: CarriedLoss[];
+  /** `annualTaxExpense` less what the losses of earlier years save */
+  taxAfterCarriedLosses: number;
 };
 
 /** The records `getVatRecords` builds for one month. */

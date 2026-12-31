@@ -64,6 +64,9 @@ const amountsOf = (sheet: SheetRecords, label: string) => {
   return amounts;
 };
 
+const hasLine = (sheet: SheetRecords, label: string) =>
+  sheet.some(row => row['Line (amounts in ILS)'] === label);
+
 describe('profitAndLossSheets', () => {
   const years = [
     profitAndLossYear(2024, { support: 400, sales: 1000 }),
@@ -124,6 +127,8 @@ describe('taxReportSheets', () => {
     uncreditedDonations: 0,
     foreignTaxCredit: 0,
     mixedRateLoss: false,
+    carriedLosses: [],
+    taxAfterCarriedLosses: 187.5,
   };
 
   it('writes the adjusted profit as the screen computes it, and the rates as percents', async () => {
@@ -144,6 +149,58 @@ describe('taxReportSheets', () => {
       taxReportSheets([{ ...year, warnings: [warning] }, { ...year, year: 2023 }], CONTEXT),
     );
     expect(Warnings).toEqual([{ Year: 2024, Warning: warning }]);
+  });
+
+  it('writes the carried losses by kind, and the tax after them even when it is 0', async () => {
+    const without = await writeAndRead(taxReportSheets([year], CONTEXT));
+    expect(hasLine(without.Report, 'Tax After Losses of Earlier Years')).toBe(false);
+
+    const loss = { openingTyped: false, opening: 0, used: 0, added: 0, closing: 0 };
+    const { Report } = await writeAndRead(
+      taxReportSheets(
+        [
+          {
+            ...year,
+            carriedLosses: [{ ...loss, basket: 'ALL', opening: 900, used: 750, closing: 150 }],
+            taxAfterCarriedLosses: 0,
+          },
+          {
+            ...year,
+            year: 2023,
+            carriedLosses: [{ ...loss, basket: 'ALL', added: 900, closing: 900 }],
+          },
+        ],
+        CONTEXT,
+      ),
+    );
+    expect(amountsOf(Report, 'Business Losses of Earlier Years')).toEqual({ '2024': 900, '2023': 0 });
+    expect(amountsOf(Report, 'Business Losses Offset This Year')).toEqual({ '2024': 750, '2023': 0 });
+    expect(amountsOf(Report, 'Business Losses Carried to the Next Year')).toEqual({
+      '2024': 150,
+      '2023': 900,
+    });
+    expect(hasLine(Report, 'Capital Losses of Earlier Years')).toBe(false);
+    expect(amountsOf(Report, 'Tax After Losses of Earlier Years')).toEqual({
+      '2024': 0,
+      '2023': 187.5,
+    });
+  });
+
+  it('names the years whose losses were typed on form 1344, 0 included', async () => {
+    const typed = {
+      basket: 'ALL' as const,
+      openingTyped: true,
+      opening: 0,
+      used: 0,
+      added: 0,
+      closing: 0,
+    };
+    const { Report } = await writeAndRead(
+      taxReportSheets([{ ...year, carriedLosses: [typed] }], CONTEXT),
+    );
+    expect(
+      amountsOf(Report, 'Business Losses of Earlier Years (typed on form 1344 of 2024)'),
+    ).toEqual({ '2024': 0 });
   });
 
   it('writes the donations only when a year of the file has any', async () => {

@@ -12,12 +12,18 @@ import {
   endOfTimelessYear,
   formatFinancialAmount,
   getTimelessDateYear,
-  startOfTimelessYear,
+  timelessDateFromParts,
 } from '../../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
+import {
+  carriedLossesWarnings,
+  loadCarriedLosses,
+  NO_CARRIED_LOSSES,
+  taxAfterCarriedLosses,
+} from '../../helpers/carried-losses.helper.js';
 import {
   DecoratedLedgerRecord,
   decorateLedgerRecords,
@@ -40,10 +46,11 @@ export const taxReport: ResolverFn<
     }
   });
 
-  const fromYear = Math.min(...years) - 2; // Note: take 2 years before the earliest year requested, to calculate R&D spread over 3 years
   const toYear = Math.max(...years);
-  const from = startOfTimelessYear(fromYear);
+  // from the start of the books: a loss of any earlier year may be carried into the years requested
+  const from = timelessDateFromParts(1990, 1, 1);
   const to = endOfTimelessYear(toYear);
+  const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const ledgerRecords = await injector
     .get(LedgerProvider)
     .getLedgerRecordsByDates({ fromDate: from, toDate: to });
@@ -53,6 +60,10 @@ export const taxReport: ResolverFn<
   const financialEntitiesDict = new Map(financialEntities.map(entity => [entity.id, entity]));
   const classificationTimeline = await injector.get(ClassificationHistoryProvider).getTimeline();
 
+  const ledgerYears = ledgerRecords.map(record => getTimelessDateYear(record.invoice_date));
+  const yearsWithLedger = new Set(ledgerYears);
+  // 2 years before the earliest year computed, for the R&D spread over 3 years
+  const fromYear = Math.min(...years, ...yearsWithLedger) - 2;
   const decoratedLedgerByYear = new Map<number, DecoratedLedgerRecord[]>();
   for (let year = fromYear; year <= toYear; year++) {
     decoratedLedgerByYear.set(year, []);
@@ -69,9 +80,21 @@ export const taxReport: ResolverFn<
   });
 
   const profitLossByYear = new Map<number, ReturnType<typeof getProfitLossReportAmounts>>();
+  const taxByYear = new Map<number, ReturnType<typeof calculateYearTax>>();
+  const taxOfYear = (year: number) =>
+    taxByYear.getOrInsertComputed(year, () =>
+      calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear, adminContext),
+    );
+  const carriedLosses = await loadCarriedLosses(injector, {
+    adminContext,
+    ledgerYears: yearsWithLedger,
+    lastYear: toYear,
+    taxOfYear,
+  });
 
   const yearlyReports: ResolversParentTypes['TaxReportYear'][] = [];
   for (const year of years) {
+    const tax = await taxOfYear(year);
     const {
       profitAndLoss: { profitBeforeTax },
       researchAndDevelopment,
@@ -100,7 +123,8 @@ export const taxReport: ResolverFn<
       foreignTaxCredit,
       mixedRateLoss,
       donationsTaxCredit,
-    } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
+    } = tax;
+    const yearCarriedLosses = carriedLosses.get(year) ?? NO_CARRIED_LOSSES;
 
     yearlyReports.push({
       year,
@@ -126,6 +150,12 @@ export const taxReport: ResolverFn<
           yearEndBusinessTripsLeftOut,
         }),
         ...donationsTaxCredit.warnings,
+        ...carriedLossesWarnings(year, carriedLosses, {
+          taxBaskets: tax.taxBaskets,
+          ledgerLock: adminContext.ledgerLock,
+          recordsBefore: ledgerRecords.filter((_, index) => ledgerYears[index] < year),
+          deferredTaxAssetTaxCategoryId: adminContext.authorities.deferredTaxAssetTaxCategoryId,
+        }),
       ],
       salaryExcessExpensesAmount,
       reserves,
@@ -147,6 +177,8 @@ export const taxReport: ResolverFn<
       capitalLoss,
       foreignTaxCredit,
       mixedRateLoss,
+      carriedLosses: yearCarriedLosses.losses,
+      taxAfterCarriedLosses: taxAfterCarriedLosses(year, tax, yearCarriedLosses),
     });
   }
 
@@ -329,6 +361,26 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
     return formatFinancialAmount(parent.uncreditedDonations, defaultLocalCurrency);
+  },
+  carriedLosses: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return parent.carriedLosses.map(({ basket, opening, openingTyped, used, added, closing }) => ({
+      id: `carried-loss-${parent.year}-${basket}`,
+      kind: basket,
+      opening: formatFinancialAmount(opening, defaultLocalCurrency),
+      openingTyped,
+      used: formatFinancialAmount(used, defaultLocalCurrency),
+      added: formatFinancialAmount(added, defaultLocalCurrency),
+      closing: formatFinancialAmount(closing, defaultLocalCurrency),
+    }));
+  },
+  taxAfterCarriedLosses: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.taxAfterCarriedLosses, defaultLocalCurrency);
   },
   annualTaxExpense: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector

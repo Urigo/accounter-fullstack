@@ -203,12 +203,20 @@ export const REPORTS: ReportDefinition[] = [
             specialTaxableIncome ${COMMENTARY}
             specialTaxableIncomeLoss ${AMOUNT}
             annualTaxExpense ${AMOUNT}
+            taxAfterCarriedLosses ${AMOUNT}
+            carriedLosses {
+              kind openingTyped
+              opening ${AMOUNT}
+              used ${AMOUNT}
+              added ${AMOUNT}
+              closing ${AMOUNT}
+            }
           }
         }
       }
     `,
     variables: ({ year }) => ({ year }),
-    rowKeys: { '*.records': COMMENTARY_KEYS },
+    rowKeys: { '*.records': COMMENTARY_KEYS, '*.carriedLosses': ['kind'] },
   },
   {
     key: 'tax-document',

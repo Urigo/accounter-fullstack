@@ -10,6 +10,7 @@ import {
   FOREIGN_TAX_CREDIT_REFERENCE,
   type TaxBasket,
 } from '../../../../../reports/helpers/tax.helper.js';
+import { unbookedLossesWarnings } from '../../../../../reports/helpers/unbooked-losses.helper.js';
 import {
   DEFAULT_LEDGER_RECORDS_LIMIT,
   LedgerProvider,
@@ -27,6 +28,9 @@ vi.mock('../../../../helpers/misc-expenses-ledger.helper.js', () => ({
 }));
 vi.mock('../../../../helpers/ledgrer-storage.helper.js', () => ({
   storeInitialGeneratedRecords: vi.fn(async () => undefined),
+}));
+vi.mock('../../../../../reports/helpers/unbooked-losses.helper.js', () => ({
+  unbookedLossesWarnings: vi.fn(async () => []),
 }));
 vi.mock('../../../../../reports/helpers/tax.helper.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../../../reports/helpers/tax.helper.js')>()),
@@ -243,6 +247,29 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
         date: '2024-12-31',
       },
     ]);
+  });
+
+  it('warns of losses it does not use, and books the same tax', async () => {
+    vi.mocked(unbookedLossesWarnings).mockClear().mockResolvedValueOnce(['A loss is not booked']);
+    const { result } = await generate({
+      annualTaxExpenseAmount: 50_000,
+      assetRecords: [assetRecord(20_000, 0)],
+    });
+
+    expect(unbookedLossesWarnings).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ year: 2024, savedByAsset: 20_000 }),
+    );
+    expect(result.warnings).toEqual(['A loss is not booked']);
+    expect(result.errors).toEqual([]);
+    expect(sides(result).map(({ amount }) => amount)).toEqual([30_000, 20_000]);
+  });
+
+  it('looks for unbooked losses only when there is a tax for them to lower', async () => {
+    vi.mocked(unbookedLossesWarnings).mockClear();
+    await generate({ annualTaxExpenseAmount: -50_000 });
+    await generate({ annualTaxExpenseAmount: 50_000, assetRecords: [assetRecord(60_000, 0)] });
+    expect(unbookedLossesWarnings).not.toHaveBeenCalled();
   });
 
   it('uses the carried asset only up to the tax of the year', async () => {

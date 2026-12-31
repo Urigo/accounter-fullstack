@@ -5,6 +5,7 @@ import type {
   TaxReportYearProto,
 } from '../types.js';
 import { xlsxSheet, type XlsxColumn, type XlsxSheet } from './report-xlsx.helper.js';
+import type { TaxBasketKey } from './tax.helper.js';
 
 /*
  * The profit and loss report and the tax report as Excel workbooks, with the lines, the names and
@@ -157,6 +158,54 @@ const TAX_LINES: readonly StatementLine<TaxReportYearProto>[] = [
   { label: 'Of it, Covered by Foreign Tax Credit', amount: year => year.foreignTaxCredit },
 ];
 
+const CARRIED_LOSS_KINDS: readonly { kind: TaxBasketKey; label: string }[] = [
+  { kind: 'ALL', label: 'Business Losses' },
+  { kind: 'PREFERRED_RATE', label: 'Losses at the Tax Rate' },
+  { kind: 'REGULAR_RATE', label: 'Losses at the Special Tax Rate' },
+  { kind: 'CAPITAL', label: 'Capital Losses' },
+];
+
+/** The losses carried from year to year, by kind, and the tax after them; no lines without any */
+function carriedLossLines(
+  years: readonly TaxReportYearProto[],
+): StatementLine<TaxReportYearProto>[] {
+  const lines = CARRIED_LOSS_KINDS.flatMap(({ kind, label }) => {
+    const amount =
+      (key: 'opening' | 'used' | 'closing') =>
+      ({ carriedLosses }: TaxReportYearProto) =>
+        carriedLosses.find(({ basket }) => basket === kind)?.[key] ?? 0;
+    // a typed opening may be 0, in place of a computed loss
+    const typedYears = years
+      .filter(({ carriedLosses }) =>
+        carriedLosses.some(({ basket, openingTyped }) => basket === kind && openingTyped),
+      )
+      .map(({ year }) => year);
+    return [
+      {
+        label:
+          typedYears.length > 0
+            ? `${label} of Earlier Years (typed on form 1344 of ${typedYears.join(', ')})`
+            : `${label} of Earlier Years`,
+        amount: amount('opening'),
+        hideWhenZero: typedYears.length === 0,
+      },
+      { label: `${label} Offset This Year`, amount: amount('used'), hideWhenZero: true },
+      { label: `${label} Carried to the Next Year`, amount: amount('closing'), hideWhenZero: true },
+    ];
+  });
+  // the tax can be 0 because of the losses, so the line goes by them and not by its amount
+  return years.some(({ carriedLosses }) => carriedLosses.some(({ used }) => used > 0))
+    ? [
+        ...lines,
+        {
+          label: 'Tax After Losses of Earlier Years',
+          amount: year => year.taxAfterCarriedLosses,
+          isTotal: true,
+        },
+      ]
+    : lines;
+}
+
 type Entity = Pick<IGetAllFinancialEntitiesResult, 'id' | 'name'>;
 type SortCode = { key: number; name: string };
 
@@ -260,7 +309,7 @@ export function taxReportSheets(
   years: readonly TaxReportYearProto[],
   context: StatementContext,
 ): XlsxSheet[] {
-  const sheets = statementSheets(TAX_LINES, years, context);
+  const sheets = statementSheets([...TAX_LINES, ...carriedLossLines(years)], years, context);
   // what the screen shows above the table: without it the file would present figures the report
   // itself calls unreliable
   const warnings = years.flatMap(({ year, warnings }) => warnings.map(text => ({ year, text })));
