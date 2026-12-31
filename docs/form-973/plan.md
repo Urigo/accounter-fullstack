@@ -64,7 +64,7 @@ fits inside `tax-incentives`.
 
 | Delivered                              | Where                                                                                                                                                                                                                                                                                                                                                           | How 973 uses it                                                                                               |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Shared report owner and role check     | `auth/helpers/report-owner.helper.ts`: `resolveReportOwner`, `isActiveReportOwner`, `hasReportOwnerRole`, with per-report `ReportOwnerOptions` (see `tax-incentives/helpers/owner.helper.ts`)                                                                                                                                                                   | `REPORT_973_OPTIONS` with roles `business_owner` and `accountant`. No new owner code.                         |
+| Shared report owner and role check     | `auth/helpers/report-owner.helper.ts`: `resolveReportOwner`, `hasReportOwnerRole`, with per-report `ReportOwnerOptions` (see `tax-incentives/helpers/owner.helper.ts`)                                                                                                                                                                                          | `REPORT_973_OPTIONS` with roles `business_owner` and `accountant`. No new owner code.                         |
 | One revenue definition                 | `REVENUE_SORT_CODES` / `isRevenueSortCode` in `reports/helpers/profit-and-loss.helper.ts`; `getAnnualRevenueRecords` in `annual-revenue-data.helper.ts`                                                                                                                                                                                                         | Stage 2 Part B row 10                                                                                         |
 | Regime model                           | `tax_incentive_regimes` (migration `2026-12-07T12-00-00`): `regime`, `is_industrial`, `development_area`, `from_year`/`to_year`, `election_year`, `form_908_filed_on`, `notice_date`, `tax_ruling_reference`. The same regime may not overlap itself; different regimes may. `TaxIncentivesProvider`; admin section `business/admin/tax-incentives-section.tsx` | Part A fields 2, 3 and 6; which parts apply; Part E baseline                                                  |
 | `taxIncentivesForYear(regimes, year)`  | `tax-incentives/helpers/tax-incentives.helper.ts`: active regimes, `developmentArea`, `statutoryTaxRate(s)`, `preferredEnterprise`, 1214 codes 018 / 102                                                                                                                                                                                                        | Part A, and which Part F rate columns are allowed                                                             |
@@ -100,19 +100,11 @@ These were proposed in plan v3 and were not part of the stack.
    `loadForm1342Business`, the 901א resolver header and the 6111 header. Extract
    `loadCompanyIdentity` following 901א's precedence rule (1214 profile overrides first). Move 1214,
    1342 and 901א to it; 6111 follows later.
-3. **Guarded books loading in one place (done: 973 PR 3).** There were three guards on the active
-   owner: `resolveReport1214TaxData`, 901א `form6111DomesticRevenue`, and 6111
-   `taxRateConsistencyIssues` (where `FORBIDDEN` means there is no active business). They now share
-   `withActiveOwnerBooks(isActiveOwner, load, { noActiveBusiness, loadFailure })` in
-   `reports/helpers/active-owner-books.helper.ts`. It returns a neutral outcome, `LOADED` (data),
-   `SKIPPED` (reason `NOT_ACTIVE_OWNER` or `NO_ACTIVE_BUSINESS`) or `FAILED` (error), and each
-   caller maps it to its own issues. It does not return issues, because the three reports have three
-   issue shapes and different severities: 1214 skips with a WARNING (its amounts then come from the
-   profile), 901א reports a skip and a failure as INFO (the cross-check is optional), and 6111 skips
-   with an INFO note and lets load failures propagate. `noActiveBusiness` (`'THROW' | 'SKIP'`) and
-   `loadFailure` (`'THROW' | 'CAPTURE'`) keep each caller's semantics. _Since then the computation
-   reads the requested owner (#5207), so 1214, 6111 and 901א no longer use the guard; only 973 does,
-   for the reason given in the helper's file comment._
+3. **Guarded books loading in one place (done: 973 PR 3; removed since).** There were three guards
+   on the active owner: `resolveReport1214TaxData`, 901א `form6111DomesticRevenue`, and 6111
+   `taxRateConsistencyIssues`. They were first merged into one helper. The tax computation now reads
+   the settings, trips and books of the business the report is for (#5207), so 1214, 6111, 901א and
+   973 compute for any business the user can read, and the helper is gone.
 4. **Shared official-form print kit.** Extract it from `form-901a-report/form-sheet.tsx` when the
    973 print view is built: A4 RTL page, checkbox (☐/☑), right-aligned number cell, declaration and
    signature block. Do not extract it earlier.
@@ -125,7 +117,7 @@ These were proposed in plan v3 and were not part of the stack.
 | What                                 | Action                                                                                                                                                                                                                                                   |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owner and role check                 | Use the shared helper (§3).                                                                                                                                                                                                                              |
-| Guarded books loading                | Done (973 PR 3): `withActiveOwnerBooks` replaced the three copies (§3 gap 3). No change in behaviour.                                                                                                                                                    |
+| Guarded books loading                | Done (973 PR 3): one helper replaced the three copies. Removed since: no report needs a guard (§3 gap 3).                                                                                                                                                |
 | Company identity                     | Extract `loadCompanyIdentity`; move 1214, 1342 and 901א to it (§3 gap 2). Snapshot their outputs first.                                                                                                                                                  |
 | Multi-year P&L                       | Extract a pure `profitLossByYears(ledgerByYear, entitiesById, years)` from `loadAnnualTaxData`, which already loads the ledger from 1990. Stage 2.                                                                                                       |
 | Per owner-year profile               | Copy the `report_1214_profiles` pattern into `report_973_profiles`.                                                                                                                                                                                      |
@@ -236,8 +228,8 @@ and below), and on `main` once the stack is merged.
 2. Regime additions: migration (`DISTRIBUTED`, `area_a_share`, approval columns);
    `taxIncentivesForYear` (`requiresForm973`, `firstBenefitYear`, family); rates by area; 901א
    handles `DISTRIBUTED`; admin section fields.
-3. `withActiveOwnerBooks`: replace the guards in 1214, 901א and 6111 (no change in behaviour).
-   _Done._
+3. One helper for the active-owner guards in 1214, 901א and 6111 (no change in behaviour). _Done;
+   removed since, see §3 gap 3._
 4. `loadCompanyIdentity`: replace 1214, 1342 and the 901א header (snapshot first).
 5. `report-973/domain`, stage 1 part: types, Part A/E/F rules, allowed cells per regime, rule
    registry, lint guard, unit tests.
@@ -256,12 +248,10 @@ and below), and on `main` once the stack is merged.
      markets table from it. The `report901a` resolver uses the same `loadForm901aSources`, wrapped
      so that its error order is unchanged (a missing admin context still wins over a missing
      currency). The 901א result is only loaded for a preferred enterprise.
-   - The books go through `withActiveOwnerBooks` (`noActiveBusiness: 'THROW'`,
-     `loadFailure: 'CAPTURE'`). A skipped or failed read raises `973.books.skipped` /
-     `973.books.failed` (WARNING, Part F), gives Part F no default (the domain's `NO_BOOKS` reason)
-     and no reconciliation: the report says nothing more about the total, and its grand total is
-     null unless a person placed something. These loading rules are not in the domain registry; they
-     are listed in knowledge.md §5.
+   - A failed read of the books raises `973.books.failed` (WARNING, Part F), gives Part F no default
+     (the domain's `NO_BOOKS` reason) and no reconciliation: the report says nothing more about the
+     total, and its grand total is null unless a person placed something. These loading rules are
+     not in the domain registry; they are listed in knowledge.md §5.
    - Part F is returned as the whole paper matrix: `partFRows[].formColumns` is the form's fixed
      matrix and `partF.cells` holds every cell of it (and a total per column), blank cells built in
      the gql helper from the layout. `allowedColumns` is the company's subset. Totals are computed

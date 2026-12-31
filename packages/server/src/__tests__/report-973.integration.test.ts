@@ -24,8 +24,8 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * and the grand total being absent when the books were not read.
  *
  * It covers the access rules (role, tenant, year), a year with no regime (`required: false`),
- * the profile's answers and overrides in the form, the Part F reconciliation, and the books being
- * skipped for a business that is not the active one.
+ * the profile's answers and overrides in the form, the Part F reconciliation, and the books of a
+ * business that is not the active one failing to load.
  */
 
 const unbuiltPackageStub = vi.hoisted(
@@ -924,12 +924,13 @@ describe('report 973', () => {
     );
   });
 
-  it('skips the books of a business that is not the active one', async () => {
+  it('says so when the tax computation of a business that is not the active one fails', async () => {
     const result = await report(YEAR, OTHER_OWNER_ID);
     expect(result.owner.id).toBe(OTHER_OWNER_ID);
-    expect(result.booksStatus).toBe('SKIPPED');
+    // it was tried, and that business has no corporate tax rate
+    expect(result.booksStatus).toBe('FAILED');
     expect(result.reconciliation).toBeNull();
-    expect(issue(result, '973.books.skipped')).toMatchObject({ severity: 'WARNING', part: 'F' });
+    expect(issue(result, '973.books.failed')).toMatchObject({ severity: 'WARNING', part: 'F' });
     // nothing was read: no total, rather than a zero that looks like a real answer
     expect(result.partF.grandTotal).toBeNull();
     expect(result.partF.totals).toEqual([]);

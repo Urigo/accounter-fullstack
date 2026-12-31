@@ -6,6 +6,7 @@ import type {
 } from '../../../__generated__/types.js';
 import { differenceInTimelessDays } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import {
   accommodationExpenseDataCollector,
   AttendeeInfo,
@@ -24,6 +25,11 @@ import { BusinessTripExpensesProvider } from '../providers/business-trips-expens
 import { BusinessTripTaxVariablesProvider } from '../providers/business-trips-tax-variables.provider.js';
 import type { BusinessTripProto } from '../types.js';
 
+/**
+ * The trip's expenses by category, with what of them exceeds the tax ceilings. Amounts are
+ * converted with the currencies of the business that owns the trip, whichever business is the
+ * session's active one: the annual tax computation reads the trips of any business in scope.
+ */
 export async function businessTripSummary(
   injector: Injector,
   dbBusinessTrip: BusinessTripProto,
@@ -87,6 +93,13 @@ export async function businessTripSummary(
       };
     }
 
+    const currencies = await injector
+      .get(AdminContextProvider)
+      .adminContextByOwnerIdLoader.load(dbBusinessTrip.owner_id);
+    if (!currencies) {
+      throw new GraphQLError(`No admin context is set for business ${dbBusinessTrip.owner_id}`);
+    }
+
     const summaryData: Partial<SummaryData> = {};
     const attendeesMap = new Map<string, AttendeeInfo>();
     attendees.map(attendee => {
@@ -117,6 +130,7 @@ export async function businessTripSummary(
         dbBusinessTrip.destination,
         taxVariables,
         attendeesMap,
+        currencies,
       ).catch(e => {
         if (e instanceof BusinessTripError) {
           errors.push(e.message);
@@ -126,7 +140,7 @@ export async function businessTripSummary(
         }
       }),
       ...flightExpenses.map(flightExpense =>
-        flightExpenseDataCollector(injector, flightExpense, summaryData).catch(e => {
+        flightExpenseDataCollector(injector, flightExpense, summaryData, currencies).catch(e => {
           if (e instanceof BusinessTripError) {
             errors.push(e.message);
           } else {
@@ -135,7 +149,7 @@ export async function businessTripSummary(
           }
         }),
       ),
-      otherExpensesDataCollector(injector, otherExpenses, summaryData).catch(e => {
+      otherExpensesDataCollector(injector, otherExpenses, summaryData, currencies).catch(e => {
         if (e instanceof BusinessTripError) {
           errors.push(e.message);
         } else {
@@ -149,6 +163,7 @@ export async function businessTripSummary(
         summaryData,
         taxVariables,
         dbBusinessTrip.destination,
+        currencies,
       ).catch(e => {
         if (e instanceof BusinessTripError) {
           errors.push(e.message);
@@ -169,6 +184,7 @@ export async function businessTripSummary(
         attendees: attendeesMap,
         unAccommodatedDays: unAccommodatedDays ?? 0,
       },
+      currencies,
     ).catch(e => {
       if (e instanceof BusinessTripError) {
         errors.push(e.message);

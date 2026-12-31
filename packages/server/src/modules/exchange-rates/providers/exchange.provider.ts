@@ -6,6 +6,7 @@ import {
 } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { AdminContext } from '../../admin-context/types.js';
 import {
   ExchangeRateNotAvailableError,
   getRateForCurrency,
@@ -13,6 +14,12 @@ import {
 } from '../helpers/exchange.helper.js';
 import { CryptoExchangeProvider } from './crypto-exchange.provider.js';
 import { FiatExchangeProvider } from './fiat-exchange.provider.js';
+
+/** The currencies of a business's admin context that a conversion depends on */
+export type DefaultCurrencies = Pick<
+  AdminContext,
+  'defaultLocalCurrency' | 'defaultCryptoConversionFiatCurrency'
+>;
 
 @Injectable({
   scope: Scope.Operation,
@@ -32,11 +39,14 @@ export class ExchangeProvider {
    * `misc_expenses.value_date`, both Postgres `timestamp` values). Fiat rates are daily, so an
    * instant is mapped to its stored calendar day; crypto rates are sampled by time, so a calendar
    * day is taken as the instant it starts at for the tenant (its midnight in the tenant's timezone).
+   * @param currencies the currencies of the business the conversion is for, whose local currency is
+   * the pivot of the rates; the session's active business when omitted
    */
   public async getExchangeRates(
     baseCurrency: Currency,
     quoteCurrency: Currency,
     date: TimelessDateString | Date,
+    currencies?: DefaultCurrencies,
   ) {
     let rate = 1;
 
@@ -45,7 +55,7 @@ export class ExchangeProvider {
       return rate;
     }
     const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } =
-      await this.adminContextProvider.getVerifiedAdminContext();
+      currencies ?? (await this.adminContextProvider.getVerifiedAdminContext());
 
     const day = typeof date === 'string' ? date : dateToTimelessDateString(date);
     const instant = typeof date === 'string' ? timelessDateToTenantInstant(date) : date;

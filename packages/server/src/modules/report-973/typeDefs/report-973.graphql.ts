@@ -78,8 +78,6 @@ export default gql`
   " Whether the books (the tax report's taxable income) were read "
   enum Report973BooksStatus {
     LOADED
-    " The owner is not the active business, so the tax computation cannot be read "
-    SKIPPED
     FAILED
   }
 

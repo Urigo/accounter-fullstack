@@ -117,7 +117,7 @@ async function loadForm973Facts(
     effectivePartEBaseline: null,
     salaryRows,
     vcInvestmentYear,
-    books: { status: 'SKIPPED' },
+    books: { status: 'FAILED', reason: NOT_READ_BY_SETUP },
     partBBooks: incentives.technologyEnterprise
       ? { status: 'FAILED', reason: NOT_READ_BY_SETUP }
       : { status: 'NOT_NEEDED' },

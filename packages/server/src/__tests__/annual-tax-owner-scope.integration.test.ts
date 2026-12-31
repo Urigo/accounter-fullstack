@@ -14,7 +14,7 @@ import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
  * The annual tax computation for a business other than the active one (#5207), through the real
- * `shaam6111`, `report901a` and `taxReport` queries with dev-bypass identities.
+ * `shaam6111`, `report901a`, `report1214`, `report973` and `taxReport` queries with dev-bypass identities.
  *
  * One user is a member of two businesses, so both are in the request's read scope; ALPHA is the
  * user's active business. The two differ in every setting the tax computation reads from the
@@ -29,6 +29,10 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * business) is what the first user must get for BETA while ALPHA is active.
  *
  * All in 2016, a year no other suite writes to. The ids and amounts are made up.
+ *
+ * The last block gives BETA one business trip paid in US dollars, in 2024 (forms 973 and 1214 do not cover
+ * 2016), and makes the US dollar ALPHA's local currency: BETA's excess trip expenses must be
+ * converted with BETA's currencies (shekels) in every report.
  */
 
 const unbuiltPackageStub = vi.hoisted(
@@ -93,6 +97,19 @@ const LEDGER: Record<Owner, Array<[debit: EntityName, credit: EntityName, amount
     ['reserve', 'bank', 700],
   ],
 };
+
+/** The year of BETA's business trip: BETA's revenue in it, and the trip itself */
+const TRIP_YEAR = 2024;
+const TRIP_YEAR_REVENUE = 60_000;
+const TRIP_ID = makeUUID('business-trip', 'annual-tax-scope-trip');
+const TRIP_EXPENSE_ID = makeUUID('business-trip', 'annual-tax-scope-trip-expense');
+/** The date of the global rows (ILS per USD, trip expense limits) the trip is computed with */
+const TRIP_RATES_DATE = `${TRIP_YEAR}-05-31`;
+/**
+ * The excess of the trip, in shekels: 1,000 USD of travel and subsistence at 4 ILS per USD, less
+ * the 200 USD (800 ILS) allowed for its two days
+ */
+const TRIP_EXCESS = 3200;
 
 const SHAAM_6111_QUERY = /* GraphQL */ `
   query AnnualTaxScope6111($year: Int!, $businessId: UUID) {
@@ -161,9 +178,65 @@ const TAX_REPORT_QUERY = /* GraphQL */ `
             raw
           }
         }
+        businessTripsExcessExpensesAmount {
+          raw
+        }
         annualTaxExpense {
           raw
         }
+      }
+    }
+  }
+`;
+
+const REPORT_1214_QUERY = /* GraphQL */ `
+  query AnnualTaxScope1214($year: Int!, $ownerId: UUID) {
+    report1214(year: $year, ownerId: $ownerId) {
+      owner {
+        id
+      }
+      amounts {
+        code
+        amount
+        source
+        computedAmount
+      }
+      validation {
+        errors {
+          ruleId
+          message
+        }
+        warnings {
+          ruleId
+          message
+        }
+      }
+    }
+  }
+`;
+
+const REPORT_973_QUERY = /* GraphQL */ `
+  query AnnualTaxScope973($year: Int!, $ownerId: UUID) {
+    report973(year: $year, ownerId: $ownerId) {
+      owner {
+        id
+      }
+      booksStatus
+      partF {
+        cells {
+          cellId
+          numberValue
+        }
+        grandTotal
+      }
+      reconciliation {
+        booksTotal
+        formTotal
+        withinTolerance
+      }
+      issues {
+        ruleId
+        message
       }
     }
   }
@@ -181,11 +254,29 @@ type Report901a = {
   total: { raw: number };
   issues: Array<{ code: string; message: string }>;
 };
+type Report1214 = {
+  owner: { id: string };
+  amounts: Array<{
+    code: string;
+    amount: number;
+    source: string;
+    computedAmount: number | null;
+  }>;
+  validation: Record<'errors' | 'warnings', Array<{ ruleId: string; message: string }>>;
+};
+type Report973 = {
+  owner: { id: string };
+  booksStatus: string;
+  partF: { cells: Array<{ cellId: string; numberValue: number | null }>; grandTotal: number | null };
+  reconciliation: { booksTotal: number; formTotal: number; withinTolerance: boolean } | null;
+  issues: Array<{ ruleId: string; message: string }>;
+};
 type TaxReport = {
   taxableIncome: { raw: number };
   taxRate: number;
   untaxableGifts: { amount: { raw: number } };
   reserves: { amount: { raw: number } };
+  businessTripsExcessExpensesAmount: { raw: number };
   annualTaxExpense: { raw: number };
 };
 
@@ -208,8 +299,8 @@ async function execute<T>(server: Yoga, query: string, variables: Record<string,
   return json.data!;
 }
 
-const shaam6111 = (server: Yoga, businessId: string | null) =>
-  execute<{ shaam6111: Shaam6111 }>(server, SHAAM_6111_QUERY, { year: YEAR, businessId }).then(
+const shaam6111 = (server: Yoga, businessId: string | null, year = YEAR) =>
+  execute<{ shaam6111: Shaam6111 }>(server, SHAAM_6111_QUERY, { year, businessId }).then(
     data => data.shaam6111,
   );
 
@@ -218,8 +309,18 @@ const report901a = (server: Yoga, ownerId: string | null) =>
     data => data.report901a,
   );
 
-const taxReport = (server: Yoga) =>
-  execute<{ taxReport: { report: TaxReport } }>(server, TAX_REPORT_QUERY, { year: YEAR }).then(
+const report1214 = (server: Yoga, ownerId: string | null, year: number) =>
+  execute<{ report1214: Report1214 }>(server, REPORT_1214_QUERY, { year, ownerId }).then(
+    data => data.report1214,
+  );
+
+const report973 = (server: Yoga, ownerId: string | null, year: number) =>
+  execute<{ report973: Report973 }>(server, REPORT_973_QUERY, { year, ownerId }).then(
+    data => data.report973,
+  );
+
+const taxReport = (server: Yoga, year = YEAR) =>
+  execute<{ taxReport: { report: TaxReport } }>(server, TAX_REPORT_QUERY, { year }).then(
     data => data.taxReport.report,
   );
 
@@ -244,6 +345,16 @@ async function removeOwners() {
   for (const owner of OWNERS) {
     await withOwnerClient(owner, async client => {
       const entityIds = ENTITY_NAMES.map(name => entityId(owner, name));
+      for (const table of [
+        'business_trips_employee_payments',
+        'business_trips_transactions_tns',
+        'business_trips_transactions',
+        'business_trips_attendees',
+        'business_trips',
+        'tax_incentive_regimes',
+      ]) {
+        await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [owner]);
+      }
       await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`, [
         owner,
       ]);
@@ -340,6 +451,96 @@ async function createOwner(owner: Owner) {
     }
   });
 }
+
+/** Removes the global rows the business trip is computed with; safe to run when there are none */
+async function removeTripRates(client: PoolClient) {
+  await client.query(`DELETE FROM ${qualifyTable('exchange_rates')} WHERE exchange_date = $1`, [
+    TRIP_RATES_DATE,
+  ]);
+  await client.query(
+    `DELETE FROM ${qualifyTable('business_trips_tax_variables')} WHERE date = $1`,
+    [TRIP_RATES_DATE],
+  );
+}
+
+/**
+ * BETA's books of `TRIP_YEAR`: its revenue, a preferred enterprise regime (so that it files form
+ * 973), and a two-day trip whose only expense is 1,000 USD an employee paid.
+ */
+async function createTripYear() {
+  await withOwnerClient(BETA, async client => {
+    await removeTripRates(client);
+    await client.query(
+      `INSERT INTO ${qualifyTable('exchange_rates')} (exchange_date, usd) VALUES ($1, 4)`,
+      [TRIP_RATES_DATE],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_tax_variables')}
+         (date, max_accommodation_per_night_first_7_nights,
+          max_accommodation_per_night_nights_8_to_90, max_car_rental_per_day,
+          max_tns_with_accommodation, max_tns_without_accommodation)
+       VALUES ($1, 100, 100, 50, 60, 100)`,
+      [TRIP_RATES_DATE],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('tax_incentive_regimes')}
+         (owner_id, regime, is_industrial, development_area, from_year, to_year)
+       VALUES ($1, 'PREFERRED_ENTERPRISE', true, 'AREA_A', $2, $2)`,
+      [BETA, TRIP_YEAR],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('ledger_records')}
+         (owner_id, charge_id, debit_entity1, debit_local_amount1, credit_entity1,
+          credit_local_amount1, currency, invoice_date, value_date)
+       VALUES ($1, $2, $3, $4, $5, $4, 'ILS', $6, $6)`,
+      [
+        BETA,
+        chargeId(BETA),
+        entityId(BETA, 'bank'),
+        TRIP_YEAR_REVENUE,
+        entityId(BETA, 'revenue'),
+        `${TRIP_YEAR}-06-30`,
+      ],
+    );
+
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips')} (id, name, owner_id, destination)
+       VALUES ($1, 'Annual tax scope trip', $2, 'USA')`,
+      [TRIP_ID, BETA],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_attendees')}
+         (business_trip_id, attendee_business_id, arrival, departure, owner_id)
+       VALUES ($1, $2, $3, $4, $2)`,
+      [TRIP_ID, BETA, `${TRIP_YEAR}-06-01`, `${TRIP_YEAR}-06-02`],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_transactions')}
+         (id, business_trip_id, category, owner_id)
+       VALUES ($1, $2, 'TRAVEL_AND_SUBSISTENCE', $3)`,
+      [TRIP_EXPENSE_ID, TRIP_ID, BETA],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_transactions_tns')} (id, owner_id)
+       VALUES ($1, $2)`,
+      [TRIP_EXPENSE_ID, BETA],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_trips_employee_payments')}
+         (id, charge_id, date, value_date, amount, currency, employee_business_id, owner_id)
+       VALUES ($1, $2, $3, $3, 1000, 'USD', $4, $4)`,
+      [TRIP_EXPENSE_ID, chargeId(BETA), `${TRIP_YEAR}-06-02`, BETA],
+    );
+  });
+}
+
+const setLocalCurrency = (owner: Owner, currency: string) =>
+  withOwnerClient(owner, client =>
+    client.query(
+      `UPDATE ${qualifyTable('businesses_admin')} SET default_local_currency = $2 WHERE id = $1`,
+      [owner, currency],
+    ),
+  );
 
 beforeAll(async () => {
   db = new TestDatabase();
@@ -472,5 +673,69 @@ describe('the annual tax computation for a business other than the active one', 
     expect(alphaTaxReport.taxableIncome.raw).toBe(200_000);
     expect(alphaTaxReport.annualTaxExpense.raw).toBe(46_000);
     expect(amountOf(report.data.taxAdjustment, 500)).toBe(200_000);
+  });
+
+  describe('with a trip paid in dollars, while the active business keeps its books in dollars', () => {
+    const TAXABLE_INCOME = TRIP_YEAR_REVENUE + TRIP_EXCESS;
+
+    beforeAll(async () => {
+      await createTripYear();
+      await setLocalCurrency(ALPHA, 'USD');
+    });
+
+    afterAll(async () => {
+      await setLocalCurrency(ALPHA, 'ILS');
+      await withOwnerClient(BETA, removeTripRates);
+    });
+
+    it("adds the trip's excess back in shekels in that business's own tax report", async () => {
+      const report = await taxReport(betaYoga, TRIP_YEAR);
+      expect(report.businessTripsExcessExpensesAmount.raw).toBe(TRIP_EXCESS);
+      expect(report.taxableIncome.raw).toBe(TAXABLE_INCOME);
+    });
+
+    it('gives the same form 6111', async () => {
+      const [whileAlphaIsActive, whileBetaIsActive] = await Promise.all([
+        shaam6111(yoga, BETA, TRIP_YEAR),
+        shaam6111(betaYoga, null, TRIP_YEAR),
+      ]);
+      const { taxAdjustment } = whileAlphaIsActive.data;
+      expect(amountOf(taxAdjustment, 100)).toBe(TRIP_YEAR_REVENUE);
+      expect(amountOf(taxAdjustment, 110)).toBe(TRIP_EXCESS);
+      expect(amountOf(taxAdjustment, 500)).toBe(TAXABLE_INCOME);
+      expect(whileAlphaIsActive).toEqual(whileBetaIsActive);
+    });
+
+    it('gives the same form 1214', async () => {
+      const [whileAlphaIsActive, whileBetaIsActive] = await Promise.all([
+        report1214(yoga, BETA, TRIP_YEAR),
+        report1214(betaYoga, null, TRIP_YEAR),
+      ]);
+      expect(whileAlphaIsActive.owner.id).toBe(BETA);
+      const amount = (code: string) =>
+        whileAlphaIsActive.amounts.find(entry => entry.code === code)?.amount;
+      // the turnover and the excess expenses
+      expect(amount('094')).toBe(TRIP_YEAR_REVENUE);
+      expect(amount('072')).toBe(TRIP_EXCESS);
+      expect(whileAlphaIsActive).toEqual(whileBetaIsActive);
+    });
+
+    it('gives the same form 973, with its Part F filled from the books', async () => {
+      const [whileAlphaIsActive, whileBetaIsActive] = await Promise.all([
+        report973(yoga, BETA, TRIP_YEAR),
+        report973(betaYoga, null, TRIP_YEAR),
+      ]);
+      expect(whileAlphaIsActive.owner.id).toBe(BETA);
+      expect(whileAlphaIsActive.booksStatus).toBe('LOADED');
+      expect(
+        whileAlphaIsActive.partF.cells.find(({ cellId }) => cellId === 'F.r36.c7_5')?.numberValue,
+      ).toBe(TAXABLE_INCOME);
+      expect(whileAlphaIsActive.reconciliation).toEqual({
+        booksTotal: TAXABLE_INCOME,
+        formTotal: TAXABLE_INCOME,
+        withinTolerance: true,
+      });
+      expect(whileAlphaIsActive).toEqual(whileBetaIsActive);
+    });
   });
 });
