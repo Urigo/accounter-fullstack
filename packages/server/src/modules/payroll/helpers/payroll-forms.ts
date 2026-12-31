@@ -53,6 +53,7 @@ import {
   type MasavPayment,
 } from '@accounter/masav-generator';
 import { instantToLocalDateTime } from '../../../shared/helpers/index.js';
+import type { PayrollModule } from '../types.js';
 import type { RecordedFormMonth } from './form106-salary-records.helper.js';
 import { monthNumberOf, monthOfDate, nextMonth, yearOf, type YearMonth } from './month.helper.js';
 import type { PayrollFormKind } from './payroll-access.helper.js';
@@ -268,6 +269,46 @@ const MARITAL: Record<string, MaritalStatus> = {
 export function maritalStatusOf(value: string | null | undefined): MaritalStatus | undefined {
   const key = value?.trim().toLowerCase();
   return key ? MARITAL[key] : undefined;
+}
+
+const HEALTH_FUNDS: Record<string, PayrollModule.HealthFund> = {
+  clalit: 'CLALIT',
+  כללית: 'CLALIT',
+  maccabi: 'MACCABI',
+  מכבי: 'MACCABI',
+  meuhedet: 'MEUHEDET',
+  מאוחדת: 'MEUHEDET',
+  leumit: 'LEUMIT',
+  לאומית: 'LEUMIT',
+  none: 'NONE',
+};
+
+/** The health fund in a worker's record, which was free text before it became a list. */
+export function healthFundOf(
+  value: string | null | undefined,
+): PayrollModule.HealthFund | undefined {
+  const key = value?.trim().toLowerCase();
+  return key ? HEALTH_FUNDS[key] : undefined;
+}
+
+const HEALTH_FUND_NAMES = {
+  CLALIT: 'כללית',
+  MACCABI: 'מכבי',
+  MEUHEDET: 'מאוחדת',
+  LEUMIT: 'לאומית',
+};
+
+/** What Form 101 says about the health fund. Undefined when it is not known. */
+function formHealthFund(worker: FormWorker): Form101Data['employee']['healthFund'] {
+  const stored = worker.healthFund?.trim();
+  if (!stored) {
+    return undefined;
+  }
+  const fund = healthFundOf(stored);
+  if (fund === 'NONE') {
+    return { member: false };
+  }
+  return { member: true, name: fund ? HEALTH_FUND_NAMES[fund] : stored };
 }
 
 const formGender = (worker: FormWorker) => engineGender(worker.gender);
@@ -565,6 +606,8 @@ function serviceStart(release: string, months: number): string {
  * numbers of children, so section ג leaves them empty for the employee to write. Without a profile
  * it is not known whether there are children, and `children` is left out.
  *
+ * A health fund that is not known is left out too, for the employee to fill in.
+ *
  * Section 5 (a spouse without income) is left for the employee to tick: the form allows it only
  * when the spouse is of retirement age, disabled or blind, which the profile does not say.
  */
@@ -641,6 +684,7 @@ export function form101FormData(params: {
   );
   const phone = phoneDigits(worker.phone);
   const name = splitName(worker);
+  const healthFund = formHealthFund(worker);
 
   return {
     taxYear: year,
@@ -655,7 +699,7 @@ export function form101FormData(params: {
       maritalStatus: marital ?? ('' as 'single'),
       israeliResident: resident,
       kibbutzMember: worker.kibbutzMember ? 'income-transferred' : 'no',
-      healthFund: worker.healthFund ? { member: true, name: worker.healthFund } : { member: false },
+      ...(healthFund ? { healthFund } : {}),
       ...(worker.email ? { email: worker.email } : {}),
       ...(phone ? { mobile: phone } : {}),
     },

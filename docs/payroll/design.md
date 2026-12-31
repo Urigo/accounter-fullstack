@@ -41,7 +41,8 @@ Everything that changes over time is effective-dated (`effective_from` month, ne
 past month can be recalculated exactly as it was:
 
 - **Personal**: name, national id, birth date (under-18 and retirement-age rules), gender, address,
-  email, phone, bank account, residency, controlling-shareholder status (בעל שליטה).
+  email, phone, health fund (קופת חולים, for Form 101), bank account, residency,
+  controlling-shareholder status (בעל שליטה).
 - **Employment terms** (`employee_terms`): start/end date, job percentage, monthly or hourly, base
   salary, global overtime, recurring allowances and benefits (car, phone, meals, travel), which
   components are pensionable, work days per week.
@@ -253,7 +254,8 @@ have, so the signed official form is the record.
 
 Section ג of the draft lists the children who have not turned 19 in the tax year, with their birth
 date, custody and child allowance. Accounter does not store their names or ID numbers, so the
-employee writes those.
+employee writes those. A health fund that is not filled in on the worker's profile is left empty as
+well.
 
 The marital status, children, other income and requests for credit come from the tax profile of the
 form's year. Employees need the draft in January, often before that year has a profile. The draft

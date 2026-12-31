@@ -232,6 +232,27 @@ describe('form101FormData', () => {
     expect(data.exemptions.spouseWithoutIncome).toBeUndefined();
   });
 
+  it.each([
+    { stored: 'CLALIT', healthFund: { member: true, name: 'כללית' } },
+    { stored: 'NONE', healthFund: { member: false } },
+    // free text, from before there was a list
+    { stored: ' Maccabi ', healthFund: { member: true, name: 'מכבי' } },
+    { stored: 'מאוחדת', healthFund: { member: true, name: 'מאוחדת' } },
+    { stored: 'Example Fund', healthFund: { member: true, name: 'Example Fund' } },
+    // not known: left for the employee, and not said to be none
+    { stored: null, healthFund: undefined },
+    { stored: ' ', healthFund: undefined },
+  ])('reads the health fund $stored', ({ stored, healthFund }) => {
+    const data = form101FormData({
+      employer: employer(),
+      worker: formWorker({ healthFund: stored }),
+      year: 2026,
+      taxProfile: taxProfile(),
+    });
+    expect(() => validateForm101(data)).not.toThrow();
+    expect(data.employee.healthFund).toEqual(healthFund);
+  });
+
   it('is only about the children who have not turned 19 in the tax year', () => {
     const child = (birthDate: string, inCustody: boolean) => ({
       birthDate,

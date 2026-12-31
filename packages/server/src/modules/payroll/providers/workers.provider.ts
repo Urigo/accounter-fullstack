@@ -107,6 +107,7 @@ const updateWorker = sql<IUpdateWorkerQuery>`
     email = coalesce($email, email),
     phone_number = coalesce($phone, phone_number),
     address = coalesce($address, address),
+    kupat_holim = coalesce($healthFund, kupat_holim),
     israel_resident = coalesce($israelResident, israel_resident),
     controlling_shareholder = coalesce($controllingShareholder, controlling_shareholder),
     rnd_employee = coalesce($rndEmployee, rnd_employee),

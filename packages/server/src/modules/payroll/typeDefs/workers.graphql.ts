@@ -121,6 +121,20 @@ export default gql`
     SEPARATED
   }
 
+  " the health fund (Hebrew: קופת חולים) a worker is a member of "
+  enum HealthFund {
+    " Hebrew: כללית "
+    CLALIT
+    " Hebrew: מכבי "
+    MACCABI
+    " Hebrew: מאוחדת "
+    MEUHEDET
+    " Hebrew: לאומית "
+    LEUMIT
+    " not a member of a health fund "
+    NONE
+  }
+
   " kind of other income declared on Form 101 "
   enum OtherIncomeKind {
     OTHER_EMPLOYER
@@ -165,6 +179,8 @@ export default gql`
     email: String
     phone: String
     address: String
+    " health fund (Hebrew: קופת חולים), printed on Form 101; null when it is not known, and the form then leaves it for the employee to fill in "
+    healthFund: HealthFund
     israelResident: Boolean
     " Hebrew: בעל שליטה; changes Bituach Leumi and severance rules "
     controllingShareholder: Boolean!
@@ -424,6 +440,8 @@ export default gql`
     email: String
     phone: String
     address: String
+    " health fund (Hebrew: קופת חולים), printed on Form 101; once stated it can be changed but not cleared "
+    healthFund: HealthFund
     israelResident: Boolean
     controllingShareholder: Boolean
     " whether the worker's entire salary is an R&D expense (form 973 Part B row 14); once stated it can be changed but not cleared "

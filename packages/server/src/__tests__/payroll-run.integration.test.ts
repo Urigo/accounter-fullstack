@@ -1471,6 +1471,38 @@ describe('the facts of an employee', () => {
     }
   });
 
+  it('keep a health fund once it is stated', async () => {
+    const update = async (input: string) => {
+      const { data, errors } = await asOwner(
+        `mutation { updateWorker(id: "${WORKER_A}", input: { ${input} }) { healthFund } }`,
+      );
+      expect(errors).toBeUndefined();
+      return data;
+    };
+    const store = (healthFund: string | null) =>
+      withSuperuserClient(client =>
+        client.query(
+          `UPDATE ${qualifyTable('employees')} SET kupat_holim = $2 WHERE business_id = $1`,
+          [WORKER_A, healthFund],
+        ),
+      );
+
+    await store(null);
+    expect(await update('phone: "0522222222"')).toEqual({ updateWorker: { healthFund: null } });
+    expect(await update('healthFund: MEUHEDET')).toEqual({
+      updateWorker: { healthFund: 'MEUHEDET' },
+    });
+    expect(await update('phone: "0533333333"')).toEqual({
+      updateWorker: { healthFund: 'MEUHEDET' },
+    });
+
+    // free text from before there was a list: read when it names a fund, and never an error
+    await store('כללית');
+    expect(await update('healthFund: null')).toEqual({ updateWorker: { healthFund: 'CLALIT' } });
+    await store('Example Fund');
+    expect(await update('healthFund: null')).toEqual({ updateWorker: { healthFund: null } });
+  });
+
   it('need an Israeli ID number with a valid check digit', async () => {
     const update = (id: string, nationalId: string, more = '') =>
       asOwner(
