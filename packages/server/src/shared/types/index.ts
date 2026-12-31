@@ -23,6 +23,8 @@ export type RawBusinessTransactionsSum = Record<Currency, CurrencySum> & {
    * were requested. Profit & loss accounts open at zero.
    */
   openingBalance?: number;
+  /** The tax year the report counts as: its accounts have the sort codes of that year. */
+  reportYear?: number;
 };
 
 export type VatExtendedCharge = IGetChargesByIdsResult & {

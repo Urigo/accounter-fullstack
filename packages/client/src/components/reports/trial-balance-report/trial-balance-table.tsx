@@ -22,11 +22,12 @@ const sumsFragment = graphql`
       business {
         id
         name
-        sortCode {
-          id
-          key
-          name
-        }
+      }
+      # of the report's year; business.sortCode is today's
+      sortCode {
+        id
+        key
+        name
       }
       credit {
         formatted

@@ -8,8 +8,10 @@ import type {
 } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
 import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { businessTransactionsSumFromLedgerRecords } from '../../../financial-entities/resolvers/business-transactions-sum-from-ledger-records.resolver.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
@@ -127,6 +129,7 @@ function makeContext(
     general: { taxCategories: { retainedEarningsTaxCategoryId } },
   };
   const providers = new Map<unknown, unknown>([
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       ScopeProvider,
       {

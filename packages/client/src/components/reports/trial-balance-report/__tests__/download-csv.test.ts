@@ -20,7 +20,8 @@ function account(
 ): ExtendedBusiness {
   const total = movement.credit - movement.debit;
   return {
-    business: { id, name, sortCode: { id: `sc-${sortCode.key}`, ...sortCode } },
+    business: { id, name },
+    sortCode: { id: `sc-${sortCode.key}`, ...sortCode },
     debit: money(movement.debit),
     credit: money(movement.credit),
     total: money(total),
@@ -195,7 +196,7 @@ describe('opening balances mode', () => {
   it('lists the accounts with no sort code that open with a balance', () => {
     const noSortCode = (id: string, opening: number | undefined): ExtendedBusiness => {
       const record = account(id, id, BANKS, { debit: 0, credit: 0 }, opening);
-      return { ...record, business: { ...record.business, sortCode: null } };
+      return { ...record, sortCode: null };
     };
     const records = [
       ...yearEnd,

@@ -1,8 +1,10 @@
 import { Currency } from '../../../shared/enums.js';
+import { todayTimelessDate } from '../../../shared/helpers/index.js';
 import type {
   BusinessTransactionProto,
   CurrencySum,
   RawBusinessTransactionsSum,
+  TimelessDateString,
 } from '../../../shared/types/index.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../ledger/types.js';
 
@@ -78,6 +80,15 @@ export function handleBusinessTransaction(
  */
 export function isProfitLossSortCode(sortCode: number | null | undefined): boolean {
   return sortCode != null && sortCode >= 800 && sortCode <= 999;
+}
+
+/**
+ * The tax year a report over a period counts as: the year the period ends in, or this year when it
+ * has no end. Its accounts are classified by the sort codes they had in that year, as on the yearly
+ * ledger.
+ */
+export function reportYearOfPeriod(toDate: TimelessDateString | null | undefined): number {
+  return Number((toDate ?? todayTimelessDate()).slice(0, 4));
 }
 
 /**
