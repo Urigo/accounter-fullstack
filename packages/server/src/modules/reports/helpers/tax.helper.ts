@@ -467,21 +467,45 @@ export async function calculateTaxAmounts(
 
   // What is taken out whole gets no relief of its own either; the reports warn of it
   // (`priorPeriodReliefWarnings`)
-  const priorPeriodTaxWithheld = await collectForeignTaxWithheld(injector, {
-    ownerId,
-    taxBusinessId,
-    taxCategories: securitiesTaxCategories,
-    records: priorPeriodRecords,
-  });
-  const [priorPeriodDonations, priorPeriodResearchAndDevelopment] =
-    amountByFinancialEntityIdAndSortCodeValidations(priorPeriodRecords, [
-      donationsFilter,
-      {
-        rule: (_, sortCode) =>
-          isResearchAndDevelopmentSortCode(sortCode) && !reservesSortCodes.has(sortCode),
-        negate: true,
-      },
-    ]);
+  const reliefsByCharge = await Promise.all(
+    Map.groupBy(priorPeriodRecords, record => record.charge_id)
+      .values()
+      .map(async records => {
+        const withheld = await collectForeignTaxWithheld(injector, {
+          ownerId,
+          taxBusinessId,
+          taxCategories: securitiesTaxCategories,
+          records,
+        });
+        const [donations, researchAndDevelopment, securitiesLoss] =
+          amountByFinancialEntityIdAndSortCodeValidations(records, [
+            donationsFilter,
+            {
+              rule: (_, sortCode) =>
+                isResearchAndDevelopmentSortCode(sortCode) && !reservesSortCodes.has(sortCode),
+              negate: true,
+            },
+            { ...securitiesCapitalResultFilter, negate: true },
+          ]);
+        return {
+          foreignTax: withheld.income.reduce((sum, kind) => sum + kind.foreignTax, 0),
+          israeliTax: withheld.israeliTax,
+          donations,
+          researchAndDevelopment,
+          securitiesLoss,
+        };
+      }),
+  );
+  // Each charge on its own: a refund on one must not hide what another gives up
+  const givenUp = (relief: keyof PriorPeriodReliefs) =>
+    reliefsByCharge.reduce((sum, reliefs) => sum + Math.max(reliefs[relief], 0), 0);
+  const priorPeriodReliefs: PriorPeriodReliefs = {
+    foreignTax: givenUp('foreignTax'),
+    israeliTax: givenUp('israeliTax'),
+    donations: givenUp('donations'),
+    researchAndDevelopment: givenUp('researchAndDevelopment'),
+    securitiesLoss: givenUp('securitiesLoss'),
+  };
 
   let businessTripsExcessExpensesAmount = 0;
   // A trip whose summary reports errors (no tax variables for its dates, a flight without a
@@ -649,12 +673,7 @@ export async function calculateTaxAmounts(
     donations,
     priorPeriodAdjustments,
     /** The parts of the prior-period adjustments that would have given a relief */
-    priorPeriodReliefs: {
-      foreignTax: priorPeriodTaxWithheld.income.reduce((sum, kind) => sum + kind.foreignTax, 0),
-      israeliTax: priorPeriodTaxWithheld.israeliTax,
-      donations: priorPeriodDonations,
-      researchAndDevelopment: priorPeriodResearchAndDevelopment,
-    },
+    priorPeriodReliefs,
     businessTripsExcessExpensesAmount,
     unsummarisedBusinessTrips,
     yearEndBusinessTripsLeftOut: yearEnd.leftOut,
@@ -818,24 +837,23 @@ export function businessTripsExcessExpensesWarnings(
   ].filter(warning => warning !== null);
 }
 
+/** What the prior-period adjustments of a year hold that would have given a relief, or tax paid */
+export type PriorPeriodReliefs = Record<
+  'foreignTax' | 'israeliTax' | 'donations' | 'researchAndDevelopment' | 'securitiesLoss',
+  number
+>;
+
 /**
  * The warnings about reliefs that marking a charge as a prior-period adjustment gives up: its
  * amounts are taken out of the year whole, so no credit or spread is computed on them, and nothing
  * is computed for the year they belong to.
  */
-export function priorPeriodReliefWarnings(
-  year: number,
-  reliefs: {
-    foreignTax: number;
-    israeliTax: number;
-    donations: number;
-    researchAndDevelopment: number;
-  },
-): string[] {
+export function priorPeriodReliefWarnings(year: number, reliefs: PriorPeriodReliefs): string[] {
   const foreignTax = Math.round(reliefs.foreignTax);
   const israeliTax = Math.round(reliefs.israeliTax);
   const donations = Math.round(reliefs.donations);
   const researchAndDevelopment = Math.round(reliefs.researchAndDevelopment);
+  const securitiesLoss = Math.round(reliefs.securitiesLoss);
   const warnings: string[] = [];
   if (foreignTax > 0) {
     warnings.push(
@@ -855,6 +873,11 @@ export function priorPeriodReliefWarnings(
   if (researchAndDevelopment > 0) {
     warnings.push(
       `The prior-period adjustments of ${year} include ${researchAndDevelopment} of research and development expenses, which are in no three-year spread: decide with the accountant whether to amend the year they belong to`,
+    );
+  }
+  if (securitiesLoss > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${securitiesLoss} of losses on securities, which are offset against no gain and carried forward to no year: decide with the accountant whether to amend the year they belong to`,
     );
   }
   return warnings;

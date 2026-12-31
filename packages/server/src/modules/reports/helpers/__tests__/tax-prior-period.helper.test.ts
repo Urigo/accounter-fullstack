@@ -41,6 +41,7 @@ const SORT_CODES: Record<string, number> = {
   // on a balance-sheet sort code, as the credit is read on any
   [WITHHOLDING]: 200,
   'capital-gain': 991,
+  'securities-loss': 991,
 };
 
 const ADMIN_CONTEXT = {
@@ -50,6 +51,7 @@ const ADMIN_CONTEXT = {
     taxCategories: {
       FOREIGN_DIVIDEND_INCOME: 'income',
       FOREIGN_DIVIDEND_WITHHOLDING_TAX: WITHHOLDING,
+      FOREIGN_SECURITIES_SALE_LOSS: 'securities-loss',
     },
   },
   authorities: { taxBusinessId: 'tax-authority' },
@@ -384,6 +386,9 @@ describe('a marked charge of a business trip', () => {
           record('flight', 'rent', BANK, 1000),
           record('meals', 'rent', BANK, 400),
           record('taxi', 'rent', BANK, 100),
+          ...(meals.some(({ id }) => id === 'expense-refund')
+            ? [record('refund', BANK, 'rent', 100)]
+            : []),
         ],
       ],
     ]);
@@ -427,6 +432,33 @@ describe('a marked charge of a business trip', () => {
     expect(result.priorPeriod).toBe(400);
   });
 
+  it('leaves the excess a marked refund had lowered', async () => {
+    // ceiling 200: 500 less a refund of 100 is 200 over it, and without the refund 300
+    const meals = [expense('meals', 500), expense('refund', -100)];
+    expect((await computeTrip({}, { meals })).excess).toBeCloseTo(200, 6);
+    expect((await computeTrip({ refund: 2024 }, { meals })).excess).toBeCloseTo(300, 6);
+    // the refund leaves the year whole, and the 300 comes back instead of the 200
+    const taxable = async (marks: Record<string, number>) =>
+      (await computeTrip(marks, { meals })).taxable;
+    expect((await taxable({ refund: 2024 })) - (await taxable({}))).toBeCloseTo(-100 + 100, 6);
+    // with an expense of the same year: half of the 300 is its
+    const both = [expense('meals', 250), expense('taxi', 250), expense('refund', -100)];
+    expect((await computeTrip({ refund: 2024, taxi: 2024 }, { meals: both })).excess).toBeCloseTo(
+      150,
+      6,
+    );
+  });
+
+  it('finds the excess that a marked refund had hidden', async () => {
+    const under = [expense('meals', 250), expense('refund', -100)];
+    expect((await computeTrip({}, { meals: under })).excess).toBe(0);
+    expect((await computeTrip({ refund: 2024 }, { meals: under })).excess).toBeCloseTo(50, 6);
+    const whole = [expense('meals', 500), expense('refund', -500)];
+    expect((await computeTrip({ refund: 2024 }, { meals: whole })).excess).toBeCloseTo(300, 6);
+    const small = [expense('meals', 150), expense('refund', -100)];
+    expect((await computeTrip({ refund: 2024 }, { meals: small })).excess).toBe(0);
+  });
+
   it('does not stop the report over an expense the trip summary could not read', async () => {
     const unread = [expense('meals', 400, { value_date: null }), expense('taxi', 100)];
     const result = await computeTrip({ meals: 2024 }, { meals: unread });
@@ -460,8 +492,13 @@ describe('a marked charge of a business trip', () => {
 
 describe('reliefs a marked charge gives up', () => {
   /** `execution`: the bank's report of the late dividend, when it can be found */
-  const warningsOf = async (marks: Record<string, number>, execution?: object) => {
+  const warningsOf = async (
+    marks: Record<string, number>,
+    execution?: object,
+    more: DecoratedLedgerRecord[] = [],
+  ) => {
     const books = ledger();
+    books.get(2025)!.push(...more);
     books.get(2025)!.push({
       ...record('late-dividend', WITHHOLDING, 'income', 150),
       reference1: 'dividend-key',
@@ -507,6 +544,20 @@ describe('reliefs a marked charge gives up', () => {
       expect.stringContaining('include 50 of donations'),
       // without the reserve of 20, which is in no spread anyway
       expect.stringContaining('include 900 of research and development expenses'),
+    ]);
+  });
+
+  it('are warned of when another marked charge refunds as much', async () => {
+    const refund = record('donation-refund', BANK, DONATIONS, 50);
+    expect(
+      await warningsOf({ 'late-donation': 2024, 'donation-refund': 2024 }, undefined, [refund]),
+    ).toEqual([expect.stringContaining('include 50 of donations')]);
+  });
+
+  it('are warned of for a loss on securities', async () => {
+    const loss = record('late-loss', 'securities-loss', BANK, 60);
+    expect(await warningsOf({ 'late-loss': 2024 }, undefined, [loss])).toEqual([
+      expect.stringContaining('include 60 of losses on securities'),
     ]);
   });
 
