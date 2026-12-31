@@ -29,6 +29,8 @@ import { BANK_CODES, poalimSwiftLooksUpAccount } from '../helpers/account-setup.
 import {
   currentBeneficiaryAddress,
   planPoalimSwiftRefresh,
+  SWIFT_TEXT_COLUMNS,
+  SWIFT_TEXT_FIELDS,
   type PoalimSwiftRefresh,
 } from '../helpers/poalim-swift-refresh.helper.js';
 import {
@@ -299,18 +301,26 @@ const fetchPoalimSwiftByIds = sql<IFetchPoalimSwiftByIdsQuery>`
     latest_beneficiary_english_city_name,
     latest_beneficiary_english_country_name,
     latest_beneficiary_address_seen_at,
+    swift_instruction_code_23e,
+    swift_exchange_rate_36,
+    swift_ordering_customer_50k,
+    swift_ordering_institution_52d,
+    swift_account_with_institution_57,
+    swift_beneficiary_customer_59,
     swift_remittance_information_70,
     swift_details_of_charges_71a,
-    swift_senders_charges_71f
+    swift_senders_charges_71f,
+    swift_senders_to_receiver_information_72,
+    swift_regulatory_reporting_77b
   FROM accounter_schema.poalim_swift_account_transactions
   WHERE transfer_catenated_id = ANY($transferCatenatedIds!)
 
 `;
 
 /**
- * Brings a stored SWIFT transfer up to date with the bank: its status and codes follow the bank,
- * and the bank's current beneficiary address is saved next to the one the transfer was sent to.
- * A null leaves the stored value.
+ * Brings a stored SWIFT transfer up to date with the bank: its status and codes follow the bank, the
+ * bank's current beneficiary address is saved next to the one the transfer was sent to, and message
+ * texts the row has none of are filled in. A null leaves the stored value.
  */
 const refreshPoalimSwiftRow = sql<IRefreshPoalimSwiftRowQuery>`
   UPDATE accounter_schema.poalim_swift_account_transactions
@@ -334,7 +344,34 @@ const refreshPoalimSwiftRow = sql<IRefreshPoalimSwiftRowQuery>`
     latest_beneficiary_address_seen_at = CASE
       WHEN $updateAddress! THEN NOW()
       ELSE latest_beneficiary_address_seen_at
-    END
+    END,
+    swift_instruction_code_23e = COALESCE($swiftInstructionCode23E, swift_instruction_code_23e),
+    swift_exchange_rate_36 = COALESCE($swiftExchangeRate36, swift_exchange_rate_36),
+    swift_ordering_customer_50k = COALESCE($swiftOrderingCustomer50K, swift_ordering_customer_50k),
+    swift_ordering_institution_52d = COALESCE(
+      $swiftOrderingInstitution52D,
+      swift_ordering_institution_52d
+    ),
+    swift_account_with_institution_57 = COALESCE(
+      $swiftAccountWithInstitution57,
+      swift_account_with_institution_57
+    ),
+    swift_beneficiary_customer_59 = COALESCE(
+      $swiftBeneficiaryCustomer59,
+      swift_beneficiary_customer_59
+    ),
+    swift_remittance_information_70 = COALESCE(
+      $swiftRemittanceInformation70,
+      swift_remittance_information_70
+    ),
+    swift_senders_to_receiver_information_72 = COALESCE(
+      $swiftSendersToReceiverInformation72,
+      swift_senders_to_receiver_information_72
+    ),
+    swift_regulatory_reporting_77b = COALESCE(
+      $swiftRegulatoryReporting77B,
+      swift_regulatory_reporting_77b
+    )
   WHERE id = $id!
   RETURNING id;`;
 
@@ -1613,6 +1650,8 @@ const POALIM_SWIFT_ADDRESS_FIELDS = {
 function diffPoalimSwiftRow(
   existing: IFetchPoalimSwiftByIdsResult,
   incoming: IUploadPoalimSwiftTransactionsParams['transactions'][number],
+  /** The message texts this upload fills in, reported also where the fields above leave them out */
+  missingTexts: PoalimSwiftRefresh['missingTexts'] = {},
 ): ChangedField[] {
   const changed: ChangedField[] = [];
   const address = currentBeneficiaryAddress(existing);
@@ -1625,6 +1664,13 @@ function diffPoalimSwiftRow(
     const newStr = normalizeSwiftDiffValue(getIncoming(incoming));
     if (oldStr !== newStr) {
       changed.push({ field: key, oldValue: oldStr, newValue: newStr });
+    }
+  }
+  for (const field of SWIFT_TEXT_FIELDS) {
+    const column = SWIFT_TEXT_COLUMNS[field];
+    const text = missingTexts[field];
+    if (text !== undefined && !changed.some(change => change.field === column)) {
+      changed.push({ field: column, oldValue: 'null', newValue: text });
     }
   }
   return changed;
@@ -2230,18 +2276,19 @@ export class PoalimScraperIngestionProvider {
       if (!t.transferCatenatedId) continue;
       const existingRow = existingById.get(t.transferCatenatedId);
       if (existingRow && !insertedIdSet.has(existingRow.id)) {
-        const changedFields = diffPoalimSwiftRow(existingRow, t);
-        if (changedFields.length > 0) {
-          changedTransactions.push({ id: existingRow.id, changedFields });
-        }
         const refresh = planPoalimSwiftRefresh(existingRow, t);
         if (refresh) {
           refreshes.push(refresh);
         }
+        const changedFields = diffPoalimSwiftRow(existingRow, t, refresh?.missingTexts);
+        if (changedFields.length > 0) {
+          changedTransactions.push({ id: existingRow.id, changedFields });
+        }
       }
     }
-    // The stored rows follow the bank's status and codes, and keep its current beneficiary address
-    // next to the original one. Nothing else is rewritten: the rest are only reported as changed.
+    // The stored rows follow the bank's status and codes, keep its current beneficiary address next
+    // to the original one, and get the message texts they have none of. Nothing else is rewritten:
+    // the rest are only reported as changed.
     if (refreshes.length > 0) {
       await this.db.transaction(async client => {
         for (const refresh of refreshes) {
@@ -2256,6 +2303,7 @@ export class PoalimScraperIngestionProvider {
               latestStreet: refresh.latestAddress?.street ?? null,
               latestCity: refresh.latestAddress?.city ?? null,
               latestCountry: refresh.latestAddress?.country ?? null,
+              ...refresh.missingTexts,
             },
             client,
           );

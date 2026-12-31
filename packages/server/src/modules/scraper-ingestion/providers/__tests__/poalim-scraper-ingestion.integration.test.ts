@@ -558,6 +558,87 @@ describe('uploadPoalimSwiftTransactions', () => {
     ]);
   });
 
+  async function storedTexts(transferCatenatedId: string) {
+    const { rows } = await pool.query(
+      `SELECT swift_instruction_code_23e, swift_exchange_rate_36, swift_ordering_customer_50k,
+              swift_ordering_institution_52d, swift_account_with_institution_57,
+              swift_beneficiary_customer_59, swift_remittance_information_70,
+              swift_senders_to_receiver_information_72, swift_regulatory_reporting_77b
+       FROM accounter_schema.poalim_swift_account_transactions
+       WHERE transfer_catenated_id = $1`,
+      [transferCatenatedId],
+    );
+    return rows[0];
+  }
+
+  it('fills in the message texts a stored transfer has none of, as a new transfer has them', async () => {
+    // Synthetic values only, with the spaces and line breaks a bank leaves in them
+    const texts = {
+      swiftInstructionCode23E: 'HOLD ',
+      swiftExchangeRate36: '1,0842 ',
+      swiftOrderingCustomer50K: '/123\nACME INC ',
+      swiftOrderingInstitution52D: 'EXAMPLE BANK\n1 MAIN STREET ',
+      swiftAccountWithInstitution57: 'EXAMPLEXXX ',
+      swiftBeneficiaryCustomer59: '/456\nEXAMPLE LTD ',
+      swiftRemittanceInformation70: 'INVOICE 42 \n/ROC/123 ',
+      swiftSendersToReceiverInformation72: '/ACC/NOTE ',
+      swiftRegulatoryReporting77B: '/BENEFRES/XX ',
+    };
+    // Stored without them: most as null, one as the blank the scraper sends for "none"
+    const old = { ...baseSwift, transferCatenatedId: 'SWIFT-OLD' };
+    await rawProvider.uploadPoalimSwiftTransactions([
+      { ...old, swiftRemittanceInformation70: ' ' },
+    ]);
+
+    const rescraped = [
+      { ...old, ...texts },
+      { ...old, ...texts, transferCatenatedId: 'SWIFT-NEW' },
+    ];
+    const first = await rawProvider.uploadPoalimSwiftTransactions(rescraped);
+    const filled = await storedTexts('SWIFT-OLD');
+    expect(filled).toEqual(await storedTexts('SWIFT-NEW'));
+    expect(Object.values(filled)).toEqual(Object.values(texts));
+    expect(first.changedTransactions).toHaveLength(1);
+    expect(
+      Object.fromEntries(
+        first.changedTransactions[0].changedFields.map(({ field, oldValue, newValue }) => {
+          expect(oldValue).toBe('null');
+          return [field, newValue];
+        }),
+      ),
+    ).toEqual(filled);
+    expect(first.changedTransactions[0].changedFields).toHaveLength(9);
+
+    // Once stored, they are no longer a change
+    const second = await rawProvider.uploadPoalimSwiftTransactions(rescraped);
+    expect(second.changedTransactions).toEqual([]);
+  });
+
+  it('keeps a stored message text that the bank now words differently', async () => {
+    const stored = {
+      ...baseSwift,
+      swiftBeneficiaryCustomer59: 'EXAMPLE LTD',
+      swiftRemittanceInformation70: 'INVOICE 42',
+    };
+    await rawProvider.uploadPoalimSwiftTransactions([stored]);
+    const result = await rawProvider.uploadPoalimSwiftTransactions([
+      {
+        ...stored,
+        swiftStatusCode: '0Y',
+        swiftBeneficiaryCustomer59: 'EXAMPLE LIMITED',
+        swiftRemittanceInformation70: 'INVOICE 43',
+      },
+    ]);
+    expect(result.changedTransactions[0].changedFields).toEqual([
+      { field: 'swift_status_code', oldValue: 'null', newValue: '0Y' },
+      { field: 'swift_remittance_information_70', oldValue: 'INVOICE 42', newValue: 'INVOICE 43' },
+    ]);
+    expect(await storedTexts('SWIFT-001')).toMatchObject({
+      swift_beneficiary_customer_59: 'EXAMPLE LTD',
+      swift_remittance_information_70: 'INVOICE 42',
+    });
+  });
+
   async function storedDocumentTypeCode(): Promise<number | null> {
     const { rows } = await pool.query<{ document_type_code: number | null }>(
       `SELECT document_type_code FROM accounter_schema.poalim_swift_account_transactions
