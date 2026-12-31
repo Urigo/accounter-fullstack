@@ -242,6 +242,21 @@ describe('uniformFormat: books it accepts', () => {
   });
 });
 
+describe('uniformFormat: the id of the files', () => {
+  it('is the same in both files of an export, and new in every export', async () => {
+    const ids = [];
+    for (const { ini, bkmvdata } of [await exportOf(goodBooks()), await exportOf(goodBooks())]) {
+      const id = ini.slice(33, 48);
+      expect(id).toMatch(/^\d{15}$/);
+      const lines = bkmvdata.split('\r\n').filter(Boolean);
+      expect(lines[0].slice(22, 37)).toBe(id);
+      expect(lines.at(-1)!.slice(22, 37)).toBe(id);
+      ids.push(id);
+    }
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+});
+
 describe('uniformFormat: the tax number of the business', () => {
   it.each([
     ['00-000001-8', '000000018'],

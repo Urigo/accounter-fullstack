@@ -26,6 +26,7 @@ import type {
   ReportInput,
   ReportOutput,
 } from '../types/index.js';
+import { defaultKeyGenerator } from '../utils/key-generator.js';
 import { ShaamFormatError } from '../validation/errors.js';
 import { validateInput } from '../validation/validate-input.js';
 
@@ -39,7 +40,7 @@ const NO_TEXT = 'unknown';
 
 /**
  * Generates SHAAM uniform format report files (INI.TXT and BKMVDATA.TXT)
- * from a high-level JSON input object.
+ * from a high-level JSON input object. Every call gives its files a new primary identifier.
  *
  * @param input - The report input data
  * @param options - Generation options
@@ -49,6 +50,16 @@ export function generateUniformFormatReport(
   input: ReportInput,
   options: GenerationOptions = {},
 ): ReportOutput {
+  try {
+    return generateFiles(input, options);
+  } finally {
+    // The records of one report share the identifier (fields 1004, 1103 and 1153), and the next
+    // report needs one of its own. Generating is synchronous, so two reports never overlap.
+    defaultKeyGenerator.reset();
+  }
+}
+
+function generateFiles(input: ReportInput, options: GenerationOptions): ReportOutput {
   // Validate input data first
   const validationMode = options.validationMode || 'fail-fast';
   const validationErrors = validateInput(input, validationMode);
