@@ -260,15 +260,23 @@ well.
 The marital status, children, other income and requests for credit come from the tax profile of the
 form's year. Employees need the draft in January, often before that year has a profile. The draft
 then takes the latest earlier profile, says on the page which year the facts are of, and asks the
-employee to check them. It leaves out:
-
-- what is given for one year only: reserve days in the previous year and tax coordination
-  certificates;
-- a request for credit that has run out by the form's year, by the calculator's rules: a degree, a
-  discharge from the army, immigration.
+employee to check them. It leaves out what is given for one year only: reserve days in the previous
+year and tax coordination certificates.
 
 Without any profile up to that year the draft says nothing about children or other income. Only the
 draft goes back a year: a payroll calculation still needs a profile of its own year.
+
+The draft asks only for credit that still runs in the form's year. A new year's profile starts from
+the facts of the year before, so it too can hold a credit that has ended:
+
+- A degree, a discharge from the army and immigration give credit points for a few years. The
+  calculator's rules say whether they still do.
+- The requests of a single parent (6) and of a sole parent (9) need a child under 19 at home.
+- A child who turns 18 is counted in request 7 only. Request 8 has no box for that age.
+
+A sole parent claims the children at home in both request 7 and request 8. The official form has no
+request for a returning resident, so the draft has none. Credit points that the Tax Authority
+granted to one are entered in the tax profile, for payroll.
 
 Section ד asks for the start of work in the tax year, so an employee who started in an earlier year
 gets 1 January.

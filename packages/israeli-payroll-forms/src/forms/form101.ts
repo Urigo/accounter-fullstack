@@ -46,15 +46,11 @@ export interface Form101Exemptions {
   disabledOrBlind?: { receivesMonthlyAllowance?: boolean };
   /** 3. Permanent resident of a qualifying town (Form 1312א). */
   eligibleTown?: { town: string; residentSince: IsoDate };
-  /** 4. New immigrant or returning resident. */
-  newImmigrant?: {
-    kind: 'new-immigrant' | 'returning-resident';
-    arrivalDate: IsoDate;
-    noIncomeUntil?: IsoDate;
-  };
+  /** 4. New immigrant (certificate attached). */
+  newImmigrant?: { arrivalDate: IsoDate; noIncomeUntil?: IsoDate };
   /** 5. Spouse living with me who has no income (retirement age or disabled/blind). */
   spouseWithoutIncome?: boolean;
-  /** 6. Parent in a single-parent family. */
+  /** 6. Parent in a single-parent family, for the children of 7. */
   singleParentFamily?: boolean;
   /**
    * 7. Children in my custody: a married woman, a parent in a single-parent family who receives
@@ -66,7 +62,7 @@ export interface Form101Exemptions {
    * of an unmarried woman whose children are not in her custody, and of a sole parent.
    */
   childrenNotInCustody?: Form101ChildCounts;
-  /** 9. Sole parent (הורה יחיד) of children in my custody. */
+  /** 9. Sole parent (הורה יחיד) of children in my custody, who are in both 7 and 8. */
   soleParent?: boolean;
   /** 10. Children not in my custody whom I support (maintenance order). */
   supportingChildrenNotInCustody?: boolean;
@@ -264,10 +260,6 @@ export function validateForm101(data: Form101Data): void {
       v.date(exemptions.eligibleTown.residentSince, 'exemptions.eligibleTown.residentSince');
     }
     if (exemptions.newImmigrant) {
-      v.oneOf(exemptions.newImmigrant.kind, 'exemptions.newImmigrant.kind', [
-        'new-immigrant',
-        'returning-resident',
-      ]);
       v.date(exemptions.newImmigrant.arrivalDate, 'exemptions.newImmigrant.arrivalDate');
     }
     for (const key of ['childrenInCustody', 'childrenNotInCustody'] as const) {
@@ -587,7 +579,7 @@ export async function buildForm101(
       checked: !!x.eligibleTown,
     },
     {
-      label: `4. ${x.newImmigrant?.kind === 'returning-resident' ? 'תושב/ת חוזר/ת' : 'עולה חדש/ה'}${x.newImmigrant ? ` מתאריך ${date(x.newImmigrant.arrivalDate)}${x.newImmigrant.noIncomeUntil ? `; לא הייתה לי הכנסה בישראל עד ${date(x.newImmigrant.noIncomeUntil)}` : ''}` : ''}`,
+      label: `4. עולה חדש/ה${x.newImmigrant ? ` מתאריך ${date(x.newImmigrant.arrivalDate)}${x.newImmigrant.noIncomeUntil ? `; לא הייתה לי הכנסה בישראל עד ${date(x.newImmigrant.noIncomeUntil)}` : ''}` : ''}`,
       checked: !!x.newImmigrant,
     },
     {

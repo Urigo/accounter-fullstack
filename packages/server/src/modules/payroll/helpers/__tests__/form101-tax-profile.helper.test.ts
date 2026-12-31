@@ -24,7 +24,7 @@ const oneYearFacts: Partial<TaxProfileRow> = {
 };
 
 describe('taxProfileForForm101', () => {
-  it('takes the latest version of the year itself, as it was given', () => {
+  it('takes the latest version of the year itself, with what is given for one year only', () => {
     const versions = [
       profileOf(2026, { effective_from: '2026-06', marital_status: 'MARRIED', ...oneYearFacts }),
       profileOf(2026, { marital_status: 'SINGLE' }),
@@ -89,13 +89,18 @@ describe('taxProfileForForm101', () => {
     });
   });
 
-  it('carries a degree, a discharge and immigration while they still give credit points', () => {
-    const carried = (facts: Partial<TaxProfileRow>) =>
-      taxProfileForForm101([profileOf(2026, facts)], 2027).taxProfile;
+  // a new year's profile starts from the facts of the year before, credits that ended among them
+  it.each([
+    { profile: 'the year before', profileYear: 2026 },
+    { profile: 'the year itself', profileYear: 2027 },
+  ])('takes from $profile only the credits that give points in 2027', ({ profileYear }) => {
+    const taken = (facts: Partial<TaxProfileRow>) =>
+      taxProfileForForm101([profileOf(profileYear, facts)], 2027).taxProfile;
     const degrees = (...completed: [kind: string, completedOn: string][]) =>
-      carried({ degrees: completed.map(([kind, completedOn]) => ({ kind, completedOn })) })?.degrees;
+      taken({ degrees: completed.map(([kind, completedOn]) => ({ kind, completedOn })) })?.degrees;
 
-    // a first degree gives points for three years, a second for two, a certificate for one
+    // from the year after, a first degree gives points for three years, a second for two, a
+    // certificate for one
     expect(
       degrees(
         ['BACHELOR', '2023-07-01'],
@@ -104,6 +109,7 @@ describe('taxProfileForForm101', () => {
         ['MASTER', '2025-07-01'],
         ['PROFESSIONAL_CERTIFICATE', '2025-07-01'],
         ['PROFESSIONAL_CERTIFICATE', '2026-07-01'],
+        ['BACHELOR', '2027-07-01'],
       ),
     ).toEqual([
       { kind: 'BACHELOR', completedOn: '2024-07-01' },
@@ -113,21 +119,30 @@ describe('taxProfileForForm101', () => {
 
     // 36 months after the month of discharge
     const discharged = (date: string, months: number | null = 32) =>
-      carried({ discharged_soldier_release: date, military_service_months: months } as never)
+      taken({ discharged_soldier_release: date, military_service_months: months } as never)
         ?.dischargedSoldierRelease;
     expect(discharged('2023-12-31')).toBeNull();
     expect(discharged('2024-01-01')).toBe('2024-01-01');
     expect(discharged('2024-01-01', null)).toBe('2024-01-01');
+    expect(discharged('2027-12-01')).toBeNull();
 
     // 54 months from the month of arrival
     const immigrated = (date: string) =>
-      carried({ new_immigrant_since: date } as never)?.newImmigrantSince;
+      taken({ new_immigrant_since: date } as never)?.newImmigrantSince;
     expect(immigrated('2022-07-31')).toBeNull();
     expect(immigrated('2022-08-01')).toBe('2022-08-01');
+  });
 
-    // a returning resident gets no points, and the form no longer asks
-    expect(carried({ returning_resident_since: '2026-03-01' } as never)).toMatchObject({
-      returningResidentSince: null,
+  it('keeps every credit for a year that the calculator has no rules for', () => {
+    const facts = {
+      degrees: [{ kind: 'BACHELOR', completedOn: '2010-07-01' }],
+      discharged_soldier_release: '2019-06-30',
+      new_immigrant_since: '2018-05-01',
+    } as never;
+    expect(taxProfileForForm101([profileOf(2020, facts)], 2020).taxProfile).toMatchObject({
+      degrees: [{ kind: 'BACHELOR', completedOn: '2010-07-01' }],
+      dischargedSoldierRelease: '2019-06-30',
+      newImmigrantSince: '2018-05-01',
     });
   });
 });

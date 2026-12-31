@@ -285,14 +285,14 @@ describe('form101FormData', () => {
 
     // the requests of section ח count the same children
     expect(formOf(2025).exemptions).toMatchObject({
-      childrenNotInCustody: { age6To17: 1, age18: 1 },
+      childrenInCustody: { age18: 1 },
+      childrenNotInCustody: { age6To17: 1 },
       soleParent: true,
       supportingChildrenNotInCustody: true,
       childrenWithDisabilities: { count: 2 },
     });
     expect(formOf(2026).exemptions).toEqual({
       israeliResident: true,
-      childrenNotInCustody: { age18: 1 },
       supportingChildrenNotInCustody: true,
       childrenWithDisabilities: { count: 1 },
     });
@@ -421,6 +421,93 @@ describe('form101FormData', () => {
     });
     expect(exemptions.childrenInCustody).toEqual({ age1To2: 1 });
     expect(exemptions.childrenNotInCustody).toEqual({ age6To17: 1 });
+  });
+
+  describe('requests about children', () => {
+    const atHome = (birthDate: string, receivesChildAllowance = true) => ({
+      birthDate,
+      inCustody: true,
+      receivesChildAllowance,
+      disabled: false,
+    });
+    const elsewhere = (birthDate: string) => ({ ...atHome(birthDate, false), inCustody: false });
+    const requestsOf = (
+      profile: Parameters<typeof taxProfile>[0],
+      { year = 2027, gender = 'male' } = {},
+    ) => {
+      const data = form101FormData({
+        employer: employer(),
+        worker: formWorker({ gender }),
+        year,
+        taxProfile: taxProfile(profile),
+      });
+      expect(() => validateForm101(data)).not.toThrow();
+      return data.exemptions;
+    };
+
+    it.each(['male', 'female'])('claims the children at home of a sole parent (%s) twice', gender => {
+      const requests = requestsOf(
+        {
+          maritalStatus: 'WIDOWED',
+          soleParent: true,
+          // both requests take a sole parent's child, whether or not there is a child allowance
+          children: [atHome('2023-05-01'), atHome('2017-05-01', false), elsewhere('2020-05-01')],
+        },
+        { gender },
+      );
+      expect(requests).toEqual({
+        israeliResident: true,
+        childrenInCustody: { age4To5: 1, age6To17: 1 },
+        childrenNotInCustody: { age4To5: 1, age6To17: 2 },
+        soleParent: true,
+      });
+    });
+
+    it('counts a child who turns 18 only in section 7, the one with a box for it', () => {
+      const children = [atHome('2009-05-01')];
+      const soleParent = { maritalStatus: 'WIDOWED', soleParent: true, children };
+      expect(requestsOf(soleParent)).toEqual({
+        israeliResident: true,
+        childrenInCustody: { age18: 1 },
+        soleParent: true,
+      });
+      // a married father claims in section 8, where the credit ended the year before
+      expect(requestsOf({ children }, { year: 2026 })).toEqual({
+        israeliResident: true,
+        childrenNotInCustody: { age6To17: 1 },
+      });
+      expect(requestsOf({ children })).toEqual({ israeliResident: true });
+      expect(requestsOf({ children }, { gender: 'female' })).toEqual({
+        israeliResident: true,
+        childrenInCustody: { age18: 1 },
+      });
+    });
+
+    it('asks as a single parent only while a child under 19 is at home', () => {
+      const singleParent = { maritalStatus: 'DIVORCED', singleParent: true };
+      const requestsWith = (...children: ReturnType<typeof atHome>[]) =>
+        requestsOf({ ...singleParent, children });
+      expect(requestsWith(atHome('2009-05-01'))).toMatchObject({ singleParentFamily: true });
+      expect(requestsWith(atHome('2008-05-01'))).not.toHaveProperty('singleParentFamily');
+      expect(requestsWith(elsewhere('2020-05-01'))).not.toHaveProperty('singleParentFamily');
+      expect(requestsWith()).not.toHaveProperty('singleParentFamily');
+    });
+  });
+
+  it('asks for the credit of a new immigrant, and not of a returning resident', () => {
+    const requestsOf = (profile: Parameters<typeof taxProfile>[0]) =>
+      form101FormData({
+        employer: employer(),
+        worker: formWorker(),
+        year: 2027,
+        taxProfile: taxProfile(profile),
+      }).exemptions;
+    const since = '2026-03-01';
+    expect(requestsOf({ newImmigrantSince: since })).toEqual({
+      israeliResident: true,
+      newImmigrant: { arrivalDate: since },
+    });
+    expect(requestsOf({ returningResidentSince: since })).toEqual({ israeliResident: true });
   });
 
   it('ticks the sole parent, child costs, alimony and combat reservist items when they apply', () => {
@@ -904,6 +991,17 @@ describe('form126FormData for filing', () => {
     });
     expect(mother.jointHousehold).toBe(false);
     expect(mother.children?.marriedWomanOrAllowanceRecipient).toEqual({ age4To5: 1 });
+
+    // counted once, in fields of its own, although Form 101 has the child in two sections
+    const widower = employeeOf({
+      worker: formWorker({ maritalStatus: 'WIDOWED' }),
+      taxProfile: taxProfile({
+        maritalStatus: 'WIDOWED',
+        soleParent: true,
+        children: [{ ...child, receivesChildAllowance: true }],
+      }),
+    });
+    expect(widower.children).toEqual({ soleParent: { age4To5: 1 } });
 
     // an additional job gives no credit points
     const additionalJob = employeeOf({ taxProfile: taxProfile({ mainEmployer: false }) });
