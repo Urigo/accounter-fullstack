@@ -4,6 +4,7 @@ import { errorSimplifier } from '../../../shared/errors.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { resolveReport1214Owner } from '../../report-1214/helpers/owner.helper.js';
 import { isOverridableTaxAdjustmentCode } from '../helpers/shaam6111-computation.helper.js';
 import {
   loadShaam6111FormDetails,
@@ -159,7 +160,10 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
     encodedContent: file => Buffer.from(file.bytes).toString('base64'),
     formForSignature: async (file, _, { injector }) => {
       try {
-        const details = await loadShaam6111FormDetails(injector, file.businessId, file.year);
+        // the form names who prepared the return, from the year's form 1214 details: it asks for
+        // the role in the business that they ask for
+        const ownerId = await resolveReport1214Owner(injector, file.businessId, 'read');
+        const details = await loadShaam6111FormDetails(injector, ownerId, file.year);
         return await shaam6111OfficialForm(file, details);
       } catch (error) {
         throw errorSimplifier(`Failed to fill in the official form 6111 of ${file.year}`, error);

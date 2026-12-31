@@ -4,6 +4,7 @@ import {
   OFFICIAL_6111_TEMPLATES_DIRECTORY,
   official6111Template,
   type FillOfficial6111Input,
+  type ListedValue,
 } from '@accounter/shaam6111-generator/official-form';
 import type { TaxFormForSignature } from '../../../__generated__/types.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
@@ -46,6 +47,35 @@ export async function loadShaam6111FormDetails(
   };
 }
 
+/** The copies of the names beside the signature lines: the main box each one repeats */
+const NAME_COPIES = [
+  { copy: 'taxpayer', main: 'company:registeredName' },
+  { copy: 'preparer', main: 'preparer:name' },
+];
+
+/**
+ * The form repeats the two names beside the signatures of several pages, in smaller boxes. A name
+ * too long for them is said once: with its main box, or as the copies when it fits that one.
+ */
+export function withoutRepeatedNames(continued: readonly ListedValue[]): ListedValue[] {
+  let values = [...continued];
+  for (const { copy, main } of NAME_COPIES) {
+    const isCopy = ({ ref }: ListedValue) => new RegExp(`^page:\\d+:${copy}$`).test(ref);
+    const [first, ...others] = values.filter(isCopy);
+    if (!first) {
+      continue;
+    }
+    if (values.some(({ ref }) => ref === main)) {
+      values = values.filter(value => !isCopy(value));
+      continue;
+    }
+    const pages = [first, ...others].map(({ ref }) => ref.split(':')[1]).join(', ');
+    const once = { ...first, label: `${first.label} - העותק שליד החתימה (עמודים ${pages})` };
+    values = values.filter(value => !others.includes(value)).map(v => (v === first ? once : v));
+  }
+  return values;
+}
+
 /** The tax authority's form 6111 filled in from a generated file, for the company to sign */
 export function shaam6111OfficialForm(
   file: Pick<Shaam6111FileProto, 'bytes' | 'fileName' | 'contentHash' | 'generatedAt' | 'year'>,
@@ -58,14 +88,16 @@ export function shaam6111OfficialForm(
     file: { ...file, fileName: `6111_${file.year}` },
     template: official6111Template(file.year),
     templatesDirectory: OFFICIAL_6111_TEMPLATES_DIRECTORY,
-    fill: (template, fileId) =>
-      fillOfficial6111({
+    fill: async (template, fileId) => {
+      const filled = await fillOfficial6111({
         file: file.bytes,
         fileName: file.fileName,
         fileId,
         template,
         ...details,
         creationDate: file.generatedAt,
-      }),
+      });
+      return { ...filled, continued: withoutRepeatedNames(filled.continued) };
+    },
   });
 }

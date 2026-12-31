@@ -10,6 +10,7 @@ import {
   OFFICIAL_6111_TEMPLATES_DIRECTORY,
   official6111Template,
 } from '@accounter/shaam6111-generator/official-form';
+import { readText } from '@accounter/tax-form-pdf/read-back';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
@@ -707,6 +708,74 @@ describe('SHAAM 6111 report', () => {
     };
     const pdf = new Uint8Array(Buffer.from(form.encodedContent, 'base64'));
     expect(await findOfficial6111Mismatches(pdfjs, expected, pdf)).toEqual([]);
+
+    // and the amounts of the books above, as a reader sees them beside their codes
+    const seen = await readText(pdfjs, pdf);
+    const printedAt = (code: string) => {
+      const label = seen.find(({ text, x }) => text.trim() === code && x > 320 && x < 360);
+      return seen
+        .filter(
+          ({ page, baseline, x }) =>
+            page === label?.page &&
+            Math.abs(baseline - label.baseline) < 8 &&
+            x > 170 &&
+            x < label.x - 1,
+        )
+        .sort((a, b) => a.x - b.x)
+        .map(({ text }) => text.trim())
+        .join('');
+    };
+    expect(printedAt('1040')).toBe('100000');
+    expect(printedAt('3511')).toBe('60000');
+    expect(printedAt('6666')).toBe('38000');
+    expect(printedAt('500')).toBe('40000');
+    expect(printedAt('7310')).toBe('110000');
+    expect(printedAt('9999')).toBe('148000');
+  });
+
+  it('has the file of a year without an official form, and says why there is no form', async () => {
+    await withAdminClient(client =>
+      client.query(
+        `INSERT INTO ${qualifyTable('shaam6111_settings')} (owner_id, year, header) VALUES ($1, 2023, $2)`,
+        [ADMIN_ID, JSON.stringify({ auditOpinionType: 'UNQUALIFIED' })],
+      ),
+    );
+    try {
+      const { data, errors } = await executeRaw<{
+        shaam6111: { file: { encodedContent: string; formForSignature: unknown } | null };
+      }>(
+        /* GraphQL */ `
+          query Shaam6111IntegrationNoForm($year: Int!, $businessId: UUID) {
+            shaam6111(year: $year, businessId: $businessId) {
+              file {
+                encodedContent
+                formForSignature {
+                  fileName
+                }
+              }
+            }
+          }
+        `,
+        { year: 2023, businessId: ADMIN_ID },
+      );
+      expect(errors).toMatchObject([
+        {
+          message: expect.stringContaining('The official form 6111 of 2023 cannot be filled in yet'),
+          extensions: { code: 'TAX_FORM_NOT_AVAILABLE' },
+        },
+      ]);
+      expect(data?.shaam6111.file).toMatchObject({
+        encodedContent: expect.stringMatching(/.+/),
+        formForSignature: null,
+      });
+    } finally {
+      await withAdminClient(client =>
+        client.query(
+          `DELETE FROM ${qualifyTable('shaam6111_settings')} WHERE owner_id = $1 AND year = 2023`,
+          [ADMIN_ID],
+        ),
+      );
+    }
   });
 
   it('flags entities without an IRS code and blocks the file', async () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
+import { t } from '../../../../i18n/index.js';
 import { serverText } from '../../../../i18n/server-text.js';
 import type { Shaam6111ReportContent_data$key } from '../../../../relay/__generated__/Shaam6111ReportContent_data.graphql.js';
 import type { ValidationIssues_validation$key } from '../../../../relay/__generated__/ValidationIssues_validation.graphql.js';
@@ -83,7 +84,9 @@ export function Shaam6111ReportContent({
         <div className="flex gap-2">
           <FormForSignatureButton
             href={ROUTES.REPORTS.SHAAM_6111_SIGNATURE(year, selectedBusiness)}
-            disabled={!isValid}
+            disabledReason={
+              isValid ? undefined : t('Resolve the blocking issues to download the file')
+            }
           />
           <Shaam6111DownloadButton year={year} businessId={selectedBusiness} disabled={!isValid} />
         </div>

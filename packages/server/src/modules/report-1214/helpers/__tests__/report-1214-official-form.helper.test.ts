@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fillOfficial1214 } from '@accounter/opcn1214-generator/official-form';
 import { UnprintableCharacterError } from '@accounter/tax-form-pdf';
@@ -19,6 +20,11 @@ const FILE = {
   contentHash: 'ab12cd34ef567890'.repeat(4),
   generatedAt: new Date('2026-03-31T09:30:00Z'),
 };
+/** A file of the generator's own tests, with invented data */
+const GENERATED_FILE = new URL(
+  '../../../../../../opcn1214-generator/tests/fixtures/golden/main-2025.opcn',
+  import.meta.url,
+);
 const SIGNATORIES = [{ name: 'ישראל ישראלי', title: 'דירקטור' }];
 
 afterEach(() => {
@@ -37,7 +43,9 @@ describe('report1214OfficialForm', () => {
     vi.mocked(fillOfficial1214).mockResolvedValue({
       pdf: new TextEncoder().encode('the form'),
       pages: 3,
+      formPages: 2,
       continued: [{ ref: 'x', label: 'בעל מניות', text: 'דוגמה' }],
+      placed: [],
     } as unknown as Awaited<ReturnType<typeof fillOfficial1214>>);
     expect(await report1214OfficialForm(FILE, 2025, SIGNATORIES)).toEqual({
       fileName: '1214_514000009_2025.pdf',
@@ -53,6 +61,28 @@ describe('report1214OfficialForm', () => {
         signatories: SIGNATORIES,
       }),
     );
+  });
+
+  it('names the place where the second signatory signs, which is not on the form itself', async () => {
+    const { fillOfficial1214: fill } = await vi.importActual<
+      typeof import('@accounter/opcn1214-generator/official-form')
+    >('@accounter/opcn1214-generator/official-form');
+    const { loadTemplate: load } = await vi.importActual<
+      typeof import('@accounter/tax-form-pdf/templates')
+    >('@accounter/tax-form-pdf/templates');
+    vi.mocked(fillOfficial1214).mockImplementation(fill);
+    vi.mocked(loadTemplate).mockImplementation(load);
+    const bytes = new Uint8Array(readFileSync(GENERATED_FILE));
+    const sheetOf = async (signatories: { name: string; title: string }[]) =>
+      (await report1214OfficialForm({ ...FILE, bytes }, 2025, signatories)).onContinuationSheet;
+
+    const second = { name: 'דנה דוגמה', title: 'דירקטורית' };
+    const alone = await sheetOf(SIGNATORIES);
+    expect(await sheetOf([...SIGNATORIES, second])).toEqual([
+      ...alone,
+      'מקום לחתימה: דנה דוגמה, דירקטורית',
+    ]);
+    expect(alone.join()).not.toContain('מקום לחתימה');
   });
 
   it('refuses a year without a form instead of using another year’s', async () => {

@@ -230,7 +230,7 @@ function Form1214ReportScreen(): ReactElement {
               <>
                 <FormForSignatureButton
                   href={ROUTES.REPORTS.FORM_1214_SIGNATURE(selectedYear)}
-                  disabled={!!disabledReason}
+                  disabledReason={disabledReason}
                 />
                 <Form1214DownloadButton year={selectedYear} disabledReason={disabledReason} />
               </>

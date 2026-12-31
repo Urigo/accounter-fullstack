@@ -59,6 +59,21 @@ const notAvailable = (message: string): GraphQLError =>
   new GraphQLError(message, { extensions: { code: 'TAX_FORM_NOT_AVAILABLE' } });
 
 /**
+ * What whoever signs has to look for after the form's own pages: values the form had no room for,
+ * and the places where every signatory but the first signs.
+ */
+function namesOnContinuationSheet({ continued, placed, formPages }: FilledForm): string[] {
+  const signatures = placed.filter(
+    ({ ref, box }) => ref.startsWith('signatory:') && box.page > formPages,
+  );
+  const values = continued.filter(({ ref }) => !signatures.some(place => place.ref === ref));
+  return [
+    ...values.map(({ label }) => label),
+    ...signatures.map(({ text }) => `מקום לחתימה: ${text}`),
+  ];
+}
+
+/**
  * The tax authority's own form, filled in from a generated file, for the company to sign. Refused,
  * with the reason, for a year whose blank form is not here: another year's form is never used.
  */
@@ -85,15 +100,15 @@ export async function taxFormForSignature({
     );
   }
   try {
-    const { pdf, pages, continued } = await fill(
+    const filled = await fill(
       await loadTemplate(template, templatesDirectory),
       file.contentHash.slice(0, FILE_ID_LENGTH),
     );
     return {
       fileName: `${file.fileName.replace(/\.[^.]*$/, '')}.pdf`,
-      encodedContent: Buffer.from(pdf).toString('base64'),
-      pages,
-      onContinuationSheet: continued.map(({ label }) => label),
+      encodedContent: Buffer.from(filled.pdf).toString('base64'),
+      pages: filled.pages,
+      onContinuationSheet: namesOnContinuationSheet(filled),
     };
   } catch (error) {
     if (error instanceof TemplateUnavailableError) {

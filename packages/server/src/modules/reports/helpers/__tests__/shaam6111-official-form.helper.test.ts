@@ -6,7 +6,11 @@ import { loadTemplate } from '@accounter/tax-form-pdf/templates';
 import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { Report1214ProfileProvider } from '../../../report-1214/providers/report-1214-profile.provider.js';
-import { loadShaam6111FormDetails, shaam6111OfficialForm } from '../shaam6111-official-form.helper.js';
+import {
+  loadShaam6111FormDetails,
+  shaam6111OfficialForm,
+  withoutRepeatedNames,
+} from '../shaam6111-official-form.helper.js';
 
 vi.mock('@accounter/shaam6111-generator/official-form', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -44,7 +48,9 @@ describe('shaam6111OfficialForm', () => {
     vi.mocked(fillOfficial6111).mockResolvedValue({
       pdf: new TextEncoder().encode('the form'),
       pages: 11,
+      formPages: 10,
       continued: [{ ref: 'x', label: 'מאזן, שדה 1', text: '5' }],
+      placed: [],
     } as unknown as Awaited<ReturnType<typeof fillOfficial6111>>);
     expect(await shaam6111OfficialForm(FILE, DETAILS)).toEqual({
       fileName: '6111_2025.pdf',
@@ -77,6 +83,29 @@ describe('shaam6111OfficialForm', () => {
     await expect(shaam6111OfficialForm(FILE, DETAILS)).rejects.toEqual(
       refusal('The form 6111 cannot show the character ☃ in "שם המסייע"'),
     );
+  });
+});
+
+describe('withoutRepeatedNames', () => {
+  const copies = [4, 5, 10].map(page => ({
+    ref: `page:${page}:taxpayer`,
+    label: 'שם הנישום',
+    text: 'שם ארוך',
+  }));
+  const other = { ref: 'balanceSheet:1', label: 'מאזן, שדה 1', text: '5' };
+  const labels = (values: Parameters<typeof withoutRepeatedNames>[0]) =>
+    withoutRepeatedNames(values).map(({ label }) => label);
+
+  it('says once that the copies of a name do not fit, and where they are', () => {
+    expect(labels([...copies, other])).toEqual([
+      'שם הנישום - העותק שליד החתימה (עמודים 4, 5, 10)',
+      'מאזן, שדה 1',
+    ]);
+  });
+
+  it('says only the name when it does not fit its main box either', () => {
+    const main = { ref: 'company:registeredName', label: 'השם הרשום', text: 'שם ארוך' };
+    expect(labels([main, ...copies])).toEqual(['השם הרשום']);
   });
 });
 

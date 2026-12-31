@@ -6,14 +6,15 @@ import { Button } from '../../../ui/button.js';
 
 /**
  * Opens the printable form for signature of a report, beside the button that downloads its file.
- * Disabled, like the download, while the report has errors that block the file: `disabled`.
+ * Disabled, like the download, while the report has errors that block the file: `disabledReason`
+ * says so.
  */
 export function FormForSignatureButton({
   href,
-  disabled,
+  disabledReason,
 }: {
   href: string;
-  disabled: boolean;
+  disabledReason?: string;
 }): ReactElement {
   const content = (
     <>
@@ -21,10 +22,13 @@ export function FormForSignatureButton({
       {t('Form for signature')}
     </>
   );
-  return disabled ? (
-    <Button variant="outline" disabled>
-      {content}
-    </Button>
+  // The title sits on a wrapper: a disabled button has `pointer-events: none` and never shows it
+  return disabledReason ? (
+    <span title={disabledReason}>
+      <Button variant="outline" disabled>
+        {content}
+      </Button>
+    </span>
   ) : (
     <Button variant="outline" asChild>
       <Link to={href} data-testid="form-for-signature-link">
