@@ -438,6 +438,11 @@ const DEGREE_KIND: Record<AcademicDegreeKind, { kind: DegreeFact['kind']; studyY
   PROFESSIONAL_CERTIFICATE: { kind: 'bachelor', studyYears: 1 },
 };
 
+/** A degree or certificate of the tax profile, as the calculator takes it. */
+export function degreeFactOf(degree: TaxProfileDegree): DegreeFact {
+  return { ...DEGREE_KIND[degree.kind], completedYear: Number(degree.completedOn.slice(0, 4)) };
+}
+
 /**
  * Whether alimony gives a credit point (section 40א): only to a divorced employee who has married
  * someone else, so an employee who pays a former spouse and is married now.
@@ -482,10 +487,7 @@ export function form101FactsOf(params: {
     facts.paysAlimonyRemarried = true;
   }
   if (profile.degrees.length) {
-    facts.degrees = profile.degrees.map(degree => ({
-      ...DEGREE_KIND[degree.kind],
-      completedYear: Number(degree.completedOn.slice(0, 4)),
-    }));
+    facts.degrees = profile.degrees.map(degreeFactOf);
   }
   if (profile.dischargedSoldierRelease) {
     facts.dischargedSoldier = {

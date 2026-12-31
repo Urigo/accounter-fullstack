@@ -290,6 +290,79 @@ describe('form101FormData', () => {
     expect(childrenWith(taxProfile())).toEqual([]);
   });
 
+  it('gives 1 January as the start of work in the tax year to who started before it', () => {
+    const startOfWork = (startDate: string) =>
+      form101FormData({
+        employer: employer(),
+        worker: formWorker({ startDate }),
+        year: 2027,
+        taxProfile: null,
+      }).incomeFromThisEmployer.startDate;
+    expect(startOfWork('2024-03-15')).toBe('2027-01-01');
+    expect(startOfWork('2026-12-31')).toBe('2027-01-01');
+    expect(startOfWork('2027-01-01')).toBe('2027-01-01');
+    expect(startOfWork('2027-03-15')).toBe('2027-03-15');
+  });
+
+  it('says which earlier year its facts are of, and only then', () => {
+    const request = {
+      employer: employer(),
+      worker: formWorker(),
+      year: 2027,
+      taxProfile: taxProfile(),
+    };
+    const data = form101FormData({ ...request, factsFromYear: 2026 });
+    expect(() => validateForm101(data)).not.toThrow();
+    expect(data.factsFromYear).toBe(2026);
+    expect(form101FormData(request)).not.toHaveProperty('factsFromYear');
+  });
+
+  it.each([
+    ['PARTIAL_JOB', ['partial']],
+    ['SCHOLARSHIP', ['scholarship']],
+    ['PENSION', ['pension']],
+    ['ALLOWANCE', ['pension']],
+    // the form has no kind of these names: the employee ticks one
+    ['OTHER_EMPLOYER', undefined],
+    ['OTHER', undefined],
+    [null, undefined],
+  ])('makes the form of a worker whose other income is %s', async (otherIncomeKind, types) => {
+    const request = {
+      form: 'FORM_101',
+      employer: employer(),
+      worker: formWorker(),
+      year: 2027,
+      taxProfile: taxProfile({ hasOtherIncome: true, otherIncomeKind }),
+    } as const;
+    expect(form101FormData(request).otherIncome).toEqual({
+      hasOtherIncome: true,
+      ...(types ? { types } : {}),
+      creditPointsAgainst: 'this-employer',
+    });
+    expect((await renderPayrollForm(request)).byteLength).toBeGreaterThan(0);
+  });
+
+  it('claims credit points in the other income when this is not the main employer', () => {
+    const { otherIncome } = form101FormData({
+      employer: employer(),
+      worker: formWorker(),
+      year: 2027,
+      taxProfile: taxProfile({ hasOtherIncome: true, mainEmployer: false }),
+    });
+    expect(otherIncome).toEqual({ hasOtherIncome: true, creditPointsAgainst: 'other-income' });
+  });
+
+  it('says that there is no other income only when a profile says so', async () => {
+    const request = { form: 'FORM_101', employer: employer(), worker: formWorker(), year: 2027 } as const;
+    expect(form101FormData({ ...request, taxProfile: taxProfile() }).otherIncome).toEqual({
+      hasOtherIncome: false,
+    });
+    expect(form101FormData({ ...request, taxProfile: null }).otherIncome).toEqual({});
+    expect(
+      (await renderPayrollForm({ ...request, taxProfile: null })).byteLength,
+    ).toBeGreaterThan(0);
+  });
+
   it.each([
     { who: 'a married father', gender: 'male', maritalStatus: 'MARRIED', allowance: true, section: 8 },
     { who: 'a married mother', gender: 'female', maritalStatus: 'MARRIED', allowance: false, section: 7 },

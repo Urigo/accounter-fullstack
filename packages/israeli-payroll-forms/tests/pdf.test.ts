@@ -40,6 +40,9 @@ async function texts(build: Promise<{ trace: { text: string }[] }>): Promise<str
   return (await build).trace.map(entry => entry.text);
 }
 
+/** The labels of the ticked boxes. */
+const ticked = (drawn: string[]) => drawn.filter((_, i) => drawn[i - 1] === '☒');
+
 function errorOf(fn: () => unknown): PayrollFormValidationError {
   try {
     fn();
@@ -140,6 +143,51 @@ describe('renderForm101', () => {
     const drawn = await texts(buildForm101(exampleForm101));
     expect(drawn.some(text => text.startsWith('טיוטה, לא הטופס הרשמי.'))).toBe(true);
     expect(drawn).toContain('יש לחתום על הטופס הרשמי');
+  });
+
+  it('names the earlier year that its facts are of', async () => {
+    const note = (drawn: string[]) =>
+      drawn.join(' ').match(/הפרטים של שנת המס (\d+), כי לשנת (\d+)/);
+    const carried = await texts(buildForm101({ ...exampleForm101, factsFromYear: 2025 }));
+    expect(note(carried)?.slice(1)).toEqual(['2025', '2026']);
+    expect(note(await texts(buildForm101(exampleForm101)))).toBeNull();
+
+    const error = await rejection(renderForm101({ ...exampleForm101, factsFromYear: 2026 }));
+    expect(error.issues).toEqual([
+      { path: 'factsFromYear', message: 'must be a whole number from 2000 to 2025' },
+    ]);
+  });
+
+  it('ticks in section ה only what is known', async () => {
+    const boxes = [
+      'אין לי הכנסות אחרות לרבות מלגות',
+      'יש לי הכנסות נוספות כמפורט להלן:',
+      'משכורת חלקית',
+      'אבקש לקבל נקודות זיכוי ומדרגות מס כנגד הכנסתי זו',
+      'אני מקבל/ת נקודות זיכוי ומדרגות מס בהכנסה אחרת',
+    ];
+    const [none, some, partial, here, elsewhere] = boxes;
+    const tickedWith = async (otherIncome: (typeof exampleForm101)['otherIncome']) =>
+      ticked(await texts(buildForm101({ ...exampleForm101, otherIncome }))).filter(label =>
+        boxes.includes(label),
+      );
+
+    expect(await tickedWith({})).toEqual([]);
+    expect(await tickedWith({ hasOtherIncome: true })).toEqual([some]);
+    expect(
+      await tickedWith({
+        hasOtherIncome: true,
+        types: ['partial'],
+        creditPointsAgainst: 'this-employer',
+      }),
+    ).toEqual([some, partial, here]);
+    expect(await tickedWith({ hasOtherIncome: true, creditPointsAgainst: 'other-income' })).toEqual(
+      [some, elsewhere],
+    );
+    // where the credit points go is a question for who has other income
+    expect(
+      await tickedWith({ hasOtherIncome: false, creditPointsAgainst: 'this-employer' }),
+    ).toEqual([none]);
   });
 
   it('lists other payers for tax coordination', async () => {
