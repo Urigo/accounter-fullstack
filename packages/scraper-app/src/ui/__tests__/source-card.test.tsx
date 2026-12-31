@@ -298,6 +298,22 @@ describe('SourceCard — steps', () => {
     expect(screen.getByText('Not scraped, as you chose: 600-100002')).toBeTruthy();
   });
 
+  it('tells a month that uploaded in full from one with a warning', () => {
+    renderCard({
+      status: 'running',
+      monthSteps: [
+        { month: '2026-11', phase: 'uploaded', inserted: 2, skipped: 0 },
+        { month: '2026-12', phase: 'uploaded', inserted: 3, skipped: 0 },
+      ],
+      stepWarnings: [{ step: '2026-12', message: 'a card was NOT uploaded' }],
+    });
+    const months = within(screen.getByRole('list', { name: 'Months' }));
+    expect(months.getAllByRole('listitem').map(step => step.textContent)).toEqual([
+      'Nov 2026: done2 new',
+      'Dec 2026: done, with a warning3 new',
+    ]);
+  });
+
   it('says where each account goes', async () => {
     renderCard(
       { status: 'running', accountSteps: [{ accountId: '600-100001', vaultStatus: 'accepted' }] },

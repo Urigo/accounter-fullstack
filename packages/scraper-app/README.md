@@ -212,6 +212,16 @@ that are new on an account's list.
 A source that failed can be run again on its own. What it uploaded before it failed is in Accounter
 and is counted in the summary.
 
+### Isracard and Amex
+
+These sites answer one month at a time, with every card of the login in it:
+
+- When a card has something in a month that the app doesn't recognise, that card's transactions of
+  the month are left out and a warning names what it was. The login's other cards still upload.
+- After about a hundred months in a row, the site refuses more requests for a while (HTTP 429). The
+  source then stops, keeps what it read, and says which months are left. Wait about ten minutes and
+  run those months again.
+
 ### Poalim securities
 
 Turn on **Read securities** for a Poalim source to also read its securities. Each account then gets

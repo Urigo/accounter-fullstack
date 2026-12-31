@@ -40,7 +40,7 @@ import type { MaxPayload } from './payload-schemas/max.schema.js';
 import { runPoalimSecurityPrices } from './poalim-security-prices.js';
 import { RestatementsGate } from './restatements-gate.js';
 import { ERR_RUN_IN_PROGRESS, startRun, type ScrapeTask } from './scrape-runner.js';
-import { scrapeAmex, type MonthlyIsracardPayload as MonthlyAmexPayload } from './scrapers/amex.js';
+import { scrapeAmex } from './scrapers/amex.js';
 import { scrapeCal } from './scrapers/cal.js';
 import { scrapeDiscount } from './scrapers/discount.js';
 import {
@@ -1086,7 +1086,7 @@ function buildTask(
       };
 
       // isracard/amex return one payload per month; other scrapers return a single payload
-      let isracardPayloads: (MonthlyIsracardPayload | MonthlyAmexPayload)[] = [];
+      let isracardPayloads: MonthlyIsracardPayload[] = [];
       let payload: CalPayload | DiscountPayload | MaxPayload = [];
 
       try {

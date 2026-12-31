@@ -37,6 +37,11 @@ describe('friendlyTaskError', () => {
       new Error('Poalim accounts data failed schema validation: accounts[0].x: Required'),
       /^The website sent data in a format this app doesn't recognise/,
     ],
+    [
+      'a site that was asked too much',
+      Object.assign(new Error('POST /services/x.ashx failed with status 429'), { status: 429 }),
+      /^The website refused more requests for now \(HTTP 429\)\. Wait/,
+    ],
     ['an unanswered SMS code', new OtpTimeoutError('poalim-1'), /^The SMS code was not entered in time/],
     ['a cancelled SMS code', new OtpCancelledError('poalim-1'), /^Entering the SMS code was cancelled/],
   ])('puts %s in plain words', (_case, error, expected) => {
