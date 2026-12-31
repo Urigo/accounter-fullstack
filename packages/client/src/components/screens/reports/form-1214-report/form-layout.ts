@@ -32,6 +32,8 @@ export type Form1214Line = {
    * answers of part A, or from the capital-gains appendices.
    */
   derivedFrom?: 'rdInvestments' | 'opinionAndPosition' | 'accountingStandards' | 'capitalGains';
+  /** The line is filled from form 1344 (losses carried forward) unless it is filled in here. */
+  fromForm1344?: true;
   /**
    * The line also asks how many certificates are attached ("מצורפים ___ אישורים"): the member of
    * the profile's `attachments` block that holds the number.
@@ -292,14 +294,19 @@ export const FORM_1214_AMOUNT_PARTS: readonly Form1214Part[] = [
       {
         title: 'הפסדים שלא קוזזו להעברה לשנת המס {nextYear}',
         lines: [
-          { code: '086', label: 'הפסד מעסק' },
-          { code: '126', label: 'הפסד מנכס בית' },
-          { code: '225', label: 'הפסד הון' },
-          { code: '160', label: 'הפסד הון מניירות ערך שנוצר עד 31.12.2005' },
-          { code: '096', label: 'הפסד ריאלי מניירות ערך משנת 2005' },
+          { code: '086', label: 'הפסד מעסק', fromForm1344: true },
+          { code: '126', label: 'הפסד מנכס בית', fromForm1344: true },
+          { code: '225', label: 'הפסד הון', fromForm1344: true },
+          { code: '160', label: 'הפסד הון מניירות ערך שנוצר עד 31.12.2005', fromForm1344: true },
+          { code: '096', label: 'הפסד ריאלי מניירות ערך משנת 2005', fromForm1344: true },
           { code: '299', label: 'הפסד חו"ל להעברה', note: "(כמפורט בנספח ד')" },
-          { code: '164', label: 'הפסד ממפעל טכנולוגי' },
-          { code: '065', label: 'הפסד אחר המוגבל בקיזוז', note: 'מצורף טופס 1344' },
+          { code: '164', label: 'הפסד ממפעל טכנולוגי', fromForm1344: true },
+          {
+            code: '065',
+            label: 'הפסד אחר המוגבל בקיזוז',
+            note: 'מצורף טופס 1344',
+            fromForm1344: true,
+          },
         ],
       },
     ],

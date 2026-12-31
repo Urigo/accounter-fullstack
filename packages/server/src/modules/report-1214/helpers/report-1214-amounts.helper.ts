@@ -3,6 +3,12 @@ import {
   supportedTaxYears,
   type MainFormInputCode,
 } from '@accounter/opcn1214-generator';
+import {
+  FORM_1344_FIELDS_1214,
+  form1344Carried,
+  type Form1344Column,
+  type Form1344Result,
+} from '../../report-1344/domain/form-1344.js';
 import type { AnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
 import type { SecuritiesAnnualTurnover } from '../../reports/helpers/securities-annual-turnover.helper.js';
 import { excessExpensesAddBack } from '../../reports/helpers/shaam6111-computation.helper.js';
@@ -41,6 +47,8 @@ export interface Report1214AmountsData {
   securitiesTurnover?: SecuritiesAnnualTurnover | null;
   /** The totals of the year's form 1323; `null` or absent when they were not loaded. */
   foreignIncome?: Report1214ForeignIncomeTotals | null;
+  /** The year's form 1344 (losses carried forward); `null` or absent when it was not computed. */
+  form1344?: Form1344Result | null;
   profile: Pick<Report1214ProfileProto, 'rdInvestments'>;
 }
 
@@ -76,15 +84,37 @@ export type Report1214CodeSources = Readonly<
 >;
 
 /**
+ * A field of the losses carried to the next year: row 5 of its column on form 1344, whose last line
+ * says which field of form 1214 it is copied to. Nothing when form 1344 has no loss, when row 1 of
+ * the column was never typed, or when the column has an error (`form1344Issues` gives the reason).
+ */
+function carriedLossSource(
+  column: Form1344Column,
+  label: string,
+  specRef: `p.${number}`,
+): Report1214CodeSource {
+  return {
+    label,
+    specRef,
+    requiresTaxData: false,
+    compute: ({ form1344 }) => (form1344?.required ? form1344Carried(form1344)[column] : undefined),
+  };
+}
+
+/**
  * The record 1000 codes Accounter fills in by itself, each with the spec page that names it.
  *
  * A code is listed only when the layout specification (`opcn1214-generator/documentation/
  * specifications/1214-2024.pdf`) states its meaning unambiguously AND Accounter holds exactly that
  * value. The code tables (p.13–20) give most codes no name at all, only a length, so their meaning
  * cannot be verified from the specification; those codes (including the required 018, 081
- * and 263, the tax-rate codes 020/030 and the tax-advance and loss carry-forward amounts) are left
+ * and 263, the tax-rate codes 020/030 and the tax-advance amounts) are left
  * to the profile's amount overrides until each mapping is confirmed with the accountant. 081,
  * 263, 122 and 162 get a fixed default meanwhile (`AMOUNT_DEFAULTS`).
+ *
+ * The losses carried to the next year (086, 225, 160, 096, 126, 164, 065) are filled from form 1344:
+ * the form itself says which field each of its columns is copied to. The foreign loss (299) has no
+ * column there and is left to the profile.
  *
  * 094 and 072 are the exceptions, named by the printed form rather than by the specification's
  * code tables. 094 is the turnover without VAT, taken as the year's P&L revenue; that it is the
@@ -160,6 +190,29 @@ export const CODE_SOURCES: Report1214CodeSources = Object.freeze({
     requiresTaxData: false,
     compute: ({ foreignIncome }) => foreignIncome?.loss ?? undefined,
   },
+  [FORM_1344_FIELDS_1214.OTHER]: carriedLossSource('OTHER', 'הפסד אחר המוגבל בקיזוז', 'p.14'),
+  [FORM_1344_FIELDS_1214.BUSINESS]: carriedLossSource('BUSINESS', 'הפסד מעסק', 'p.14'),
+  [FORM_1344_FIELDS_1214.REAL_SECURITIES]: carriedLossSource(
+    'REAL_SECURITIES',
+    'הפסד ריאלי מניירות ערך',
+    'p.15',
+  ),
+  [FORM_1344_FIELDS_1214.BUILDING_RENTAL]: carriedLossSource(
+    'BUILDING_RENTAL',
+    'הפסד מהשכרת בניין',
+    'p.16',
+  ),
+  [FORM_1344_FIELDS_1214.SECURITIES_UNTIL_2005]: carriedLossSource(
+    'SECURITIES_UNTIL_2005',
+    'הפסדי הון מניירות ערך נסחרים שנוצרו עד 31.12.2005',
+    'p.16',
+  ),
+  [FORM_1344_FIELDS_1214.TECHNOLOGY_ENTERPRISE]: carriedLossSource(
+    'TECHNOLOGY_ENTERPRISE',
+    'הפסד ממפעל טכנולוגי',
+    'p.17',
+  ),
+  [FORM_1344_FIELDS_1214.CAPITAL]: carriedLossSource('CAPITAL', 'הפסדי הון', 'p.18'),
 } satisfies Report1214CodeSources);
 
 /** The record 1000 code of the excess expenses (section 181ב); see `CODE_SOURCES`. */

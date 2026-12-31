@@ -1,3 +1,5 @@
+import { wholeProfitOfShekels } from '../../financial-statements/helpers/statements-text.helper.js';
+
 /**
  * Form 1344, the statement of losses carried forward ("הפסדים מועברים"), an appendix to the annual
  * return of a company (form 1214). The form has seven columns, one per kind of loss, and five rows:
@@ -73,12 +75,19 @@ export type Form1344Books = {
   capitalLossOffset: number;
   /** The books carry a deferred tax asset into the year: an earlier year had a loss. */
   deferredTaxAssetCarriedIn: boolean;
+  /** Row 5 of last year's form 1344, for the columns it can be relied on for (`form1344Carried`). */
+  lastYearCarried: Form1344Carried;
   /**
-   * The amounts typed on last year's form 1214, by field: what it carried to this year. They are
-   * offered for row 1, never filled in on their own.
+   * The amounts typed on last year's form 1214, by field: what it carried to this year. Both are
+   * offered for row 1, never filled in on their own, and form 1344 comes first: form 1214 copies it.
    */
   lastYear1214Amounts: Readonly<Partial<Record<string, number>>>;
+  /** The amounts typed on this year's form 1214, by field, to compare with row 5. */
+  form1214Amounts: Readonly<Partial<Record<string, number>>>;
 };
+
+/** Row 5 by column; only the columns `form1344Carried` takes. */
+export type Form1344Carried = Readonly<Partial<Record<Form1344Column, number>>>;
 
 export type Form1344CellSource = 'COMPUTED' | 'MANUAL' | 'EMPTY';
 
@@ -89,8 +98,12 @@ export type Form1344Cell = {
   computedAmount: number | null;
   /** An amount found elsewhere that a person may want to type; not on the form. */
   suggestedAmount: number | null;
+  /** The form of last year the suggested amount is from. */
+  suggestedFrom: Form1344SuggestionSource | null;
   source: Form1344CellSource;
 };
+
+export type Form1344SuggestionSource = 'FORM_1344' | 'FORM_1214';
 
 export type Form1344ColumnResult = {
   column: Form1344Column;
@@ -103,15 +116,17 @@ export type Form1344ColumnResult = {
   total: number | null;
   /** Row 4 */
   utilized: Form1344Cell;
-  /** Row 5 = 3 - 4 */
+  /** Row 5 = 3 - 4; `null` also when row 4 is more than row 3, as no loss is negative */
   carriedForward: number | null;
 };
 
 export type Form1344IssueCode =
   | 'UTILIZED_ABOVE_TOTAL'
+  | 'FORM_1214_DIFFERS'
   | 'OTHER_LOSS_DETAILS_MISSING'
   | 'REGULAR_RATE_LOSS_NOT_PLACED'
   | 'OPENING_MISSING'
+  | 'OPENING_NOT_CONFIRMED'
   | 'UTILIZATION_PROPOSED';
 
 export type Form1344Issue = {
@@ -128,28 +143,50 @@ export type Form1344Result = {
   issues: Form1344Issue[];
 };
 
-/** Whole shekels, never `-0`. */
-function shekels(amount: number): number {
-  return Math.round(amount) || 0;
+/**
+ * A loss, given as a positive amount, in whole shekels. It is rounded as the negative profit it is,
+ * the way form 6111 and the tax adjustment document round it: a loss of 100,000.50 is 100,000 on
+ * all of them.
+ */
+export function wholeLoss(loss: number): number {
+  return -wholeProfitOfShekels(-loss) || 0;
 }
 
-/** A positive whole amount, or `null`: the form leaves a cell with nothing to say empty. */
-function positiveOrNull(amount: number): number | null {
-  return shekels(amount) > 0 ? shekels(amount) : null;
+/** A positive whole loss, or `null`: the form leaves a cell with nothing to say empty. */
+function positiveLossOrNull(loss: number): number | null {
+  const whole = wholeLoss(loss);
+  return whole > 0 ? whole : null;
+}
+
+type Suggestion = { amount: number; from: Form1344SuggestionSource };
+
+/** What last year's forms offer for row 1 of a column: its form 1344 when it says, or its 1214. */
+function openingSuggestion(books: Form1344Books, column: Form1344Column): Suggestion | null {
+  const carried = books.lastYearCarried[column];
+  const [amount, from] =
+    carried === undefined
+      ? [books.lastYear1214Amounts[FORM_1344_FIELDS_1214[column]] ?? 0, 'FORM_1214' as const]
+      : [carried, 'FORM_1344' as const];
+  const whole = positiveLossOrNull(amount);
+  return whole === null ? null : { amount: whole, from };
 }
 
 function cellOf(
   typed: number | undefined,
   computedAmount: number | null,
-  suggestedAmount: number | null = null,
+  suggestion: Suggestion | null = null,
 ): Form1344Cell {
+  const suggested = {
+    suggestedAmount: suggestion?.amount ?? null,
+    suggestedFrom: suggestion?.from ?? null,
+  };
   if (typed !== undefined) {
-    return { amount: typed, computedAmount, suggestedAmount, source: 'MANUAL' };
+    return { amount: typed, computedAmount, ...suggested, source: 'MANUAL' };
   }
   return {
     amount: computedAmount,
     computedAmount,
-    suggestedAmount,
+    ...suggested,
     source: computedAmount === null ? 'EMPTY' : 'COMPUTED',
   };
 }
@@ -179,8 +216,8 @@ function utilizedLosses(
   const separate = 'all' in income ? null : income;
   // the capital gain is part of the regular-rate income, or of the single one
   const left = {
-    gainPool: Math.max(0, shekels('all' in income ? income.all : income.regularRate)),
-    preferred: Math.max(0, shekels(separate?.preferredRate ?? 0)),
+    gainPool: Math.max(0, wholeProfitOfShekels('all' in income ? income.all : income.regularRate)),
+    preferred: Math.max(0, wholeProfitOfShekels(separate?.preferredRate ?? 0)),
   };
   const result: Partial<Record<Form1344Column, number>> = {};
   const use = (column: Form1344Column, pool: keyof typeof left, upTo = Infinity) => {
@@ -196,10 +233,10 @@ function utilizedLosses(
   if (books.capitalResult < 0) {
     if (totals.CAPITAL !== null) {
       // row 2 may be typed lower than the books' loss, and no more than row 3 can be offset
-      result.CAPITAL = Math.min(totals.CAPITAL, shekels(books.capitalLossOffset));
+      result.CAPITAL = Math.min(totals.CAPITAL, wholeLoss(books.capitalLossOffset));
     }
   } else {
-    use('CAPITAL', 'gainPool', shekels(books.capitalResult));
+    use('CAPITAL', 'gainPool', wholeProfitOfShekels(books.capitalResult));
   }
 
   const main = technologyEnterprise ? 'TECHNOLOGY_ENTERPRISE' : 'BUSINESS';
@@ -223,14 +260,10 @@ export function computeForm1344(
 ): Form1344Result {
   const losses = currentYearLosses(books);
   const upper = FORM_1344_COLUMNS.map(column => {
-    const opening = cellOf(
-      typed[`${column}.OPENING`],
-      null,
-      positiveOrNull(books.lastYear1214Amounts[FORM_1344_FIELDS_1214[column]] ?? 0),
-    );
+    const opening = cellOf(typed[`${column}.OPENING`], null, openingSuggestion(books, column));
     const currentYear = cellOf(
       typed[`${column}.CURRENT_YEAR`],
-      positiveOrNull(losses[column] ?? 0),
+      positiveLossOrNull(losses[column] ?? 0),
     );
     const total =
       opening.amount === null && currentYear.amount === null
@@ -254,22 +287,73 @@ export function computeForm1344(
       total,
       utilized,
       carriedForward:
-        total === null && utilized.amount === null ? null : (total ?? 0) - (utilized.amount ?? 0),
+        total === null || (utilized.amount ?? 0) > total ? null : total - (utilized.amount ?? 0),
     };
   });
 
+  const required = columns.some(({ total }) => total !== null && total > 0);
   return {
-    required: columns.some(({ total }) => total !== null && total > 0),
+    required,
     columns,
-    issues: form1344Issues(books, columns, otherLossDetails),
+    issues: form1344Issues(books, { required, columns }, otherLossDetails),
   };
+}
+
+/**
+ * How far row 5 of a column can be relied on by another form:
+ * - `ERROR`: the column has an error, so it is not to be filed.
+ * - `EMPTY`: there is nothing in the column.
+ * - `UNCONFIRMED`: nobody typed row 1, so losses of earlier years may be missing from row 5. The
+ *   books do not know them; a typed 0 says there are none.
+ * - `CONFIRMED`: row 5 is the loss to carry, 0 included.
+ */
+export type Form1344ColumnStatus = 'ERROR' | 'EMPTY' | 'UNCONFIRMED' | 'CONFIRMED';
+
+export function form1344ColumnStatus(
+  { issues }: Pick<Form1344Result, 'issues'>,
+  { column, opening, carriedForward }: Form1344ColumnResult,
+): Form1344ColumnStatus {
+  if (issues.some(issue => issue.severity === 'ERROR' && issue.column === column)) {
+    return 'ERROR';
+  }
+  if (carriedForward === null) {
+    return 'EMPTY';
+  }
+  return opening.source === 'MANUAL' ? 'CONFIRMED' : 'UNCONFIRMED';
+}
+
+/** Row 5 of the `CONFIRMED` columns: what form 1214 and next year's form may take over. */
+export function form1344Carried(form: Form1344Result): Form1344Carried {
+  return Object.fromEntries(
+    form.columns.flatMap(result =>
+      form1344ColumnStatus(form, result) === 'CONFIRMED'
+        ? [[result.column, result.carriedForward]]
+        : [],
+    ),
+  );
+}
+
+/**
+ * The loss a field of form 1214 set by hand is compared with, or `null` when there is nothing to
+ * compare: the form has no loss at all, or row 5 cannot be computed. A column left empty beside
+ * others with losses carries 0.
+ */
+export function form1344CarriedToCompare(
+  { required }: Pick<Form1344Result, 'required'>,
+  { carriedForward, total, utilized }: Form1344ColumnResult,
+): number | null {
+  if (carriedForward !== null) {
+    return carriedForward;
+  }
+  return required && total === null && utilized.amount === null ? 0 : null;
 }
 
 function form1344Issues(
   books: Form1344Books,
-  columns: readonly Form1344ColumnResult[],
+  form: Pick<Form1344Result, 'required' | 'columns'>,
   otherLossDetails: string | null,
 ): Form1344Issue[] {
+  const { columns } = form;
   const issues: Form1344Issue[] = [];
 
   for (const { column, field1214, total, utilized } of columns) {
@@ -281,19 +365,45 @@ function form1344Issues(
         column,
       });
     }
+    if (column === 'OTHER' && (total ?? 0) > 0 && !otherLossDetails) {
+      issues.push({
+        code: 'OTHER_LOSS_DETAILS_MISSING',
+        severity: 'ERROR',
+        message: 'Column 065: the form asks to specify what the other loss is',
+        column,
+      });
+    }
   }
 
-  const other = columns.find(({ column }) => column === 'OTHER');
-  if ((other?.total ?? 0) > 0 && !otherLossDetails) {
-    issues.push({
-      code: 'OTHER_LOSS_DETAILS_MISSING',
-      severity: 'ERROR',
-      message: 'Column 065: the form asks to specify what the other loss is',
-      column: 'OTHER',
-    });
+  // After the errors: a column with one is corrected before it is compared with form 1214
+  for (const result of columns) {
+    const { column, field1214, total } = result;
+    const status = form1344ColumnStatus({ issues }, result);
+    const on1214 = books.form1214Amounts[field1214];
+    const carried = form1344CarriedToCompare(form, result);
+    const differs = on1214 !== undefined && carried !== null && on1214 !== carried;
+    if (status === 'UNCONFIRMED' && (differs || (total ?? 0) > 0)) {
+      issues.push({
+        code: 'OPENING_NOT_CONFIRMED',
+        severity: 'WARNING',
+        message:
+          on1214 === undefined
+            ? `Column ${field1214}: losses of earlier years (row 1) are not entered, so form 1214 is not filled from this column. Type them, or 0 when there are none`
+            : `Column ${field1214}: form 1214 has ${on1214} set by hand in this field, but losses of earlier years (row 1) are not entered here, so the two forms cannot be compared. Type them, or 0 when there are none`,
+        column,
+      });
+    } else if (status !== 'ERROR' && differs) {
+      issues.push({
+        code: 'FORM_1214_DIFFERS',
+        severity: 'WARNING',
+        message: `Column ${field1214}: form 1214 has ${on1214} set by hand in this field, while this form carries ${carried} to the next year (row 5). Correct one of them`,
+        column,
+      });
+    }
   }
 
-  const regularRateLoss = 'all' in books.income ? null : positiveOrNull(-books.income.regularRate);
+  const regularRateLoss =
+    'all' in books.income ? null : positiveLossOrNull(-books.income.regularRate);
   if (regularRateLoss !== null) {
     issues.push({
       code: 'REGULAR_RATE_LOSS_NOT_PLACED',

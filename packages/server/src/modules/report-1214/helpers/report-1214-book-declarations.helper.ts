@@ -1,5 +1,6 @@
 import type { Declarations } from '@accounter/opcn1214-generator';
 import type { AdminContext } from '../../admin-context/types.js';
+import { wholeLoss, type Form1344Result } from '../../report-1344/domain/form-1344.js';
 import type { AnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
 import { netAmountsByFinancialEntity } from '../../reports/helpers/shaam6111-computation.helper.js';
 import type { Report1214IssueProto, Report1214ProfileProto } from '../types.js';
@@ -22,7 +23,7 @@ export const REPORT_1214_BOOK_DECLARATION_RULES = {
 
 /** Why the books show a tax loss that is carried in or forward, in whole shekels. */
 export interface CarriedTaxLoss {
-  source: 'OPENING_DEFERRED_TAX_ASSET' | 'FORM_6111_LINE_480' | 'LOSS_OF_THE_YEAR';
+  source: 'OPENING_DEFERRED_TAX_ASSET' | 'FORM_6111_LINE_480' | 'LOSS_OF_THE_YEAR' | 'FORM_1344';
   amount: number;
 }
 
@@ -75,8 +76,6 @@ export function dividendsDistributedInYear(
  * category is set too (it reports an error otherwise). Without it, a used-up loss leaves the asset
  * in the books and the answer stays yes, so the message asks the reader to check.
  *
- * TODO: yes on 848 says that form 1344 is attached; the server does not produce that form yet.
- *
  * `'NONE'` needs books of the year and a deferred tax asset category: without the category a loss
  * of an earlier year would not show, so the answer is `null`.
  */
@@ -103,18 +102,34 @@ export function carriedTaxLoss(
   if (!tax) {
     return null;
   }
-  const lossOfYear = Math.round(tax.taxAmounts.taxableLoss);
+  const lossOfYear = wholeLoss(tax.taxAmounts.taxableLoss);
   if (lossOfYear > 0) {
     return { source: 'LOSS_OF_THE_YEAR', amount: lossOfYear };
   }
   return deferredTaxAssetTaxCategoryId && tax.ledgerByYear.get(tax.year)?.length ? 'NONE' : null;
 }
 
-/** The books' answers for a year. `tax` is `null` when the books were not loaded. */
+/** The losses on the year's form 1344 (row 3): the form is attached whenever it has any. */
+function form1344Loss(
+  form1344: Pick<Form1344Result, 'required' | 'columns'> | null | undefined,
+): CarriedTaxLoss | null {
+  return form1344?.required
+    ? {
+        source: 'FORM_1344',
+        amount: form1344.columns.reduce((sum, { total }) => sum + (total ?? 0), 0),
+      }
+    : null;
+}
+
+/**
+ * The books' answers for a year. `tax` is `null` when the books were not loaded. Losses typed on
+ * form 1344 that the books do not show answer 848 too.
+ */
 export function report1214BookAnswers({
   tax,
   adminContext,
   form6111Overrides,
+  form1344,
 }: {
   tax: AnswerBooks | null;
   adminContext: {
@@ -123,17 +138,23 @@ export function report1214BookAnswers({
   } | null;
   /** The manual amounts of the year's form 6111 tax adjustment, by line. */
   form6111Overrides: Readonly<Record<string, number>>;
+  /** The year's form 1344; `null` or absent when it was not computed. */
+  form1344?: Pick<Form1344Result, 'required' | 'columns'> | null;
 }): Report1214BookAnswers {
+  const inTheBooks = carriedTaxLoss(
+    tax,
+    adminContext?.authorities.deferredTaxAssetTaxCategoryId,
+    form6111Overrides['480'],
+  );
   return {
     dividendsDistributed: dividendsDistributedInYear(
       tax,
       adminContext?.dividends.dividendTaxCategoryId,
     ),
-    carriedLoss: carriedTaxLoss(
-      tax,
-      adminContext?.authorities.deferredTaxAssetTaxCategoryId,
-      form6111Overrides['480'],
-    ),
+    carriedLoss:
+      inTheBooks === null || inTheBooks === 'NONE'
+        ? (form1344Loss(form1344) ?? inTheBooks)
+        : inTheBooks,
   };
 }
 
@@ -179,6 +200,8 @@ function carriedLossMessage({ source, amount }: CarriedTaxLoss, year: number): s
       return `Form 1344 attached (848) is set to yes from form 6111 of ${year}, which reports losses of ${amount} from earlier years on line 480. Answer it in the 1214 profile to override`;
     case 'LOSS_OF_THE_YEAR':
       return `Form 1344 attached (848) is set to yes from the books: the tax report of ${year} shows a loss of ${amount} to carry forward. Answer it in the 1214 profile to override`;
+    case 'FORM_1344':
+      return `Form 1344 attached (848) is set to yes: form 1344 of ${year} has losses of ${amount} that can be offset (row 3). Answer it in the 1214 profile to override`;
   }
 }
 
@@ -192,6 +215,9 @@ function form1344Message(
       // the books say yes only with a loss to name
       return carriedLossMessage(carriedLoss as CarriedTaxLoss, year);
     case 'storedNo':
+      if (carriedLoss !== 'NONE' && carriedLoss?.source === 'FORM_1344') {
+        return `The 1214 profile says form 1344 is not attached (848), but form 1344 of ${year} has losses. The profile's answer is used`;
+      }
       return `The 1214 profile says form 1344 is not attached (848), but the books show a loss carried into ${year} or a loss of the year to carry forward. The profile's answer is used`;
     case 'storedYes':
       return `The 1214 profile says form 1344 is attached (848), but the books show no loss carried into ${year} and no loss of the year. The profile's answer is used`;

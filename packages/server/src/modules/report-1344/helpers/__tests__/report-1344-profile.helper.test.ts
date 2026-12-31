@@ -33,10 +33,11 @@ describe('normalizeReport1344Input', () => {
   it('sets whole shekels, and clears a cell given as null', () => {
     expect(
       normalizeReport1344Input({
-        cells: [cell(1000.6), cell(null, { row: 'UTILIZED' }), cell(0, { column: 'OTHER' })],
+        cells: [cell(1000.6), cell(20.5, { column: 'CAPITAL' }), cell(null, { row: 'UTILIZED' }), cell(0, { column: 'OTHER' })],
       }),
     ).toMatchObject({
-      setAmounts: { 'BUSINESS.OPENING': 1001, 'OTHER.OPENING': 0 },
+      // a half goes down, as form 6111 rounds a loss
+      setAmounts: { 'BUSINESS.OPENING': 1001, 'CAPITAL.OPENING': 20, 'OTHER.OPENING': 0 },
       clearAmounts: ['BUSINESS.UTILIZED'],
     });
   });

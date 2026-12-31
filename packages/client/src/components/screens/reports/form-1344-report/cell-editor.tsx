@@ -23,6 +23,7 @@ export type EditableCell = {
   amount?: number | null;
   computedAmount?: number | null;
   suggestedAmount?: number | null;
+  suggestedFrom?: string | null;
   source: string;
 };
 
@@ -99,7 +100,7 @@ function AmountForm({
   const [typedDraft, setTypedDraft] = useState<string | null>(null);
   const draft = typedDraft ?? (cell.amount == null ? '' : String(cell.amount));
   const [invalid, setInvalid] = useState(false);
-  const { computedAmount, suggestedAmount } = cell;
+  const { computedAmount, suggestedAmount, suggestedFrom } = cell;
 
   const save = async (amount: number | null) => {
     if (await onSave(amount)) {
@@ -135,9 +136,13 @@ function AmountForm({
       {suggestedAmount != null && (
         <div className="flex items-center justify-between gap-2 text-xs">
           <span>
-            {t("Last year's form 1214 carried {amount} forward.", {
-              amount: formatFormAmount(suggestedAmount),
-            })}
+            {suggestedFrom === 'FORM_1344'
+              ? t("Last year's form 1344 carries {amount} forward.", {
+                  amount: formatFormAmount(suggestedAmount),
+                })
+              : t("Last year's form 1214 carried {amount} forward.", {
+                  amount: formatFormAmount(suggestedAmount),
+                })}
           </span>
           <Button
             type="button"

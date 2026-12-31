@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { graphql, useFragment } from 'react-relay';
 import type { Report1344Column, Report1344Row } from '../../../../gql/schema-types.js';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { cn } from '../../../../lib/utils.js';
 import type { FormSheet_report1344$key } from '../../../../relay/__generated__/FormSheet_report1344.graphql.js';
 import {
@@ -17,7 +18,11 @@ import {
   type EditableCell,
   type Form1344Editing,
 } from './cell-editor.js';
-import { FORM_1344_COLUMN_LABELS, FORM_1344_ROW_LABELS } from './helpers.js';
+import {
+  FORM_1344_COLUMN_LABELS,
+  FORM_1344_INVALID_MARK,
+  FORM_1344_ROW_LABELS,
+} from './helpers.js';
 
 const reportFragment = graphql`
   fragment FormSheet_report1344 on Report1344 {
@@ -35,6 +40,7 @@ const reportFragment = graphql`
         amount
         computedAmount
         suggestedAmount
+        suggestedFrom
         source
       }
       currentYear {
@@ -114,13 +120,15 @@ type Props = {
   data: FormSheet_report1344$key;
   /** Lets a person type on the form; without it the sheet is read-only */
   editing?: Form1344Editing;
+  /** The form has errors: the paper says it is not to be filed */
+  invalid?: boolean;
 };
 
 /**
  * Form 1344 (losses carried forward) as the Tax Authority's paper form: one A4 page, in Hebrew,
  * right to left. Date, signature and stamp are left blank to be filled in by hand.
  */
-export function Form1344Sheet({ data, editing }: Props): ReactElement {
+export function Form1344Sheet({ data, editing, invalid = false }: Props): ReactElement {
   const report = useFragment(reportFragment, data);
   const { columns, year } = report;
   const details = report.otherLossDetails ?? null;
@@ -143,11 +151,20 @@ export function Form1344Sheet({ data, editing }: Props): ReactElement {
     });
 
   return (
-    <FormSheet testId="form-1344-sheet" className="form-1344">
+    // a hair of side padding in print: at the very edge of the page the right border is cut off
+    <FormSheet testId="form-1344-sheet" className="form-1344 print:px-px">
       <div className="mb-2 text-end text-[10px] leading-tight text-gray-700">
         <div>דוח שנתי {year}</div>
         <div className="font-semibold">1344</div>
       </div>
+      {invalid && (
+        <p
+          data-testid="invalid-mark"
+          className="mb-2 border-2 border-gray-900 py-1 text-center text-sm font-bold"
+        >
+          {FORM_1344_INVALID_MARK}
+        </p>
+      )}
       <header className="mb-6 text-center">
         <p className="text-sm font-bold">נספח לדוח השנתי (לטפסים 1214, 1301)</p>
         <h2 className="mt-4 text-lg font-bold">הפסדים מועברים</h2>
@@ -155,7 +172,7 @@ export function Form1344Sheet({ data, editing }: Props): ReactElement {
 
       <div className="mb-4 grid grid-cols-12">
         <FormHeaderCell label="שם הנישום" className="col-span-7">
-          {report.companyName}
+          <span dir={textDirection(report.companyName, undefined)}>{report.companyName}</span>
         </FormHeaderCell>
         <FormHeaderCell label="מספר תיק" className="col-span-3">
           <span dir="ltr" className="tabular-nums">

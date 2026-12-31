@@ -14,6 +14,9 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import type { IGetAdminBusinessesByIdsResult } from '../../financial-entities/types.js';
+import type { Form1344Result } from '../../report-1344/domain/form-1344.js';
+import { form1344Of } from '../../report-1344/helpers/report-1344.helper.js';
+import { Report1344ProfileProvider } from '../../report-1344/providers/report-1344-profile.provider.js';
 import {
   loadAnnualTaxData,
   type AnnualTaxData,
@@ -67,6 +70,7 @@ import {
   loadReport1214ForeignIncome,
   type Report1214ForeignIncome,
 } from './report-1214-foreign-income.helper.js';
+import { form1344Issues } from './report-1214-form-1344.helper.js';
 import {
   amountOverrideCodes,
   bankAccountToGql,
@@ -433,6 +437,8 @@ export interface AssembleReport1214InputParams {
   securitiesTurnover?: Report1214SecuritiesTurnover;
   /** The totals of form 1323 (codes 290 and 299), with what went wrong computing it. */
   foreignIncome?: Report1214ForeignIncome;
+  /** The year's form 1344 (losses carried forward). Absent or `null`: it was not computed. */
+  form1344?: Form1344Result | null;
   /** The code sources of the computed amounts; `CODE_SOURCES` unless a test passes its own. */
   codeSources?: Report1214CodeSources;
   /**
@@ -726,6 +732,7 @@ export function assembleReport1214Input({
   taxData,
   securitiesTurnover,
   foreignIncome,
+  form1344 = null,
   codeSources = CODE_SOURCES,
   taxIncentives = null,
   bookAnswers = NO_BOOK_ANSWERS,
@@ -777,6 +784,7 @@ export function assembleReport1214Input({
       tax: taxData?.tax ?? null,
       securitiesTurnover: securitiesTurnover?.turnover ?? null,
       foreignIncome: foreignIncome?.totals ?? null,
+      form1344,
       profile,
     },
     codeSources,
@@ -800,6 +808,7 @@ export function assembleReport1214Input({
     ...excessExpensesIssues(year, taxData?.tax ?? null, rows),
     ...securitiesTurnoverIssues(year, securitiesTurnover?.turnover ?? null, rows),
     ...foreignIncomeIssues(year, foreignIncome?.totals ?? null, rows),
+    ...form1344Issues(year, form1344, rows),
     ...defaultAmountIssues(rows),
     ...applyForm6111ObligationDefault(
       declarations,
@@ -924,6 +933,7 @@ export async function buildReport1214Input(
     form6111Settings,
     securitiesTurnover,
     foreignIncome,
+    form1344ProfileRow,
   ] = await Promise.all([
     injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
     injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
@@ -939,7 +949,16 @@ export async function buildReport1214Input(
     injector.get(Shaam6111SettingsProvider).getSettings(ownerId, year),
     loadReport1214SecuritiesTurnover(injector, ownerId, year),
     loadReport1214ForeignIncome(injector, ownerId, year),
+    injector.get(Report1344ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
   ]);
+  const form1344 = taxData.tax
+    ? form1344Of({
+        annualTaxData: taxData.tax,
+        adminContext,
+        regimeRows,
+        profileRow: form1344ProfileRow,
+      })
+    : null;
   return assembleReport1214Input({
     year,
     business: business ?? null,
@@ -950,11 +969,13 @@ export async function buildReport1214Input(
     taxData,
     securitiesTurnover,
     foreignIncome,
+    form1344,
     taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
     bookAnswers: report1214BookAnswers({
       tax: taxData.tax,
       adminContext: adminContext ?? null,
       form6111Overrides: form6111Settings.taxAdjustmentOverrides,
+      form1344,
     }),
   });
 }
