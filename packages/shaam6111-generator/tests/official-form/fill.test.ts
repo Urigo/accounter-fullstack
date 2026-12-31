@@ -15,6 +15,7 @@ import {
 import {
   encodeReportFile,
   generateReport,
+  ValidationError,
   type HeaderRecord,
   type ReportData,
   type ReportEntry,
@@ -140,6 +141,39 @@ describe.each(YEARS)('fillOfficial6111, %i: the form shows what the file carries
     expect(await findMismatches(pdfjs, input.template, filled)).toEqual([]);
   });
 
+  it('an amount other than 0 at every code, with its sign', async () => {
+    // both signs at each code, so that no sign can be turned unnoticed
+    const signed = (names: object, sign: number): ReportEntry[] =>
+      Object.keys(names).map((code, index) => ({
+        code: Number(code),
+        amount: (index % 2 === 0 ? sign : -sign) * (1000 + Number(code)),
+      }));
+    const seen = new Set<string>();
+    for (const sign of [1, -1]) {
+      for (const part of [
+        (all: ReportEntry[]) => all.slice(0, 150),
+        (all: ReportEntry[]) => all.slice(-150),
+      ]) {
+        const sections = {
+          profitAndLoss: part(signed(PROFIT_LOSS_CODE_NAMES, sign)),
+          taxAdjustment: part(signed(TAX_ADJUSTMENT_CODE_NAMES, sign)),
+          balanceSheet: part(signed(BALANCE_SHEET_CODE_NAMES, sign)),
+        };
+        const input = inputOf(year, fileOf(year, {}, sections));
+        const filled = await fillOfficial6111(input);
+        const shown = shownBy(filled);
+        for (const [section, entries] of Object.entries(sections)) {
+          for (const { code, amount } of entries) {
+            expect(shown.get(`${section}:${code}`)).toBe(String(amount));
+            seen.add(`${code}:${Math.sign(amount)}`);
+          }
+        }
+        expect(await findMismatches(pdfjs, input.template, filled)).toEqual([]);
+      }
+    }
+    expect(seen.size).toBe(2 * form6111Boxes(year)!.codes.size);
+  });
+
   it('the header, with its numbers, answers and names', async () => {
     const file = fileOf(year, {
       taxFileNumber: '510000003',
@@ -254,6 +288,34 @@ describe('fillOfficial6111', () => {
     expect(filled.continued.map(({ text }) => text)).toEqual(['800']);
   });
 
+  it('keeps a line of another section off the box of its code', async () => {
+    const sections = {
+      profitAndLoss: [{ code: 7000, amount: 11 }],
+      balanceSheet: [{ code: 7000, amount: 22 }],
+    };
+    const input = inputOf(2025, fileOf(2025, none, sections));
+    const filled = await fillOfficial6111(input);
+    expect(shownBy(filled).get('balanceSheet:7000')).toBe('22');
+    expect(filled.continued).toEqual([
+      { ref: 'profitAndLoss:7000', label: 'רווח והפסד, שדה 7000', text: '11' },
+    ]);
+    expect(await findMismatches(pdfjs, input.template, filled)).toEqual([]);
+  });
+
+  it('writes a share of 0, which is not the nines of no share', async () => {
+    const header = { ...none, isPartnership: 1, partnershipCount: 2, partnershipProfitShare: 0 };
+    const shown = shownBy(await fillOfficial6111(inputOf(2025, fileOf(2025, header))));
+    expect(shown.get('header:partnershipProfitShare')).toBe('0');
+    expect(shown.get('line600:partnershipProfitShare')).toBe('0');
+  });
+
+  it('answers neither no nor yes when the file does not say whether it is a partnership', async () => {
+    const header = { ...none, isPartnership: undefined, partnershipCount: 2 };
+    const shown = shownBy(await fillOfficial6111(inputOf(2025, fileOf(2025, header))));
+    expect(shown.has('question:partnership')).toBe(false);
+    expect(shown.get('header:partnershipCount')).toBe('2');
+  });
+
   it('names a value that is too long for its box', async () => {
     const input = inputOf(2025, fileOf(2025, none));
     const long = 'חברה לדוגמה עם שם ארוך מאוד '.repeat(6).trim();
@@ -270,6 +332,12 @@ describe('fillOfficial6111', () => {
   it('refuses a year without a form', async () => {
     expect(official6111Template(2023)).toBeUndefined();
     await expect(fillOfficial6111(inputOf(2025, fileOf(2023)))).rejects.toThrow(/2023/);
+  });
+
+  it('refuses bytes that are not one report', async () => {
+    const file = fileOf(2025, none);
+    file.set([0x41], 520);
+    await expect(fillOfficial6111(inputOf(2025, file))).rejects.toThrow(ValidationError);
   });
 });
 

@@ -13,8 +13,10 @@ import {
   PROFIT_LOSS_CODE_NAMES,
   TAX_ADJUSTMENT_CODE_NAMES,
 } from '../../src/code-names.js';
-import { form6111Boxes } from '../../src/official-form/boxes.js';
+import { AMOUNT_ROWS } from '../../src/official-form/amount-rows.js';
+import { form6111Boxes, type FieldBox } from '../../src/official-form/boxes.js';
 import { official6111Years } from '../../src/official-form/index.js';
+import { printedLines, type PrintedLine } from './printed-lines.js';
 import { officialForm } from './templates.js';
 
 interface Printed {
@@ -92,6 +94,46 @@ const ANSWERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
 };
 
+/**
+ * How far the marks between the cells are printed from equal cells, in points. The form is not even:
+ * most rows are within the first number, and these are the rest. A cell is 11.3 points wide
+ */
+const CELL_TOLERANCE = 0.85;
+const UNEVEN_COLUMNS = { shifted: 1.75, narrow: 1.6 } as const;
+const UNEVEN_ROWS: Readonly<Record<number, number>> = { 5200: 3.2, 7400: 2.7 };
+/** The line of 3050 is divided into groups of three cells only */
+const MARKS: Readonly<Record<number, readonly number[]>> = { 3050: [1, 4, 7, 10] };
+/** Rows of page 2 whose first two cells are printed as one */
+const FIRST_CELLS_JOINED = { from: 2000, to: 2095 };
+const NO_RIGHT_LINE: ReadonlySet<number> = new Set([2500, 5210, 370]);
+/** The squares are letters of a font of symbols */
+const SQUARE = /^[o❏❑□]$/;
+const COLUMN_OF = new Map(
+  AMOUNT_ROWS.flatMap(({ column, rows }) => rows.map(([code]) => [code, column] as const)),
+);
+
+const isVertical = ({ x0, x1, top, bottom }: PrintedLine): boolean =>
+  x1 - x0 < 0.1 && bottom - top > 2;
+
+/** The vertical lines in a box: the nearest side of a cell, and how far from it the line is */
+function cellMarks(lines: readonly PrintedLine[], box: FieldBox): { side: number; off: number }[] {
+  const pitch = (box.x1 - box.x0) / (box.cells ?? 1);
+  return lines
+    .filter(
+      line =>
+        isVertical(line) &&
+        line.page === box.page &&
+        line.bottom > box.top + 1 &&
+        line.top < box.bottom - 1 &&
+        line.x0 > box.x0 - 1.8 &&
+        line.x0 < box.x1 + 1.8,
+    )
+    .map(({ x0 }) => {
+      const side = Math.round((x0 - box.x0) / pitch);
+      return { side, off: Math.abs(x0 - box.x0 - side * pitch) };
+    });
+}
+
 const middle = ({ x0, x1 }: { x0: number; x1: number }): number => (x0 + x1) / 2;
 const sorted = (keys: Iterable<string>): string[] => [...keys].sort();
 
@@ -135,6 +177,104 @@ describe.each(official6111Years())('the boxes of %i, by what the official form p
       .sort((a, b) => b.x0 - a.x0)
       .map(({ text }) => text)
       .join('');
+
+  it('the 13 cells of every amount box are between the printed marks', async () => {
+    const lines = await printedLines(await officialForm(year));
+    const wrong: string[] = [];
+    for (const [code, box] of boxes.codes) {
+      expect(box.cells, String(code)).toBe(13);
+      const column = COLUMN_OF.get(code)!;
+      const tolerance =
+        UNEVEN_ROWS[code] ?? (column === 'standard' ? CELL_TOLERANCE : UNEVEN_COLUMNS[column]);
+      const marks = cellMarks(lines, box);
+      const farthest = Math.max(
+        ...marks.filter(({ side }) => side > 0 && side < 13).map(({ off }) => off),
+      );
+      const isJoined = code >= FIRST_CELLS_JOINED.from && code <= FIRST_CELLS_JOINED.to;
+      const expected =
+        MARKS[code] ?? Array.from({ length: 12 }, (_, index) => index + 1).slice(isJoined ? 1 : 0);
+      const seen = new Set(marks.map(({ side }) => side));
+      const missing = [0, ...expected].filter(side => !seen.has(side));
+      const extra = [...seen].filter(side => ![0, 13, ...expected].includes(side));
+      if (farthest > tolerance || missing.length > 0 || extra.length > 0) {
+        wrong.push(`${code}: ${farthest.toFixed(1)} off, no ${missing}, unexpected ${extra}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('every side of an amount box is on a printed border', async () => {
+    const lines = await printedLines(await officialForm(year));
+    const wrong: string[] = [];
+    for (const [code, box] of boxes.codes) {
+      const inPage = lines.filter(({ page }) => page === box.page);
+      const isNear = (values: readonly number[], side: number, tolerance: number) =>
+        values.some(value => Math.abs(value - side) <= tolerance);
+      const beside = inPage.filter(
+        line => isVertical(line) && line.bottom > box.top + 1 && line.top < box.bottom - 1,
+      );
+      const across = inPage.filter(
+        ({ x0, x1 }) => Math.min(x1, box.x1) - Math.max(x0, box.x0) > 10,
+      );
+      // a border between two rows is a line, or only where the marks between the cells end
+      const markEnds = inPage
+        .filter(line => isVertical(line) && line.x0 > box.x0 + 20 && line.x0 < box.x1 - 20)
+        .map(({ bottom }) => bottom);
+      const borders = [...across.map(({ top }) => top), ...markEnds];
+      const verticals = beside.map(({ x0 }) => x0);
+      const off = [
+        isNear(verticals, box.x0, 1.6) ? '' : 'left',
+        // three boxes have no line at their end: the next column's is the same
+        isNear(verticals, box.x1, UNEVEN_ROWS[code] ?? 1.8) || NO_RIGHT_LINE.has(code)
+          ? ''
+          : 'right',
+        isNear(borders, box.top, 1.3) ? '' : 'top',
+        isNear(borders, box.bottom, 1.3) ? '' : 'bottom',
+      ].filter(Boolean);
+      if (off.length > 0) {
+        wrong.push(`${code}: ${off}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('the cells of the numbers on page 1 and at the top of the pages are the printed ones', async () => {
+    const lines = await printedLines(await officialForm(year));
+    const numbers = [
+      ...Object.values(boxes.fields).filter(({ cells }) => cells !== undefined),
+      ...boxes.pageFileNumbers,
+    ];
+    expect(numbers).toHaveLength(14);
+    for (const box of numbers) {
+      const marks = cellMarks(lines, box);
+      expect(new Set(marks.map(({ side }) => side)).size).toBe(box.cells! + 1);
+      expect(Math.max(...marks.map(({ off }) => off))).toBeLessThan(0.3);
+    }
+  });
+
+  it('every tick box is on its printed square, and every square has one', async () => {
+    const squares = (await loaded).filter(({ page, text }) => page === 1 && SQUARE.test(text));
+    const places = new Set(
+      [
+        ...Object.values(boxes.ticks).flatMap(answers => Object.values(answers)),
+        ...[boxes.softwareRegistration, boxes.partnership, boxes.ifrs].flatMap(({ no, yes }) => [
+          no,
+          yes,
+        ]),
+      ].map(place => JSON.stringify(place)),
+    );
+    expect(places.size).toBe(squares.length);
+    for (const place of places) {
+      const { x0, x1, bottom } = JSON.parse(place) as FormBox;
+      const on = squares.filter(
+        square =>
+          Math.abs(square.x0 - x0 - 0.7) < 0.3 &&
+          Math.abs(square.baseline - bottom) < 0.5 &&
+          Math.abs(square.x1 - x1) < 1.6,
+      );
+      expect(on, place).toHaveLength(1);
+    }
+  });
 
   it('has a box for every code of the file, and for no other', () => {
     expect(sorted([...boxes.codes.keys()].map(String))).toEqual(sorted(FILE_CODES.map(String)));
@@ -231,8 +371,7 @@ describe.each(official6111Years())('the boxes of %i, by what the official form p
   it('every tick box is right of its answer', async () => {
     const printed = await loaded;
     expect(sorted(Object.keys(boxes.ticks))).toEqual(sorted(Object.keys(ANSWERS)));
-    // the squares themselves are printed as letters of a font of symbols
-    const words = printed.filter(({ text }) => !/^[o❏❑□]$/.test(text));
+    const words = printed.filter(({ text }) => !SQUARE.test(text));
     for (const [key, answers] of Object.entries(ANSWERS)) {
       const ticks = boxes.ticks[key as keyof typeof boxes.ticks]!;
       expect(sorted(Object.keys(ticks)), key).toEqual(sorted(Object.keys(answers)));

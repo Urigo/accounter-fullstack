@@ -6,6 +6,11 @@ import {
   type FormValue,
   type ListedValue,
 } from '@accounter/tax-form-pdf';
+import {
+  BALANCE_SHEET_CODE_NAMES,
+  PROFIT_LOSS_CODE_NAMES,
+  TAX_ADJUSTMENT_CODE_NAMES,
+} from '../code-names.js';
 import { readReportFile, type ReportFileField } from '../parsers/read-report-file.js';
 import type { HeaderRecord, ReportEntry } from '../types/index.js';
 import {
@@ -62,10 +67,11 @@ const PREPARER_LABELS: Readonly<Record<PreparerDetail, string>> = {
   licensedDealerNumber: 'מספר עוסק מורשה של המסייע',
 };
 
+/** The sections: their names, and the codes the form asks for in each */
 const SECTIONS = {
-  profitAndLoss: 'רווח והפסד',
-  taxAdjustment: 'התאמה למס',
-  balanceSheet: 'מאזן',
+  profitAndLoss: { name: 'רווח והפסד', codes: PROFIT_LOSS_CODE_NAMES },
+  taxAdjustment: { name: 'התאמה למס', codes: TAX_ADJUSTMENT_CODE_NAMES },
+  balanceSheet: { name: 'מאזן', codes: BALANCE_SHEET_CODE_NAMES },
 } as const;
 
 class Placement {
@@ -108,12 +114,11 @@ class Placement {
       softwareRegistration,
       this.valueOf('softwareRegistrationNumber') !== undefined,
     );
-    this.noYes(
-      'partnership',
-      'דו"ח זה בגין שותפות',
-      partnership,
-      this.valueOf('isPartnership') === '1',
-    );
+    const isPartnership = this.valueOf('isPartnership');
+    // a file that leaves the question open leaves it open on the form too
+    if (isPartnership !== undefined) {
+      this.noYes('partnership', 'דו"ח זה בגין שותפות', partnership, isPartnership === '1');
+    }
     this.noYes(
       'ifrs',
       'יישום תקני חשבונאות (IFRS)',
@@ -155,8 +160,10 @@ class Placement {
   /** A line of the file, with its amount and sign as the file has them */
   line(section: keyof typeof SECTIONS, { code, amount }: ReportEntry): void {
     const ref = `${section}:${code}`;
-    const label = `${SECTIONS[section]}, שדה ${code}`;
-    const place = this.boxes.codes.get(code);
+    const { name, codes } = SECTIONS[section];
+    const label = `${name}, שדה ${code}`;
+    // a code of another section has a box, but not for this amount
+    const place = Object.hasOwn(codes, code) ? this.boxes.codes.get(code) : undefined;
     if (place && !this.values.some(value => value.ref === ref)) {
       this.write(ref, label, String(amount), place);
     } else {
@@ -168,7 +175,8 @@ class Placement {
 /**
  * The official form 6111 of the file's tax year, filled in from the file. A value the form has no
  * place for follows on a sheet of its own, and `continued` names it. Throws a ValidationError for
- * bytes that are not a report, and for a tax year without a form (ask `official6111Template` first).
+ * bytes that are not exactly one report, and a plain Error for a tax year without a form (ask
+ * `official6111Template` first).
  */
 export async function fillOfficial6111(input: FillOfficial6111Input): Promise<FilledForm> {
   const content = readReportFile(input.file);

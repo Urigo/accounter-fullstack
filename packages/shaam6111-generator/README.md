@@ -223,8 +223,18 @@ const { pdf, continued } = await fillOfficial6111({
 })
 ```
 
-- Every figure is read from the file's bytes, with its sign, so the form and the file cannot differ.
-  `findOfficial6111Mismatches` reads a filled PDF back and lists what it shows otherwise.
+- Every figure is read from the file's bytes, with its sign. Bytes that are not exactly one report,
+  with digits wherever the file has digits, are refused with a `ValidationError`.
+- An amount goes to the box of its code only in the code's own section. In another section it goes
+  on the continuation sheet.
+- `findOfficial6111Mismatches` fills in the form again from the file, reads the text of the PDF you
+  give it, and lists every difference:
+  - It proves that the text in each box is the file's value for that box, whole and with its sign,
+    and that no other text was added to the blank form.
+  - It does not prove that each digit is in its own cell, that nothing which is not text (a line, a
+    picture) covers a value, or that a box is in the right place on the page: both sides use the
+    same boxes. This package's tests compare the boxes with the borders the blank form prints. To
+    know that a kept PDF was not changed at all, compare its bytes or its hash.
 - `company` and `preparer` are not in the file. What is empty is left for a pen, as are the date and
   the signatures.
 - What the form has no box for goes on a continuation sheet, and `continued` lists it: show it to
