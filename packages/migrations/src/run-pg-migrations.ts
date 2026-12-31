@@ -321,7 +321,7 @@ import migration_2026_12_31T12_40_00_business_trip_travellers from './actions/20
 import migration_2026_12_31T12_50_00_employee_expenses from './actions/2026-12-31T12-50-00.employee-expenses.js';
 import migration_2026_12_31T13_00_00_netsuite_two_way_sync from './actions/2026-12-31T13-00-00.netsuite-two-way-sync.js';
 import migration_2026_12_31T13_10_00_employee_expense_charges_complete from './actions/2026-12-31T13-10-00.employee-expense-charges-complete.js';
-import migration_2026_12_31T11_30_00_charge_prior_period_adjustments from './actions/2026-12-31T11-30-00.charge-prior-period-adjustments.js';
+import migration_2026_12_31T14_30_00_charge_prior_period_adjustments from './actions/2026-12-31T14-30-00.charge-prior-period-adjustments.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -647,7 +647,7 @@ export const MIGRATIONS = [
   migration_2026_12_31T12_50_00_employee_expenses,
   migration_2026_12_31T13_00_00_netsuite_two_way_sync,
   migration_2026_12_31T13_10_00_employee_expense_charges_complete,
-  migration_2026_12_31T11_30_00_charge_prior_period_adjustments,
+  migration_2026_12_31T14_30_00_charge_prior_period_adjustments,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

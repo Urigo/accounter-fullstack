@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../../admin-context/types.js';
 import { BusinessTripAttendeesProvider } from '../../../business-trips/providers/business-trips-attendees.provider.js';
+import { BusinessTripExpenseSharesProvider } from '../../../business-trips/providers/business-trips-expense-shares.provider.js';
 import { BusinessTripExpensesTransactionsMatchProvider } from '../../../business-trips/providers/business-trips-expenses-transactions-match.provider.js';
 import { BusinessTripExpensesProvider } from '../../../business-trips/providers/business-trips-expenses.provider.js';
 import { BusinessTripTaxVariablesProvider } from '../../../business-trips/providers/business-trips-tax-variables.provider.js';
@@ -289,6 +290,9 @@ describe('a marked charge of a business trip', () => {
       year = 2025,
       meals = [expense('meals', 400), expense('taxi', 100)],
       hotels = [] as ReturnType<typeof expense>[],
+      flights = [expense('flight', 1000, { class: 'ECONOMY' })],
+      others = [] as ReturnType<typeof expense>[],
+      kind = 'BUSINESS',
       payments = [
         { transaction_id: 'meals', amount: '-400' },
         { transaction_id: 'taxi', amount: '-100' },
@@ -319,9 +323,10 @@ describe('a marked charge of a business trip', () => {
       [
         BusinessTripsProvider,
         {
-          getBusinessTripsByDates: async () => (crossing ? [] : [trip]),
+          getStopsByBusinessTripIdLoader: { load: async () => [] },
+          getBusinessTripsByDates: async () => (crossing ? [] : [{ ...trip, kind }]),
           getUndatedBusinessTripsWithLedgerByDates: async () => [],
-          getBusinessTripsCrossingDates: async () => (crossing ? [trip] : []),
+          getBusinessTripsCrossingDates: async () => (crossing ? [{ ...trip, kind }] : []),
         },
       ],
       [
@@ -335,10 +340,15 @@ describe('a marked charge of a business trip', () => {
                 name: 'Example attendee',
                 arrival: crossing ? '2024-12-31' : '2025-01-10',
                 departure: crossing ? '2025-01-01' : '2025-01-11',
+                private_days: 0,
               },
             ],
           },
         },
+      ],
+      [
+        BusinessTripExpenseSharesProvider,
+        { getSharesByExpenseIdLoader: { load: async () => [] } },
       ],
       // the payments of the shared expense
       [
@@ -380,10 +390,10 @@ describe('a marked charge of a business trip', () => {
         BusinessTripExpensesProvider,
         {
           getBusinessTripExtendedExpensesByBusinessTripId: vi.fn(async () => ({
-            flightExpenses: [expense('flight', 1000, { class: 'ECONOMY' })],
+            flightExpenses: flights,
             accommodationsExpenses: hotels,
             travelAndSubsistenceExpenses: meals,
-            otherExpenses: [],
+            otherExpenses: others,
             carRentalExpenses: [],
           })),
         },
@@ -397,7 +407,7 @@ describe('a marked charge of a business trip', () => {
           record('flight', 'rent', BANK, 1000),
           record('meals', 'rent', BANK, 400),
           record('taxi', 'rent', BANK, 100),
-          ...([...meals, ...hotels].some(({ charge_ids }) => charge_ids.includes('refund'))
+          ...([...meals, ...hotels, ...flights, ...others].some(({ charge_ids }) => charge_ids.includes('refund'))
             ? [record('refund', BANK, 'rent', 100)]
             : []),
         ],
@@ -502,6 +512,58 @@ describe('a marked charge of a business trip', () => {
     expect(marked.tripWarnings).toEqual([
       expect.stringMatching(/refund of accommodation.*Example trip/),
     ]);
+  });
+
+  it.each([
+    [
+      'a first class flight',
+      {
+        flights: [
+          expense('flight', 1000, { class: 'FIRST_CLASS', business_class_price_usd: '600' }),
+          expense('refund', -100, { class: null, business_class_price_usd: null }),
+        ],
+      },
+      1,
+    ],
+    [
+      'an economy flight',
+      {
+        flights: [
+          expense('flight', 1000, { class: 'ECONOMY' }),
+          expense('refund', -100, { class: null, business_class_price_usd: null }),
+        ],
+      },
+      0,
+    ],
+    [
+      'school fees',
+      {
+        others: [
+          expense('school', 400, { education_child_months: 1 }),
+          expense('refund', -100, { education_child_months: 0 }),
+        ],
+      },
+      1,
+    ],
+    [
+      'another expense',
+      { others: [expense('refund', -100, { education_child_months: null })] },
+      0,
+    ],
+  ])('leaves the excess with a marked refund of %s', async (_, trip, warnings) => {
+    const unmarked = await computeTrip({}, trip);
+    const marked = await computeTrip({ refund: 2024 }, trip);
+    expect(marked.excess).toBeCloseTo(unmarked.excess, 6);
+    expect(unmarked.tripWarnings).toEqual([]);
+    expect(marked.tripWarnings).toHaveLength(warnings);
+  });
+
+  it('finds no excess in an event for the employees', async () => {
+    const event = {
+      kind: 'WELFARE',
+      meals: [expense('meals', 500), expense('refund', -100)],
+    };
+    expect((await computeTrip({ refund: 2024 }, event)).excess).toBe(0);
   });
 
   it('finds the excess that a marked refund had hidden', async () => {

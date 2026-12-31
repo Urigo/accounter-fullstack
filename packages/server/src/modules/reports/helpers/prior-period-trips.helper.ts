@@ -9,14 +9,18 @@ import {
 } from '../../business-trips/helpers/business-trip-report.helper.js';
 import { BusinessTripExpensesTransactionsMatchProvider } from '../../business-trips/providers/business-trips-expenses-transactions-match.provider.js';
 import { BusinessTripExpensesProvider } from '../../business-trips/providers/business-trips-expenses.provider.js';
+import type { BusinessTripProto } from '../../business-trips/types.js';
 import type { DefaultCurrencies } from '../../exchange-rates/providers/exchange.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 
 type TripExpense = Parameters<typeof getExpenseAmountsData>[1];
+type TripExpenses = Awaited<
+  ReturnType<BusinessTripExpensesProvider['getBusinessTripExtendedExpensesByBusinessTripId']>
+>;
 
 export type TripExcess = {
   excess: number;
-  /** A refund of accommodation belongs to an earlier year: the excess may be too low */
+  /** A refund whose category has no one ceiling belongs to an earlier year: the excess may be too low */
   uncheckedRefund: boolean;
 };
 
@@ -30,26 +34,27 @@ export type TripExcess = {
  * excess is not of any one expense. It is divided between them by their amounts, as the excess of a
  * trip that crosses the year end is divided by days: the ceilings stay those of the whole trip. An
  * expense paid by several charges is divided between them by what each paid. A refund of an earlier
- * year is the other way round: the excess is what it would be without it. Not for accommodation,
- * whose ceiling is per attendee and night: its excess stays as it is, and is to be checked by hand
- * (`uncheckedRefund`).
+ * year is the other way round: the excess is what it would be without it. Not where the ceiling
+ * is per traveller, ticket or child (accommodation, first class flights, the school of children):
+ * that excess stays as it is, and is to be checked by hand (`uncheckedRefund`).
  */
 export async function tripExcessWithoutPriorPeriods(
   injector: Injector,
-  tripId: string,
+  trip: Pick<BusinessTripProto, 'id' | 'kind'>,
   summary: Pick<BusinessTripSummary, 'rows'>,
   priorPeriodChargeIds: ReadonlySet<string>,
   /** Those of the trip's owner, as the summary's */
   currencies: DefaultCurrencies,
 ): Promise<TripExcess> {
   const totalExcess = summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0;
-  if (summary.rows.length === 0 || priorPeriodChargeIds.size === 0) {
+  // no ceiling applies to an event for the employees
+  if (trip.kind === 'WELFARE' || summary.rows.length === 0 || priorPeriodChargeIds.size === 0) {
     return { excess: totalExcess, uncheckedRefund: false };
   }
 
   const expenses = await injector
     .get(BusinessTripExpensesProvider)
-    .getBusinessTripExtendedExpensesByBusinessTripId(tripId);
+    .getBusinessTripExtendedExpensesByBusinessTripId(trip.id);
   const expensesByCategory: Partial<Record<BusinessTripSummaryCategories, TripExpense[]>> = {
     FLIGHT: expenses.flightExpenses,
     ACCOMMODATION: expenses.accommodationsExpenses,
@@ -72,28 +77,51 @@ export async function tripExcessWithoutPriorPeriods(
         amountOfPriorPeriods(injector, expense, priorPeriodChargeIds, currencies).catch(error => {
           // The summary met the same problem, so the trip is already named in a warning
           if (error instanceof BusinessTripError) {
-            return { local: 0, foreign: 0 };
+            return { local: 0, usd: 0 };
           }
           throw error;
         }),
       ),
     );
-    uncheckedRefund ||= row.type === 'ACCOMMODATION' && amounts.some(isRefund);
+    uncheckedRefund ||= ofPriorPeriods.some(
+      (expense, index) => isRefund(amounts[index]) && mayHideExcess(row.type, expense, expenses),
+    );
     change += categoryExcessWithout(row, amounts) - (row.excessExpenditure?.raw ?? 0);
   }
   return { excess: Math.max(totalExcess + change, 0), uncheckedRefund };
 }
 
-/** In the two currencies of the trip's owner. Negative is an expense, positive a refund of one */
-type TripAmount = { local: number; foreign: number };
+/** In the currency of the trip's owner and in dollars. Negative is an expense, positive a refund of one */
+type TripAmount = { local: number; usd: number };
 
 const isRefund = ({ local }: TripAmount) => local > 0;
 
-/** The categories the trip summary compares, whole, with one ceiling in the foreign currency */
+/** The categories the trip summary compares, whole, with one ceiling in dollars */
 const CATEGORIES_WITH_ONE_CEILING: ReadonlySet<BusinessTripSummaryCategories> = new Set([
   'TRAVEL_AND_SUBSISTENCE',
   'CAR_RENTAL',
 ]);
+
+/** Whether a refund may have lowered an excess that `categoryExcessWithout` does not compute again */
+function mayHideExcess(
+  category: BusinessTripSummaryCategories,
+  refund: TripExpense,
+  { flightExpenses, otherExpenses }: Pick<TripExpenses, 'flightExpenses' | 'otherExpenses'>,
+): boolean {
+  switch (category) {
+    case 'ACCOMMODATION':
+      return true;
+    case 'FLIGHT':
+      // only a first class ticket has a part that is not recognised
+      return flightExpenses.some(flight => flight.class === 'FIRST_CLASS');
+    case 'OTHER':
+      return otherExpenses.some(
+        ({ id, education_child_months }) => id === refund.id && education_child_months !== null,
+      );
+    default:
+      return false;
+  }
+}
 
 /** The excess of a category that is left in the year without `takenOut`, the amounts of earlier years */
 function categoryExcessWithout(
@@ -109,11 +137,10 @@ function categoryExcessWithout(
   const refunds = takenOut.filter(isRefund);
   if (refunds.length > 0 && CATEGORIES_WITH_ONE_CEILING.has(row.type)) {
     spent += refunds.reduce((sum, { local }) => sum + local, 0);
-    const spentForeign =
-      -(row.totalForeignCurrency?.raw ?? 0) +
-      refunds.reduce((sum, { foreign }) => sum + foreign, 0);
-    const ceilingForeign = -(row.maxTaxableForeignCurrency?.raw ?? 0);
-    excess = spentForeign > 0 ? Math.max(spent - ceilingForeign * (spent / spentForeign), 0) : 0;
+    const spentUsd =
+      -(row.totalForeignCurrency?.raw ?? 0) + refunds.reduce((sum, { usd }) => sum + usd, 0);
+    const ceilingUsd = -(row.maxTaxableForeignCurrency?.raw ?? 0);
+    excess = spentUsd > 0 ? Math.max(spent - ceilingUsd * (spent / spentUsd), 0) : 0;
   }
 
   if (excess === 0 || spent <= 0) {
@@ -131,13 +158,13 @@ async function amountOfPriorPeriods(
   /** Those of the trip's owner, as the summary's */
   currencies: DefaultCurrencies,
 ): Promise<TripAmount> {
-  const { localAmount: local, foreignAmount: foreign } = await getExpenseAmountsData(
+  const { localAmount: local, usdAmount: usd } = await getExpenseAmountsData(
     injector,
     expense,
     currencies,
   );
   if (expense.charge_ids?.every(chargeId => priorPeriodChargeIds.has(chargeId))) {
-    return { local, foreign };
+    return { local, usd };
   }
 
   const matches = expense.id
@@ -176,5 +203,5 @@ async function amountOfPriorPeriods(
     }),
   );
   const share = paid === 0 ? 0 : paidByPriorPeriods / paid;
-  return { local: local * share, foreign: foreign * share };
+  return { local: local * share, usd: usd * share };
 }

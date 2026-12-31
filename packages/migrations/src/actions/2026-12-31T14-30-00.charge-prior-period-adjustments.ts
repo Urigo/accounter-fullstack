@@ -18,7 +18,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `DROP TABLE IF EXISTS accounter_schema.charge_prior_period_adjustments;`
  */
 export default {
-  name: '2026-12-31T11-30-00.charge-prior-period-adjustments.sql',
+  name: '2026-12-31T14-30-00.charge-prior-period-adjustments.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.charge_prior_period_adjustments (
       charge_id       UUID        NOT NULL

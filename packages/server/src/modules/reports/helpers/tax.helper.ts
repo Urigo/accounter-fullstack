@@ -258,7 +258,7 @@ export async function calculateTaxAmounts(
     const summary = await businessTripSummary(injector, trip);
     const { excess, uncheckedRefund } = await tripExcessWithoutPriorPeriods(
       injector,
-      trip.id,
+      trip,
       summary,
       priorPeriodChargeIds,
       ownerAdminContext,
@@ -691,7 +691,7 @@ export async function calculateTaxAmounts(
     businessTripsExcessExpensesAmount,
     unsummarisedBusinessTrips,
     yearEndBusinessTripsLeftOut: yearEnd.leftOut,
-    /** Trips whose excess is not computed without a marked refund of accommodation */
+    /** Trips whose excess is not computed without a marked refund, see `uncheckedRefund` */
     tripsWithUncheckedRefunds,
     salaryExcessExpensesAmount,
     reserves,
@@ -837,13 +837,13 @@ export function yearEndBusinessTripsLeftOutWarning(
   return `The excess expenses of ${year} leave out ${total} of business trips that cross the year end: ${names}. This is the trips' excess expenses for their days in ${year}. The ledger of ${year} is locked, so the year stays as it was reported: decide with the accountant whether to amend it`;
 }
 
-/** The warning about trips with a refund of accommodation that is a prior-period adjustment */
+/** The warning about trips with a refund that is a prior-period adjustment and whose excess is not computed again */
 function uncheckedTripRefundsWarning(
   year: number,
   names: readonly string[] | undefined,
 ): string | null {
   return names?.length
-    ? `The excess expenses of ${year} may be too low: a refund of accommodation in these business trips is marked as belonging to an earlier year, and their excess expenses are not computed again without it: ${names.join(', ')}. Check the trips' excess expenses by hand`
+    ? `The excess expenses of ${year} may be too low: a refund of accommodation, a first class flight or school fees in these business trips is marked as belonging to an earlier year, and their excess expenses are not computed again without it: ${names.join(', ')}. Check the trips' excess expenses by hand`
     : null;
 }
 
