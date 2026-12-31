@@ -12,6 +12,7 @@ import type {
 import { formatFinancialAmount } from '../../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { resolveLedgerReportOwners } from '../../../auth/helpers/ledger-report-owners.helper.js';
 import {
   closeProfitLossBalances,
   isProfitLossSortCode,
@@ -60,7 +61,9 @@ export const yearlyLedgerReport: ResolverFn<
 /** The ledger cards of a year, behind both the report on screen and its Excel file. */
 export async function getYearlyLedger(injector: Injector, year: number) {
   const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-  const { ownerId, defaultLocalCurrency } = adminContext;
+  const { defaultLocalCurrency } = adminContext;
+  // no business can be named, so this is always the active one, as on the trial balance
+  const [ownerId] = await resolveLedgerReportOwners(injector);
   const firstDayOfYear = `${year}-01-01` as TimelessDateString;
 
   const [financialEntities, ledgerRecords, openingBalances] = await Promise.all([

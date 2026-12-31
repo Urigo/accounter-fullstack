@@ -13,6 +13,7 @@ import {
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { RawBusinessTransactionsSum } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { resolveLedgerReportOwners } from '../../auth/helpers/ledger-report-owners.helper.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { BANK_DEPOSITS_REVALUATION_LEDGER_DESCRIPTION } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/bank-deposits-revaluation-ledger-generation.resolver.js';
@@ -78,7 +79,7 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
   Partial<QueryBusinessTransactionsSumFromLedgerRecordsArgs>
 > = async (_, { filters }, { injector }, _info) => {
   const {
-    ownerIds,
+    ownerIds: requestedOwnerIds,
     businessIDs,
     fromDate,
     toDate,
@@ -88,8 +89,18 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     afterIncomeTransfer = false,
   } = filters || {};
   const isFilteredByFinancialEntities = !!businessIDs?.length || type;
+  // the balances before the period: every record dated before fromDate
+  const openingDate =
+    includeOpeningBalances && fromDate ? addDaysToTimelessDate(fromDate, -1) : null;
 
   try {
+    // A trial balance is of the same business as the yearly ledger. Plain sums keep the filter as
+    // it is: without owners they cover every business in the read scope.
+    const ownerIds =
+      openingDate || afterIncomeTransfer
+        ? await resolveLedgerReportOwners(injector, requestedOwnerIds)
+        : requestedOwnerIds;
+
     const financialEntitiesIDsPromise = async () => {
       try {
         const shouldFetchAllFinancialEntities = !businessIDs?.length && !!type;
@@ -140,10 +151,6 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
         throw new Error(message, { cause: e });
       }
     };
-
-    // the balances before the period: every record dated before fromDate
-    const openingDate =
-      includeOpeningBalances && fromDate ? addDaysToTimelessDate(fromDate, -1) : null;
 
     const [adminContext, financialEntitiesIDs, ledgerRecords, priorLedgerRecords] =
       await Promise.all([

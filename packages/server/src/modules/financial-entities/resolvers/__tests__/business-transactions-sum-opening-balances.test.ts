@@ -323,10 +323,20 @@ describe('businessTransactionsSumFromLedgerRecords after income transfer', () =>
     expect(byId.retained).toBeUndefined();
   });
 
-  it('keeps the lines of their own when no owner is named and the caller reads several businesses', async () => {
-    // the records summed are then those of every business in the read scope
+  it('is of the active business when no owner is named and the caller reads several', async () => {
+    const { byId, retainedEarningsAccount } = await run(AFTER, 'retained', [
+      'owner',
+      'another-owner',
+    ]);
+
+    expect(retainedEarningsAccount?.id).toBe('retained');
+    expect(closing(byId.retained)).toBe(1200);
+  });
+
+  it('keeps the lines of their own when several businesses are named', async () => {
+    // the records summed are then those of both
     const { byId, priorYearsResult, periodResult, retainedEarningsAccount } = await run(
-      AFTER,
+      { ...AFTER, ownerIds: ['owner', 'another-owner'] },
       'retained',
       ['owner', 'another-owner'],
     );
