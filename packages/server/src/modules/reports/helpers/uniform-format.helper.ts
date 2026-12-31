@@ -43,23 +43,35 @@ function nineDigitTaxNumber(stored: string): string | null {
   return /^\d{9}$/.test(digits) ? digits : null;
 }
 
+/** A record of the files is one line, so a line break in a text of the header becomes a space */
+const oneLine = (value: string) => value.replace(/\s+/g, ' ');
+
+/**
+ * The number of a company at the Registrar of Companies, which is its tax number. Other
+ * corporations have registrars of their own. Cooperative societies are among them: their numbers
+ * start with 57, and `corporationKindForNumber` does not tell them from companies.
+ */
+function companyRegistrarNumber(taxId: string): string | undefined {
+  return corporationKindForNumber(taxId) === 'COMPANY' && !taxId.startsWith('57')
+    ? taxId
+    : undefined;
+}
+
 /**
  * The address of the business in the header of the files. All of it is optional there. The books
  * keep street and house number as one text, so the whole of it goes in the field of the street and
- * the house number stays empty. A record is one line, so a line break becomes a space. A street or
- * a city longer than its field is cut there, as the name of the business is; a zip code is not,
- * because a cut one is another one.
+ * the house number stays empty. A street or a city longer than its field is cut there, as the name
+ * of the business is; a zip code is not, because a cut one is another one.
  */
 function addressForUniformFormat({
   street,
   city,
   zipCode,
 }: CompanyIdentity): BusinessMetadata['address'] {
-  const oneLine = (value: string | undefined) => value?.replace(/\s+/g, ' ');
-  const zip = oneLine(zipCode);
+  const zip = zipCode && oneLine(zipCode);
   return {
-    street: oneLine(street),
-    city: oneLine(city),
+    street: street && oneLine(street),
+    city: city && oneLine(city),
     zip: zip && zip.length <= ZIP_CODE_LENGTH ? zip : undefined,
   };
 }
@@ -107,12 +119,10 @@ export async function businessForUniformFormat(
   return {
     business: {
       businessId: adminBusiness.id,
-      name: adminBusiness.name,
+      name: adminBusiness.name && oneLine(adminBusiness.name),
       taxId: taxId ?? '',
       address: addressForUniformFormat(identity),
-      // a company's tax number is its number at the Registrar of Companies
-      companyRegistrarNumber:
-        taxId && corporationKindForNumber(taxId) === 'COMPANY' ? taxId : undefined,
+      companyRegistrarNumber: taxId ? companyRegistrarNumber(taxId) : undefined,
       withholdingFileNumber: selectWithholdingTaxFileNumber(adminBusiness, taxId),
       reportingPeriod: {
         startDate: fromDate,

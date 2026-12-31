@@ -368,6 +368,7 @@ describe('uniformFormat: the business in the header', () => {
     ['a person or a licensed dealer', '000000018'],
     ['a partnership', '540000005'],
     ['a non-profit', '580000003'],
+    ['a cooperative society', '570000005'],
   ])('writes no number at the Registrar of Companies for %s', async (_, vat_number) => {
     expect((await headerWith({ vat_number })).companyRegId).toBe('');
   });
@@ -375,6 +376,13 @@ describe('uniformFormat: the business in the header', () => {
   it("does not take the business's own number for its withholding file", async () => {
     const header = await headerWith({ vat_number: '51-000000-8', company_tax_id: '510000008' });
     expect(header.withholdingFileNum).toBe('');
+  });
+
+  it('keeps a name with a line break in one line', async () => {
+    const books = goodBooks();
+    books.owner!.name = 'Example\r\nLtd';
+    const files = await exportOf(books);
+    expect(headerOf(files).businessName).toBe('Example Ltd');
   });
 
   it('cuts a text to its field, keeps it on one line, and never cuts a zip code', async () => {

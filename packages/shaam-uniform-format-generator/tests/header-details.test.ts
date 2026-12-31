@@ -101,6 +101,12 @@ describe('the numbers of the business in the header', () => {
     expect(parseUniformFormatFiles(iniText, dataText).data.business).toMatchObject(numbers);
   });
 
+  it('are read back with their leading zeros', () => {
+    const numbers = { companyRegistrarNumber: '000000042', withholdingFileNumber: '012345674' };
+    const { iniText, dataText } = generateUniformFormatReport(inputWith(undefined, numbers));
+    expect(parseUniformFormatFiles(iniText, dataText).data.business).toMatchObject(numbers);
+  });
+
   it('are left empty when they are not given', () => {
     const { iniText, dataText } = generateUniformFormatReport(inputWith());
     const { business } = parseUniformFormatFiles(iniText, dataText).data;

@@ -503,6 +503,9 @@ describe('the software of the uniform format files', () => {
     const deployed = { ...REQUIRED, RENDER_GIT_COMMIT: sha };
     expect((await loadEnv(deployed)).software.version).toBe('0123456789abcdef0123');
     expect((await loadEnv({ ...deployed, RELEASE: 'v3' })).software.version).toBe('v3');
+    expect((await loadEnv({ ...deployed, RELEASE: 'v3\r\n  beta' })).software.version).toBe(
+      'v3 beta',
+    );
     expect((await loadEnv({ ...deployed, SOFTWARE_VERSION: '4.0' })).software.version).toBe('4.0');
   });
 
@@ -533,6 +536,10 @@ describe('the software of the uniform format files', () => {
     ['SOFTWARE_NAME', 'x'.repeat(21)],
     ['SOFTWARE_VERSION', 'x'.repeat(21)],
     ['SOFTWARE_VENDOR_NAME', 'x'.repeat(21)],
+    // the header is one line, and the export would be refused
+    ['SOFTWARE_NAME', 'two\nlines'],
+    ['SOFTWARE_VERSION', 'two\r\nlines'],
+    ['SOFTWARE_VENDOR_NAME', 'two\nlines'],
   ])('refuses to start with %s=%s', async (name, value) => {
     await expect(
       loadEnv({

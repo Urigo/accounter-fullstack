@@ -276,8 +276,11 @@ function convertToStructuredData(
       businessId: a000.primaryIdentifier,
       name: a000.businessName || 'Unknown Business',
       taxId: a000.vatId,
-      companyRegistrarNumber: a000.companyRegId || undefined,
-      withholdingFileNumber: a000.withholdingFileNum || undefined,
+      // both are 9 digits, and `parseA000` drops the leading zeros
+      companyRegistrarNumber: a000.companyRegId ? a000.companyRegId.padStart(9, '0') : undefined,
+      withholdingFileNumber: a000.withholdingFileNum
+        ? a000.withholdingFileNum.padStart(9, '0')
+        : undefined,
       reportingPeriod: {
         startDate,
         endDate,

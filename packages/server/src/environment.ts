@@ -426,8 +426,18 @@ const EmailModel = zod
 /** What form 6111 writes for a software with no registration number, so it cannot be one. */
 const NO_REGISTRATION_NUMBER = '99999999';
 
-/** A text of the uniform format's header, whose field holds 20 characters. */
-const softwareText = emptyString(zod.string().trim().min(1).max(20).optional());
+/**
+ * A text of the uniform format's header: its field holds 20 characters, and its record is one line.
+ */
+const softwareText = emptyString(
+  zod
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .regex(/^\P{Cc}*$/u, 'Must be one line, with no control characters')
+    .optional(),
+);
 
 /**
  * The software and its vendor, as the header of the uniform format files names them. Accounter has
@@ -693,8 +703,14 @@ export const env = {
     /** Unset: the software is not registered with the Tax Authority, and its files are not official. */
     registrationNumber: software.SOFTWARE_REGISTRATION_NUMBER,
     name: software.SOFTWARE_NAME ?? 'Accounter',
-    // the field holds 20 characters, and a git sha has 40
-    version: software.SOFTWARE_VERSION ?? (release?.trim().slice(0, 20) || 'unknown'),
+    // the field is one line of 20 characters, and a git sha has 40
+    version:
+      software.SOFTWARE_VERSION ??
+      (release
+        ?.replace(/[\s\p{Cc}]+/gu, ' ')
+        .trim()
+        .slice(0, 20) ||
+        'unknown'),
     vendorVatNumber: software.SOFTWARE_VENDOR_VAT_NUMBER,
     vendorName: software.SOFTWARE_VENDOR_NAME ?? 'Accounter',
   },
