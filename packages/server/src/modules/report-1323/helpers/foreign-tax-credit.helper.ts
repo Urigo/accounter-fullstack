@@ -8,9 +8,9 @@ import type { Report1323Input } from './report-1323-input.helper.js';
  * How the foreign tax of form 1323 meets the foreign tax credit of the tax computation
  * (`calculateTaxAmounts`). Both count the foreign tax withheld on dividends and interest, by the
  * bank's executions, and not the Israeli tax. Two things still set them apart. The computation also
- * counts records booked by hand on the withholding tax category. And it keeps a year whose ledger is
- * locked as it was reported, with all that is booked on that category credited as foreign tax:
- * Israeli tax and tax on redemptions included. Every difference is shown, with its cause.
+ * counts records booked by hand on the withholding tax category. And it keeps a year up to 2024 whose
+ * ledger is locked as it was reported, with all that is booked on that category credited as foreign
+ * tax: Israeli tax and tax on redemptions included. Every difference is shown, with its cause.
  */
 
 /** The part of the year's tax computation the form is compared with */
@@ -30,9 +30,9 @@ export type ForeignTaxCreditRow = {
   taxOnForm: number;
   /** The tax the tax computation takes as foreign */
   taxCounted: number;
-  /** Israeli tax withheld on the same income, as far as the computation of a locked year counts it */
+  /** Israeli tax withheld on the same income, as far as the computation counts it: in a locked year up to 2024 */
   israeliTax: number;
-  /** Any other tax the computation counts: booked by hand, or of a redemption in a locked year */
+  /** Any other tax the computation counts: booked by hand, or of a redemption in a locked year up to 2024 */
   otherTax: number;
   /** The foreign tax of the year in the books, which the tax computation should count; can be negative */
   taxInBooks: number;

@@ -80,10 +80,10 @@ const describeTaxCounted = (kind: string, taxInBooks: number, taxCounted: number
   `${kind}: the books have foreign tax of ${taxInBooks}, and the tax computation counts ${taxCounted}`;
 
 const describeIsraeliTax = (kind: string, tax: number) =>
-  `${kind}: the tax computation counts Israeli tax of ${tax} as foreign tax, because the ledger of the year is locked and the year stays as it was reported`;
+  `${kind}: the tax computation counts Israeli tax of ${tax} as foreign tax, because a year up to 2024 whose ledger is locked stays as it was reported`;
 
 const describeOtherTax = (kind: string, tax: number) =>
-  `${kind}: ${tax} on the withholding tax category belongs to no such income: it was booked by hand, or in a year whose ledger is locked it can be tax withheld on a redemption`;
+  `${kind}: ${tax} on the withholding tax category belongs to no such income: it was booked by hand, or in a year up to 2024 whose ledger is locked it can be tax withheld on a redemption`;
 
 const describeCarriedTax = (kind: string, tax: number) =>
   `${kind}: ${tax} is unused credit of earlier years`;

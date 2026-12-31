@@ -1131,7 +1131,7 @@
   "Foreign tax the tax computation counts": "המס הזר שחישוב המס מביא בחשבון",
   "Credit the tax computation gives": "הזיכוי שניתן בחישוב המס",
   "Compared with the foreign tax credit": "השוואה לזיכוי ממס זר",
-  "The form states only the foreign tax the bank withheld on dividends and interest. The tax computation also counts tax booked by hand, and in a year whose ledger is locked it still counts all the tax booked with them, so the two can differ.": "בטופס נרשם רק המס הזר שהבנק ניכה מדיבידנדים ומריבית. חישוב המס מחשיב גם מס שנרשם ידנית, ובשנה שהנהלת החשבונות שלה נעולה הוא עדיין מחשיב את כל המס שנרשם איתם, ולכן ייתכן הבדל בין השניים.",
+  "The form states only the foreign tax the bank withheld on dividends and interest. The tax computation also counts tax booked by hand, and in a year up to 2024 whose ledger is locked it still counts all the tax booked with them, so the two can differ.": "בטופס נרשם רק המס הזר שהבנק ניכה מדיבידנדים ומריבית. חישוב המס מחשיב גם מס שנרשם ידנית, ובשנה עד 2024 שהנהלת החשבונות שלה נעולה הוא עדיין מחשיב את כל המס שנרשם איתם, ולכן ייתכן הבדל בין השניים.",
   "Dividends": "דיבידנדים",
   "The tax computation of the year could not be read, so there is nothing to compare.": "לא ניתן היה לקרוא את חישוב המס של השנה, ולכן אין למה להשוות.",
   "Income of field {field}": "הכנסה בשדה {field}",
