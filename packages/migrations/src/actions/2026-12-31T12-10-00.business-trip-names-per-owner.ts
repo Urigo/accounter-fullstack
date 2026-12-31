@@ -8,7 +8,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * Every pair of trips this allows was already allowed by the old index, so nothing can fail.
  */
 export default {
-  name: '2026-12-31T10-10-00.business-trip-names-per-owner.sql',
+  name: '2026-12-31T12-10-00.business-trip-names-per-owner.sql',
   run: ({ sql }) => sql`
     CREATE UNIQUE INDEX IF NOT EXISTS business_trips_owner_id_name_uindex
       ON accounter_schema.business_trips (owner_id, name);

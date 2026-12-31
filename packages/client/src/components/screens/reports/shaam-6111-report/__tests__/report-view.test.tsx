@@ -302,6 +302,22 @@ describe('the header settings dialog', () => {
       header: { ifrsImplementationYear: '2021' },
     });
   });
+
+  it('saves the partnership share with its decimals', async () => {
+    const partner = { ...serverDefaultHeader, isPartnership: true, partnershipCount: 3 };
+    const container = render(
+      <HeaderSettingsDialog businessId={BUSINESS_ID} year={2025} initialValues={partner as HeaderSettingsValues} />,
+    );
+    await clickAndSettle(buttonByText(container, 'עריכת פרטי הכותרת'));
+    const share = byLabel(document.body, 'חלקי ברווחי השותפות (באחוזים)') as HTMLInputElement;
+    typeInto(share, '33.33');
+    await clickAndSettle(buttonByText(document.body, 'שמירה'));
+    expect(updateMock).toHaveBeenCalledWith({
+      businessId: BUSINESS_ID,
+      year: 2025,
+      header: { partnershipProfitShare: 33.33 },
+    });
+  });
 });
 
 describe('the manual amounts dialog', () => {

@@ -21,7 +21,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `finalized_by` of `financial_statements`: a user who leaves the business keeps what they did.
  */
 export default {
-  name: '2026-12-31T10-50-00.employee-expenses.sql',
+  name: '2026-12-31T12-50-00.employee-expenses.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.employee_expense_types (
       id            UUID        NOT NULL DEFAULT uuidv7()

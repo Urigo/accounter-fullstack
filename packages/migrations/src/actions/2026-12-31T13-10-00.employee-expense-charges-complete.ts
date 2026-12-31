@@ -10,7 +10,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
 // The function is the latest version (2026-12-29T18-00-00) plus the above.
 // migration-conflict-allow: accounter_schema.charges_missing_info because it extends the latest version
 export default {
-  name: '2026-12-31T11-10-00.employee-expense-charges-complete.sql',
+  name: '2026-12-31T13-10-00.employee-expense-charges-complete.sql',
   run: ({ sql }) => sql`
     CREATE OR REPLACE FUNCTION accounter_schema.charges_missing_info(
       charge_ids UUID[],

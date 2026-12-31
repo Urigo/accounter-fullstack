@@ -658,6 +658,8 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
           credit { raw currency }
           debit { raw currency }
           total { raw currency }
+          openingBalance { raw currency }
+          closingBalance { raw currency }
         }
       }
       priorYearsResult { raw currency }
@@ -1247,6 +1249,7 @@ query annualFinancialStatements($year: Int!, $version: FinancialStatementsVersio
     finalizedAt
     finalizeReason
     differsFromFinal
+    differsFromFinalByRounding
     periodEnd
     hasComparatives
     priorSource

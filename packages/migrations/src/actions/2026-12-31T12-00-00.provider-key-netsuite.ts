@@ -6,7 +6,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * ID, the certificate ID NetSuite assigned and our private key.
  */
 export default {
-  name: '2026-12-31T10-00-00.provider-key-netsuite.sql',
+  name: '2026-12-31T12-00-00.provider-key-netsuite.sql',
   run: ({ sql }) => sql`
     ALTER TYPE accounter_schema.provider_key ADD VALUE IF NOT EXISTS 'netsuite';
   `,

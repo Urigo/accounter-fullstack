@@ -20,7 +20,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * scope, writes on the write target only).
  */
 export default {
-  name: '2026-12-31T10-30-00.netsuite-links.sql',
+  name: '2026-12-31T12-30-00.netsuite-links.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.netsuite_links (
       id                  UUID        NOT NULL DEFAULT uuidv7() PRIMARY KEY,

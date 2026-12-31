@@ -56,7 +56,7 @@ const TABLES = [
  * id with no foreign key, as `finalized_by` of `financial_statements`.
  */
 export default {
-  name: '2026-12-31T11-00-00.netsuite-two-way-sync.sql',
+  name: '2026-12-31T13-00-00.netsuite-two-way-sync.sql',
   run: async ({ connection }) => {
     await connection.query(sql.unsafe`
       CREATE TABLE IF NOT EXISTS accounter_schema.netsuite_settings (

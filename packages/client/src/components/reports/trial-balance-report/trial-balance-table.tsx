@@ -22,11 +22,12 @@ const sumsFragment = graphql`
       business {
         id
         name
-        sortCode {
-          id
-          key
-          name
-        }
+      }
+      # of the report's year; business.sortCode is today's
+      sortCode {
+        id
+        key
+        name
       }
       credit {
         formatted
@@ -47,6 +48,25 @@ const sumsFragment = graphql`
       closingBalance {
         formatted
         raw
+      }
+      foreignCurrenciesSum {
+        currency
+        debit {
+          formatted
+          raw
+        }
+        credit {
+          formatted
+          raw
+        }
+        openingBalance {
+          formatted
+          raw
+        }
+        closingBalance {
+          formatted
+          raw
+        }
       }
     }
     priorYearsResult {

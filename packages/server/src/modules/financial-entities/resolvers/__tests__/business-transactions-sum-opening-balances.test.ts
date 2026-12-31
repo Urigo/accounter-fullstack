@@ -5,6 +5,11 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../../ledger/types.js';
+import {
+  ClassificationTimeline,
+  type EntityHistoryRow,
+} from '../../helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../providers/financial-entities.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { businessTransactionsSumFromLedgerRecords } from '../business-transactions-sum-from-ledger-records.resolver.js';
@@ -82,8 +87,26 @@ function scopeMock(retainedEarningsTaxCategoryId: string | null, readScope: stri
   };
 }
 
-function makeContext(retainedEarningsTaxCategoryId: string | null, readScope: string[]) {
+/** The account had this sort code until the end of the year, and the one of SORT_CODES since. */
+const hadSortCode = (id: string, untilYear: number, sortCode: number): EntityHistoryRow => ({
+  financial_entity_id: id,
+  field: 'SORT_CODE',
+  until_year: untilYear,
+  int_value: sortCode,
+  bool_value: null,
+});
+
+const timelineMock = (history: EntityHistoryRow[]) => ({
+  getTimeline: async () => new ClassificationTimeline(history),
+});
+
+function makeContext(
+  retainedEarningsTaxCategoryId: string | null,
+  readScope: string[],
+  history: EntityHistoryRow[] = [],
+) {
   const providers = new Map<unknown, unknown>([
+    [ClassificationHistoryProvider, timelineMock(history)],
     [ScopeProvider, scopeMock(retainedEarningsTaxCategoryId, readScope)],
     [
       AdminContextProvider,
@@ -129,11 +152,12 @@ async function run(
   filters: Record<string, unknown>,
   retainedEarningsTaxCategoryId: string | null = null,
   readScope: string[] = ['owner'],
+  history: EntityHistoryRow[] = [],
 ) {
   const result = await businessTransactionsSumFromLedgerRecords!(
     {},
     { filters },
-    makeContext(retainedEarningsTaxCategoryId, readScope),
+    makeContext(retainedEarningsTaxCategoryId, readScope, history),
     {} as never,
   );
   if (!('businessTransactionsSum' in result)) {
@@ -383,6 +407,176 @@ describe('businessTransactionsSumFromLedgerRecords after income transfer', () =>
   });
 });
 
+/* The opening and closing balances of a row in each foreign currency, as the API returns them. */
+describe('foreignCurrenciesSum with opening balances', () => {
+  type ForeignSum = Record<
+    'credit' | 'debit' | 'total' | 'openingBalance' | 'closingBalance',
+    { raw: number } | null
+  > & { currency: Currency };
+
+  const foreignOf = async (
+    sum: RawBusinessTransactionsSum,
+    context: unknown = makeContext(null, ['owner']),
+  ) => {
+    const resolvers = businessTransactionsResolvers as unknown as {
+      BusinessTransactionSum: {
+        foreignCurrenciesSum: (parent: unknown, args: unknown, context: unknown) => Promise<ForeignSum[]>;
+      };
+    };
+    const rows = await resolvers.BusinessTransactionSum.foreignCurrenciesSum(
+      sum,
+      {},
+      context,
+    );
+    return rows.map(row => ({
+      currency: row.currency,
+      total: row.total?.raw,
+      opening: row.openingBalance?.raw ?? null,
+      closing: row.closingBalance?.raw ?? null,
+    }));
+  };
+
+  const usd = (id: string, total: number, extra: Partial<RawBusinessTransactionsSum> = {}) => {
+    const zero = { credit: 0, debit: 0, total: 0 };
+    return {
+      ...Object.fromEntries(Object.values(Currency).map(currency => [currency, { ...zero }])),
+      [Currency.Usd]: { credit: Math.max(total, 0), debit: Math.max(-total, 0), total },
+      businessId: id,
+      fingerprintTuples: [],
+      ...extra,
+    } as unknown as RawBusinessTransactionsSum;
+  };
+
+  it('closes at the opening balance plus the movement', async () => {
+    const sum = usd('bank', -10, { openingBalance: 0, foreignOpeningBalances: { USD: -40 } });
+    expect(await foreignOf(sum)).toEqual([
+      { currency: Currency.Usd, total: -10, opening: -40, closing: -50 },
+    ]);
+  });
+
+  it('has a currency with an opening balance and no movement', async () => {
+    const sum = usd('customer', 0, { openingBalance: 0, foreignOpeningBalances: { USD: -60 } });
+    expect(await foreignOf(sum)).toEqual([
+      { currency: Currency.Usd, total: 0, opening: -60, closing: -60 },
+    ]);
+  });
+
+  it('opens at zero in a currency that had no balance', async () => {
+    const sum = usd('revenue', 10, { openingBalance: 0, foreignOpeningBalances: {} });
+    expect(await foreignOf(sum)).toEqual([
+      { currency: Currency.Usd, total: 10, opening: 0, closing: 10 },
+    ]);
+  });
+
+  it('has no closing balance on an account the income transfer closed, only the movement', async () => {
+    const sum = usd('revenue', 10, {
+      openingBalance: 0,
+      foreignOpeningBalances: {},
+      closedByIncomeTransfer: true,
+    });
+    expect(await foreignOf(sum)).toEqual([
+      { currency: Currency.Usd, total: 10, opening: 0, closing: null },
+    ]);
+  });
+
+  it('leaves out the local currency of the business, whichever it is', async () => {
+    const dollarBooks = {
+      injector: {
+        get: () => ({
+          getVerifiedAdminContext: async () => ({ defaultLocalCurrency: Currency.Usd }),
+        }),
+      },
+    };
+    const sum = usd('customer', -10, {
+      openingBalance: -100,
+      foreignOpeningBalances: { ILS: -350 },
+    });
+    expect(await foreignOf(sum, dollarBooks)).toEqual([
+      { currency: Currency.Ils, total: 0, opening: -350, closing: -350 },
+    ]);
+  });
+
+  it('has the movement alone when opening balances were not asked for', async () => {
+    expect(await foreignOf(usd('bank', -10))).toEqual([
+      { currency: Currency.Usd, total: -10, opening: null, closing: null },
+    ]);
+  });
+});
+
+/*
+ * An account is a profit and loss one by the sort code it had in the report year, as on the yearly
+ * ledger. `customer` holds -400 from 2024 and did not move in 2025.
+ */
+describe('businessTransactionsSumFromLedgerRecords by the sort codes of the report year', () => {
+  const trialBalance = (fromDate: string, toDate: string) => ({
+    fromDate,
+    toDate,
+    includeOpeningBalances: true,
+  });
+  const wasExpenseUntil2025 = [hadSortCode('customer', 2025, 940)];
+
+  it('closes an account that was a profit and loss one in that year', async () => {
+    const { byId, priorYearsResult } = await run(
+      trialBalance('2025-01-01', '2025-12-31'),
+      null,
+      ['owner'],
+      wasExpenseUntil2025,
+    );
+
+    expect(byId.customer).toBeUndefined();
+    expect(priorYearsResult?.raw).toBe(400);
+  });
+
+  it('carries it forward from the year it became a balance sheet account', async () => {
+    const { byId, priorYearsResult } = await run(
+      trialBalance('2026-01-01', '2026-12-31'),
+      null,
+      ['owner'],
+      wasExpenseUntil2025,
+    );
+
+    expect(byId.customer.openingBalance).toBe(-400);
+    // 800 of 2024 and 400 of 2025
+    expect(priorYearsResult?.raw).toBe(1200);
+  });
+
+  it('transfers the income of the accounts that were profit and loss ones in that year', async () => {
+    const { byId, periodResult } = await run(
+      { ...trialBalance('2025-01-01', '2025-12-31'), afterIncomeTransfer: true },
+      'retained',
+      ['owner'],
+      [hadSortCode('expense', 2025, 120)],
+    );
+
+    expect(closing(byId.revenue)).toBe(0);
+    // a balance sheet account then: 200 of 2024 and 100 of 2025
+    expect(closing(byId.expense)).toBe(-300);
+    expect(periodResult?.raw).toBe(500);
+  });
+
+  it('uses the retained earnings account by what it was in that year', async () => {
+    const history = [hadSortCode('retained', 2025, 940)];
+    const year2025 = trialBalance('2025-01-01', '2025-12-31');
+    const year2026 = trialBalance('2026-01-01', '2026-12-31');
+
+    expect((await run(year2025, 'retained', ['owner'], history)).retainedEarningsAccount).toBeNull();
+    expect((await run(year2026, 'retained', ['owner'], history)).retainedEarningsAccount?.id).toBe(
+      'retained',
+    );
+  });
+
+  it('goes by the year the period ends in', async () => {
+    const { byId } = await run(
+      trialBalance('2025-01-01', '2026-12-31'),
+      null,
+      ['owner'],
+      wasExpenseUntil2025,
+    );
+
+    expect(byId.customer.openingBalance).toBe(-400);
+  });
+});
+
 /*
  * The opening balance of an account card (businessTransactionsFromLedgerRecords.openingBalance).
  * Balances before a date, as the SQL gives them: credit minus debit of the records dated strictly
@@ -400,7 +594,12 @@ describe('account card opening balance', () => {
 
   async function card(
     filters: Record<string, unknown>,
-    options: { readScope?: string[]; retained?: string | null; failing?: boolean } = {},
+    options: {
+      readScope?: string[];
+      retained?: string | null;
+      failing?: boolean;
+      history?: EntityHistoryRow[];
+    } = {},
   ) {
     const getLedgerBalancesBeforeDate = vi.fn(async ({ beforeDate }: { beforeDate: string }) => {
       if (options.failing) {
@@ -409,6 +608,7 @@ describe('account card opening balance', () => {
       return balancesBefore(beforeDate);
     });
     const providers = new Map<unknown, unknown>([
+      [ClassificationHistoryProvider, timelineMock(options.history ?? [])],
       [ScopeProvider, scopeMock(options.retained ?? null, options.readScope ?? ['owner'])],
       [
         AdminContextProvider,
@@ -489,6 +689,15 @@ describe('account card opening balance', () => {
     expect((await card(from('retained', '2025-03-01'), options)).openingBalance?.raw).toBe(800);
     // not set: the account opens at its own balance alone
     expect((await card(from('retained', '2025-01-01'))).openingBalance?.raw).toBe(0);
+  });
+
+  it('goes by the sort code of the report year, as the row of the trial balance does', async () => {
+    const history = [hadSortCode('customer', 2025, 940)];
+    const opening = async (fromDate: string, toDate: string) =>
+      (await card({ ...from('customer', fromDate), toDate }, { history })).openingBalance?.raw;
+
+    expect(await opening('2025-01-01', '2025-12-31')).toBe(0);
+    expect(await opening('2026-01-01', '2026-12-31')).toBe(-400);
   });
 
   it('has none without a from date, or with more than one account', async () => {

@@ -1,13 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { Printer, TriangleAlert } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router';
 import { formatLongDate } from '../../../../helpers/dates.js';
 import { requestErrorMessage } from '../../../../helpers/response-error.js';
-import {
-  includeYears,
-  listYearsLatestFirst,
-  useBusinessYearRange,
-} from '../../../../hooks/use-business-year-range.js';
+import { useFinalizeReport1322 } from '../../../../hooks/use-finalize-report-1322.js';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { useUpdateReport1322 } from '../../../../hooks/use-update-report-1322.js';
 import { t } from '../../../../i18n/index.js';
@@ -29,15 +24,17 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import { notEndedUntil } from '../financial-statements/document-format.js';
 import { ChecksList } from '../financial-statements/statements-checks.js';
-import { resolveStatementsYear } from '../financial-statements/years.js';
 import { formatFormAmount, ReloadingFade, ReportControls } from '../tax-form-print-kit/index.js';
-import { Report1322EditingContext, type Report1322Editing } from './editing-context.js';
-import { FinalizeReport1322Dialog } from './finalize-dialog.js';
+import { FormEditingContext, type FormEditing } from '../typed-form/editing-context.js';
+import { FinalizeFormDialog } from '../typed-form/finalize-form-dialog.js';
+import { TypedValueActions } from '../typed-form/typed-value-actions.js';
+import { useFormVersion, useFormYear } from '../typed-form/use-form-year.js';
+import { VersionSwitch } from '../typed-form/version-switch.js';
 import { Form1322Sheet } from './form-1322-sheet.js';
 import { Form1325Sheets } from './form-1325-sheets.js';
 import { formsFileName } from './helpers.js';
 import { TaxReportComparison } from './tax-report-comparison.js';
-import { useReport1322, type Report1322, type Report1322Version } from './use-report-1322.js';
+import { useReport1322, type Report1322 } from './use-report-1322.js';
 
 type WithholdingRule = Report1322['withholdingRule'];
 type ForeignAssetRule = Report1322['foreignAssetRule'];
@@ -59,29 +56,12 @@ export const Forms1322Report = (): ReactElement => (
 );
 
 function Forms1322Screen(): ReactElement {
-  const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const yearParam = searchParams.get('year');
-  const { minYear: firstYear } = useBusinessYearRange();
-  const year = resolveStatementsYear(yearParam);
-
-  // A missing or invalid `?year=` falls back to a year: show it in the URL
-  useEffect(() => {
-    if (yearParam !== String(year)) {
-      navigate({ search: `?year=${year}` }, { replace: true });
-    }
-  }, [yearParam, year, navigate]);
-
+  const { year, years, chooseYear } = useFormYear();
   const computed = useReport1322(year, 'DRAFT');
   const { refetch: refetchDraft } = computed;
   const draft = computed.report;
-  // A finalized year has two copies to show: the stored one, and the draft as computed now. The
-  // stored one is shown first unless the draft has moved on from it; the person's choice wins.
   const finalizedAt = draft?.finalizedAt ?? null;
-  const [chosenView, setChosenView] = useState<{ year: number; version: Report1322Version }>();
-  const defaultView = finalizedAt && draft?.differsFromFinal !== true ? 'FINAL' : 'DRAFT';
-  const chosen = chosenView?.year === year ? chosenView.version : defaultView;
-  const view: Report1322Version = finalizedAt ? chosen : 'DRAFT';
+  const { view, chooseVersion } = useFormVersion(year, draft);
   const finalCopy = useReport1322(year, 'FINAL', view !== 'FINAL');
   const { refetch: refetchFinal } = finalCopy;
   const shown = view === 'FINAL' ? finalCopy : computed;
@@ -101,28 +81,23 @@ function Forms1322Screen(): ReactElement {
     [updateReport1322, year],
   );
   const editable = view === 'DRAFT' && !!draft && !draft.isYearLocked && !computed.error;
-  const editing = useMemo<Report1322Editing | null>(
+  const editing = useMemo<FormEditing | null>(
     () => (editable ? { saving, saveCells: cells => save({ cells }) } : null),
     [editable, saving, save],
   );
 
+  const { fetching: finalizing, finalizeReport1322 } = useFinalizeReport1322();
+  const notEnded = notEndedUntil(`${year}-12-31`);
   const onFinalized = useCallback(() => {
-    setChosenView({ year, version: 'FINAL' });
+    chooseVersion('FINAL');
     void refetchDraft();
     void refetchFinal();
-  }, [year, refetchDraft, refetchFinal]);
+  }, [chooseVersion, refetchDraft, refetchFinal]);
   const failedChecks = useMemo(
     () => (draft?.checks ?? []).filter(check => check.status === 'FAIL'),
     [draft?.checks],
   );
   usePrintDocumentTitle(formsFileName(year));
-
-  const years = useMemo(() => {
-    const current = new Date().getFullYear();
-    return listYearsLatestFirst(
-      includeYears({ minYear: Math.min(firstYear, current), maxYear: current }, [year]),
-    );
-  }, [firstYear, year]);
 
   return (
     <PageLayout
@@ -132,11 +107,7 @@ function Forms1322Screen(): ReactElement {
       )}
       hideHeaderInPrint
     >
-      <ReportControls
-        year={year}
-        onYearChange={next => navigate({ search: `?year=${next}` }, { replace: true })}
-        years={years}
-      >
+      <ReportControls year={year} onYearChange={chooseYear} years={years}>
         {view === 'DRAFT' && draft && (
           <RuleControls
             report={draft}
@@ -204,36 +175,31 @@ function Forms1322Screen(): ReactElement {
           <TabsContent value={FORMS_TAB} className="flex flex-col gap-4 print:block">
             <div className="flex flex-wrap items-center justify-end gap-3 print:hidden">
               {finalizedAt && (
-                <div
-                  role="group"
-                  aria-label={t('Which copy of the forms to show')}
-                  className="me-auto inline-flex rounded-lg bg-gray-100 p-[3px]"
-                  data-testid="version-switch"
-                >
-                  {(
-                    [
-                      ['DRAFT', t('Draft')],
-                      ['FINAL', t('Final')],
-                    ] as const
-                  ).map(([version, label]) => (
-                    <Button
-                      key={version}
-                      type="button"
-                      size="sm"
-                      variant={view === version ? 'outline' : 'ghost'}
-                      aria-pressed={view === version}
-                      data-version={version}
-                      onClick={() => setChosenView({ year, version })}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
+                <VersionSwitch
+                  label={t('Which copy of the forms to show')}
+                  view={view}
+                  onChoose={chooseVersion}
+                />
               )}
-              <FinalizeReport1322Dialog
-                year={year}
+              <FinalizeFormDialog
+                texts={{
+                  title: finalizedAt
+                    ? t('Finalize forms 1322 and 1325 of {year} again?', { year })
+                    : t('Finalize forms 1322 and 1325 of {year}?', { year }),
+                  description: t(
+                    "The forms as computed now are stored as the year's final copy: their figures no longer change with the trades or the typed values, and they print without the draft mark.",
+                  ),
+                  notEnded: notEnded
+                    ? t(
+                        'The year {year} has not ended: it ends on {date}, and more securities may be sold until then.',
+                        { year, date: formatLongDate(new Date(`${notEnded}T00:00:00`)) },
+                      )
+                    : null,
+                  whyAsIs: t('Why are the forms finalized as they are?'),
+                }}
+                finalize={async reason => !!(await finalizeReport1322({ year, reason }))}
+                finalizing={finalizing}
                 failedChecks={failedChecks}
-                notEndedUntil={notEndedUntil(`${year}-12-31`)}
                 again={finalizedAt !== null}
                 onFinalized={onFinalized}
                 onRefresh={refetchDraft}
@@ -266,7 +232,7 @@ function Forms1322Screen(): ReactElement {
             ) : (
               <>
                 <Totals report={report} />
-                <Report1322EditingContext.Provider value={editing}>
+                <FormEditingContext.Provider value={editing}>
                   <ReloadingFade fetching={shown.fetching || saving || !!shown.error}>
                     <div dir="ltr" data-print-mixed-pages data-testid="forms-1322">
                       {report.forms.map((form, index) => (
@@ -282,44 +248,14 @@ function Forms1322Screen(): ReactElement {
                       ))}
                     </div>
                   </ReloadingFade>
-                </Report1322EditingContext.Provider>
+                </FormEditingContext.Provider>
               </>
             )}
           </TabsContent>
           <TabsContent value={CHECKS_TAB} className="print:hidden">
             {/* what there is to fix is on the draft, whichever copy the forms tab shows */}
             <ChecksList checks={(draft ?? report).checks} testId="report-1322-checks" />
-            {editing && draft && draft.changedCells.length > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                className="me-3 mt-3"
-                disabled={saving}
-                data-testid="keep-changed"
-                onClick={() =>
-                  // typing a value again stores it with the figure it now covers
-                  void editing.saveCells(
-                    draft.changedCells.map(({ cellId, value }) => ({ cellId, value })),
-                  )
-                }
-              >
-                {t('Keep the typed values whose figures changed')}
-              </Button>
-            )}
-            {editing && draft && draft.unusedCells.length > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                className="mt-3"
-                disabled={saving}
-                data-testid="clear-unused"
-                onClick={() =>
-                  void editing.saveCells(draft.unusedCells.map(cellId => ({ cellId, value: null })))
-                }
-              >
-                {t('Clear the typed values that are not used')}
-              </Button>
-            )}
+            {editing && draft && <TypedValueActions report={draft} editing={editing} />}
             <TaxReportComparison key={year} year={year} round={round} />
           </TabsContent>
         </Tabs>

@@ -218,6 +218,35 @@ export function differsFromFinal(live: StatementsModel, final: StatementsModel):
   return printsDifferently(liveRows, finalRows);
 }
 
+/** Every figure a document prints, by where it is. */
+function figuresBySlot(model: StatementsModel): Map<string, Figure> {
+  const figures = new Map<string, Figure>();
+  printedContentOf(model, (slot, figure) => {
+    figures.set(slot, figure);
+    return figure.text;
+  });
+  return figures;
+}
+
+/**
+ * Whether the document as computed now differs from the copy that was finalized only by rounding:
+ * both print the same rows with the same exact amounts, some of them at another whole shekel, and
+ * nothing else changed (`differsFromFinal`).
+ *
+ * It is stricter than `differsFromFinal`, because it says that no amount changed. An amount that
+ * changed and still prints its shekel is not rounding. Neither is a row under a shekel that only
+ * one of the two prints: the other does not hold its amount, so nothing shows it is the same.
+ */
+export function differsFromFinalByRounding(live: StatementsModel, final: StatementsModel): boolean {
+  const [now, then] = [figuresBySlot(live), figuresBySlot(final)];
+  return (
+    !differsFromFinal(live, final) &&
+    now.size === then.size &&
+    [...now].every(([slot, { exact }]) => then.get(slot)?.exact === exact) &&
+    [...now].some(([slot, { shown }]) => then.get(slot)?.shown !== shown)
+  );
+}
+
 /** The figures of a row that prints any. */
 const figuresOfRow = (shown: ModelRow): Figure[] =>
   [shown.current, shown.prior].filter(figure => figure !== null);

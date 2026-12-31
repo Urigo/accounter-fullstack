@@ -1,7 +1,5 @@
 import { useState, type ReactElement } from 'react';
 import { Stamp } from 'lucide-react';
-import { formatLongDate } from '../../../../helpers/dates.js';
-import { useFinalizeReport1322 } from '../../../../hooks/use-finalize-report-1322.js';
 import { t } from '../../../../i18n/index.js';
 import { serverText } from '../../../../i18n/server-text.js';
 import { Button } from '../../../ui/button.js';
@@ -19,11 +17,20 @@ import { Spinner } from '../../../ui/spinner.js';
 import { Textarea } from '../../../ui/textarea.js';
 
 type Props = {
-  year: number;
+  /** What the dialog says of the form, in the interface language */
+  texts: {
+    title: string;
+    description: string;
+    /** Why the year is not over yet; null when it is */
+    notEnded: string | null;
+    /** The question the reason answers */
+    whyAsIs: string;
+  };
+  /** Finalizes the year; resolves to whether it did. `reason` is null when none is needed */
+  finalize: (reason: string | null) => Promise<boolean>;
+  finalizing: boolean;
   /** The checks of the draft that fail: finalizing with any of them needs a typed reason */
   failedChecks: readonly { readonly key: string; readonly message: string }[];
-  /** The last day of the year (yyyy-mm-dd) when it has not passed yet; null otherwise */
-  notEndedUntil: string | null;
   /** The year already has a final copy */
   again: boolean;
   onFinalized: () => void;
@@ -33,14 +40,15 @@ type Props = {
 };
 
 /**
- * The Finalize button of forms 1322 and 1325 and the dialog it opens. It follows the dialog of the
- * tax adjustment document: what finalizing does, the checks that fail, and the reason the server
+ * The Finalize button of a computed form and the dialog it opens. It follows the dialog of the tax
+ * adjustment document: what finalizing does, the checks that fail, and the reason the server
  * asks for when one fails or the year has not ended.
  */
-export function FinalizeReport1322Dialog({
-  year,
+export function FinalizeFormDialog({
+  texts,
+  finalize,
+  finalizing,
   failedChecks,
-  notEndedUntil,
   again,
   onFinalized,
   onRefresh,
@@ -48,14 +56,12 @@ export function FinalizeReport1322Dialog({
 }: Props): ReactElement {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
-  const { fetching, finalizeReport1322 } = useFinalizeReport1322();
   const checksFail = failedChecks.length > 0;
-  const needsReason = checksFail || notEndedUntil !== null;
+  const needsReason = checksFail || texts.notEnded !== null;
   const typedReason = reason.trim();
 
-  const finalize = async () => {
-    const finalized = await finalizeReport1322({ year, reason: needsReason ? typedReason : null });
-    if (finalized) {
+  const confirm = async () => {
+    if (await finalize(needsReason ? typedReason : null)) {
       setOpen(false);
       onFinalized();
       return;
@@ -82,28 +88,17 @@ export function FinalizeReport1322Dialog({
       </DialogTrigger>
       <DialogContent data-testid="finalize-dialog">
         <DialogHeader>
-          <DialogTitle>
-            {again
-              ? t('Finalize forms 1322 and 1325 of {year} again?', { year })
-              : t('Finalize forms 1322 and 1325 of {year}?', { year })}
-          </DialogTitle>
-          <DialogDescription>
-            {t(
-              "The forms as computed now are stored as the year's final copy: their figures no longer change with the trades or the typed values, and they print without the draft mark.",
-            )}
-          </DialogDescription>
+          <DialogTitle>{texts.title}</DialogTitle>
+          <DialogDescription>{texts.description}</DialogDescription>
         </DialogHeader>
         <p className="text-sm" data-testid="finalize-replaces">
           {again
             ? t('The year gets a new final copy. The earlier one is kept in the records.')
             : t('Finalizing the year again later stores a new final copy.')}
         </p>
-        {notEndedUntil !== null && (
+        {texts.notEnded !== null && (
           <p className="text-sm font-medium text-red-700" data-testid="finalize-not-ended">
-            {t(
-              'The year {year} has not ended: it ends on {date}, and more securities may be sold until then.',
-              { year, date: formatLongDate(new Date(`${notEndedUntil}T00:00:00`)) },
-            )}
+            {texts.notEnded}
           </p>
         )}
         {checksFail && (
@@ -124,11 +119,9 @@ export function FinalizeReport1322Dialog({
         )}
         {needsReason && (
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="finalize-report-1322-reason">
-              {t('Why are the forms finalized as they are?')}
-            </Label>
+            <Label htmlFor="finalize-form-reason">{texts.whyAsIs}</Label>
             <Textarea
-              id="finalize-report-1322-reason"
+              id="finalize-form-reason"
               dir="auto"
               rows={3}
               value={reason}
@@ -155,11 +148,11 @@ export function FinalizeReport1322Dialog({
           </Button>
           <Button
             type="button"
-            disabled={fetching || refreshing || (needsReason && typedReason === '')}
+            disabled={finalizing || refreshing || (needsReason && typedReason === '')}
             data-testid="confirm-finalize"
-            onClick={finalize}
+            onClick={() => void confirm()}
           >
-            {fetching && <Spinner />}
+            {finalizing && <Spinner />}
             {again ? t('Finalize again') : t('Finalize')}
           </Button>
         </DialogFooter>

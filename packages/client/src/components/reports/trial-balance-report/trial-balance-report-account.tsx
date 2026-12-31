@@ -6,6 +6,7 @@ import { BusinessExtendedInfo } from '../../business-ledger/business-extended-in
 import { Tooltip } from '../../common/index.js';
 import { Button } from '../../ui/button.js';
 import { TableCell, TableRow } from '../../ui/table.js';
+import { foreignLines, isForeignAmount } from './trial-balance-groups.js';
 import { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 
 export type ExtendedBusiness = Extract<
@@ -77,6 +78,30 @@ export const TrialBalanceReportBusiness = ({
           </Tooltip>
         </TableCell>
       </TableRow>
+      {withOpeningBalances &&
+        foreignLines(record).map(({ currency, openingBalance, debit, credit, closingBalance }) => (
+          <TableRow key={currency} className="text-muted-foreground">
+            <TableCell colSpan={2} />
+            <TableCell>{currency}</TableCell>
+            <TableCell>
+              <bdi dir="ltr">
+                {isForeignAmount(openingBalance?.raw) && openingBalance?.formatted}
+              </bdi>
+            </TableCell>
+            <TableCell>
+              <bdi dir="ltr">{isForeignAmount(debit.raw) && debit.formatted}</bdi>
+            </TableCell>
+            <TableCell>
+              <bdi dir="ltr">{isForeignAmount(credit.raw) && credit.formatted}</bdi>
+            </TableCell>
+            <TableCell>
+              <bdi dir="ltr">
+                {isForeignAmount(closingBalance?.raw) && closingBalance?.formatted}
+              </bdi>
+            </TableCell>
+            <TableCell />
+          </TableRow>
+        ))}
       {(isExtended || isAllOpened) && (
         <TableRow>
           <TableCell colSpan={withOpeningBalances ? 8 : 7}>

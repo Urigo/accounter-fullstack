@@ -33,7 +33,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * key could not be validated.
  */
 export default {
-  name: '2026-12-31T10-40-00.business-trip-travellers.sql',
+  name: '2026-12-31T12-40-00.business-trip-travellers.sql',
   run: ({ sql }) => sql`
     ALTER TABLE accounter_schema.business_trips
       ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'BUSINESS'

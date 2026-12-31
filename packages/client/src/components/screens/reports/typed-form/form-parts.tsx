@@ -3,18 +3,21 @@ import { cn } from '../../../../lib/utils.js';
 import { DOCUMENT_CAPTIONS } from '../financial-statements/document-captions.js';
 import { checkbox, FORM_BORDER } from '../tax-form-print-kit/index.js';
 
-/** What forms 1322 and 1325 print the same way. The forms are Hebrew in both languages */
+/** What the appendices of form 1214 print the same way. The forms are Hebrew in both languages */
 
 /** The corner and the title of the form, with the draft mark until the year is finalized */
 export function FormHeading({
   formNumber,
   year,
   title,
+  subject = 'רווח הון מניירות ערך סחירים',
   draft,
 }: {
   formNumber: number;
   year: number;
   title: string;
+  /** What the form is of, before the tax year */
+  subject?: string;
   draft: boolean;
 }): ReactElement {
   return (
@@ -32,7 +35,9 @@ export function FormHeading({
         </span>
       )}
       <p className="text-[10pt] font-bold">{title}</p>
-      <h2 className="text-[13pt] font-bold">רווח הון מניירות ערך סחירים לשנת המס {year}</h2>
+      <h2 className="text-[13pt] font-bold">
+        {subject} לשנת המס {year}
+      </h2>
     </header>
   );
 }
@@ -75,12 +80,12 @@ export function Tick({
   );
 }
 
-/** The form's yes and no boxes */
-export function YesNo({ value }: { value: boolean }): ReactElement {
+/** The form's yes and no boxes; neither is ticked until there is an answer */
+export function YesNo({ value }: { value: boolean | null | undefined }): ReactElement {
   return (
     <span className="flex justify-center gap-3">
-      <Tick checked={value}>כן</Tick>
-      <Tick checked={!value}>לא</Tick>
+      <Tick checked={value === true}>כן</Tick>
+      <Tick checked={value === false}>לא</Tick>
     </span>
   );
 }
