@@ -78,8 +78,7 @@ in the provider when the steps belong to one provider. Do it in the resolver
 
 - **Roll back, don't clean up.** Throw inside the scope and the whole scope rolls back. Never delete
   what an earlier step created as a compensating step: a cleanup can fail too, and other requests
-  see the half-done state until it runs.
-- **Cloudinary uploads are the exception:** they cannot join the transaction, so delete them on
+  see the half-done state until it runs. Cloudinary uploads cannot join it, so delete those on
   failure with `discardUploadsOnFailure` (`src/modules/app-providers/cloudinary.ts`).
 - **Lock what you read and then act on.** Rows a statement inserts or updates stay locked until
   commit. Use `SELECT … FOR UPDATE` inside the same scope when a decision depends on existing rows
