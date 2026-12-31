@@ -36,7 +36,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Locks the ledger up to a date, to close a bookkeeping period: stores the date as the ledger lock of the request's business and marks that business's ledger records with an invoice date or value date on or before it as locked. Nothing dated on or before the lock date can be written afterwards, and marked records can never be changed or deleted. A charge with marked records is not closed: a later change to it is posted by regenerateLedgerRecords as new records dated after the lock date. Marked records stay marked even if the period is reopened. The lock only moves forward: an earlier date is refused (use unlockLedger), and the current date is a no-op. Refused, with extensions.code LEDGER_LOCK_BLOCKED and the charge ids in extensions.chargeIds, while a charge dated on or before the date has no ledger, a ledger that differs from a fresh generation, or a ledger that fails to generate: see ledgerLockReadiness, fix or regenerate those charges, or pass overrideReason to lock anyway. Costly for the same reason as ledgerLockReadiness. The date, the marks and an audit log entry are written in one transaction. "
+    " Locks the ledger up to a date, to close a bookkeeping period: stores the date as the ledger lock of the request's business and marks that business's ledger records with an invoice date or value date on or before it as locked. Nothing dated on or before the lock date can be written afterwards, and marked records can never be changed or deleted. A charge with marked records is not closed: a later change to it is posted by regenerateLedgerRecords as new records dated after the lock date. Marked records stay marked even if the period is reopened. The lock only moves forward: an earlier date is refused (use unlockLedger), and the current date is a no-op. Refused, with extensions.code LEDGER_LOCK_BLOCKED and the charge ids in extensions.chargeIds, while a charge dated on or before the date has no ledger, a ledger that differs from a fresh generation, a ledger that fails to generate, or is a year-end charge that is still an estimate: see ledgerLockReadiness, fix or regenerate those charges, or pass overrideReason to lock anyway. Costly for the same reason as ledgerLockReadiness. The date, the marks and an audit log entry are written in one transaction. "
     lockLedgerRecords(
       " The last locked day "
       date: TimelessDate!
@@ -332,6 +332,8 @@ export default gql`
     STALE_LEDGER
     " generating the charge's ledger fails, reports errors or does not balance: fix the charge (Ledger.validate.errors says what is wrong) "
     GENERATION_FAILED
+    " a year-end charge that is still an estimate: its period has not ended, or data it needs from the period's end is missing. Its ledger is what a generation produces now, but not the year's final entry. Lock after the period ends, once its yearEndSlot.inputs has none missing that is required and it is regenerated "
+    ESTIMATE
   }
 
   " One item of the chargesWithLedgerChanges stream "

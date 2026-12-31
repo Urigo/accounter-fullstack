@@ -11,6 +11,7 @@ export type * from './__generated__/types.js';
 
 export type IGetChargesByFiltersResult = ChargeRequiredWrapper<IGetChargesByFiltersResultRaw>;
 
+export type { YearEndInput as YearEndFinancialChargeInputProto } from '../ledger/helpers/year-end-inputs.helper.js';
 export type { YearEndFinancialChargeSlotProto } from './helpers/year-end-charge-slot.helper.js';
 export type { SecuritiesFairValueChargeStatusProto } from './helpers/securities-fair-value-charge-status.helper.js';
 

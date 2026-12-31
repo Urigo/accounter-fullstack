@@ -18,6 +18,7 @@ import { generateDepreciationDisposalsLedger } from '../../../helpers/depreciati
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
+import { yearEndRecordDescription } from '../../../helpers/year-end-estimate.helper.js';
 import type { LedgerGenerator } from '../../../types.js';
 
 export const generateLedgerRecordsForDepreciationExpenses: LedgerGenerator = async (
@@ -90,7 +91,10 @@ export const generateLedgerRecordsForDepreciationExpenses: LedgerGenerator = asy
         debitAccountID1: debtor,
         localCurrencyCreditAmount1: Math.abs(amount),
         localCurrencyDebitAmount1: Math.abs(amount),
-        description: `${description} depreciation expenses for ${year}`,
+        description: yearEndRecordDescription(
+          `${description} depreciation expenses for ${year}`,
+          endOfTimelessYear(year),
+        ),
         ownerId: charge.owner_id,
         chargeId: charge.id,
         currencyRate: 1,

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancialChargeEnum } from '@/hooks/use-generate-financial-charge.js';
 import {
+  AnnualFinancialChargeInputsDocument,
   AnnualFinancialChargeSlotsDocument,
   AnnualSecuritiesFairValueChargeStatusDocument,
   YearEndFinancialChargeKind,
@@ -11,6 +12,7 @@ import {
 } from '../../../../../../gql/graphql.js';
 import type { StepStatus } from '../../step-base.js';
 import { Step04FinancialCharges } from '../index.js';
+import { yearEndInputLink, type YearEndInput } from '../year-end-inputs.js';
 
 const { useQueryMock, generateFinancialChargeMock, assignMock, regenerateMock, approvalMock } =
   vi.hoisted(() => ({
@@ -83,6 +85,7 @@ type Charges = {
 type FairValueStatus = {
   id: string;
   upToDate: boolean;
+  estimate: boolean;
   final: boolean;
   addedSecurities: string[];
   removedSecurities: string[];
@@ -96,6 +99,7 @@ type FairValueStatus = {
 const FINAL_STATUS: FairValueStatus = {
   id: 'fair-value-securities-fair-value-status',
   upToDate: true,
+  estimate: false,
   final: true,
   addedSecurities: [],
   removedSecurities: [],
@@ -129,6 +133,18 @@ const SLOT_CHARGE: Partial<Record<YearEndFinancialChargeKind, keyof Charges>> = 
 /** What the fair value charge's own status query answers; by default, that the charge is final */
 type FairValueCheck = { status?: FairValueStatus; error?: string };
 
+/** What the inputs query answers; by default, that no charge needs anything */
+type InputsCheck = {
+  slots?: {
+    kind: YearEndFinancialChargeKind;
+    locked?: boolean;
+    estimate?: boolean;
+    inputs: YearEndInput[];
+  }[];
+  fetching?: boolean;
+  error?: string;
+};
+
 /** The admin context the explanations read: only what a test sets, the rest unset */
 type ExplanationsContext = {
   adminContext?: Record<string, unknown>;
@@ -140,7 +156,29 @@ function render(
   context?: ExplanationsContext,
   fairValue: FairValueCheck = {},
   slotChecks: SlotChecks = {},
+  inputsCheck: InputsCheck = {},
 ) {
+  const inputsResult = [
+    {
+      data:
+        inputsCheck.fetching || inputsCheck.error
+          ? undefined
+          : {
+              annualFinancialCharges: {
+                id: '2024-12-31-financial-charges',
+                slots: (inputsCheck.slots ?? []).map(slot => ({
+                  id: `${slot.kind}-slot`,
+                  locked: false,
+                  estimate: false,
+                  ...slot,
+                })),
+              },
+            },
+      fetching: !!inputsCheck.fetching,
+      error: inputsCheck.error ? new Error(inputsCheck.error) : undefined,
+    },
+    vi.fn(),
+  ];
   const slotsResult = [
     {
       data:
@@ -242,6 +280,9 @@ function render(
     if (query === AnnualSecuritiesFairValueChargeStatusDocument) {
       return fairValueResult;
     }
+    if (query === AnnualFinancialChargeInputsDocument) {
+      return inputsResult;
+    }
     if (query === AnnualFinancialChargeSlotsDocument) {
       return slotsResult;
     }
@@ -277,6 +318,7 @@ function render(
     lastStatus: () => statuses.at(-1),
     refetchCharges: chargesResult[1],
     refetchSlots: slotsResult[1],
+    refetchInputs: inputsResult[1],
     refetchFairValueStatus: fairValueResult[1],
   };
 }
@@ -709,6 +751,15 @@ describe('Step04FinancialCharges, a booked fair value charge checked against the
     expect(row.textContent).not.toContain('Regenerate the charge');
   });
 
+  it('keeps the step from done while the charge is an estimate, and says so', () => {
+    const { lastStatus } = render(WITH_FAIR_VALUE, undefined, {
+      status: { ...FINAL_STATUS, estimate: true, final: false },
+    });
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    expect(container!.textContent).toContain('It is an estimate: 2024 has not ended');
+  });
+
   it('offers no regeneration once the year is locked', () => {
     render(WITH_FAIR_VALUE, undefined, {
       status: { ...FINAL_STATUS, upToDate: false, final: false, locked: true },
@@ -1041,5 +1092,195 @@ describe('Step04FinancialCharges, a charge is done by its ledger', () => {
     );
 
     expect(lastStatus()).toBe('in-progress');
+  });
+});
+
+describe('Step04FinancialCharges, what the charges are computed from', () => {
+  function input(overrides: Partial<YearEndInput> = {}): YearEndInput {
+    return {
+      id: 'balance-e1',
+      kind: 'VACATION_BALANCE',
+      required: true,
+      subject: 'Zebulon Quill',
+      subjectId: 'e1',
+      state: 'MISSING',
+      issue: 'No balance is recorded',
+      ...overrides,
+    } as YearEndInput;
+  }
+  const PRESENT = { state: 'PRESENT', issue: null } as Partial<YearEndInput>;
+  const vacation = (
+    inputs: YearEndInput[],
+    slot: { locked?: boolean } = {},
+  ): InputsCheck => ({
+    slots: [{ kind: YearEndFinancialChargeKind.VacationReserve, inputs, ...slot }],
+  });
+  const LABEL = 'Vacation Reserve';
+  const generateButton = () =>
+    [...rowOf(LABEL).querySelectorAll('button')].find(button =>
+      button.textContent?.includes('Generate'),
+    )!;
+  const DONE = { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false };
+
+  it('names what is missing with a link to enter it, and does not offer to generate', () => {
+    render(DONE, undefined, {}, {}, vacation([input()]));
+    expand();
+    const row = rowOf(LABEL);
+    expect(row.textContent).toContain(
+      'December vacation balance, Zebulon Quill: No balance is recorded',
+    );
+    expect(row.querySelector('a[href="/workers/e1?tab=leave"]')).not.toBeNull();
+    expect(generateButton().disabled).toBe(true);
+  });
+
+  it('is as before when every input is there, and lists them in the details', () => {
+    const { lastStatus } = render(DONE, undefined, {}, {}, vacation([input(PRESENT)]));
+    expect(lastStatus()).toBe('completed');
+    expand();
+    expect(rowOf(LABEL).textContent).not.toContain('Zebulon Quill');
+    expect(generateButton().disabled).toBe(false);
+    const details = openRow(LABEL);
+    expect(details.textContent).toContain('What this charge needs');
+    expect(details.querySelector('[aria-label="Present"]')).not.toBeNull();
+  });
+
+  it('points out an input that is not required, and still offers to generate', () => {
+    render(DONE, undefined, {}, {}, vacation([input({ required: false })]));
+    expand();
+    expect(rowOf(LABEL).textContent).toContain('Worth checking before generating');
+    expect(generateButton().disabled).toBe(false);
+  });
+
+  it('keeps the step open for a charge that exists without a required input', () => {
+    const revaluation = (locked: boolean): InputsCheck => ({
+      slots: [
+        {
+          kind: YearEndFinancialChargeKind.Revaluation,
+          locked,
+          inputs: [input({ kind: 'EXCHANGE_RATE', subject: 'USD', subjectId: null })],
+        },
+      ],
+    });
+    const open = render(DONE, undefined, {}, {}, revaluation(false));
+    expect(open.lastStatus()).toBe('in-progress');
+    expand();
+    expect(rowOf('Revaluation Charge').textContent).toContain('Inputs missing');
+    act(() => root!.unmount());
+    container!.remove();
+
+    // a locked year stays as it was reported
+    expect(render(DONE, undefined, {}, {}, revaluation(true)).lastStatus()).toBe('completed');
+  });
+
+  it('still offers to regenerate a charge that exists without a required input', () => {
+    render(
+      DONE,
+      undefined,
+      {},
+      { [YearEndFinancialChargeKind.Revaluation]: { status: YearEndFinancialChargeStatus.Stale } },
+      {
+        slots: [
+          {
+            kind: YearEndFinancialChargeKind.Revaluation,
+            inputs: [input({ kind: 'EXCHANGE_RATE', subject: 'USD', subjectId: null })],
+          },
+        ],
+      },
+    );
+    expand();
+    const row = rowOf('Revaluation Charge');
+    expect(row.textContent).toContain(
+      'The charge exists, but data it is computed from is missing:',
+    );
+    expect(row.textContent).not.toContain('cannot be generated');
+    const regenerate = [...row.querySelectorAll('button')].find(
+      button => button.textContent === 'Regenerate',
+    )!;
+    expect(regenerate.disabled).toBe(false);
+  });
+
+  it('offers an estimate before the year ends, saying what it is made of, and stays open', () => {
+    const estimated = input({
+      kind: 'EXCHANGE_RATE',
+      subject: 'USD',
+      subjectId: null,
+      state: 'ESTIMATED',
+      issue: 'There is no USD exchange rate for 2024-12-31 yet: the one of 2024-08-15 is used',
+    });
+    const { lastStatus } = render(DONE, undefined, {}, {}, {
+      slots: [
+        { kind: YearEndFinancialChargeKind.Revaluation, estimate: true, inputs: [estimated] },
+        {
+          kind: YearEndFinancialChargeKind.VacationReserve,
+          estimate: true,
+          inputs: [{ ...estimated, id: 'balance-e1', kind: 'VACATION_BALANCE' } as YearEndInput],
+        },
+      ],
+    });
+    // the revaluation charge exists and its ledger is up to date
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    expect(approvalMock.mock.lastCall![0].completionNote).toContain('Revaluation Charge');
+    expect(container!.textContent).toContain('2024 has not ended');
+    const row = rowOf('Revaluation Charge');
+    expect(row.textContent).toContain('Estimate');
+    expect(row.textContent).toContain('the one of 2024-08-15 is used');
+    expect(row.textContent).not.toContain('Inputs missing');
+    expect(generateButton().disabled).toBe(false);
+    expect(openRow('Revaluation Charge').querySelector('[aria-label="Estimated"]')).not.toBeNull();
+  });
+
+  it('does not hold the step back for an optional charge that does not exist', () => {
+    expect(render(DONE, undefined, {}, {}, vacation([input()])).lastStatus()).toBe('completed');
+  });
+
+  it('shows five missing inputs, and all of them in the details', () => {
+    const inputs = Array.from({ length: 7 }, (_, index) =>
+      input({ id: `balance-${index}`, subject: `Worker ${index}`, subjectId: `e${index}` }),
+    );
+    render(DONE, undefined, {}, {}, vacation(inputs));
+    expand();
+    expect(rowOf(LABEL).textContent).toContain('And 2 more');
+    expect(rowOf(LABEL).textContent).not.toContain('Worker 6');
+    expect(openRow(LABEL).textContent).toContain('Worker 6');
+  });
+
+  it('does not complete the step before the inputs are checked, or when the check fails', () => {
+    expect(render(DONE, undefined, {}, {}, { fetching: true }).lastStatus()).toBe('loading');
+    act(() => root!.unmount());
+    container!.remove();
+
+    const failed = render(DONE, undefined, {}, {}, { error: 'no network' });
+    expect(failed.lastStatus()).toBe('in-progress');
+    expand();
+    expect(container!.textContent).toContain(
+      'Could not check what the charges are computed from: no network',
+    );
+    const again = [...container!.querySelectorAll('button')].find(
+      button => button.textContent === 'Check again',
+    );
+    act(() => again!.click());
+    expect(failed.refetchInputs).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+
+  it('reads the inputs again after a generation the server refused', async () => {
+    generateFinancialChargeMock.mockResolvedValue(false);
+    const { refetchInputs, refetchCharges } = render(DONE, undefined, {}, {}, vacation([]));
+    expand();
+    await act(async () => generateButton().click());
+    expect(refetchInputs).toHaveBeenCalled();
+    expect(refetchCharges).not.toHaveBeenCalled();
+  });
+
+  it('links each input to its screen', () => {
+    const href = (kind: YearEndInput['kind'], subjectId: string | null = null) =>
+      yearEndInputLink({ kind, subjectId }, 2024)?.href ?? null;
+    expect(href('SECURITY_PRICE', 's1')).toBe('/securities/year-end-prices?year=2024');
+    expect(href('SECURITY_COST', 's1')).toBe('/businesses/s1');
+    expect(href('DECEMBER_WAGE', 'e1')).toBe('/salaries');
+    expect(href('DECEMBER_SALARY', 'e1')).toBe('/salaries');
+    expect(href('ASSET_REGISTER')).toBe('/reports/depreciation');
+    expect(href('EXCHANGE_RATE')).toBeNull();
+    expect(href('CORPORATE_TAX_RATE')).toBeNull();
   });
 });

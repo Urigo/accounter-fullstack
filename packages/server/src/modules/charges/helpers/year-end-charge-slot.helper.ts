@@ -7,6 +7,12 @@ import type { AdminContext } from '../../admin-context/types.js';
 import { USER_ERROR_NAMES } from '../../ledger/helpers/ledger-error-text.helper.js';
 import { isLedgerDateLocked } from '../../ledger/helpers/ledger-lock-date.helper.js';
 import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
+import { isYearEndEstimate } from '../../ledger/helpers/year-end-estimate.helper.js';
+import {
+  missingRequiredInputs,
+  yearEndInputs,
+  type YearEndInput,
+} from '../../ledger/helpers/year-end-inputs.helper.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../ledger/types.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../types.js';
@@ -315,4 +321,48 @@ export async function isYearEndFinancialChargeSlotLocked(
     return true;
   }
   return !!slot.charge && isChargeLocked(slot.charge, injector, slot.ledgerLock ?? undefined);
+}
+
+const slotInputs = new WeakMap<YearEndFinancialChargeSlotProto, Promise<YearEndInput[]>>();
+
+/**
+ * What the slot's entry is computed from and whether it is there (see `yearEndInputs`), once per
+ * slot object. Read for a slot with a charge too: its data may have gone missing since.
+ */
+export function yearEndFinancialChargeSlotInputs(
+  slot: YearEndFinancialChargeSlotProto,
+  context: GraphQLModules.Context,
+  info: GraphQLResolveInfo,
+): Promise<YearEndInput[]> {
+  let inputs = slotInputs.get(slot);
+  if (!inputs) {
+    inputs = context.injector
+      .get(AdminContextProvider)
+      .adminContextByOwnerIdLoader.load(slot.ownerId)
+      .then(adminContext => (adminContext ? yearEndInputs(slot, adminContext, context, info) : []));
+    slotInputs.set(slot, inputs);
+  }
+  return inputs;
+}
+
+/**
+ * Whether an existing year-end charge is still an estimate, which a lock up to `lockDate` must not
+ * freeze: its period has not ended, or data it needs at the period's end is still missing, so its
+ * stored ledger can be no better than what an estimate was computed from. Only for a period that
+ * the lock would newly close; false for any other charge.
+ */
+export async function isUnsettledYearEndCharge(
+  charge: IGetChargesByIdsResult,
+  lockDate: TimelessDateString,
+  context: GraphQLModules.Context,
+  info: GraphQLResolveInfo,
+): Promise<boolean> {
+  const slot = await yearEndFinancialChargeSlotOfCharge(context.injector, charge);
+  if (!slot || slot.period > lockDate || isLedgerDateLocked(slot.ledgerLock, slot.period)) {
+    return false;
+  }
+  return (
+    isYearEndEstimate(slot.period) ||
+    missingRequiredInputs(await yearEndFinancialChargeSlotInputs(slot, context, info)).length > 0
+  );
 }

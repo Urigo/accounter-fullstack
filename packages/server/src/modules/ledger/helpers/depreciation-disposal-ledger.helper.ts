@@ -32,6 +32,7 @@ import {
   netCreditToAccount,
   REFUND_ACCOUNT_HINT,
 } from './depreciation-refund-exchange-ledger.helper.js';
+import { ledgerErrorTextForUser } from './ledger-error-text.helper.js';
 
 export type DisposalLedgerAccounts = {
   /** The asset's cost account: the tax category of the charge that bought it */
@@ -474,7 +475,9 @@ export async function generateDepreciationDisposalsLedger(
       }
     } catch (e) {
       rowsMissing = true;
-      errors.push(`Asset disposal ${disposal.id}: ${e instanceof Error ? e.message : String(e)}`);
+      errors.push(
+        `Asset disposal ${disposal.id}: ${ledgerErrorTextForUser(e, { chargeId: charge.id, disposalId: disposal.id })}`,
+      );
     }
   }
 

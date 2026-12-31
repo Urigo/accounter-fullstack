@@ -8,11 +8,13 @@ import { generateMiscExpensesLedger } from '../../ledger/helpers/misc-expenses-l
 import { buildSecuritiesFairValueLedger } from '../../ledger/helpers/securities-fair-value-inputs.helper.js';
 import {
   describeFairValueLedgerDrift,
+  fairValueDates,
   fairValueYearOfDescription,
   type FairValueLedgerDrift,
   type SecurityMissingFairValuePrice,
 } from '../../ledger/helpers/securities-fair-value-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../ledger/helpers/utils.helper.js';
+import { isYearEndEstimate } from '../../ledger/helpers/year-end-estimate.helper.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import type { IGetChargesByIdsResult } from '../types.js';
 
@@ -26,7 +28,9 @@ export type SecuritiesFairValueChargeStatusProto = FairValueLedgerDrift & {
   missingTaxCategories: SecuritiesTaxCategoryKey[];
   /** The charge is on or before the ledger lock: its ledger can no longer be regenerated */
   locked: boolean;
-  /** Up to date, with every holding measured: nothing left to do on the charge */
+  /** The year has not ended: the charge is booked at the latest known prices and rates */
+  estimate: boolean;
+  /** Up to date, with every holding measured, after the year ended: nothing left to do on it */
   final: boolean;
 };
 
@@ -79,6 +83,7 @@ export async function assessSecuritiesFairValueCharge(
     unmatchedFreshDescriptions: matching.unmatchedNewRecords.map(record => record.description),
   });
 
+  const estimate = isYearEndEstimate(fairValueDates(year).measurementDate);
   const missingPriceErrors = new Set(built.missingPrices.map(missing => missing.error));
   const issues = [
     ...built.missingTaxCategories.map(
@@ -94,6 +99,7 @@ export async function assessSecuritiesFairValueCharge(
     issues,
     missingTaxCategories: built.missingTaxCategories,
     locked,
-    final: drift.upToDate && built.missingPrices.length === 0 && issues.length === 0,
+    estimate,
+    final: !estimate && drift.upToDate && built.missingPrices.length === 0 && issues.length === 0,
   };
 }

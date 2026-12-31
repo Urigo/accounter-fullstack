@@ -1,4 +1,3 @@
-import { GraphQLError } from 'graphql';
 import type { SecuritiesTaxCategoryKey } from '../../../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../../../shared/constants.js';
 import type { Currency } from '../../../../../shared/enums.js';
@@ -7,9 +6,6 @@ import type { LedgerProto, TimelessDateString } from '../../../../../shared/type
 import { securitiesTaxCategoryLabel } from '../../../../admin-context/helpers/securities-context.helper.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
 import { ExchangeProvider } from '../../../../exchange-rates/providers/exchange.provider.js';
-import { FinancialAccountsProvider } from '../../../../financial-accounts/providers/financial-accounts.provider.js';
-import { TaxCategoriesProvider } from '../../../../financial-entities/providers/tax-categories.provider.js';
-import { businessTransactionsSumFromLedgerRecords } from '../../../../financial-entities/resolvers/business-transactions-sum-from-ledger-records.resolver.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import {
@@ -18,7 +14,15 @@ import {
   getMultiCurrencyRevaluation,
   isRevaluationToBook,
 } from '../../../helpers/multi-currency-revaluation.helper.js';
+import {
+  loadRevaluedBalances,
+  loadRevaluedEntities,
+} from '../../../helpers/revalued-entities.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
+import {
+  latestKnownDate,
+  yearEndRecordDescription,
+} from '../../../helpers/year-end-estimate.helper.js';
 import type { LedgerGenerator } from '../../../types.js';
 
 export const REVALUATION_LEDGER_DESCRIPTION = 'Revaluation of account';
@@ -57,15 +61,6 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
 
     const revaluationDate = matches[0] as TimelessDateString;
 
-    const taxCategoriesProvider = injector.get(TaxCategoriesProvider);
-    const [accountTaxCategories, flaggedTaxCategories, financialAccounts] = await Promise.all([
-      taxCategoriesProvider.taxCategoryByFinancialAccountOwnerIdsLoader.load(charge.owner_id),
-      taxCategoriesProvider.revaluedTaxCategoriesByOwnerIdLoader.load(charge.owner_id),
-      injector
-        .get(FinancialAccountsProvider)
-        .getFinancialAccountsByOwnerIdLoader.load(charge.owner_id),
-    ]);
-
     const {
       defaultLocalCurrency,
       general: {
@@ -73,6 +68,9 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
       },
       foreignSecurities: { taxCategories: securitiesTaxCategories },
     } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+
+    const { financialAccounts, accountTaxCategories, foreignAccounts, revaluedTaxCategories } =
+      await loadRevaluedEntities(injector, charge.owner_id, defaultLocalCurrency);
 
     // The securities holding accounts: every tax category of a foreign securities account, its
     // usual one per currency and its Long-Term Investments (non-tradable) one. Their currency
@@ -91,17 +89,6 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
     const securitiesExchangeRevaluationTaxCategoryId =
       securitiesTaxCategories[SECURITIES_EXCHANGE_REVALUATION_KEY];
     const missingSecuritiesTaxCategories = new Set<SecuritiesTaxCategoryKey>();
-
-    const foreignAccounts = accountTaxCategories.filter(
-      ({ currency }) => currency !== defaultLocalCurrency,
-    );
-
-    // Tax categories flagged to be revalued at year-end, other than the accounts' own: those are
-    // revalued as accounts, in the currency of their account
-    const accountTaxCategoryIds = new Set(accountTaxCategories.map(({ id }) => id));
-    const revaluedTaxCategories = flaggedTaxCategories.filter(
-      ({ id }) => !accountTaxCategoryIds.has(id),
-    );
 
     // Nothing held in a foreign currency and nothing flagged: there is nothing to revalue, and the
     // ledger is the charge's misc expenses alone, usually empty. Not an error: the revaluation is
@@ -128,30 +115,12 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
       };
     }
 
-    const cumulativeDate = revaluationDate;
-    const accountsCumulativeBalanceData = await businessTransactionsSumFromLedgerRecords(
-      {},
-      {
-        filters: {
-          ownerIds: [charge.owner_id],
-          businessIDs: [
-            ...foreignAccounts.map(account => account.id),
-            ...revaluedTaxCategories.map(taxCategory => taxCategory.id),
-          ],
-          toDate: cumulativeDate,
-          includeRevaluation: false,
-        },
-      },
+    const accountsCumulativeBalance = await loadRevaluedBalances(
+      charge.owner_id,
+      [...foreignAccounts, ...revaluedTaxCategories].map(({ id }) => id),
+      revaluationDate,
       context,
       info,
-    );
-
-    if (!accountsCumulativeBalanceData || 'message' in accountsCumulativeBalanceData) {
-      throw new GraphQLError('Failed to get accounts transaction-based balance');
-    }
-
-    const accountsCumulativeBalance = await Promise.all(
-      accountsCumulativeBalanceData.businessTransactionsSum,
     );
     const revaluedTaxCategoriesBalance = revaluedTaxCategories.map(taxCategory => ({
       taxCategory,
@@ -176,7 +145,7 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
         try {
           const rates = await injector
             .get(ExchangeProvider)
-            .getExchangeRates(currency, defaultLocalCurrency, revaluationDate);
+            .getExchangeRates(currency, defaultLocalCurrency, latestKnownDate(revaluationDate));
           exchangeRates.set(currency, rates);
         } catch (e) {
           // an account's currency must have a rate, as before; a currency only a revalued tax
@@ -225,7 +194,7 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
             }),
         localCurrencyCreditAmount1: Math.abs(revaluationDiff),
         localCurrencyDebitAmount1: Math.abs(revaluationDiff),
-        description,
+        description: yearEndRecordDescription(description, revaluationDate),
         ownerId: charge.owner_id,
         chargeId: charge.id,
         currencyRate,

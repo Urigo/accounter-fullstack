@@ -577,7 +577,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
         const count = (wanted: LedgerLockBlockerReason) =>
           blockers.filter(blocker => blocker.reason === wanted).length;
         throw new GraphQLError(
-          `The ledger cannot be locked until ${date}: ${blockers.length} charge(s) dated up to it are not ready (${count('NO_LEDGER')} with no ledger, ${count('STALE_LEDGER')} whose ledger differs from what the charge would generate now, ${count('GENERATION_FAILED')} whose ledger fails to generate). Regenerate or fix them and lock again; the annual audit screen, step 8 (Lock Ledger), lists them. To lock anyway, give a written reason (overrideReason), which is logged.`,
+          `The ledger cannot be locked until ${date}: ${blockers.length} charge(s) dated up to it are not ready (${count('NO_LEDGER')} with no ledger, ${count('STALE_LEDGER')} whose ledger differs from what the charge would generate now, ${count('GENERATION_FAILED')} whose ledger fails to generate, ${count('ESTIMATE')} year-end charge(s) still an estimate). Regenerate or fix them and lock again; the annual audit screen, step 8 (Lock Ledger), lists them. To lock anyway, give a written reason (overrideReason), which is logged.`,
           {
             extensions: {
               code: 'LEDGER_LOCK_BLOCKED',

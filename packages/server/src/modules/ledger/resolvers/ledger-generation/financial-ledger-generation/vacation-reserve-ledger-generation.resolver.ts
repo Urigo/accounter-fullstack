@@ -6,6 +6,7 @@ import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.h
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
 import { calculateVacationReserveAmount } from '../../../helpers/vacation-reserve.helper.js';
+import { yearEndRecordDescription } from '../../../helpers/year-end-estimate.helper.js';
 import type { LedgerGenerator } from '../../../types.js';
 
 export const generateLedgerRecordsForVacationReserveExpenses: LedgerGenerator = async (
@@ -78,7 +79,10 @@ export const generateLedgerRecordsForVacationReserveExpenses: LedgerGenerator = 
           : vacationReserveExpensesTaxCategoryId,
         localCurrencyCreditAmount1: Math.abs(vacationReserveAmount),
         localCurrencyDebitAmount1: Math.abs(vacationReserveAmount),
-        description: `Vacation reserve for ${year}`,
+        description: yearEndRecordDescription(
+          `Vacation reserve for ${year}`,
+          endOfTimelessYear(year),
+        ),
         ownerId: charge.owner_id,
         chargeId: charge.id,
         currencyRate: 1,
