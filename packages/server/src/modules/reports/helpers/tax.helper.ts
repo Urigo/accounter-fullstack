@@ -466,13 +466,14 @@ export async function calculateTaxAmounts(
 
   // What is taken out whole gets no relief of its own either; the reports warn of it
   // (`priorPeriodReliefWarnings`)
-  const withholdingTaxCategoryIds = [
-    securitiesTaxCategories.FOREIGN_DIVIDEND_WITHHOLDING_TAX,
-    securitiesTaxCategories.FOREIGN_BOND_WITHHOLDING_TAX,
-  ].filter(id => !!id);
-  const [priorPeriodForeignTax, priorPeriodDonations, priorPeriodResearchAndDevelopment] =
+  const priorPeriodTaxWithheld = await collectForeignTaxWithheld(injector, {
+    ownerId,
+    taxBusinessId,
+    taxCategories: securitiesTaxCategories,
+    records: priorPeriodRecords,
+  });
+  const [priorPeriodDonations, priorPeriodResearchAndDevelopment] =
     amountByFinancialEntityIdAndSortCodeValidations(priorPeriodRecords, [
-      { rule: id => withholdingTaxCategoryIds.includes(id), negate: true },
       donationsFilter,
       {
         rule: (_, sortCode) =>
@@ -648,7 +649,8 @@ export async function calculateTaxAmounts(
     priorPeriodAdjustments,
     /** The parts of the prior-period adjustments that would have given a relief */
     priorPeriodReliefs: {
-      foreignTax: priorPeriodForeignTax,
+      foreignTax: priorPeriodTaxWithheld.income.reduce((sum, kind) => sum + kind.foreignTax, 0),
+      israeliTax: priorPeriodTaxWithheld.israeliTax,
       donations: priorPeriodDonations,
       researchAndDevelopment: priorPeriodResearchAndDevelopment,
     },
@@ -822,15 +824,26 @@ export function businessTripsExcessExpensesWarnings(
  */
 export function priorPeriodReliefWarnings(
   year: number,
-  reliefs: { foreignTax: number; donations: number; researchAndDevelopment: number },
+  reliefs: {
+    foreignTax: number;
+    israeliTax: number;
+    donations: number;
+    researchAndDevelopment: number;
+  },
 ): string[] {
   const foreignTax = Math.round(reliefs.foreignTax);
+  const israeliTax = Math.round(reliefs.israeliTax);
   const donations = Math.round(reliefs.donations);
   const researchAndDevelopment = Math.round(reliefs.researchAndDevelopment);
   const warnings: string[] = [];
   if (foreignTax > 0) {
     warnings.push(
       `The prior-period adjustments of ${year} include ${foreignTax} of foreign tax withheld, which is credited in no year: decide with the accountant whether to amend the year it belongs to`,
+    );
+  }
+  if (israeliTax > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${israeliTax} of Israeli tax the bank withheld on foreign securities, a payment on account of tax: decide with the accountant which year it counts in`,
     );
   }
   if (donations > 0) {

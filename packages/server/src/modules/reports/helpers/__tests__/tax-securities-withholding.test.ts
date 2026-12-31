@@ -6,6 +6,7 @@ import type { LedgerRecordsProto, TimelessDateString } from '../../../../shared/
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
 import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
+import { ChargePriorPeriodProvider } from '../../../charges/providers/charge-prior-period.provider.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { FinancialAccountsProvider } from '../../../financial-accounts/providers/financial-accounts.provider.js';
@@ -362,6 +363,7 @@ function booksInjector(books: Books, ledger: IGetLedgerRecordsByDatesResult[]): 
         },
       ],
       [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
+      [ChargePriorPeriodProvider, { getYearsByOwnerIdLoader: { load: async () => new Map<string, number>() } }],
       [
         SortCodesProvider,
         {

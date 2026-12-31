@@ -11,6 +11,7 @@ import { ChargePriorPeriodProvider } from '../../../charges/providers/charge-pri
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
+import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { STANDARD_SORT_CODE_TAX_TREATMENTS } from '../../../sort-codes/helpers/tax-treatment.helper.js';
@@ -45,7 +46,13 @@ const SORT_CODES: Record<string, number> = {
 const ADMIN_CONTEXT = {
   ownerId: 'owner',
   general: { taxCategories: { fineTaxCategoryId: FINES, donationsTaxCategoryId: DONATIONS } },
-  foreignSecurities: { taxCategories: { FOREIGN_DIVIDEND_WITHHOLDING_TAX: WITHHOLDING } },
+  foreignSecurities: {
+    taxCategories: {
+      FOREIGN_DIVIDEND_INCOME: 'income',
+      FOREIGN_DIVIDEND_WITHHOLDING_TAX: WITHHOLDING,
+    },
+  },
+  authorities: { taxBusinessId: 'tax-authority' },
 } as unknown as AdminContext;
 
 function mockInjector(
@@ -451,10 +458,38 @@ describe('a marked charge of a business trip', () => {
 });
 
 describe('reliefs a marked charge gives up', () => {
-  const warningsOf = async (marks: Record<string, number>) => {
+  /** `execution`: the bank's report of the late dividend, when it can be found */
+  const warningsOf = async (marks: Record<string, number>, execution?: object) => {
     const books = ledger();
-    books.get(2025)!.push(record('late-dividend', WITHHOLDING, 'income', 150));
-    const { priorPeriodReliefs } = await compute(marks, 2025, books);
+    books.get(2025)!.push({
+      ...record('late-dividend', WITHHOLDING, 'income', 150),
+      reference1: 'dividend-key',
+    });
+    const injector = mockInjector(marks, [
+      [
+        TransactionsProvider,
+        {
+          transactionsByChargeIDLoader: {
+            load: async () => [{ id: 'dividend', origin_key: 'dividend-key', is_fee: false }],
+          },
+        },
+      ],
+      [
+        ForeignSecuritiesProvider,
+        {
+          getChargeExecutionsByTransactionId: async () =>
+            new Map(execution ? [['dividend', execution]] : []),
+          executionsByChargeIdLoader: { load: async () => [] },
+        },
+      ],
+    ]);
+    const { priorPeriodReliefs } = await calculateYearTax(
+      injector,
+      2025,
+      books,
+      new Map(),
+      ADMIN_CONTEXT,
+    );
     return priorPeriodReliefWarnings(2025, priorPeriodReliefs);
   };
 
@@ -471,6 +506,25 @@ describe('reliefs a marked charge gives up', () => {
       expect.stringContaining('include 50 of donations'),
       // without the reserve of 20, which is in no spread anyway
       expect.stringContaining('include 900 of research and development expenses'),
+    ]);
+  });
+
+  it('tell the Israeli tax the bank withheld from the foreign tax', async () => {
+    expect(
+      await warningsOf(
+        { 'late-dividend': 2024 },
+        {
+          trade_type: 'דבידנד תשלום',
+          is_cancel_transaction: 'לא',
+          settlement_currency: 'דולר ארה"ב',
+          foreign_tax_value_settlement_currency: '20',
+          israel_tax_value_by_payments_settlement_currency: '10',
+          capital_tax_value_settlement_currency: '0',
+        },
+      ),
+    ).toEqual([
+      expect.stringContaining('include 100 of foreign tax withheld'),
+      expect.stringContaining('include 50 of Israeli tax'),
     ]);
   });
 
