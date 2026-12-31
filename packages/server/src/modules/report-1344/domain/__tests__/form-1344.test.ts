@@ -289,6 +289,29 @@ describe('computeForm1344', () => {
       ]);
     });
 
+    it('compares with form 1214 only a column that can be relied on', () => {
+      const books = { income: { all: -100 }, form1214Amounts: { '086': 500, '065': 7 } };
+      // row 1 never typed: row 5 is not yet the loss to carry
+      const [opening, ...rest] = form(books).issues;
+      expect(rest.map(({ code, column }) => [code, column])).toEqual([
+        ['FORM_1214_DIFFERS', 'OTHER'],
+      ]);
+      expect(opening).toMatchObject({ code: 'OPENING_NOT_CONFIRMED', column: 'BUSINESS' });
+      expect(opening.message).toMatch(/form 1214 has 500 set by hand.*row 1.*or 0/);
+      expect(opening.message).not.toMatch(/not filled|\b100\b/);
+      // an error comes first
+      expect(codes(form(books, { 'BUSINESS.OPENING': 0, 'OTHER.OPENING': 50 }))).toEqual([
+        'OTHER_LOSS_DETAILS_MISSING',
+        'FORM_1214_DIFFERS',
+      ]);
+    });
+
+    it('asks for row 1 when form 1214 has a loss and a zero is typed in row 2', () => {
+      const books = { income: { all: -100 }, form1214Amounts: { '086': 500 } };
+      const typed = { 'BUSINESS.CURRENT_YEAR': 0, 'CAPITAL.OPENING': 5 };
+      expect(codes(form(books, typed))).toEqual(['OPENING_NOT_CONFIRMED']);
+    });
+
     it('says nothing about form 1214 when this form has no loss', () => {
       expect(codes(form({ form1214Amounts: { '086': 5, '225': 9 } }))).toEqual([]);
     });

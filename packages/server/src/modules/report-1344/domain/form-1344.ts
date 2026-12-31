@@ -356,8 +356,7 @@ function form1344Issues(
   const { columns } = form;
   const issues: Form1344Issue[] = [];
 
-  for (const result of columns) {
-    const { column, field1214, total, utilized, opening } = result;
+  for (const { column, field1214, total, utilized } of columns) {
     if ((utilized.amount ?? 0) > (total ?? 0)) {
       issues.push({
         code: 'UTILIZED_ABOVE_TOTAL',
@@ -366,9 +365,34 @@ function form1344Issues(
         column,
       });
     }
+    if (column === 'OTHER' && (total ?? 0) > 0 && !otherLossDetails) {
+      issues.push({
+        code: 'OTHER_LOSS_DETAILS_MISSING',
+        severity: 'ERROR',
+        message: 'Column 065: the form asks to specify what the other loss is',
+        column,
+      });
+    }
+  }
+
+  // After the errors: a column with one is corrected before it is compared with form 1214
+  for (const result of columns) {
+    const { column, field1214, total } = result;
+    const status = form1344ColumnStatus({ issues }, result);
     const on1214 = books.form1214Amounts[field1214];
     const carried = form1344CarriedToCompare(form, result);
-    if (on1214 !== undefined && carried !== null && on1214 !== carried) {
+    const differs = on1214 !== undefined && carried !== null && on1214 !== carried;
+    if (status === 'UNCONFIRMED' && (differs || (total ?? 0) > 0)) {
+      issues.push({
+        code: 'OPENING_NOT_CONFIRMED',
+        severity: 'WARNING',
+        message:
+          on1214 === undefined
+            ? `Column ${field1214}: losses of earlier years (row 1) are not entered, so form 1214 is not filled from this column. Type them, or 0 when there are none`
+            : `Column ${field1214}: form 1214 has ${on1214} set by hand in this field, but losses of earlier years (row 1) are not entered here, so the two forms cannot be compared. Type them, or 0 when there are none`,
+        column,
+      });
+    } else if (status !== 'ERROR' && differs) {
       issues.push({
         code: 'FORM_1214_DIFFERS',
         severity: 'WARNING',
@@ -376,24 +400,6 @@ function form1344Issues(
         column,
       });
     }
-    if ((total ?? 0) > 0 && opening.source !== 'MANUAL') {
-      issues.push({
-        code: 'OPENING_NOT_CONFIRMED',
-        severity: 'WARNING',
-        message: `Column ${field1214}: losses of earlier years (row 1) are not entered, so form 1214 is not filled from this column. Type them, or 0 when there are none`,
-        column,
-      });
-    }
-  }
-
-  const other = columns.find(({ column }) => column === 'OTHER');
-  if ((other?.total ?? 0) > 0 && !otherLossDetails) {
-    issues.push({
-      code: 'OTHER_LOSS_DETAILS_MISSING',
-      severity: 'ERROR',
-      message: 'Column 065: the form asks to specify what the other loss is',
-      column: 'OTHER',
-    });
   }
 
   const regularRateLoss =

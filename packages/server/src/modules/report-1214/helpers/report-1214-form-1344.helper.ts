@@ -12,7 +12,10 @@ export const REPORT_1214_FORM_1344_RULES = {
   differs: 'accounter.amounts.form1344Differs',
   /** warning: a column of form 1344 has an error, so it gives no amount to use or compare with. */
   invalid: 'accounter.amounts.form1344Invalid',
-  /** warning: losses of earlier years were never entered on form 1344, so it gives no amount. */
+  /**
+   * warning: losses of earlier years were never entered on form 1344, so it gives no amount to use
+   * or compare with.
+   */
   openingMissing: 'accounter.amounts.form1344OpeningMissing',
 } as const;
 
@@ -43,18 +46,39 @@ export function form1344Issues(
     const amount = setByHand.get(code);
     if (amount !== undefined) {
       const carried = form1344CarriedToCompare(form1344, column);
-      if (carried !== null && carried !== amount) {
-        warn(
-          REPORT_1214_FORM_1344_RULES.differs,
-          code,
-          `Code ${code} (loss carried to the next year) is set by hand to ${amount}, while form 1344 of ${year} carries ${carried}. The amount set by hand is used: remove it from the 1214 profile to use the one of form 1344, or correct form 1344`,
-        );
-      } else if (carried === null && status === 'ERROR') {
-        warn(
-          REPORT_1214_FORM_1344_RULES.invalid,
-          code,
-          `Code ${code} (loss carried to the next year) is set by hand to ${amount} and cannot be compared with form 1344 of ${year}, whose column has an error. Correct form 1344`,
-        );
+      if (carried === amount || (carried === null && status !== 'ERROR')) {
+        continue;
+      }
+      // Removing the amount is offered only where form 1344 then fills the field
+      switch (status) {
+        case 'CONFIRMED':
+          warn(
+            REPORT_1214_FORM_1344_RULES.differs,
+            code,
+            `Code ${code} (loss carried to the next year) is set by hand to ${amount}, while form 1344 of ${year} carries ${carried}. The amount set by hand is used: remove it from the 1214 profile to use the one of form 1344, or correct form 1344`,
+          );
+          break;
+        case 'UNCONFIRMED':
+          warn(
+            REPORT_1214_FORM_1344_RULES.openingMissing,
+            code,
+            `Code ${code} (loss carried to the next year) is set by hand to ${amount} and cannot be compared with form 1344 of ${year}, which has no losses of earlier years entered (row 1). The amount set by hand is used. Type them on form 1344, or 0 when there are none`,
+          );
+          break;
+        case 'EMPTY':
+          warn(
+            REPORT_1214_FORM_1344_RULES.differs,
+            code,
+            `Code ${code} (loss carried to the next year) is set by hand to ${amount}, while form 1344 of ${year} has no loss in its column. The amount set by hand is used. If there is such a loss, type it on form 1344 too`,
+          );
+          break;
+        case 'ERROR':
+          warn(
+            REPORT_1214_FORM_1344_RULES.invalid,
+            code,
+            `Code ${code} (loss carried to the next year) is set by hand to ${amount} and cannot be compared with form 1344 of ${year}, whose column has an error. Correct form 1344`,
+          );
+          break;
       }
     } else if (status === 'ERROR') {
       warn(

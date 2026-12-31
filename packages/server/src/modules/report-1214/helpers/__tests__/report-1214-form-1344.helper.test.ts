@@ -3,6 +3,7 @@ import {
   computeForm1344,
   type Form1344Amounts,
   type Form1344Books,
+  type Form1344Result,
 } from '../../../report-1344/domain/form-1344.js';
 import type { Report1214AmountProto } from '../../types.js';
 import { computeMainFormAmounts } from '../report-1214-amounts.helper.js';
@@ -79,12 +80,43 @@ describe('form1344Issues', () => {
   const found = (...args: Parameters<typeof form1344Issues>) =>
     form1344Issues(...args).map(({ ruleId, severity, code }) => [ruleId, severity, code]);
 
-  it('warns when the figure set by hand is another one, and names both', () => {
-    for (const typed of [{ 'BUSINESS.OPENING': 0 }, {}]) {
-      const rows = [override('086', 777)];
-      expect(found(YEAR, form(typed, loss), rows)).toEqual([[differs, 'warning', '086']]);
-      expect(form1344Issues(YEAR, form(typed, loss), rows)[0].message).toMatch(/777.*7655/);
-    }
+  // Removing the amount from the profile helps only where form 1344 then fills the field
+  describe('a figure set by hand that is not the one of form 1344', () => {
+    const only = (result: Form1344Result, code: string, amount: number) => {
+      const issues = form1344Issues(YEAR, result, [override(code, amount)]);
+      expect(issues).toHaveLength(1);
+      return issues[0];
+    };
+
+    it('names both, and offers to remove it, when row 1 is typed', () => {
+      const issue = only(form({ 'BUSINESS.OPENING': 0 }, loss), '086', 777);
+      expect(issue).toMatchObject({ ruleId: differs, severity: 'warning', code: '086' });
+      expect(issue.message).toMatch(/777.*7655.*remove it/);
+    });
+
+    it('asks for row 1 when it was never typed, and does not call row 5 the loss to carry', () => {
+      const issue = only(form({}, { income: { all: -100 } }), '086', 500);
+      expect(issue).toMatchObject({ ruleId: openingMissing, severity: 'warning', code: '086' });
+      expect(issue.message).toMatch(/set by hand to 500.*\(row 1\).*or 0 when there are none/);
+      expect(issue.message).not.toMatch(/remove|\b100\b/);
+    });
+
+    it.each([
+      ['with a row 5', { 'OTHER.OPENING': 50 }, '065'],
+      ['without one', { 'BUSINESS.OPENING': 10, 'BUSINESS.UTILIZED': 11 }, '086'],
+    ])('asks to correct a column with an error, %s', (_, typed, code) => {
+      const issue = only(form(typed, {}, null), code, 777);
+      expect(issue).toMatchObject({ ruleId: invalid, severity: 'warning', code });
+      expect(issue.message).toMatch(/set by hand to 777.*has an error. Correct form 1344/);
+      expect(issue.message).not.toContain('remove');
+    });
+
+    it('asks for the loss on form 1344 when its column is empty', () => {
+      const issue = only(form({ 'BUSINESS.OPENING': 0 }, loss), '225', 50) ;
+      expect(issue).toMatchObject({ ruleId: differs, severity: 'warning', code: '225' });
+      expect(issue.message).toMatch(/set by hand to 50.*has no loss in its column/);
+      expect(issue.message).not.toContain('remove');
+    });
   });
 
   it('warns about a loss in a column that form 1344 leaves empty', () => {
@@ -95,6 +127,8 @@ describe('form1344Issues', () => {
   it('is silent when both say the same, or when form 1344 has no loss or was not computed', () => {
     const same = [override('086', 7655), override('225', 0)];
     expect(found(YEAR, form({}, loss), same)).toEqual([]);
+    expect(found(YEAR, form({ 'BUSINESS.OPENING': 0 }, loss), same)).toEqual([]);
+    expect(found(YEAR, form({ 'OTHER.OPENING': 50 }, {}, null), [override('065', 50)])).toEqual([]);
     expect(found(YEAR, form(), [override('086', 777), override('225', 5)])).toEqual([]);
     expect(found(YEAR, null, [override('086', 777)])).toEqual([]);
   });
