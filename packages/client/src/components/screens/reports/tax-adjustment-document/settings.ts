@@ -160,6 +160,22 @@ export function labelName(key: string): string {
       return t('Income at the tax rate ({{rate}} is the rate)');
     case 'incomeAtSpecialTaxRate':
       return t('Income at the special tax rate ({{rate}} is the rate)');
+    case 'splitHeadingWhenLoss':
+      return t('The caption over the split, in a year of loss');
+    case 'basketsHeading':
+      return t('The caption over the kinds of income, when one of them is a loss');
+    case 'lossAtTaxRate':
+      return t('Loss at the tax rate ({{rate}} is the rate)');
+    case 'lossAtSpecialTaxRate':
+      return t('Loss at the special tax rate ({{rate}} is the rate)');
+    case 'capitalLoss':
+      return t('Capital loss, after what was offset in the year');
+    case 'businessLossCarried':
+      return t('Business loss carried to the next years');
+    case 'regularRateLossCarried':
+      return t('Loss at the special tax rate carried to the next years');
+    case 'capitalLossCarried':
+      return t('Capital loss carried to the next years');
     case 'currency':
       return t('The currency, over the amounts');
     default:

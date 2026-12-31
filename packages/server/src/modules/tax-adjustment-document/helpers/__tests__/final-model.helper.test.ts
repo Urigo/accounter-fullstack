@@ -5,6 +5,7 @@ import {
   documentId,
   finalizeConflict,
   parseStoredModel,
+  printedContentOf,
 } from '../final-model.helper.js';
 import { AMOUNTS, documentInput, NO_AMOUNTS, readySettings } from './document-fixture.js';
 
@@ -17,6 +18,32 @@ describe('the final copy', () => {
   it('refuses what is not a document', () => {
     expect(parseStoredModel({ version: 2 })).toBeNull();
     expect(parseStoredModel(null)).toBeNull();
+  });
+
+  it('keeps a loss year finalized before the baskets were printed apart as it was stored', () => {
+    const line = (key: string, kind: string, label: string, shown: number | null) => ({
+      key,
+      kind,
+      label,
+      figure: shown === null ? null : { exact: shown, shown, text: String(shown) },
+    });
+    const live = buildDocument(
+      documentInput({ amounts: { ...NO_AMOUNTS, profitBeforeTax: -500, taxableIncome: -500 } }),
+    );
+    // version 1, as it was stored then: a split captioned as income, and nothing carried forward
+    const stored = JSON.parse(JSON.stringify(live));
+    stored.table.rows = [
+      line('profit', 'opening', 'הפסד לפי דוח רווח והפסד', -500),
+      line('taxableIncome', 'total', 'הפסד לצורכי מס', -500),
+      line('splitHeading', 'heading', 'ההכנסה החייבת מורכבת מ:', null),
+      line('incomeAtTaxRate', 'split', 'הכנסה חייבת בשיעור מס של 23%', -500),
+    ];
+    const final = parseStoredModel(stored)!;
+    expect(final).toEqual(stored);
+    expect(printedContentOf(final).table.rows).toHaveLength(4);
+    expect(differsFromFinal(live, final)).toBe(true);
+    // and a copy with the new rows reads back too
+    expect(parseStoredModel(JSON.parse(JSON.stringify(live)))).toEqual(live);
   });
 
   it('does not differ when only the checks or the agorot moved', () => {

@@ -117,6 +117,8 @@ const ROW_KINDS = {
   subtotal: 'SUBTOTAL',
   total: 'TOTAL',
   split: 'SPLIT',
+  basket: 'BASKET',
+  carried: 'CARRIED',
 } as const satisfies Record<DocumentRowKind, string>;
 
 /**

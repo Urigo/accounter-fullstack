@@ -18,6 +18,9 @@ vi.mock('../../../reports/helpers/annual-tax-data.helper.js', () => {
   const line = { amount: 0, records: [] };
   return {
     loadAnnualTaxData: async () => ({
+      ownerId: 'owner',
+      year: 2025,
+      ledgerByYear: new Map(),
       profitLoss: { profitBeforeTax: line },
       researchAndDevelopmentAddBack: 0,
       taxAmounts: {
@@ -31,6 +34,11 @@ vi.mock('../../../reports/helpers/annual-tax-data.helper.js', () => {
         priorPeriodReliefs: { foreignTax: 40, israeliTax: 0, donations: 0, researchAndDevelopment: 0, securitiesLoss: 0 },
         specialTaxableIncome: line,
         securitiesCapitalResult: line,
+        capitalLossOffset: 25,
+        taxBaskets: [
+          { basket: 'ALL', income: 800, rate: 0.23 },
+          { basket: 'CAPITAL', income: -75, rate: 0.23 },
+        ],
         unsummarisedBusinessTrips: ['Example trip'],
         yearEndBusinessTripsLeftOut: [],
         donationsTaxCredit: { warnings: [DONATIONS_WARNING] },
@@ -42,6 +50,41 @@ vi.mock('../../../reports/helpers/annual-tax-data.helper.js', () => {
 });
 
 describe('loadDocumentInput', () => {
+  it('takes the baskets of the tax computation, and goes on without forms 6111 and 1344', async () => {
+    const input = await loadDocumentInput({} as Injector, {
+      ownerId: 'owner',
+      year: 2025,
+      settings: readySettings(2025),
+    });
+    expect(input.baskets).toEqual([
+      { basket: 'ALL', income: 800, rate: 0.23 },
+      { basket: 'CAPITAL', income: -75, rate: 0.23, offsetInYear: 25 },
+    ]);
+    expect(input.form6111).toBeNull();
+    expect(input.form1344).toBeNull();
+  });
+
+  it("reads the losses of the year's form 1344, with what a person typed on it", async () => {
+    const load = async () => null;
+    const injector = {
+      get: () => ({
+        adminContextByOwnerIdLoader: { load },
+        getRegimesByOwnerIdLoader: { load: async () => [] },
+        getProfileByOwnerAndYearLoader: {
+          load: async () => ({ amounts: { 'CAPITAL.OPENING': 7 }, other_loss_details: null }),
+        },
+      }),
+    } as unknown as Injector;
+    const { form1344 } = await loadDocumentInput(injector, {
+      ownerId: 'owner',
+      year: 2025,
+      settings: readySettings(2025),
+    });
+    expect(form1344?.columnOf).toEqual({ ALL: 'BUSINESS', CAPITAL: 'CAPITAL' });
+    const capital = form1344?.columns.find(({ column }) => column === 'CAPITAL');
+    expect(capital).toMatchObject({ field1214: '225', opening: { amount: 7, source: 'MANUAL' } });
+  });
+
   it('takes the prior-period adjustments from the tax report', async () => {
     const { amounts } = await loadDocumentInput({} as Injector, {
       ownerId: 'owner',

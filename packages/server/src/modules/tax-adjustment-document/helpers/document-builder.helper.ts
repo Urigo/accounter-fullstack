@@ -13,6 +13,12 @@ import {
   type ZeroText,
 } from '../../financial-statements/helpers/statements-text.helper.js';
 import {
+  wholeLoss,
+  type Form1344Column,
+  type Form1344ColumnResult,
+} from '../../report-1344/domain/form-1344.js';
+import type { TaxBasketKey } from '../../reports/helpers/tax.helper.js';
+import {
   DEFAULT_LABELS,
   DEFAULT_TABLE_TITLE,
   LABEL_KEYS,
@@ -35,7 +41,19 @@ import { staleDatesIn } from './stale-dates.helper.js';
 /** A printed amount: the same shape the financial statements print. */
 export type DocumentFigure = { exact: number; shown: number; text: string };
 
-export type DocumentRowKind = 'opening' | 'heading' | 'item' | 'subtotal' | 'total' | 'split';
+export type DocumentRowKind =
+  | 'opening'
+  | 'heading'
+  | 'item'
+  | 'subtotal'
+  /** the taxable income or the loss for tax, of a year whose baskets may be one amount */
+  | 'total'
+  /** a part of `total`: a basket */
+  | 'split'
+  /** a basket that is a bottom line itself, in a year with no `total` */
+  | 'basket'
+  /** a loss carried to the next years; part of no sum */
+  | 'carried';
 
 export type DocumentRow = {
   /** the row's key, the same every year */
@@ -103,18 +121,34 @@ export type DocumentAmounts = {
   donations: number;
   /** expenses that belong to an earlier tax year, less income that does */
   priorPeriodAdjustments: number;
-  /** the income taxed at `taxRate` */
+  /** the income outside the regular-rate sort codes */
   taxableIncome: number;
-  /** a fraction: 0.23 */
-  taxRate: number;
-  /** the income taxed apart, at `specialTaxRate` */
+  /** the income under them, with the result of securities sales */
   specialTaxableIncome: number;
-  specialTaxRate: number;
-  /**
-   * The realized result of securities sales, a part of `specialTaxableIncome`; negative is a
-   * capital loss, which is offset against securities income only and otherwise carried forward
-   */
-  capitalResult: number;
+};
+
+/**
+ * A kind of income the tax is computed on apart (`TaxBasket` of the tax report): a loss of one is
+ * set off against nothing of another. The baskets add up to the taxable income of `DocumentAmounts`.
+ */
+export type DocumentBasket = {
+  basket: TaxBasketKey;
+  /** negative in a loss */
+  income: number;
+  /** a fraction: 0.23 */
+  rate: number;
+  /** of `CAPITAL`: the part of the year's capital loss already set off, which `income` is after */
+  offsetInYear?: number;
+};
+
+/** What the document is compared with on form 1344 of the year. */
+export type DocumentForm1344 = {
+  columns: readonly Pick<
+    Form1344ColumnResult,
+    'column' | 'field1214' | 'opening' | 'currentYear' | 'utilized' | 'carriedForward'
+  >[];
+  /** the column a loss of each basket goes to; null when the form has none for it */
+  columnOf: Partial<Record<TaxBasketKey, Form1344Column | null>>;
 };
 
 export type DocumentInput = {
@@ -123,6 +157,7 @@ export type DocumentInput = {
   settings: DocumentSettings;
   company: { name: string; registrationNumber: string | null };
   amounts: DocumentAmounts;
+  baskets: readonly DocumentBasket[];
   /** what the tax report says makes the year's figures unreliable; whole sentences */
   warnings: readonly string[];
   /**
@@ -130,6 +165,8 @@ export type DocumentInput = {
    * 500 (the taxable income); null when the form could not be computed
    */
   form6111: { profit: number; taxableIncome: number } | null;
+  /** null when the form could not be computed */
+  form1344: DocumentForm1344 | null;
 };
 
 /** The adjustment rows in print order, each with the amount of the tax report it prints. */
@@ -154,7 +191,62 @@ export type ExactRow = {
   kind: DocumentRowKind;
   label: string;
   amount: number | null;
+  /** of a `split` or a `basket`: the whole shekels it prints unless the rows cannot add up so */
+  own?: number;
+  /** of a `carried` row: the key of the loss it carries */
+  of?: string;
 };
+
+/** The rows a basket prints on: the income or the loss, and what is carried forward of a loss. */
+const BASKET_ROWS: Readonly<
+  Record<TaxBasketKey, { key: LabelKey; income: LabelKey; loss: LabelKey; carried: LabelKey }>
+> = {
+  ALL: {
+    key: 'incomeAtTaxRate',
+    income: 'incomeAtTaxRate',
+    loss: 'lossAtTaxRate',
+    carried: 'businessLossCarried',
+  },
+  PREFERRED_RATE: {
+    key: 'incomeAtTaxRate',
+    income: 'incomeAtTaxRate',
+    loss: 'lossAtTaxRate',
+    carried: 'businessLossCarried',
+  },
+  REGULAR_RATE: {
+    key: 'incomeAtSpecialTaxRate',
+    income: 'incomeAtSpecialTaxRate',
+    loss: 'lossAtSpecialTaxRate',
+    carried: 'regularRateLossCarried',
+  },
+  // always a loss: a capital gain is income at the regular rate
+  CAPITAL: {
+    key: 'capitalLoss',
+    income: 'capitalLoss',
+    loss: 'capitalLoss',
+    carried: 'capitalLossCarried',
+  },
+};
+
+/**
+ * A basket in whole shekels, a loss as form 1344 rounds it: the capital loss there is row 2 less
+ * row 4, each rounded on its own.
+ */
+export function wholeBasket({ income, offsetInYear = 0 }: DocumentBasket): number {
+  return income < 0
+    ? wholeLoss(offsetInYear) - wholeLoss(offsetInYear - income) || 0
+    : wholeProfitOfShekels(income);
+}
+
+/**
+ * The baskets that print, each with its whole shekels. One that rounds to zero (under half a
+ * shekel, or half a shekel of loss) is no basket for the page: it has no row, and beside one other
+ * basket it does not make the year one with two.
+ */
+const printedBaskets = (baskets: readonly DocumentBasket[]) =>
+  baskets
+    .map(basket => ({ ...basket, whole: wholeBasket(basket) }))
+    .filter(({ whole }) => whole !== 0);
 
 const WHOLE = 1e-6;
 const floorOf = (amount: number): number => Math.floor(amount + WHOLE);
@@ -183,39 +275,40 @@ function shareOut(total: number, amounts: readonly number[]): number[] | undefin
   return shares;
 }
 
-export type PrintedRows = {
-  rows: DocumentRow[];
-  /**
-   * Captions of the totals whose rows could not be made to add up to them; the rows then print
-   * each rounded on its own
-   */
-  notAddingUp: string[];
-};
-
 /**
  * The printed figures of the rows, in whole shekels, so that every printed total equals the sum
  * of the printed figures that make it up. This is the one place the document rounds, so a shared
  * rule for printed documents can replace it.
  *
- * - The profit and the taxable income are each rounded on their own (`wholeProfitOfShekels`), with
- *   the rounding the financial statements print a profit with and form 6111 rounds each amount
- *   with: a half goes up, also below zero (-100.50 is -100). They never move to make the rows add
- *   up. Form 6111 can still show another shekel, because it adds up amounts it rounded apart: its
- *   line 100 is the sum of its profit and loss lines, and some of its adjustments have lines of
- *   their own. The `form-6111` check compares the two.
+ * - The profit, and the taxable income of a year with no loss, are each rounded on their own
+ *   (`wholeProfitOfShekels`), with the rounding the financial statements print a profit with and
+ *   form 6111 rounds each amount with: a half goes up, also below zero (-100.50 is -100). They never
+ *   move to make the rows add up. Form 6111 can still show another shekel, because it adds up
+ *   amounts it rounded apart: its line 100 is the sum of its profit and loss lines, and some of its
+ *   adjustments have lines of their own. The `form-6111` check compares the two.
  * - The totals of the amounts added and deducted are whole shekels whose difference is exactly
  *   the printed taxable income less the printed profit. Each is its exact total rounded down or
  *   up; of the pairs that fit, the one nearest the exact totals is taken, and of two equally
  *   near, the one with the smaller total added.
  * - The rows of a group share out its printed total, and the parts of the split by tax rate share
  *   out the printed taxable income (`shareOut`).
+ * - A loss prints as form 1344 rounds it (`ExactRow.own`). The baskets with a profit then share out
+ *   what makes all of them the rounded taxable income, which is line 500 of form 6111. When they
+ *   cannot, each basket prints its own whole shekels and the amounts added and deducted take the
+ *   difference; only when those cannot either does a loss move, by a shekel. A printed total is
+ *   always the sum of its printed parts.
+ * - A loss carried forward prints the figure of the loss it carries.
  * - A row that prints as zero is left out, and a group left with no row is left out whole.
  *
  * When the exact amounts do not add up themselves (the tax report has an adjustment this table
- * does not print), or no whole shekels fit, each figure is rounded on its own and the totals that
- * do not add up are named.
+ * does not print), or no whole shekels fit, the adjustments are each rounded on their own and the
+ * `shown-sums` check names the totals that do not add up.
  */
-export function printedRows(exact: readonly ExactRow[]): PrintedRows {
+export function printedRows(
+  exact: readonly ExactRow[],
+  /** the taxable income of all the baskets, those that print nothing included */
+  exactTaxable: number,
+): DocumentRow[] {
   const amountOf = (row: ExactRow): number => row.amount ?? 0;
   const opening = exact.find(row => row.kind === 'opening');
   const total = exact.find(row => row.kind === 'total');
@@ -234,10 +327,9 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
   ];
   const added = itemsOf(addTotal);
   const deducted = itemsOf(deductTotal);
-  const split = exact.filter(row => row.kind === 'split');
+  const parts = exact.filter(row => row.kind === 'split' || row.kind === 'basket');
 
   const shown = new Map<string, number>();
-  const notAddingUp: string[] = [];
   const onItsOwn = (rows: readonly ExactRow[]) => {
     for (const row of rows) {
       shown.set(row.key, wholeProfitOfShekels(amountOf(row)));
@@ -245,47 +337,79 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
   };
 
   const profit = opening ? wholeProfitOfShekels(amountOf(opening)) : 0;
-  const taxable = total ? wholeProfitOfShekels(amountOf(total)) : 0;
+  const taxable = wholeProfitOfShekels(exactTaxable);
   if (opening) {
     shown.set(opening.key, profit);
-  }
-  if (total) {
-    shown.set(total.key, taxable);
   }
 
   // The amounts added and deducted
   const sum = (rows: readonly ExactRow[]) => rows.reduce((all, row) => all + amountOf(row), 0);
   const [exactAdded, exactDeducted] = [sum(added), sum(deducted)];
-  const net = taxable - profit;
   const exactAddsUp = isNothing(
-    ((opening ? amountOf(opening) : 0) +
-      exactAdded -
-      exactDeducted -
-      (total ? amountOf(total) : 0)) *
-      100,
+    ((opening ? amountOf(opening) : 0) + exactAdded - exactDeducted - exactTaxable) * 100,
   );
-  const fits = [
-    floorOf(exactAdded),
-    floorOf(exactAdded) + 1,
-    floorOf(exactDeducted) + net,
-    floorOf(exactDeducted) + 1 + net,
-  ]
-    .filter((candidate, index, all) => all.indexOf(candidate) === index)
-    .map(addedTotal => ({
-      addedTotal,
-      deductedTotal: addedTotal - net,
-      addedShares: shareOut(addedTotal, added.map(amountOf)),
-      deductedShares: shareOut(addedTotal - net, deducted.map(amountOf)),
-    }))
-    .filter(fit => fit.addedShares && fit.deductedShares)
-    .sort(
-      (first, second) =>
-        Math.abs(first.addedTotal - exactAdded) +
-          Math.abs(first.deductedTotal - exactDeducted) -
-          (Math.abs(second.addedTotal - exactAdded) +
-            Math.abs(second.deductedTotal - exactDeducted)) || first.addedTotal - second.addedTotal,
-    );
-  const fit = exactAddsUp ? fits[0] : undefined;
+  const adjustmentsFor = (net: number) =>
+    [
+      floorOf(exactAdded),
+      floorOf(exactAdded) + 1,
+      floorOf(exactDeducted) + net,
+      floorOf(exactDeducted) + 1 + net,
+    ]
+      .filter((candidate, index, all) => all.indexOf(candidate) === index)
+      .map(addedTotal => ({
+        addedTotal,
+        deductedTotal: addedTotal - net,
+        addedShares: shareOut(addedTotal, added.map(amountOf)),
+        deductedShares: shareOut(addedTotal - net, deducted.map(amountOf)),
+      }))
+      .filter(fit => fit.addedShares && fit.deductedShares)
+      .sort(
+        (first, second) =>
+          Math.abs(first.addedTotal - exactAdded) +
+            Math.abs(first.deductedTotal - exactDeducted) -
+            (Math.abs(second.addedTotal - exactAdded) +
+              Math.abs(second.deductedTotal - exactDeducted)) ||
+          first.addedTotal - second.addedTotal,
+      )[0];
+
+  // The figures the baskets may print, the preferred ones first
+  const ownOf = (row: ExactRow): number => row.own ?? wholeProfitOfShekels(amountOf(row));
+  const profits = parts.filter(row => ownOf(row) > 0);
+  const lossTotal = parts.reduce((all, row) => all + Math.min(0, ownOf(row)), 0);
+  const profitShares = shareOut(taxable - lossTotal, profits.map(amountOf));
+  const movedShares = shareOut(taxable, parts.map(amountOf));
+  const ownTotal = parts.reduce((all, row) => all + ownOf(row), 0);
+  const largestLoss = parts.toSorted((first, second) => ownOf(first) - ownOf(second))[0];
+  const partFigures = [
+    // beside a loss, a basket is not rounded away: it is why the year has no total
+    profitShares && (lossTotal === 0 || !profitShares.includes(0))
+      ? parts.map(row => profitShares[profits.indexOf(row)] ?? ownOf(row))
+      : undefined,
+    parts.map(ownOf),
+    // The last resort: a loss moves by a shekel, to the other whole shekel beside its amount. One
+    // that would then print nothing keeps its row, and the largest loss moves instead.
+    movedShares?.every(share => share !== 0) ? movedShares : undefined,
+    parts.map(row => ownOf(row) + (row === largestLoss ? taxable - ownTotal : 0)),
+  ].filter(figures => figures !== undefined);
+  const layouts = partFigures.map(figures => {
+    // with no basket to print, the total stands alone
+    const result = parts.length > 0 ? figures.reduce((all, one) => all + one, 0) : taxable;
+    return {
+      figures,
+      result,
+      fit: exactAddsUp ? adjustmentsFor(result - profit) : undefined,
+    };
+  });
+  const { figures, result, fit } = layouts.find(layout => layout.fit) ?? layouts[0]!;
+  parts.forEach((row, index) => shown.set(row.key, figures[index]! || 0));
+  if (total) {
+    shown.set(total.key, result);
+  }
+  for (const row of exact) {
+    if (row.kind === 'carried' && row.of) {
+      shown.set(row.key, -(shown.get(row.of) ?? 0) || 0);
+    }
+  }
   if (fit) {
     added.forEach((row, index) => shown.set(row.key, fit.addedShares![index]!));
     deducted.forEach((row, index) => shown.set(row.key, fit.deductedShares![index]!));
@@ -297,25 +421,6 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
     }
   } else {
     onItsOwn([...added, ...deducted, ...subtotals]);
-    if (exactAddsUp && total) {
-      notAddingUp.push(total.label);
-    }
-  }
-
-  // The split of the taxable income by tax rate. The parts keep their signs: rounding down takes
-  // a negative part away from zero, and the shekels left go to the largest remainders as above.
-  if (split.length > 0) {
-    const sumsToTotal = total && isNothing((sum(split) - amountOf(total)) * 100);
-    const shares = sumsToTotal ? shareOut(taxable, split.map(amountOf)) : undefined;
-    if (shares) {
-      split.forEach((row, index) => shown.set(row.key, shares[index]! || 0));
-    } else {
-      onItsOwn(split);
-      const printed = split.reduce((all, row) => all + (shown.get(row.key) ?? 0), 0);
-      if (printed !== taxable) {
-        notAddingUp.push(exact.find(row => row.key === 'splitHeading')?.label ?? 'split');
-      }
-    }
   }
 
   // What prints: no row of zero, no group without a row, no heading over nothing
@@ -325,7 +430,7 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
   for (const row of exact) {
     if (row.kind === 'heading') {
       groups.push({ heading: row, body: [] });
-    } else if (row.kind === 'item' || row.kind === 'subtotal' || row.kind === 'split') {
+    } else if (row.kind !== 'opening' && row.kind !== 'total') {
       groups.at(-1)?.body.push(row);
     }
   }
@@ -351,7 +456,8 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
       rows.push({ key, kind, label, figure: null });
       continue;
     }
-    const zero: ZeroText = kind === 'item' || kind === 'split' ? '-' : '0';
+    const zero: ZeroText =
+      kind === 'opening' || kind === 'subtotal' || kind === 'total' ? '0' : '-';
     const figure = shown.get(key) ?? 0;
     rows.push({
       key,
@@ -360,7 +466,7 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
       figure: { exact: figureOf(amount * 100).exact, shown: figure, text: shownText(figure, zero) },
     });
   }
-  return { rows, notAddingUp };
+  return rows;
 }
 
 /** A rate as it prints: 0.23 is "23", 0.075 is "7.5". */
@@ -457,38 +563,50 @@ export function buildDocument(input: DocumentInput): DocumentModel {
   };
   group('addHeading', 'addTotal', added, 1, addTotal);
   group('deductHeading', 'deductTotal', deducted, -1, deductTotal);
-  exact.push({
-    key: 'taxableIncome',
-    kind: 'total',
-    label: label(taxableIncome < 0 ? 'taxableIncomeWhenLoss' : 'taxableIncome'),
-    amount: taxableIncome,
-  });
-  // With one rate there is one part: two rows with the same caption would say nothing.
-  const oneRate = amounts.taxRate === amounts.specialTaxRate;
-  const split = (
-    oneRate
-      ? [{ key: 'incomeAtTaxRate' as const, amount: taxableIncome, rate: amounts.taxRate }]
-      : [
-          { key: 'incomeAtTaxRate' as const, amount: amounts.taxableIncome, rate: amounts.taxRate },
-          {
-            key: 'incomeAtSpecialTaxRate' as const,
-            amount: amounts.specialTaxableIncome,
-            rate: amounts.specialTaxRate,
-          },
-        ]
-  ).filter(({ amount }) => something(amount));
-  if (split.length > 0) {
+  // A total nets nothing when the year has one basket, or when every basket is a profit. Otherwise
+  // each basket is a bottom line of its own, and no amount of all of them is printed.
+  const baskets = printedBaskets(input.baskets);
+  const apart = baskets.length > 1 && baskets.some(({ whole }) => whole < 0);
+  const lossYear = baskets.some(({ whole }) => whole < 0);
+  const basketCaption = ({ basket, rate, whole }: (typeof baskets)[number]): string =>
+    label(BASKET_ROWS[basket][whole < 0 ? 'loss' : 'income'], { rate: rateText(rate) });
+  if (!apart) {
     exact.push({
-      key: 'splitHeading',
+      key: 'taxableIncome',
+      kind: 'total',
+      label: label(lossYear ? 'taxableIncomeWhenLoss' : 'taxableIncome'),
+      amount: taxableIncome,
+    });
+  }
+  if (baskets.length > 0) {
+    const key = apart ? 'basketsHeading' : 'splitHeading';
+    exact.push({
+      key,
       kind: 'heading',
-      label: label('splitHeading'),
+      label: label(!apart && lossYear ? 'splitHeadingWhenLoss' : key),
       amount: null,
     });
-    for (const { key, amount, rate } of split) {
-      exact.push({ key, kind: 'split', label: label(key, { rate: rateText(rate) }), amount });
+  }
+  for (const basket of baskets) {
+    const { key, carried } = BASKET_ROWS[basket.basket];
+    exact.push({
+      key,
+      kind: apart ? 'basket' : 'split',
+      label: basketCaption(basket),
+      amount: basket.income,
+      own: basket.whole,
+    });
+    if (basket.whole < 0) {
+      exact.push({
+        key: carried,
+        kind: 'carried',
+        label: label(carried),
+        amount: -basket.income,
+        of: key,
+      });
     }
   }
-  const { rows } = printedRows(exact);
+  const rows = printedRows(exact, taxableIncome);
 
   const letter = letterOf(settings, variables);
   const tableTitle = filled(settings.table.title.trim() || DEFAULT_TABLE_TITLE);
@@ -517,6 +635,16 @@ export function buildDocument(input: DocumentInput): DocumentModel {
     checks: checksOf(input, model, {
       unresolved: [...new Set([...letter.unresolved, ...unresolved])],
       exactDifference: amounts.profitBeforeTax + addTotal - deductTotal - taxableIncome,
+      taxableIncome,
+      lossPresentation: lossPresentationProblems(
+        rows,
+        baskets.map(basket => ({
+          key: BASKET_ROWS[basket.basket].key,
+          caption: basketCaption(basket),
+          income: basket.income,
+          whole: basket.whole,
+        })),
+      ),
     }),
   };
 }
@@ -525,15 +653,152 @@ function check(
   key: string,
   problems: string[],
   message: string,
-  failStatus: CheckStatus = 'FAIL',
+  /** what is worth knowing though nothing has to be fixed; alone, it makes the check INFO */
+  notes: string[] = [],
 ): DocumentCheck {
-  return { key, status: problems.length > 0 ? failStatus : 'PASS', message, details: problems };
+  const status = problems.length > 0 ? 'FAIL' : notes.length > 0 ? 'INFO' : 'PASS';
+  return { key, status, message, details: [...problems, ...notes] };
+}
+
+/**
+ * What is wrong with the way the printed rows present the baskets, each named by its caption: a
+ * basket with no row of its own, or one that prints another amount or as the other of income and
+ * loss, and a total that nets a loss against another basket. A shekel is rounding.
+ */
+export function lossPresentationProblems(
+  rows: readonly DocumentRow[],
+  baskets: readonly { key: string; caption: string; income: number; whole: number }[],
+): string[] {
+  const problems: string[] = [];
+  const total = rows.find(row => row.kind === 'total');
+  if (total && baskets.length > 1 && baskets.some(({ whole }) => whole < 0)) {
+    problems.push(
+      `The total "${total.label}" of ${wholeText(total.figure?.shown ?? 0)} nets a loss against another kind of income or loss.`,
+    );
+  }
+  for (const { key, caption, income, whole } of baskets) {
+    const row = rows.find(
+      candidate =>
+        candidate.key === key && (candidate.kind === 'split' || candidate.kind === 'basket'),
+    );
+    const shown = row?.figure?.shown;
+    if (row === undefined || shown === undefined) {
+      if (Math.abs(whole) === 1) {
+        // a single shekel may round away when the rows cannot add up with it
+        continue;
+      }
+      problems.push(`"${caption}" of ${exactText(income * 100)} has no row of its own.`);
+    } else if (row.label !== caption) {
+      problems.push(
+        `The row of "${caption}", ${exactText(income * 100)}, is captioned "${row.label}".`,
+      );
+    } else if (Math.abs(shown - whole) > 1) {
+      problems.push(
+        `"${caption}" is ${exactText(income * 100)} in the tax report and ${wholeText(shown)} here.`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** The losses printed here against form 1344: what has to be fixed, and what is only to be known. */
+function form1344Findings(
+  rows: readonly DocumentRow[],
+  baskets: ReturnType<typeof printedBaskets>,
+  form: DocumentForm1344 | null,
+): { problems: string[]; infoIssues: string[] } {
+  const problems: string[] = [];
+  const infoIssues: string[] = [];
+  const losses = baskets.filter(({ whole }) => whole < 0);
+  if (!form) {
+    problems.push(
+      'Form 1344 could not be computed for the year, so the losses printed here were not compared with it.',
+    );
+    // with no loss printed there is nothing to compare, so it holds nothing up
+    if (losses.length === 0) {
+      return { problems: [], infoIssues: problems };
+    }
+    return { problems, infoIssues };
+  }
+  const shownOf = (key: string) => rows.find(row => row.key === key)?.figure?.shown ?? 0;
+  /** The loss of the year as the form has it: row 4 of a capital loss is its offset in the year */
+  const ofYear = ({ column, currentYear, utilized }: DocumentForm1344['columns'][number]) =>
+    (currentYear.amount ?? 0) - (column === 'CAPITAL' ? (utilized.amount ?? 0) : 0);
+
+  const compared = new Set<Form1344Column>();
+  let unplaced = 0;
+  for (const { basket, whole } of losses) {
+    const { key, carried } = BASKET_ROWS[basket];
+    const printed = -shownOf(key);
+    const column = form.columns.find(candidate => candidate.column === form.columnOf[basket]);
+    if (!column) {
+      unplaced = -whole;
+      problems.push(
+        `Form 1344 has no column for the loss of ${wholeText(printed)} taxed at the regular rate: ask the accountant where it goes.`,
+      );
+      continue;
+    }
+    compared.add(column.column);
+    const { field1214, opening, carriedForward } = column;
+    const loss = ofYear(column);
+    if (loss !== printed) {
+      if (loss === -whole) {
+        infoIssues.push(
+          `The loss printed here is ${wholeText(printed)} and column ${field1214} of form 1344 has ${wholeText(loss)}: a difference of rounding, so that the printed rows add up.`,
+        );
+      } else {
+        problems.push(
+          `The loss of the year printed here is ${wholeText(printed)} and column ${field1214} of form 1344 has ${wholeText(loss)}.`,
+        );
+      }
+    }
+    if ((opening.amount ?? 0) > 0) {
+      problems.push(
+        `Column ${field1214} of form 1344 has ${wholeText(opening.amount ?? 0)} of losses of earlier years, which are not in the loss carried forward printed here (${wholeText(shownOf(carried))}).`,
+      );
+    } else if (carriedForward === null) {
+      problems.push(
+        `Column ${field1214} of form 1344 has an error, so the loss carried forward printed here was not compared with it.`,
+      );
+    } else if (carriedForward !== loss) {
+      problems.push(
+        `The loss carried forward printed here is ${wholeText(shownOf(carried))} and row 5 of column ${field1214} of form 1344 is ${wholeText(carriedForward)}.`,
+      );
+    } else if (opening.amount === null) {
+      infoIssues.push(
+        `Losses of earlier years (row 1) are not entered in column ${field1214} of form 1344, so the loss carried forward printed here is of this year alone. Type them there, or 0 when there are none.`,
+      );
+    }
+  }
+  for (const column of form.columns) {
+    if (compared.has(column.column)) {
+      continue;
+    }
+    const loss = ofYear(column);
+    // a loss at the regular rate that a person placed in a column is reported above
+    if (loss > 0 && loss !== unplaced) {
+      problems.push(
+        `Column ${column.field1214} of form 1344 has a loss of the year of ${wholeText(loss)}, which is not printed here.`,
+      );
+    }
+    if ((column.opening.amount ?? 0) > 0) {
+      infoIssues.push(
+        `Column ${column.field1214} of form 1344 has ${wholeText(column.opening.amount ?? 0)} of losses of earlier years, which this document does not show.`,
+      );
+    }
+  }
+  return { problems, infoIssues };
 }
 
 function checksOf(
   input: DocumentInput,
   model: Omit<DocumentModel, 'checks'>,
-  found: { unresolved: string[]; exactDifference: number },
+  found: {
+    unresolved: string[];
+    exactDifference: number;
+    taxableIncome: number;
+    lossPresentation: string[];
+  },
 ): DocumentCheck[] {
   const { year, settings, warnings } = input;
   const { letter, signature } = settings;
@@ -621,19 +886,20 @@ function checksOf(
       figure('deductTotal'),
     );
   }
-  compare(
-    labelOf('taxableIncome'),
-    (figure('profit') ?? 0) + (figure('addTotal') ?? 0) - (figure('deductTotal') ?? 0),
-    figure('taxableIncome'),
-  );
-  if (model.table.rows.some(row => row.kind === 'split')) {
-    compare(
-      labelOf('splitHeading'),
-      model.table.rows
-        .filter(row => row.kind === 'split')
-        .reduce((sum, row) => sum + (row.figure?.shown ?? 0), 0),
-      figure('taxableIncome'),
-    );
+  const comesTo =
+    (figure('profit') ?? 0) + (figure('addTotal') ?? 0) - (figure('deductTotal') ?? 0);
+  const sumOf = (kind: DocumentRowKind) =>
+    model.table.rows
+      .filter(row => row.kind === kind)
+      .reduce((sum, row) => sum + (row.figure?.shown ?? 0), 0);
+  const apart = model.table.rows.some(row => row.kind === 'basket');
+  if (apart) {
+    compare(labelOf('basketsHeading'), comesTo, sumOf('basket'));
+  } else {
+    compare(labelOf('taxableIncome'), comesTo, figure('taxableIncome'));
+    if (model.table.rows.some(row => row.kind === 'split')) {
+      compare(labelOf('splitHeading'), sumOf('split'), figure('taxableIncome'));
+    }
   }
 
   const reviewProblems: string[] = [];
@@ -647,31 +913,17 @@ function checksOf(
     companyProblems.push('The company has no name to print.');
   }
   const reportWarnings = [...warnings];
-  // The tax is not computed on the taxable income this page prints when a loss stands beside an
-  // income it cannot be set off against: the page nets them, the tax computation does not.
-  const lossProblems: string[] = [];
-  const { amounts } = input;
-  // in whole shekels, as the page prints: thirty agorot below zero is not a loss anyone reads
-  const loss = (amount: number) => wholeProfitOfShekels(amount) < 0;
-  const income = (amount: number) => wholeProfitOfShekels(amount) > 0;
-  if (loss(amounts.capitalResult)) {
-    lossProblems.push(
-      `The year has a capital loss of ${exactText(-amounts.capitalResult * 100)}, which is set off against capital gains and securities income only.`,
-    );
-  }
-  if (
-    amounts.taxRate !== amounts.specialTaxRate &&
-    ((loss(amounts.taxableIncome) && income(amounts.specialTaxableIncome)) ||
-      (income(amounts.taxableIncome) && loss(amounts.specialTaxableIncome)))
-  ) {
-    lossProblems.push(
-      `The income at one tax rate is a loss (${exactText(Math.min(amounts.taxableIncome, amounts.specialTaxableIncome) * 100)}) while the income at the other is a profit (${exactText(Math.max(amounts.taxableIncome, amounts.specialTaxableIncome) * 100)}).`,
-    );
-  }
+  const lossProblems = found.lossPresentation;
+  const form1344 = form1344Findings(
+    model.table.rows,
+    printedBaskets(input.baskets),
+    input.form1344,
+  );
   // Form 6111 is filed beside this page. It rounds its lines its own way (line 100 is the sum of
   // its rounded profit and loss lines, some adjustments have lines of their own), so the two can
   // differ by a shekel or more, and only a comparison says so.
   const form6111Problems: string[] = [];
+  const form6111InfoIssues: string[] = [];
   const shownOf = (key: string) =>
     model.table.rows.find(row => row.key === key)?.figure?.shown ?? 0;
   if (input.form6111) {
@@ -680,10 +932,23 @@ function checksOf(
         `The profit printed here is ${exactText(shownOf('profit') * 100)} and line 100 of form 6111 is ${exactText(input.form6111.profit * 100)}.`,
       );
     }
-    if (shownOf('taxableIncome') !== input.form6111.taxableIncome) {
-      form6111Problems.push(
-        `The taxable income printed here is ${exactText(shownOf('taxableIncome') * 100)} and line 500 of form 6111 is ${exactText(input.form6111.taxableIncome * 100)}.`,
-      );
+    // line 500 is one amount of all the baskets, so the baskets are compared with it together
+    const taxable = apart ? sumOf('basket') : shownOf('taxableIncome');
+    const line500 = input.form6111.taxableIncome;
+    if (taxable !== line500) {
+      if (wholeProfitOfShekels(found.taxableIncome) === line500) {
+        form6111InfoIssues.push(
+          `The incomes and losses printed here come to ${wholeText(taxable)} and line 500 of form 6111 is ${wholeText(line500)}: a difference of rounding, as each loss is rounded on its own.`,
+        );
+      } else if (apart) {
+        form6111Problems.push(
+          `The incomes and losses printed here come to ${exactText(taxable * 100)} and line 500 of form 6111 is ${exactText(line500 * 100)}.`,
+        );
+      } else {
+        form6111Problems.push(
+          `The taxable income printed here is ${exactText(taxable * 100)} and line 500 of form 6111 is ${exactText(line500 * 100)}.`,
+        );
+      }
     }
   } else {
     form6111Problems.push(
@@ -759,9 +1024,19 @@ function checksOf(
       lossProblems,
       said(
         lossProblems.length > 0
-          ? 'The taxable income printed here nets a loss against income the tax is not computed together with; the accountant has to decide how the losses are presented on this page.'
-          : 'No loss stands beside income it cannot be set off against.',
+          ? 'The kinds of income and loss are not each printed apart.'
+          : 'Each kind of income or loss is printed apart, and no total nets a loss against another.',
       ),
+    ),
+    check(
+      'form-1344',
+      form1344.problems,
+      said(
+        form1344.problems.length > 0
+          ? 'A loss printed here is not what form 1344 reports for the year.'
+          : 'No loss printed here differs from form 1344.',
+      ),
+      form1344.infoIssues,
     ),
     check(
       'form-6111',
@@ -771,6 +1046,7 @@ function checksOf(
           ? 'The profit or the taxable income printed here is not what form 6111 reports for the year.'
           : 'The profit and the taxable income printed here are the ones form 6111 reports.',
       ),
+      form6111InfoIssues,
     ),
     check(
       'adds-up',

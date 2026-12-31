@@ -1,4 +1,5 @@
 import { wholeProfitOfShekels } from '../../financial-statements/helpers/statements-text.helper.js';
+import type { TaxBasketKey } from '../../reports/helpers/tax.helper.js';
 
 /**
  * Form 1344, the statement of losses carried forward ("הפסדים מועברים"), an appendix to the annual
@@ -191,12 +192,34 @@ function cellOf(
   };
 }
 
+/**
+ * The column a loss of a tax basket goes to; null when the form has none for it. The one place that
+ * decides it, for the form and for whoever compares a loss with the form (questions Q1 and Q2 above).
+ */
+export function lossColumnOf(
+  basket: TaxBasketKey,
+  { technologyEnterprise }: Pick<Form1344Books, 'technologyEnterprise'>,
+): Form1344Column | null {
+  switch (basket) {
+    case 'ALL':
+    case 'PREFERRED_RATE':
+      return businessLossColumn(technologyEnterprise);
+    case 'CAPITAL':
+      return 'CAPITAL';
+    case 'REGULAR_RATE':
+      return null;
+  }
+}
+
+const businessLossColumn = (technologyEnterprise: boolean) =>
+  technologyEnterprise ? 'TECHNOLOGY_ENTERPRISE' : 'BUSINESS';
+
 /** Row 2 of each column the books know about. */
 function currentYearLosses(books: Form1344Books): Partial<Record<Form1344Column, number>> {
   const { income } = books;
   const businessIncome = 'all' in income ? income.all : income.preferredRate;
   return {
-    [books.technologyEnterprise ? 'TECHNOLOGY_ENTERPRISE' : 'BUSINESS']: -businessIncome,
+    [businessLossColumn(books.technologyEnterprise)]: -businessIncome,
     CAPITAL: -books.capitalResult,
   };
 }
@@ -239,7 +262,7 @@ function utilizedLosses(
     use('CAPITAL', 'gainPool', wholeProfitOfShekels(books.capitalResult));
   }
 
-  const main = technologyEnterprise ? 'TECHNOLOGY_ENTERPRISE' : 'BUSINESS';
+  const main = businessLossColumn(technologyEnterprise);
   if (separate) {
     use(main, 'preferred');
     if (technologyEnterprise) {
