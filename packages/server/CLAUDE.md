@@ -187,7 +187,7 @@ run the client e2e suite, whose All Charges tests read deferred fields through R
 ## Commands
 
 ```bash
-yarn build:tools                           # Build workspace tools, incl. the nine the server imports
+yarn build:tools                           # Build workspace tools, incl. the ten the server imports
 yarn workspace @accounter/server build     # Build server (plain tsc; needs build:tools first)
 yarn workspace @accounter/server typecheck # Typecheck src incl. tests (also needs build:tools)
 yarn seed:admin-context                    # Seed admin context

@@ -1,0 +1,71 @@
+{
+  "name": "@accounter/tax-form-pdf",
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Fills the flat PDF forms of the Israel Tax Authority: Hebrew and mixed text, one digit per box, tick boxes, a continuation sheet, and reading the filled form back to check it.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Urigo/accounter-fullstack.git",
+    "directory": "packages/tax-form-pdf"
+  },
+  "homepage": "https://github.com/Urigo/accounter-fullstack/packages/tax-form-pdf#readme",
+  "bugs": {
+    "url": "https://github.com/Urigo/accounter-fullstack/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "main": "dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./read-back": {
+      "types": "./dist/read-back.d.ts",
+      "default": "./dist/read-back.js"
+    },
+    "./templates": {
+      "types": "./dist/templates.d.ts",
+      "default": "./dist/templates.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "dist/index.d.ts",
+  "files": [
+    "assets/OFL.txt",
+    "dist",
+    "!dist/.tsbuildinfo"
+  ],
+  "keywords": [
+    "tax-forms",
+    "hebrew",
+    "rtl",
+    "israel",
+    "pdf",
+    "accounter"
+  ],
+  "scripts": {
+    "build": "yarn lint && tsc",
+    "embed-fonts": "tsx scripts/embed-fonts.ts",
+    "lint": "oxlint --quiet --fix src",
+    "test": "vitest",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "pdf-lib": "1.17.1"
+  },
+  "devDependencies": {
+    "oxlint": "1.99.0",
+    "pdfjs-dist": "6.5.438",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  }
+}

@@ -3,7 +3,13 @@
  * 106, 102 and 126 (summary) and payslips; the Form 126 annual file; the pension uniform employer
  * interface (ממשק מעסיקים) XML; a Bituach Leumi monthly per-employee sheet.
  */
-export { detectDirection, hasRtl, resolveLevels, toVisual, type TextDirection } from './bidi.js';
+export {
+  detectDirection,
+  hasRtl,
+  resolveLevels,
+  toVisual,
+  type TextDirection,
+} from '@accounter/tax-form-pdf';
 export {
   formatAddress,
   GENDER_LABELS,

@@ -1,4 +1,4 @@
-import { hasRtl, toVisual } from '../bidi.js';
+import { hasRtl, toVisual } from '@accounter/tax-form-pdf';
 
 /**
  * Fixed-width record writing for the Tax Authority's report files.

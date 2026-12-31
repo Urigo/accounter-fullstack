@@ -1099,5 +1099,17 @@
   "Sales of the year (field 56, typed by hand)": "המכירות בשנה (שדה 56, הוקלד ידנית)",
   "Code 029 of form 1214": "קוד 029 בטופס 1214",
   "As computed from the trades. A value typed in field 56 does not change it: type it in the 1214 profile too.": "כפי שחושב מהעסקאות. ערך שמוקלד בשדה 56 אינו משנה אותו: הקלידו אותו גם בפרופיל 1214.",
-  "Keep the typed values whose figures changed": "השארת הערכים שהוקלדו ושהנתונים שלהם השתנו"
+  "Keep the typed values whose figures changed": "השארת הערכים שהוקלדו ושהנתונים שלהם השתנו",
+  "Form for signature": "טופס לחתימה",
+  "Form 1214 for signature": "טופס 1214 לחתימה",
+  "Back to the form 1214 report of {year}": "חזרה לדוח 1214 לשנת {year}",
+  "There is no form to sign yet": "אין עדיין טופס לחתימה",
+  "Download the file of this form": "הורדת הקובץ של טופס זה",
+  "The official form of the tax authority, filled in from the file that is transmitted to it. Download the PDF to print and sign.": "הטופס הרשמי של רשות המסים, ממולא מתוך הקובץ שמשודר אליה. יש להוריד את קובץ ה־PDF, להדפיס ולחתום.",
+  "The report has errors that block its file, so there is nothing to sign. Resolve them in the report, then open this page again.": "בדוח יש שגיאות שחוסמות את הפקת הקובץ, ולכן אין על מה לחתום. יש לתקן אותן בדוח ולפתוח שוב את הדף.",
+  "Transmit this file: the form was filled in from it, and its identifier, {id}, is on every page of the form. A file generated later may have another one.": "יש לשדר את הקובץ הזה: הטופס מולא מתוכו, והמזהה שלו, {id}, מופיע בכל עמוד של הטופס. לקובץ שיופק מאוחר יותר עשוי להיות מזהה אחר.",
+  "Download the form (PDF)": "הורדת הטופס (PDF)",
+  "The form for signature is not available": "הטופס לחתימה אינו זמין",
+  "The form cannot be shown here": "לא ניתן להציג את הטופס כאן",
+  "Download the PDF and open it on your computer instead.": "יש להוריד את קובץ ה־PDF ולפתוח אותו במחשב."
 }

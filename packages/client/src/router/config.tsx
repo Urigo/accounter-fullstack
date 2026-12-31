@@ -209,6 +209,11 @@ const Shaam6111Report = lazyScreen(() =>
     default: m.Shaam6111Report,
   })),
 );
+const Form1214Signature = lazyScreen(() =>
+  import('../components/screens/reports/form-1214-signature/index.js').then(m => ({
+    default: m.Form1214Signature,
+  })),
+);
 const Form1214Report = lazyScreen(() =>
   import('../components/screens/reports/form-1214-report/index.js').then(m => ({
     default: m.Form1214Report,
@@ -809,11 +814,22 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: '1214',
-                    element: withSuspense(Form1214Report, <ReportSkeleton />),
-                    handle: {
-                      title: t('Form 1214 Report'),
-                      breadcrumb: t('Form 1214'),
-                    },
+                    handle: { breadcrumb: t('Form 1214') },
+                    children: [
+                      {
+                        index: true,
+                        element: withSuspense(Form1214Report, <ReportSkeleton />),
+                        handle: { title: t('Form 1214 Report') },
+                      },
+                      {
+                        path: 'signature',
+                        element: withSuspense(Form1214Signature, <ReportSkeleton />),
+                        handle: {
+                          title: t('Form 1214 for signature'),
+                          breadcrumb: t('Form for signature'),
+                        },
+                      },
+                    ],
                   },
                   {
                     path: '1322',
