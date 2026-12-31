@@ -1,13 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router';
 import { LandingPage } from './index.js';
-import { LANDING_PATHS, type LandingLang } from './landing-seo.js';
+import { publicPath, type PublicPage } from './landing-seo.js';
+import { TopicPage } from './topic-page.js';
 
-/** The landing page as HTML. Only the build runs this (`prerender-landing.ts`), never the app. */
-export function renderLandingPage(lang: LandingLang): string {
+/** A public page as HTML. Only the build runs this (`prerender-landing.ts`), never the app. */
+export function renderPublicPage(page: PublicPage): string {
   return renderToStaticMarkup(
-    <StaticRouter location={LANDING_PATHS[lang]}>
-      <LandingPage />
+    <StaticRouter location={publicPath(page)}>
+      {page.topic ? <TopicPage /> : <LandingPage />}
     </StaticRouter>,
   );
 }

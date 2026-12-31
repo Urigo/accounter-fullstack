@@ -7,7 +7,14 @@ import {
   type ReactNode,
 } from 'react';
 import { CONTENT, type LandingContent } from './landing-content.js';
-import { LANDING_PATHS, LANDING_SEO, SITE_URL, type LandingLang } from './landing-seo.js';
+import {
+  LANDING_SEO,
+  publicPath,
+  SITE_URL,
+  TOPIC_SEO,
+  type LandingLang,
+  type TopicId,
+} from './landing-seo.js';
 
 /**
  * The landing page's language. It comes from the address: Hebrew at `/`, English at `/en`, so each
@@ -18,6 +25,8 @@ import { LANDING_PATHS, LANDING_SEO, SITE_URL, type LandingLang } from './landin
 
 type LandingLangContextValue = {
   lang: LandingLang;
+  /** The topic page that is showing, or `null` on the landing page itself. */
+  topic: TopicId | null;
   content: LandingContent;
 };
 
@@ -31,13 +40,13 @@ const LandingLangContext = createContext<LandingLangContextValue | null>(null);
  * keeps them right when the visitor moves between the two languages without a page load, and puts
  * the app's values back when the page is left.
  */
-function useLandingDocument(lang: LandingLang): void {
+function useLandingDocument(lang: LandingLang, topic: TopicId | null): void {
   useEffect(() => {
     const root = document.documentElement;
     const before = { lang: root.lang, dir: root.dir };
-    const seo = LANDING_SEO[lang];
+    const seo = topic ? TOPIC_SEO[lang][topic] : LANDING_SEO[lang];
     root.lang = lang;
-    root.dir = seo.dir;
+    root.dir = LANDING_SEO[lang].dir;
     // The route owns the title (`ownsDocumentTitle`), so nothing else writes it while this shows.
     document.title = seo.title;
     const description = document.querySelector<HTMLMetaElement>('meta[name="description"]');
@@ -48,7 +57,7 @@ function useLandingDocument(lang: LandingLang): void {
     // Absent on a page that was opened at one of the app's addresses: there it was taken away.
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (canonical) {
-      canonical.href = SITE_URL + LANDING_PATHS[lang];
+      canonical.href = SITE_URL + publicPath({ lang, topic });
     }
     return (): void => {
       root.lang = before.lang;
@@ -57,18 +66,20 @@ function useLandingDocument(lang: LandingLang): void {
         description.content = descriptionBefore;
       }
     };
-  }, [lang]);
+  }, [lang, topic]);
 }
 
 export function LandingLangProvider({
   lang,
+  topic = null,
   children,
 }: {
   lang: LandingLang;
+  topic?: TopicId | null;
   children: ReactNode;
 }): ReactElement {
-  useLandingDocument(lang);
-  const value = useMemo(() => ({ lang, content: CONTENT[lang] }), [lang]);
+  useLandingDocument(lang, topic);
+  const value = useMemo(() => ({ lang, topic, content: CONTENT[lang] }), [lang, topic]);
   return <LandingLangContext.Provider value={value}>{children}</LandingLangContext.Provider>;
 }
 
