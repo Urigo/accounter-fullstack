@@ -33,8 +33,9 @@ workflow (`UPDATE_GOLDEN=1`, sha256 in `VERIFICATION.md`, shopcn verification) i
 `src/official-form/` fills in the tax authority's PDF from a generated file. The blank PDFs are in
 `templates/`, exactly as published: never edit or re-save one, its SHA-256 is checked.
 `tests/official-form/boxes.test.ts` looks every box up from the words the blank form prints; a new
-box needs its words there. A new tax year needs its PDF (`fetch-templates`), its own box map and a
-look at a filled page. `@accounter/tax-form-pdf` must be built first.
+box needs its words there. Every position belongs to a tax year. A new tax year needs its PDF
+(`fetch-templates`), its own box map and a look at a filled page. `@accounter/tax-form-pdf` must be
+built first.
 
 ## Verify
 

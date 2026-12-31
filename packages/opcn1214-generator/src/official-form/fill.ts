@@ -14,18 +14,7 @@ import {
   type FileRecordField,
 } from '../api/read-records.js';
 import { Opcn1214InternalError } from '../errors.js';
-import {
-  BANK_BOX,
-  BANK_BRANCH_CODE,
-  BRANCH_BOX,
-  form1214Boxes,
-  PAGE_FILE_NUMBERS,
-  RELATED_COMPANY_ROWS,
-  SHAREHOLDER_ROWS,
-  SIGNATORY_BOX,
-  type FieldBox,
-  type Form1214Boxes,
-} from './boxes.js';
+import { BANK_BRANCH_CODE, form1214Boxes, type FieldBox, type Form1214Boxes } from './boxes.js';
 import { isKind } from './kinds.js';
 
 export interface Signatory1214 {
@@ -182,8 +171,8 @@ class Placement {
     const box = this.boxes.codes[entry.code];
     if (entry.code === BANK_BRANCH_CODE) {
       const digits = String(entry.value).padStart(5, '0');
-      this.write(`${ref}:bank`, label, digits.slice(0, -3), BANK_BOX);
-      this.write(`${ref}:branch`, label, digits.slice(-3), BRANCH_BOX);
+      this.write(`${ref}:bank`, label, digits.slice(0, -3), this.boxes.bank);
+      this.write(`${ref}:branch`, label, digits.slice(-3), this.boxes.branch);
     } else if (box) {
       const text = codeText(entry);
       const fits = box.cells === undefined || text.length <= box.cells;
@@ -274,7 +263,7 @@ export async function fillOfficial1214(input: FillOfficial1214Input): Promise<Fi
   }
   const fileNumber = field('company.fileNumber');
   placement.values.push(
-    ...PAGE_FILE_NUMBERS.map((box: FormBox) => ({
+    ...boxes.pageFileNumbers.map((box: FormBox) => ({
       ref: `page:${box.page}:fileNumber`,
       label: 'מספר תיק',
       text: fileNumber,
@@ -290,7 +279,8 @@ export async function fillOfficial1214(input: FillOfficial1214Input): Promise<Fi
         break;
       case '1010':
       case '1020': {
-        const rows = record.recordType === '1010' ? RELATED_COMPANY_ROWS : SHAREHOLDER_ROWS;
+        const rows =
+          record.recordType === '1010' ? boxes.relatedCompanyRows : boxes.shareholderRows;
         const row = rows[record.recordIndex];
         if (row) {
           placement.row(record, row);
@@ -312,7 +302,7 @@ export async function fillOfficial1214(input: FillOfficial1214Input): Promise<Fi
       ref: 'signatory:0',
       label: 'חתימת מנהל/ת החברה',
       text: first,
-      box: SIGNATORY_BOX,
+      box: boxes.signatory,
     });
   }
 

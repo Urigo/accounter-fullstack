@@ -7,15 +7,7 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { FormBox } from '@accounter/tax-form-pdf';
 import { readText } from '@accounter/tax-form-pdf/read-back';
-import {
-  BANK_BOX,
-  BRANCH_BOX,
-  form1214Boxes,
-  PAGE_FILE_NUMBERS,
-  RELATED_COMPANY_ROWS,
-  SHAREHOLDER_ROWS,
-  SIGNATORY_BOX,
-} from '../../src/official-form/boxes.js';
+import { form1214Boxes } from '../../src/official-form/boxes.js';
 import { official1214Years } from '../../src/official-form/index.js';
 import { officialForm } from './templates.js';
 
@@ -201,10 +193,10 @@ for (const year of official1214Years()) {
       expect(ticks.length, key).toBeGreaterThan(0);
     }
     expect(sorted(Object.keys(boxes.dates))).toEqual(sorted(Object.keys(DATES)));
-    for (const row of RELATED_COMPANY_ROWS) {
+    for (const row of boxes.relatedCompanyRows) {
       expect(sorted(Object.keys(row))).toEqual(sorted(Object.keys(RELATED_COMPANY_COLUMNS)));
     }
-    for (const row of SHAREHOLDER_ROWS) {
+    for (const row of boxes.shareholderRows) {
       expect(sorted(Object.keys(row))).toEqual(sorted(Object.keys(SHAREHOLDER_COLUMNS)));
     }
   });
@@ -256,8 +248,8 @@ for (const year of official1214Years()) {
 
     it('the bank account is in the cells of its three labels', () => {
       expect(labelAbove(printed, boxes.codes['277']!)).toBe('מספרחשבון');
-      expect(labelAbove(printed, BRANCH_BOX)).toBe('סמלסניף');
-      expect(labelAbove(printed, BANK_BOX)).toBe('סמלבנק');
+      expect(labelAbove(printed, boxes.branch)).toBe('סמלסניף');
+      expect(labelAbove(printed, boxes.bank)).toBe('סמלבנק');
     });
 
     it.each(Object.entries(BESIDE))('%s is beside its word', (key, [word, under]) => {
@@ -358,12 +350,18 @@ for (const year of official1214Years()) {
     it.each([
       [
         'ג',
-        RELATED_COMPANY_ROWS,
+        boxes.relatedCompanyRows,
         RELATED_COMPANY_COLUMNS,
         'משרד השומה בו מתנהל',
         'ד. פרטים על בעלי מניות',
       ],
-      ['ד', SHAREHOLDER_ROWS, SHAREHOLDER_COLUMNS, 'אוקטובר-דצמבר', 'נא לרשום קודם את בעלי המניות'],
+      [
+        'ד',
+        boxes.shareholderRows,
+        SHAREHOLDER_COLUMNS,
+        'אוקטובר-דצמבר',
+        'נא לרשום קודם את בעלי המניות',
+      ],
     ] as const)(
       'part %s: rows between its heading and what follows',
       (_, rows, columns, head, next) => {
@@ -410,16 +408,16 @@ for (const year of official1214Years()) {
     it('the first signatory is over the words "full name"', () => {
       const under = printed.filter(
         ({ page, text, baseline }) =>
-          page === 1 && text === 'שםמלא' && baseline > SIGNATORY_BOX.bottom,
+          page === 1 && text === 'שםמלא' && baseline > boxes.signatory.bottom,
       );
       expect(under).toHaveLength(1);
       const [name] = under;
-      expect(name!.baseline - SIGNATORY_BOX.bottom).toBeLessThan(10);
-      expect(name!.x0).toBeGreaterThan(SIGNATORY_BOX.x0);
-      expect(name!.x1).toBeLessThan(SIGNATORY_BOX.x1);
+      expect(name!.baseline - boxes.signatory.bottom).toBeLessThan(10);
+      expect(name!.x0).toBeGreaterThan(boxes.signatory.x0);
+      expect(name!.x1).toBeLessThan(boxes.signatory.x1);
     });
 
-    it.each(PAGE_FILE_NUMBERS.map(box => [box.page, box] as const))(
+    it.each(boxes.pageFileNumbers.map(box => [box.page, box] as const))(
       'the file number on page %i is beside its label',
       (page, box) => {
         const beside = printed.filter(

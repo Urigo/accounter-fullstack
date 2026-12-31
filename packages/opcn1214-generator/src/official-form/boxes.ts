@@ -1,7 +1,8 @@
 /**
  * Where everything goes on the official form 1214, in points from a page's top left corner. The
- * positions were measured on the lines of the blank PDFs; the editions differ in the rows of the
- * second page and in the items of part א, so those are given by year.
+ * positions were measured on the lines of the blank PDFs in `templates/`. Every position belongs to a
+ * tax year (`BOXES`). What two editions have in common is written once and named in both, so an
+ * edition that moves it gets its own.
  */
 import type { FormBox } from '@accounter/tax-form-pdf';
 
@@ -24,6 +25,17 @@ export interface Form1214Boxes {
   /** Dates, written between the slashes the form prints */
   dates: Readonly<Record<string, { day: FormBox; month: FormBox; year: FormBox }>>;
   codes: Readonly<Record<string, FieldBox>>;
+  /** Code 278 holds the bank and the branch, and the form has a box for each */
+  bank: FieldBox;
+  branch: FieldBox;
+  /** Part ג: a row for each related company */
+  relatedCompanyRows: ReadonlyArray<Readonly<Record<string, FieldBox>>>;
+  /** Part ד: a row for each shareholder */
+  shareholderRows: ReadonlyArray<Readonly<Record<string, FieldBox>>>;
+  /** The first signatory's name, in the directors' declaration */
+  signatory: FormBox;
+  /** The company's file number, repeated at the top of the pages after the first */
+  pageFileNumbers: readonly FormBox[];
 }
 
 const box = (
@@ -107,11 +119,9 @@ const LEFT_ITEMS: Form1214Boxes['ticks'] = {
   'qualifyingCompany.amortizationClaimed': yesNo(325.4, 220.4, 43.6),
 };
 
-/** The first signatory's name, in the directors' declaration */
-export const SIGNATORY_BOX: FormBox = box(1, [429, 541.3], [779, 794]);
+const SIGNATORY: FormBox = box(1, [429, 541.3], [779, 794]);
 
-/** Part ג: a row for each related company */
-export const RELATED_COMPANY_ROWS: ReadonlyArray<Record<string, FieldBox>> = [498, 515, 532].map(
+const RELATED_COMPANY_ROWS: ReadonlyArray<Record<string, FieldBox>> = [498, 515, 532].map(
   bottom => {
     const rows = [bottom - 15.5, bottom] as const;
     return {
@@ -123,25 +133,24 @@ export const RELATED_COMPANY_ROWS: ReadonlyArray<Record<string, FieldBox>> = [49
   },
 );
 
-/** Part ד: a row for each shareholder */
-export const SHAREHOLDER_ROWS: ReadonlyArray<Record<string, FieldBox>> = [
-  587.1, 604.1, 621.1, 637.8,
-].map(bottom => {
-  const rows = [bottom - 15.5, bottom] as const;
-  return {
-    // the last cell is narrower than the others, so the cells are drawn a little closer
-    idNumber: box(1, [448.2, 546.5], rows, 9),
-    fullName: box(1, [350.2, 443], rows),
-    isControllingShareholder: box(1, [322, 349.8], rows),
-    dividendRightsPercent: box(1, [291.7, 321.7], rows),
-    votingRightsPercent: box(1, [261.4, 291.3], rows),
-    otherRightsPercent: box(1, [231.1, 261], rows),
-    isMaterialShareholder: box(1, [205.4, 230.7], rows),
-    salaryMonths1To9: box(1, [146.2, 205], rows),
-    salaryMonths10To12: box(1, [87.1, 145.8], rows),
-    otherPayments: box(1, [29.3, 86.7], rows),
-  };
-});
+const SHAREHOLDER_ROWS: ReadonlyArray<Record<string, FieldBox>> = [587.1, 604.1, 621.1, 637.8].map(
+  bottom => {
+    const rows = [bottom - 15.5, bottom] as const;
+    return {
+      // the last cell is narrower than the others, so the cells are drawn a little closer
+      idNumber: box(1, [448.2, 546.5], rows, 9),
+      fullName: box(1, [350.2, 443], rows),
+      isControllingShareholder: box(1, [322, 349.8], rows),
+      dividendRightsPercent: box(1, [291.7, 321.7], rows),
+      votingRightsPercent: box(1, [261.4, 291.3], rows),
+      otherRightsPercent: box(1, [231.1, 261], rows),
+      isMaterialShareholder: box(1, [205.4, 230.7], rows),
+      salaryMonths1To9: box(1, [146.2, 205], rows),
+      salaryMonths10To12: box(1, [87.1, 145.8], rows),
+      otherPayments: box(1, [29.3, 86.7], rows),
+    };
+  },
+);
 
 // ---- page 2 ----
 
@@ -189,13 +198,12 @@ const PAGE_3: Form1214Boxes['codes'] = {
 
 const BANK: Form1214Boxes['codes'] = { '277': box(1, [105, 207], [446.5, 458.5], 9) };
 
-/** Code 278 holds the bank and the branch, and the form has a box for each */
+/** The code of `bank` and `branch` */
 export const BANK_BRANCH_CODE = '278';
-export const BRANCH_BOX: FieldBox = box(1, [54.8, 88.7], [446.5, 458.5], 3);
-export const BANK_BOX: FieldBox = box(1, [32.2, 54.8], [446.5, 458.5], 2);
+const BRANCH_BOX: FieldBox = box(1, [54.8, 88.7], [446.5, 458.5], 3);
+const BANK_BOX: FieldBox = box(1, [32.2, 54.8], [446.5, 458.5], 2);
 
-/** The company's file number, repeated at the top of the pages after the first */
-export const PAGE_FILE_NUMBERS: readonly FormBox[] = [
+const PAGE_FILE_NUMBERS: readonly FormBox[] = [
   box(2, [97, 218.6], [12, 23.3]),
   box(3, [96, 217.7], [18.8, 30.2]),
 ];
@@ -227,8 +235,19 @@ const pageTwoFields = (lines: {
   ),
 });
 
+/** The positions that the editions of 2024 and 2025 share, besides those of single fields */
+const COMMON_2024_2025 = {
+  bank: BANK_BOX,
+  branch: BRANCH_BOX,
+  relatedCompanyRows: RELATED_COMPANY_ROWS,
+  shareholderRows: SHAREHOLDER_ROWS,
+  signatory: SIGNATORY,
+  pageFileNumbers: PAGE_FILE_NUMBERS,
+} satisfies Partial<Form1214Boxes>;
+
 const BOXES: Readonly<Record<number, Form1214Boxes>> = {
   2024: {
+    ...COMMON_2024_2025,
     fields: {
       ...COMPANY_AND_PREPARER,
       ...POSITION,
@@ -340,6 +359,7 @@ const BOXES: Readonly<Record<number, Form1214Boxes>> = {
     },
   },
   2025: {
+    ...COMMON_2024_2025,
     fields: {
       ...COMPANY_AND_PREPARER,
       ...POSITION,
