@@ -250,7 +250,11 @@ describe('own transfer and invoice lookups', () => {
             async id =>
               [
                 id,
-                { transactions: await transactionsByChargeIDLoader.load(id), isDescribed: false },
+                {
+                  transactions: await transactionsByChargeIDLoader.load(id),
+                  isDescribed: false,
+                  isTagged: false,
+                },
               ] as const,
           ),
         ),
