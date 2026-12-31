@@ -262,7 +262,7 @@ __metadata:
   resolution: "@accounter/opcn1214-generator@workspace:packages/opcn1214-generator"
   dependencies:
     "@accounter/tax-form-pdf": "workspace:^"
-    iconv-lite: "npm:0.7.3"
+    iconv-lite: "npm:1.1.0"
     oxlint: "npm:1.99.0"
     pdf-lib: "npm:1.17.1"
     pdfjs-dist: "npm:6.5.438"
@@ -375,7 +375,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@accounter/shaam-uniform-format-generator@workspace:packages/shaam-uniform-format-generator"
   dependencies:
-    iconv-lite: "npm:0.7.3"
+    iconv-lite: "npm:1.1.0"
     oxlint: "npm:1.99.0"
     typescript: "npm:7.1.2"
     vitest: "npm:5.1.2"
@@ -387,7 +387,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@accounter/shaam6111-generator@workspace:packages/shaam6111-generator"
   dependencies:
-    iconv-lite: "npm:0.7.3"
+    iconv-lite: "npm:1.1.0"
     oxlint: "npm:1.99.0"
     typescript: "npm:7.1.2"
     vitest: "npm:5.1.2"
@@ -12909,7 +12909,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"iconv-lite@npm:0.7.3, iconv-lite@npm:^0.7.2":
+"iconv-lite@npm:1.1.0":
+  version: 1.1.0
+  resolution: "iconv-lite@npm:1.1.0"
+  checksum: 10c0/7b04af68f0d7c9def5a48ec480746f229eeb330bc564f6f8a6fdfaa048f9000aa6d3f8c4fbd75870a4c15ea2af78e385f10d3f3c6f3acbcf8e7a2420d630dc6b
+  languageName: node
+  linkType: hard
+
+"iconv-lite@npm:^0.7.2":
   version: 0.7.3
   resolution: "iconv-lite@npm:0.7.3"
   dependencies:
