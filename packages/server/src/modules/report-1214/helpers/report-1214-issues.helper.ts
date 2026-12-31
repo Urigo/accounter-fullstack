@@ -48,6 +48,7 @@ const INCOMPLETE_FILE_RULES: ReadonlySet<string> = new Set([
   // raised only while one of the codes 290 and 299 is not typed
   REPORT_1214_FOREIGN_INCOME_RULES.foreignIncomeMissing,
   'accounter.capitalGains.securitiesFormLeftOut',
+  'accounter.capitalGains.securitiesFormOnPaper',
   'accounter.capitalGains.securitiesFormsFailed',
   'accounter.foreignAppendix.countryUnknown',
   'accounter.foreignAppendix.incomplete',
