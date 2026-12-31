@@ -7,8 +7,8 @@ type Alpha2 = (typeof COUNTRY_CODE_TO_ALPHA2)[keyof typeof COUNTRY_CODE_TO_ALPHA
  * The countries (alpha-2) by the code the file of form 1214 has for them, which is ISO 3166-1
  * numeric. Complete over `COUNTRY_CODE_TO_ALPHA2`: a new country fails to compile until it is here.
  *
- * The file also has two former countries, which nothing maps to: 530, the Netherlands Antilles, and
- * 891, Serbia and Montenegro.
+ * Nothing maps to the other codes the file has: 383, Kosovo; 530, the Netherlands Antilles; 891,
+ * Serbia and Montenegro; 990, the European Union; and 999, the United Nations.
  */
 export const FILE_COUNTRY_CODES = {
   AD: '020',

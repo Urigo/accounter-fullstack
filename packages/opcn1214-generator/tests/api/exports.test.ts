@@ -73,6 +73,8 @@ describe('public API', () => {
         'generate1214',
         'generate1214Batch',
         'getLayout',
+        'isAllowedTextChar',
+        'normalizeText',
         'parse1214',
         'parse1214Batch',
         'parseResponseFile',

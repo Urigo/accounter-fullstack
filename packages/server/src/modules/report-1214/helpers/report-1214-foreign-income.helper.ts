@@ -136,7 +136,7 @@ export async function loadReport1214ForeignIncome(
           FOREIGN_INCOME_CODE,
           REPORT_1214_FOREIGN_INCOME_RULES.foreignIncomeFailed,
           'warning',
-          `Form 1323 of ${year} could not be read, so the file of form 1214 is without it, and the income and the loss from abroad (codes 290 and 299) have no computed amounts. If the company had any, do not file it: open form 1323 to see what is wrong`,
+          `Form 1323 of ${year} could not be read, so the file of form 1214 is without it, and the income and the loss from abroad (codes 290 and 299) have no computed amounts. Typing the two codes in the 1214 profile does not add the form to the file: open form 1323 to see what is wrong, and fix it before filing`,
         ),
       ],
     };

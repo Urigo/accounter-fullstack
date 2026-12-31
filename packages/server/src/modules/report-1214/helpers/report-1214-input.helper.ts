@@ -819,7 +819,11 @@ export function assembleReport1214Input({
     profile,
     rows,
   );
-  const foreignAppendix = foreignAppendixOf(year, foreignIncome?.source ?? null);
+  const foreignAppendix = foreignAppendixOf(
+    year,
+    foreignIncome?.source ?? null,
+    securitiesForms?.source ?? null,
+  );
   mappingIssues.push(...securitiesAppendices.issues, ...foreignAppendix.issues);
   // 834 follows the turnover the report uses for 094 (an override of 094 included)
   mappingIssues.push(
@@ -831,7 +835,7 @@ export function assembleReport1214Input({
       rows,
       foreignAppendix.appendix != null,
     ),
-      ...form1344Issues(year, form1344, rows),
+    ...form1344Issues(year, form1344, rows),
     ...defaultAmountIssues(rows),
     ...applyForm6111ObligationDefault(
       declarations,

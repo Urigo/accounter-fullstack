@@ -398,7 +398,9 @@ prints it.
   final copy when the year has one, else the form as computed now, with a warning. A form the file
   cannot take is left out, with a warning for each reason: `accounter.foreignAppendix.` followed by
   `refundUnanswered`, `countryUnknown` (only field 439 may have an income of an unknown country),
-  `tooManyCountries` (more than ten in a field) or `incomplete`.
+  `tooManyCountries` (more than ten in a field) or `incomplete`. Another warning, `salesDiffer`,
+  says that field 439 is not the sales on the forms 1322 of the file: form 1323 takes them from
+  forms 1322 as computed now, also when these have a final copy.
 - **The foreign tax credit** of the tax computation counts the same foreign tax as the form, and
   records booked by hand on the withholding tax categories too. In a year whose ledger is locked it
   still counts all the tax booked there, Israeli tax included, as the year was reported. The form

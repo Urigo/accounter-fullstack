@@ -14,6 +14,7 @@ import {
 import { buildForm1323, type Form1323Books } from '../../../report-1323/helpers/form-1323.helper.js';
 import { FILE_COUNTRY_CODES, fileCountryCode } from '../report-1214-country-codes.helper.js';
 import { foreignAppendixOf } from '../report-1214-foreign-appendix.helper.js';
+import type { Report1214SecuritiesFormsSource } from '../report-1214-securities-forms.helper.js';
 
 const YEAR = 2025;
 const NO_REFUND = { 'answer:refundDeclared': 'false' };
@@ -40,6 +41,11 @@ const reportWith = (foreignAppendix: ReturnType<typeof appendixOf>['appendix']) 
   },
   foreignAppendix,
 });
+
+const foreignErrorsOf = (appendix: ReturnType<typeof appendixOf>['appendix']) =>
+  validate1214(reportWith(appendix)).errors.filter(({ path }) =>
+    path?.startsWith('foreignAppendix'),
+  );
 
 describe('the countries of the file', () => {
   it.each(supportedTaxYears())('has every country of ours in the list of %i', year => {
@@ -117,10 +123,7 @@ describe('foreignAppendixOf', () => {
         '439': { countries: [{ country: '-88', income: 500 }] },
       },
     });
-    const foreignErrors = validate1214(reportWith(appendix)).errors.filter(({ path }) =>
-      path?.startsWith('foreignAppendix'),
-    );
-    expect(foreignErrors).toEqual([]);
+    expect(foreignErrorsOf(appendix)).toEqual([]);
   });
 
   it('is none for a form that says nothing, and for no form', () => {
@@ -155,7 +158,7 @@ describe('foreignAppendixOf', () => {
       '10',
     ]),
   );
-  it.each([
+  it.each<[string, Record<string, string>, string]>([
     ['the refund question is not answered', { 'country:420:FR': '30' }, 'refundUnanswered'],
     ['a country is not known', { ...NO_REFUND, 'country:420:UNKNOWN': '30' }, 'countryUnknown'],
     ['there are too many countries', { ...NO_REFUND, ...elevenCountries }, 'tooManyCountries'],
@@ -166,6 +169,14 @@ describe('foreignAppendixOf', () => {
       { ...NO_REFUND, 'amount:otherIncome': '5', 'text:otherIncomeDescription': 'א'.repeat(51) },
       'incomplete',
     ],
+    ...['Café', 'הכנסה 😀', 'שורה\nשורה'].map(
+      text =>
+        [
+          `the description is ${JSON.stringify(text)}`,
+          { ...NO_REFUND, 'amount:otherIncome': '5', 'text:otherIncomeDescription': text },
+          'incomplete',
+        ] satisfies [string, Record<string, string>, string],
+    ),
   ])('is left out with a warning of its own when %s', (_, typed, rule) => {
     const { appendix, issues, rules } = appendixOf(typed);
     expect(appendix).toBeUndefined();
@@ -188,6 +199,68 @@ describe('foreignAppendixOf', () => {
     expect(appendix).toBeUndefined();
     expect(issues).toMatchObject([{ ruleId: 'accounter.foreignAppendix.incomplete' }]);
     expect(issues[0]!.message).toContain('the amount of field 494 is negative');
+  });
+
+  it('takes a description whose quotes and dashes the file writes in its own way', () => {
+    const { appendix, issues } = appendixOf({
+      ...NO_REFUND,
+      'amount:otherIncome': '5',
+      'text:otherIncomeDescription': '“תמלוגים” – חו״ל',
+    });
+    expect(issues).toEqual([]);
+    expect(appendix!.otherTaxableIncomeDescription).toBe('"תמלוגים" - חו״ל');
+    const errors = validate1214(reportWith(appendix)).errors.map(({ ruleId }) => ruleId);
+    expect(errors).not.toContain('field.charset');
+  });
+
+  it('says how to fix a form that is not final, and not to change one that is', () => {
+    const messageOf = (isFinal: boolean) =>
+      appendixOf({ 'country:420:FR': '30' }, { isFinal }).issues[0]!.message;
+    expect(messageOf(false)).toContain('Answer the question on form 1323');
+    expect(messageOf(true)).toContain('final and can no longer be changed');
+    expect(messageOf(true)).not.toContain('Answer');
+  });
+
+  it('keeps a typed 0 in field 442, the one the file takes a 0 for', () => {
+    const { appendix, issues } = appendixOf({
+      ...NO_REFUND,
+      'country:420:FR': '30',
+      'country:442:FR': '0',
+      'country:443:FR': '0',
+    });
+    expect(issues).toEqual([]);
+    expect(appendix!.amounts).toEqual({ '420': 30, '442': 0 });
+    expect(Object.keys(appendix!.countryBreakdown!)).toEqual(['420']);
+    expect(foreignErrorsOf(appendix)).toEqual([]);
+  });
+
+  describe('beside the forms 1322 of the file', () => {
+    const sales = { total: 500, turnover: new Map([['US', 500]]), foreignTax: 0 };
+    const rulesBeside = (salesAbroad: number, typed: Record<string, string> = {}) => {
+      const cells = new Form1323Cells(typedCells({ ...NO_REFUND, ...typed }));
+      const forms1322 = {
+        isFinal: true,
+        forms: [
+          { foreignAsset: true, salesTotal: salesAbroad },
+          { foreignAsset: false, salesTotal: 70 },
+        ],
+        salesTotal: salesAbroad + 70,
+        failedChecks: 0,
+      } as unknown as Report1214SecuritiesFormsSource;
+      const form = buildForm1323(booksOf({ sales }), cells);
+      const { appendix, issues } = foreignAppendixOf(YEAR, { isFinal: true, form }, forms1322);
+      expect(appendix).toBeDefined();
+      return issues.map(({ ruleId, severity }) => [ruleId, severity]);
+    };
+
+    it('warns when the two state other sales of assets abroad', () => {
+      expect(rulesBeside(500)).toEqual([]);
+      expect(rulesBeside(400)).toEqual([['accounter.foreignAppendix.salesDiffer', 'warning']]);
+    });
+
+    it('does not compare sales that were typed by hand', () => {
+      expect(rulesBeside(400, { 'country:439:US': '450' })).toEqual([]);
+    });
   });
 
   it('names every problem at once', () => {

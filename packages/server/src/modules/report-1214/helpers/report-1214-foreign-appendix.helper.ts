@@ -1,9 +1,11 @@
-import type {
-  CountryBreakdown,
-  CountryBreakdownCode,
-  CountryCode,
-  ForeignAppendix,
-  ForeignAppendixCode,
+import {
+  isAllowedTextChar,
+  normalizeText,
+  type CountryBreakdown,
+  type CountryBreakdownCode,
+  type CountryCode,
+  type ForeignAppendix,
+  type ForeignAppendixCode,
 } from '@accounter/opcn1214-generator';
 import {
   OTHER_INCOME,
@@ -21,6 +23,7 @@ import {
 } from '../../report-1323/helpers/form-1323.helper.js';
 import type { Report1214IssueProto } from '../types.js';
 import { FILE_UNKNOWN_COUNTRY, fileCountryCode } from './report-1214-country-codes.helper.js';
+import type { Report1214SecuritiesFormsSource } from './report-1214-securities-forms.helper.js';
 
 /*
  * The year's form 1323 as the foreign appendix of the form 1214 file: record 2000 with its amounts,
@@ -44,6 +47,8 @@ export const REPORT_1214_FOREIGN_APPENDIX_RULES = {
   foreignFormIncomplete: 'accounter.foreignAppendix.incomplete',
   /** warning: the form in the file is the one computed now, and not a final copy. */
   foreignFormNotFinal: 'accounter.foreignAppendix.notFinal',
+  /** warning: the sales of assets abroad on form 1323 are not those of forms 1322 in the file. */
+  foreignFormSalesDiffer: 'accounter.foreignAppendix.salesDiffer',
 } as const;
 
 /** The form 1323 of a year that form 1214 attaches */
@@ -63,74 +68,105 @@ const HEADER_FIELDS: ReadonlySet<string> = new Set([
   REFUND_AMOUNT,
 ]);
 
+/** The one amount the file takes a 0 for: typed, it says that there was none */
+const ZERO_ALLOWED_FIELD = '442';
+
 /** The countries record 2200 has room for */
 const MAX_COUNTRIES = 10;
 /** The digits an amount has room for, and the letters of the description of other income */
 const MAX_AMOUNT = 999_999_999_999;
 const MAX_DESCRIPTION = 50;
 
-/** What keeps the form out of the file. Every problem, so that they can be fixed together */
-function problemsOf(form: Form1323): { ruleId: string; reason: string }[] {
+/** What keeps the form out of the file, and what to do about it. Every problem, to fix together */
+export function foreignFormProblems(
+  form: Form1323,
+): { ruleId: string; problem: string; fix: string }[] {
   const RULES = REPORT_1214_FOREIGN_APPENDIX_RULES;
-  const problems: { ruleId: string; reason: string }[] = [];
-  const add = (ruleId: string, reason: string) => problems.push({ ruleId, reason });
+  const problems: ReturnType<typeof foreignFormProblems> = [];
+  const add = (ruleId: string, problem: string, fix: string) =>
+    problems.push({ ruleId, problem, fix });
 
   if (form.refundDeclared == null) {
-    add(RULES.foreignFormRefundUnanswered, describeRefundUnanswered());
+    add(RULES.foreignFormRefundUnanswered, describeRefundUnanswered(), describeAnswerFix());
   } else if (form.refundDeclared && !amountOfForm(form, REFUND_AMOUNT)) {
-    add(RULES.foreignFormIncomplete, describeRefundAmountMissing());
+    add(RULES.foreignFormIncomplete, describeRefundAmountMissing(), describeRefundAmountFix());
   }
   for (const { field, amount, countries } of form.amounts) {
     const parts = countries.filter(part => part.amount !== 0);
     const unknown = parts.some(({ country }) => fileCountryCode(country) === FILE_UNKNOWN_COUNTRY);
     if (unknown && field !== TRADED_SECURITIES_ROW.income) {
-      add(RULES.foreignFormCountryUnknown, describeUnknownCountry(field));
+      add(RULES.foreignFormCountryUnknown, describeUnknownCountry(field), describeCountryFix());
     }
     if (parts.length > MAX_COUNTRIES) {
-      add(RULES.foreignFormTooManyCountries, describeTooManyCountries(field, parts.length));
+      add(
+        RULES.foreignFormTooManyCountries,
+        describeTooManyCountries(field, parts.length),
+        describeTooManyCountriesFix(),
+      );
     }
     if ([amount ?? 0, ...parts.map(part => part.amount)].some(isNotWritable)) {
-      add(RULES.foreignFormIncomplete, describeWrongAmount(field));
+      add(RULES.foreignFormIncomplete, describeWrongAmount(field), describeAmountFix());
     }
   }
-  const description = form.otherIncomeDescription?.trim() ?? '';
-  if (amountOfForm(form, OTHER_INCOME) && !description) {
-    add(RULES.foreignFormIncomplete, describeDescriptionMissing());
+  const description = [...descriptionOf(form)];
+  if (amountOfForm(form, OTHER_INCOME) && description.length === 0) {
+    add(RULES.foreignFormIncomplete, describeDescriptionMissing(), describeDescriptionFix());
   }
   if (description.length > MAX_DESCRIPTION) {
-    add(RULES.foreignFormIncomplete, describeLongDescription(description.length));
+    add(
+      RULES.foreignFormIncomplete,
+      describeLongDescription(description.length),
+      describeDescriptionFix(),
+    );
+  }
+  if (!description.every(isAllowedTextChar)) {
+    add(RULES.foreignFormIncomplete, describeWrongCharacter(), describeDescriptionFix());
   }
   return problems;
 }
+
+/** The description of the other income as the file has it */
+const descriptionOf = (form: Form1323) => normalizeText(form.otherIncomeDescription ?? '');
 
 const isNotWritable = (amount: number) =>
   !Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT;
 
 const describeRefundUnanswered = () =>
-  'it does not say whether the company received a refund of foreign tax. Answer it on form 1323';
-const describeRefundAmountMissing = () =>
-  'it declares a refund of foreign tax without its amount. Type the amount on form 1323';
+  'it does not say whether the company received a refund of foreign tax';
+const describeRefundAmountMissing = () => 'it declares a refund of foreign tax without its amount';
 const describeUnknownCountry = (field: string) =>
-  `the country of an income in field ${field} is not known. Set the country of the security's issuer, or type the income by country on form 1323`;
+  `the country of an income in field ${field} is not known`;
 const describeTooManyCountries = (field: string, count: number) =>
-  `the income in field ${field} is of ${count} countries, and the file has room for ${MAX_COUNTRIES}. Ask the accountant how to state it`;
+  `the income in field ${field} is of ${count} countries, and the file has room for ${MAX_COUNTRIES}`;
 const describeWrongAmount = (field: string) =>
-  `the amount of field ${field} is negative, is not in whole shekels, or is longer than the file allows. Check it on form 1323`;
-const describeDescriptionMissing = () =>
-  'it has other income without a description. Type the description on form 1323';
+  `the amount of field ${field} is negative, is not in whole shekels, or is longer than the file allows`;
+const describeDescriptionMissing = () => 'it has other income without a description';
 const describeLongDescription = (length: number) =>
-  `the description of the other income has ${length} characters, and the file has room for ${MAX_DESCRIPTION}. Shorten it on form 1323`;
+  `the description of the other income has ${length} characters, and the file has room for ${MAX_DESCRIPTION}`;
+const describeWrongCharacter = () =>
+  'the description of the other income has a character the file cannot have, such as an accented letter, an emoji or a line break';
+
+const describeAnswerFix = () => 'Answer the question on form 1323';
+const describeRefundAmountFix = () => 'Type the amount of the refund on form 1323';
+const describeCountryFix = () =>
+  "Set the country of the security's issuer, or type the income by country on form 1323";
+const describeTooManyCountriesFix = () => 'Ask the accountant how to state it';
+const describeAmountFix = () => 'Check the amount on form 1323';
+const describeDescriptionFix = () =>
+  `Type a description of up to ${MAX_DESCRIPTION} characters on form 1323`;
+const describeFinalFix = () =>
+  'The form is final and can no longer be changed: ask the accountant how to file it';
 
 function appendixOf(form: Form1323, refundDeclared: boolean): ForeignAppendix {
   const amounts: ForeignAppendix['amounts'] = {};
   const countryBreakdown: Partial<Record<CountryBreakdownCode, CountryBreakdown>> = {};
   for (const { field, amount, countries } of form.amounts) {
-    if (!amount || HEADER_FIELDS.has(field)) {
+    if (HEADER_FIELDS.has(field) || (!amount && !(amount === 0 && field === ZERO_ALLOWED_FIELD))) {
       continue;
     }
     // the fields of the form are the codes of the record; a test holds the two lists together
-    amounts[field as ForeignAppendixCode] = amount;
-    if (countries.length > 0) {
+    amounts[field as ForeignAppendixCode] = amount ?? 0;
+    if (amount && countries.length > 0) {
       countryBreakdown[field as CountryBreakdownCode] = {
         countries: countries
           .filter(part => part.amount !== 0)
@@ -143,7 +179,7 @@ function appendixOf(form: Form1323, refundDeclared: boolean): ForeignAppendix {
   }
   const header = (field: string) => amountOfForm(form, field) || undefined;
   return {
-    otherTaxableIncomeDescription: form.otherIncomeDescription?.trim() || undefined,
+    otherTaxableIncomeDescription: descriptionOf(form) || undefined,
     otherTaxableIncome: header(OTHER_INCOME),
     foreignTaxPaidOnOtherIncome: header(OTHER_INCOME_TAX),
     totalForeignTaxableIncome: header(TOTAL_INCOME),
@@ -161,10 +197,15 @@ function appendixOf(form: Form1323, refundDeclared: boolean): ForeignAppendix {
  * The foreign appendix of the file, and what a reader of the report should know about it. Pure. A
  * form that says nothing is not attached. A form the file cannot take is left out with a warning
  * for each reason, so that the rest of the report can still be made.
+ *
+ * `forms1322` are the forms 1322 of the same file. Form 1323 takes its sales from them as they are
+ * computed now, and the file can have an earlier, final copy of them.
+ * TODO(form 1323): read the final forms 1322 of a year that has them.
  */
 export function foreignAppendixOf(
   year: number,
   source: Report1214ForeignFormSource | null,
+  forms1322: Report1214SecuritiesFormsSource | null = null,
 ): { appendix: ForeignAppendix | undefined; issues: Report1214IssueProto[] } {
   if (!source || (!hasContent(source.form) && source.form.refundDeclared !== true)) {
     return { appendix: undefined, issues: [] };
@@ -176,24 +217,41 @@ export function foreignAppendixOf(
     path: 'foreignAppendix',
     message,
   });
-  const problems = problemsOf(form);
+  const problems = foreignFormProblems(form);
   if (problems.length > 0 || form.refundDeclared == null) {
     return {
       appendix: undefined,
-      issues: problems.map(({ ruleId, reason }) =>
-        warning(ruleId, `Form 1323 of ${year} is missing from the file of form 1214, as ${reason}`),
+      issues: problems.map(({ ruleId, problem, fix }) =>
+        warning(
+          ruleId,
+          `Form 1323 of ${year} is missing from the file of form 1214, as ${problem}. ${isFinal ? describeFinalFix() : fix}`,
+        ),
       ),
     };
   }
-  return {
-    appendix: appendixOf(form, form.refundDeclared),
-    issues: isFinal
-      ? []
-      : [
-          warning(
-            REPORT_1214_FOREIGN_APPENDIX_RULES.foreignFormNotFinal,
-            `The file of form 1214 takes form 1323 of ${year} as it is computed now: it is not final, and can still change. Finalize it before filing`,
-          ),
-        ],
-  };
+  const issues: Report1214IssueProto[] = [];
+  if (!isFinal) {
+    issues.push(
+      warning(
+        REPORT_1214_FOREIGN_APPENDIX_RULES.foreignFormNotFinal,
+        `The file of form 1214 takes form 1323 of ${year} as it is computed now: it is not final, and can still change. Finalize it before filing`,
+      ),
+    );
+  }
+  const sales = form.amounts.find(({ field }) => field === TRADED_SECURITIES_ROW.income);
+  if (forms1322 && !sales?.typed) {
+    const onForm = sales?.amount ?? 0;
+    const onForms1322 = forms1322.forms
+      .filter(({ foreignAsset }) => foreignAsset)
+      .reduce((total, { salesTotal }) => total + salesTotal, 0);
+    if (onForm !== onForms1322) {
+      issues.push(
+        warning(
+          REPORT_1214_FOREIGN_APPENDIX_RULES.foreignFormSalesDiffer,
+          `The sales of assets abroad are ${onForm} on form 1323 of ${year} (field 439), and ${onForms1322} on the forms 1322 that the file of form 1214 takes. One of them was finalized before the other changed: ask the accountant which is right`,
+        ),
+      );
+    }
+  }
+  return { appendix: appendixOf(form, form.refundDeclared), issues };
 }
