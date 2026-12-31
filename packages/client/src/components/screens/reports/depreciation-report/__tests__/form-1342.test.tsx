@@ -419,6 +419,32 @@ describe('Form1342', () => {
     ]);
   });
 
+  it('prints what left the books in the year under the grand total, in columns 4, 9 and 10', () => {
+    const form = buildForm();
+    const label = 'מזה: נכסים שנמכרו או נגרעו במהלך השנה, שאינם ביתרה לסוף השנה';
+    render({
+      ...form,
+      rows: [
+        ...form.rows,
+        {
+          ...emptyRow,
+          id: 'd',
+          kind: DepreciationForm1342RowKind.Disposed,
+          label,
+          totalDepreciableCost: 4000,
+          totalDepreciation: 1997,
+          netValue: 2003,
+        },
+      ],
+    });
+
+    const disposed = bodyRows().at(-1)!;
+    expect(disposed.getAttribute('data-kind')).toBe('DISPOSED');
+    expect(disposed.previousElementSibling).toBe(row('GRAND_TOTAL'));
+    expect(disposed.querySelector('td')?.getAttribute('colspan')).toBe('3');
+    expect(cells(disposed)).toEqual([label, '', '', '4,000', '', '', '', '', '1,997', '2,003', '']);
+  });
+
   it('shows the total depreciation box under column 7', () => {
     render(buildForm());
 

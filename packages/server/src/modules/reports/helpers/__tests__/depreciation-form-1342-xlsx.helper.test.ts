@@ -265,15 +265,13 @@ describe('buildForm1342Xlsx', async () => {
 
   it('writes zero amounts as numbers, which the accounting format shows as "-"', () => {
     expect(cell(workbook, `J${iphoneRow}`)).toBe(0);
-    expect(cell(workbook, `F${macbookRow}`)).toBe(0);
-    expect(numberFormat(workbook, `F${macbookRow}`)).toBe(AMOUNT_FORMAT);
+    expect(numberFormat(workbook, `J${iphoneRow}`)).toBe(AMOUNT_FORMAT);
   });
 
   it('joins the notes as "code - text", one per line', () => {
     const macbook = FORM_1342_FIXTURE.rows.find(row => row.id === 'computers-macbook')!;
     expect(macbook.notes.some(note => note.code)).toBe(true);
     expect(cell(workbook, `M${macbookRow}`)).toBe(macbook.notes.map(noteText).join('\n'));
-    expect(cell(workbook, `H${macbookRow}`)).toBeNull();
     expect(cell(workbook, `G${furnitureRow}`)).toBe(0.125);
     expect(numberFormat(workbook, `G${furnitureRow}`)).toBe('0.0%');
   });
@@ -301,8 +299,40 @@ describe('buildForm1342Xlsx', async () => {
     expect(workbook.sheetXml).not.toContain('<f>');
   });
 
+  it('writes what left the books under the grand total, as plain values in columns 4, 9 and 10', () => {
+    const disposed = FORM_1342_FIXTURE.rows.find(row => row.id === 'disposed')!;
+    const row = rowOfFixture(workbook, 'disposed');
+    expect(row).toBe(rowOfFixture(workbook, 'grand-total') + 1);
+    expect(workbook.data[row - 1].slice(3, 13)).toEqual([
+      null,
+      null,
+      disposed.totalDepreciableCost,
+      null,
+      null,
+      null,
+      null,
+      disposed.totalDepreciation,
+      disposed.netValue,
+      null,
+    ]);
+    expect(numberFormat(workbook, `K${row}`)).toBe(AMOUNT_FORMAT);
+    expect(mergedRanges(workbook)).toContain(`A${row}:C${row}`);
+    // tall enough for its label, which wraps over the three merged cells
+    const height = new RegExp(`<row r="${row}"[^>]* ht="([\\d.]+)"`).exec(workbook.sheetXml)?.[1];
+    expect(Number(height)).toBeGreaterThan(30);
+  });
+
+  it('writes the total depreciation box under the totals when nothing left the books', async () => {
+    const withoutDisposals = await readWorkbook({
+      ...FORM_1342_FIXTURE,
+      rows: FORM_1342_FIXTURE.rows.filter(row => row.kind !== 'DISPOSED'),
+    });
+    const box = rowOfFixture(withoutDisposals, 'grand-total') + 2;
+    expect(cell(withoutDisposals, `I${box}`)).toBe(FORM_1342_FIXTURE.totalYearDepreciation);
+  });
+
   it('writes the total depreciation box under column 7', () => {
-    const box = rowOfFixture(workbook, 'grand-total') + 2;
+    const box = rowOfFixture(workbook, 'disposed') + 2;
     expect(cell(workbook, `G${box}`)).toBe(texts.totalDepreciationLabel);
     expect(cell(workbook, `I${box}`)).toBe(FORM_1342_FIXTURE.totalYearDepreciation);
     expect(numberFormat(workbook, `I${box}`)).toBe(AMOUNT_FORMAT);

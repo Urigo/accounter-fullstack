@@ -183,6 +183,7 @@ describe('roundDepreciationReport', () => {
       statutoryDepreciationRate: 33,
       claimedDepreciationRate: 16.5,
       disposals: [disposal],
+      disposedCostById: { [disposal.id]: 1 },
       costRefunds: [],
     };
     const category = depreciationCategoryRow({ id: 'category', name: 'Computers', percentage: '33' });
@@ -220,6 +221,7 @@ describe('roundDepreciationReport', () => {
               statutoryDepreciationRate: 33,
               claimedDepreciationRate: 16.5,
               disposals: [disposal],
+              disposedCostById: { [disposal.id]: 1 },
               costRefunds: [],
             },
           ],

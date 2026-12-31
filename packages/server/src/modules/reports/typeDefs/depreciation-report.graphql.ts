@@ -55,7 +55,7 @@ export default gql`
     columns: [DepreciationForm1342Column!]!
     " the header box "
     header: DepreciationForm1342Header!
-    " per category: a heading row, its asset rows and its total row; then the grand total row "
+    " per category: a heading row, its asset rows and its total row; then the grand total row and, in a year with a sale or write-off, a row of what left the books. An asset sold or written off during the year is shown gross: at its cost and depreciation before the disposal, so the totals of columns 4, 9 and 10 include it. Cost refunds are shown net "
     rows: [DepreciationForm1342Row!]!
     " the total depreciation box (texts.totalDepreciationLabel): the grand total of column 7 "
     totalYearDepreciation: Int!
@@ -149,6 +149,8 @@ export default gql`
     CATEGORY_TOTAL
     " the total of all categories "
     GRAND_TOTAL
+    " under the grand total, only in a year with a sale or write-off: the cost (column 4), accumulated depreciation (column 9) and depreciated cost (column 10) that left the books in the year. The grand total minus this row is the year-end balance "
+    DISPOSED
   }
 
   " a row of the form 1342 table; amounts are whole shekels, rates are percent (33 is 33%) "
@@ -156,9 +158,9 @@ export default gql`
     " unique to the row within the report's business and year "
     id: ID!
     kind: DepreciationForm1342RowKind!
-    " column 1 text of a heading or total row; null on asset rows "
+    " column 1 text of a heading, total or DISPOSED row; null on asset rows "
     label: String
-    " the category's number, from 1; null on the grand total row "
+    " the category's number, from 1; null on the grand total and DISPOSED rows "
     categoryNumber: Int
     " column 1, asset rows: the asset's description "
     description: String
@@ -184,7 +186,7 @@ export default gql`
     totalDepreciation: Int
     " column 10, depreciated cost: column 4 minus column 9 "
     netValue: Int
-    " column 11, remarks (asset rows only), in this order: sale (מכ) and write-off (גר) notes by date; then the cost refund note (מ), whose amount is the cost on the books before the year's refunds were offset, i.e. column 4 plus the cost the year's refunds removed (the year's sales and write-offs stay deducted); then the reason, with no code, for a claimed rate that differs from the statutory one "
+    " column 11, remarks (asset rows only), in this order: sale (מכ) and write-off (גר) notes by date, with the cost that left when only a part of the asset did; then the cost refund note (מ), whose amount is the cost before the year's refunds were offset, i.e. column 4 plus the cost the year's refunds removed (the year's sales and write-offs are not deducted); then the reason, with no code, for a claimed rate that differs from the statutory one "
     notes: [DepreciationForm1342Note!]!
   }
 

@@ -36,6 +36,8 @@ type AssetInput = {
   pastDepreciation: number;
   disposedDepreciation?: number;
   disposals?: IGetDepreciationDisposalsByIdsResult[];
+  /** All of `disposedCost` on the first of `disposals` when missing */
+  disposedCostById?: Record<string, number>;
   costRefunds?: IGetDepreciationDisposalsByIdsResult[];
 };
 
@@ -69,6 +71,9 @@ function asset(input: AssetInput): RoundedDepreciationReportAssetRecord {
     reportYearDisposalProceeds: null,
     reportYearDisposalGainLoss: null,
     disposals: input.disposals ?? [],
+    disposedCostById:
+      input.disposedCostById ??
+      (input.disposals?.length ? { [input.disposals[0].id]: disposedCost } : {}),
     costRefunds: input.costRefunds ?? [],
   };
 }
@@ -208,6 +213,16 @@ const refunded = asset({
   pastDepreciation: 1250,
   costRefunds: [event('refund', 'COST_REFUND', '2024-05-01')],
 });
+const fullyRefunded = asset({
+  id: 'fully-refunded',
+  activationDate: '2023-01-01',
+  rate: 12.5,
+  originalCost: 400,
+  refundedCost: 400,
+  yearDepreciation: 0,
+  pastDepreciation: 0,
+  costRefunds: [event('full-refund', 'COST_REFUND', '2024-05-01')],
+});
 const reduced = asset({
   id: 'reduced',
   activationDate: '2022-01-01',
@@ -246,7 +261,7 @@ const REPORT = report([
     id: 'furniture',
     name: 'ריהוט',
     percentage: '12.5',
-    records: [writtenOff, refunded, reduced, fullyDepreciated, roundingOnly],
+    records: [writtenOff, refunded, fullyRefunded, reduced, fullyDepreciated, roundingOnly],
   },
 ]);
 
@@ -298,7 +313,8 @@ function singleAssetForm(record: RoundedDepreciationReportAssetRecord): Form1342
 
 describe('buildForm1342', () => {
   const result = form();
-  const amountRows = result.rows.filter(r => r.kind !== 'CATEGORY_HEADER');
+  const amountRows = result.rows.filter(r => !['CATEGORY_HEADER', 'DISPOSED'].includes(r.kind));
+  const grandTotalOf = (f: Form1342) => f.rows.find(r => r.kind === 'GRAND_TOTAL')!;
 
   describe('arithmetic', () => {
     it.each(amountRows.map(r => [r.id, r] as const))('row %s: 3 = 4 − 2, 7 + 8 = 9, 10 = 4 − 9', (_, r) => {
@@ -309,11 +325,12 @@ describe('buildForm1342', () => {
       expect(r.netValue).toBe(r.totalDepreciableCost! - r.totalDepreciation!);
     });
 
-    it("col 10 matches the report's own rounded net value", () => {
-      for (const record of REPORT.categories.flatMap(group => group.records)) {
-        expect(row(result, record.id).netValue).toBe(record.netValue);
+    it("col 10 is the report's own rounded net value, plus what left with a disposal", () => {
+      for (const amounts of REPORT.categories.flatMap(group => group.records)) {
+        const left =
+          (amounts.reportYearDisposedCost ?? 0) - (amounts.reportYearDisposedDepreciation ?? 0);
+        expect(row(result, amounts.id).netValue).toBe(amounts.netValue + left);
       }
-      expect(result.rows.at(-1)!.netValue).toBe(REPORT.summary.netValue);
     });
 
     it('leaves col 2 and col 3 empty when 0', () => {
@@ -321,15 +338,17 @@ describe('buildForm1342', () => {
       expect(row(result, 'full-year')).toMatchObject({ originalCost: 11_367, yearChanges: null });
       expect(row(result, 'sold')).toMatchObject({
         originalCost: 5000,
-        yearChanges: -5000,
-        totalDepreciableCost: 0,
+        yearChanges: null,
+        totalDepreciableCost: 5000,
       });
     });
 
     it('col 6 is the effective rate col 7 / col 4, unrounded, and null without a cost', () => {
       expect(row(result, 'full-year').claimedRate).toBeCloseTo((3751 / 11_367) * 100, 10);
       expect(row(result, 'part-year').claimedRate).toBeCloseTo((17_853 / 225_780) * 100, 10);
-      expect(row(result, 'sold').claimedRate).toBeNull();
+      // the sold asset's cost is still there in the year of the sale
+      expect(row(result, 'sold').claimedRate).toBeCloseTo((825 / 5000) * 100, 10);
+      expect(row(result, 'fully-refunded').claimedRate).toBeNull();
       expect(row(result, 'full-year').statutoryRate).toBe(33);
       expect(row(result, 'reduced').statutoryRate).toBe(12.5);
     });
@@ -341,13 +360,15 @@ describe('buildForm1342', () => {
             r => r.kind === 'ASSET' && r.categoryNumber === total.categoryNumber,
           );
           for (const key of [
+            'originalCost',
+            'yearChanges',
             'totalDepreciableCost',
             'yearDepreciation',
             'pastAccumulatedDepreciation',
             'totalDepreciation',
             'netValue',
           ] as const) {
-            expect(total[key]).toBe(assets.reduce((sum, r) => sum + (r[key] ?? 0), 0));
+            expect(total[key] ?? 0).toBe(assets.reduce((sum, r) => sum + (r[key] ?? 0), 0));
           }
           expect(total.statutoryRate).toBeNull();
           expect(total.claimedRate).toBeNull();
@@ -355,25 +376,51 @@ describe('buildForm1342', () => {
       }
       const computersTotal = row(result, 'entity-computers-2024-total');
       expect(computersTotal.totalDepreciableCost).toBe(
-        REPORT.categories[0].summary.totalDepreciableCosts,
+        REPORT.categories[0].summary.totalDepreciableCosts + 5000, // the sold asset
       );
       expect(computersTotal.originalCost).toBe(REPORT.categories[0].summary.originalCost);
     });
 
-    it('the grand total is the report summary and the total box is its col 7', () => {
-      const grand = result.rows.at(-1)!;
+    it('the grand total is the sum of the category totals and the total box is its col 7', () => {
+      const grand = grandTotalOf(result);
       const categoryTotals = result.rows.filter(r => r.kind === 'CATEGORY_TOTAL');
-      expect(grand.totalDepreciableCost).toBe(REPORT.summary.totalDepreciableCosts);
+      expect(grand.totalDepreciableCost).toBe(
+        categoryTotals.reduce((sum, r) => sum + r.totalDepreciableCost!, 0),
+      );
       expect(grand.yearDepreciation).toBe(
         categoryTotals.reduce((sum, r) => sum + r.yearDepreciation!, 0),
       );
       expect(result.totalYearDepreciation).toBe(grand.yearDepreciation);
       expect(result.totalYearDepreciation).toBe(REPORT.summary.reportYearClaimedDepreciation);
     });
+
+    it("the grand total minus the disposed row is the report's year-end balance", () => {
+      const grand = grandTotalOf(result);
+      const disposed = result.rows.at(-1)!;
+      expect(disposed).toMatchObject({
+        kind: 'DISPOSED',
+        originalCost: null,
+        yearChanges: null,
+        totalDepreciableCost: 6000, // 5,000 sold + 1,000 written off
+        claimedRate: null,
+        yearDepreciation: null,
+        pastAccumulatedDepreciation: null,
+        totalDepreciation: 4645, // 4,125 + 520
+        netValue: 1355,
+        notes: [],
+      });
+      expect(grand.totalDepreciableCost! - disposed.totalDepreciableCost!).toBe(
+        REPORT.summary.totalDepreciableCosts,
+      );
+      expect(grand.totalDepreciation! - disposed.totalDepreciation!).toBe(
+        REPORT.summary.totalDepreciation,
+      );
+      expect(grand.netValue! - disposed.netValue!).toBe(REPORT.summary.netValue);
+    });
   });
 
   describe('rows', () => {
-    it('lists, per category, a heading, its assets and its total, then the grand total', () => {
+    it('lists, per category, a heading, its assets and its total, then the grand total and what left', () => {
       expect(result.rows.map(r => [r.kind, r.label ?? r.description])).toEqual([
         ['CATEGORY_HEADER', 'קבוצה 1 - מחשבים'],
         ['ASSET', 'iphone for dotan'],
@@ -384,11 +431,13 @@ describe('buildForm1342', () => {
         ['CATEGORY_HEADER', 'קבוצה 2 - ריהוט'],
         ['ASSET', 'written-off'],
         ['ASSET', 'refunded'],
+        ['ASSET', 'fully-refunded'],
         ['ASSET', 'reduced'],
         ['ASSET', 'fully-depreciated'],
         ['ASSET', 'rounding-only'],
         ['CATEGORY_TOTAL', 'סה"כ לקבוצה ריהוט'],
         ['GRAND_TOTAL', 'סה"כ כללי'],
+        ['DISPOSED', 'מזה: נכסים שנמכרו או נגרעו במהלך השנה, שאינם ביתרה לסוף השנה'],
       ]);
     });
 
@@ -405,6 +454,7 @@ describe('buildForm1342', () => {
         notes: [],
       });
       expect(row(result, 'reduced').categoryNumber).toBe(2);
+      expect(grandTotalOf(result).categoryNumber).toBeNull();
       expect(result.rows.at(-1)!.categoryNumber).toBeNull();
     });
 
@@ -452,9 +502,9 @@ describe('buildForm1342', () => {
       ]);
     });
 
-    it('write-off: גר with the date, and no rate reason', () => {
+    it('write-off of a part: גר with the cost that left and the date, and no rate reason', () => {
       expect(row(result, 'written-off').notes).toEqual([
-        { code: 'גר', text: 'נגרע בתאריך 01/03/2024' },
+        { code: 'גר', text: 'נגרע חלק מהנכס, בעלות של ₪1,000, בתאריך 01/03/2024' },
       ]);
     });
 
@@ -494,7 +544,10 @@ describe('buildForm1342', () => {
 
     it('a part-year asset sold in the year gets both notes', () => {
       expect(row(singleAssetForm(boughtAndSold), 'bought-and-sold').notes).toEqual([
-        { code: 'מכ', text: 'נמכר בתאריך 01/08/2024 בתמורה לסך של ₪900' },
+        {
+          code: 'מכ',
+          text: 'נמכר חלק מהנכס, בעלות של ₪1,000, בתאריך 01/08/2024 בתמורה לסך של ₪900',
+        },
         { code: null, text: 'חלק שנה (מ-01/02/2024)' },
       ]);
     });
@@ -514,11 +567,14 @@ describe('buildForm1342', () => {
         costRefunds: [event('refund-after-sale', 'COST_REFUND', '2024-09-01')],
       });
       const r = row(singleAssetForm(soldAndRefunded), 'sold-and-refunded');
-      // col 4 = 10,000 − 3,000 − 1,000 = 6,000; X = 6,000 + 1,000 (the sale stays deducted)
-      expect(r.totalDepreciableCost).toBe(6000);
+      // col 4 = 10,000 − 1,000 = 9,000; X = 9,000 + 1,000 (the sale is not deducted)
+      expect(r.totalDepreciableCost).toBe(9000);
       expect(r.notes).toEqual([
-        { code: 'מכ', text: 'נמכר בתאריך 01/02/2024 בתמורה לסך של ₪2,500' },
-        { code: 'מ', text: 'מחיר מקורי לפני קיזוז ₪7,000' },
+        {
+          code: 'מכ',
+          text: 'נמכר חלק מהנכס, בעלות של ₪3,000, בתאריך 01/02/2024 בתמורה לסך של ₪2,500',
+        },
+        { code: 'מ', text: 'מחיר מקורי לפני קיזוז ₪10,000' },
       ]);
     });
 
@@ -536,62 +592,15 @@ describe('buildForm1342', () => {
           event('later', 'WRITE_OFF', '2024-11-01'),
           event('earlier', 'SALE', '2024-04-01', '500'),
         ],
+        disposedCostById: { later: 2000, earlier: 1000 },
       });
-      expect(row(singleAssetForm(twoEvents), 'two-events').notes.map(n => n.code)).toEqual([
-        'מכ',
-        'גר',
+      expect(row(singleAssetForm(twoEvents), 'two-events').notes).toEqual([
+        {
+          code: 'מכ',
+          text: 'נמכר חלק מהנכס, בעלות של ₪1,000, בתאריך 01/04/2024 בתמורה לסך של ₪500',
+        },
+        { code: 'גר', text: 'נגרע חלק מהנכס, בעלות של ₪2,000, בתאריך 01/11/2024' },
       ]);
-    });
-  });
-
-  describe('disposed assets: current net presentation (pending a decision; pinned on purpose)', () => {
-    it('bought and partly sold in the year: col 3 is net of the sale and col 8 is negative', () => {
-      expect(row(singleAssetForm(boughtAndSold), 'bought-and-sold')).toMatchObject({
-        originalCost: null,
-        yearChanges: 2000, // 3,000 bought − 1,000 sold
-        totalDepreciableCost: 2000,
-        yearDepreciation: 500,
-        pastAccumulatedDepreciation: -100, // col 9 (400) − col 7 (500)
-        totalDepreciation: 400, // 500 − 100 left with the sold part
-        netValue: 1600,
-      });
-      expect(row(singleAssetForm(boughtAndSold), 'bought-and-sold').claimedRate).toBeCloseTo(25, 10);
-    });
-
-    it('a prior-year asset partly sold: col 3 is minus the sold cost, col 9 after the sold part', () => {
-      const partlySold = asset({
-        id: 'partly-sold',
-        activationDate: '2022-01-01',
-        rate: 20,
-        originalCost: 10_000,
-        disposedCost: 4000,
-        yearDepreciation: 1200,
-        pastDepreciation: 3000,
-        disposedDepreciation: 1200,
-        disposals: [event('part-sale', 'SALE', '2024-07-01', '3000')],
-      });
-      expect(row(singleAssetForm(partlySold), 'partly-sold')).toMatchObject({
-        originalCost: 10_000,
-        yearChanges: -4000,
-        totalDepreciableCost: 6000,
-        yearDepreciation: 1200,
-        pastAccumulatedDepreciation: 1800, // col 9 − col 7, not the opening 3,000
-        totalDepreciation: 3000, // 3,000 + 1,200 − 1,200 left with the sold part
-        netValue: 3000,
-        notes: [{ code: 'מכ', text: 'נמכר בתאריך 01/07/2024 בתמורה לסך של ₪3,000' }],
-      });
-      // 1,200 / 6,000
-      expect(row(singleAssetForm(partlySold), 'partly-sold').claimedRate).toBeCloseTo(20, 10);
-    });
-
-    it('fully sold: col 4 is 0 and col 6 is empty', () => {
-      expect(row(result, 'sold')).toMatchObject({
-        yearChanges: -5000,
-        totalDepreciableCost: 0,
-        totalDepreciation: 0,
-        pastAccumulatedDepreciation: -825,
-        claimedRate: null,
-      });
     });
   });
 

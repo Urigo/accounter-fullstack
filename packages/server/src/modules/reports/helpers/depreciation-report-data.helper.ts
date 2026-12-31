@@ -154,6 +154,12 @@ export type DepreciationReportAssetRecord = DepreciationReportAmounts & {
   disposalDate?: TimelessDateString;
   /** The year's sales and write-offs */
   disposals: IGetDepreciationDisposalsByIdsResult[];
+  /**
+   * Internal, not on the schema: the cost each of `disposals` removed, by its ID, in the engine's
+   * whole shekels. They add up to `reportYearDisposedCost`; the stored costs, rounded one by one,
+   * may not.
+   */
+  disposedCostById: Record<string, number>;
   /** The year's cost refunds */
   costRefunds: IGetDepreciationDisposalsByIdsResult[];
 };
@@ -477,6 +483,9 @@ async function computeDepreciationReport(
         ),
         disposalDate: fullyDisposed ? yearResult.disposals.at(-1)?.disposalDate : undefined,
         disposals: disposals.filter(disposal => yearDisposalIds.has(disposal.id)),
+        disposedCostById: Object.fromEntries(
+          yearResult.disposals.map(disposal => [disposal.id, disposal.disposedCost]),
+        ),
         costRefunds: disposals.filter(disposal => yearRefundIds.has(disposal.id)),
       });
     }),

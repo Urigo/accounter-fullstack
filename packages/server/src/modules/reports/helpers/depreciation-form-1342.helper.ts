@@ -25,12 +25,20 @@ import type {
  * differ from the screen's net value by a shekel of rounding.
  *
  * How the year's sales, write-offs and cost refunds show in the amount columns is decided in one
- * place, `presentAmountsNetOfYearEvents`.
+ * place, `presentAmounts`: sales and write-offs gross, cost refunds net. So in a year with a sale or
+ * a write-off, columns 4, 9 and 10 of the totals are not the year-end balances of the books; the
+ * `DISPOSED` row under the grand total gives the difference (see `disposedRow`).
  */
 
 /* ------------------------------------------- model ------------------------------------------- */
 
-export type Form1342RowKind = 'CATEGORY_HEADER' | 'ASSET' | 'CATEGORY_TOTAL' | 'GRAND_TOTAL';
+export type Form1342RowKind =
+  | 'CATEGORY_HEADER'
+  | 'ASSET'
+  | 'CATEGORY_TOTAL'
+  | 'GRAND_TOTAL'
+  /** Under the grand total, only in a year with a sale or write-off: what left the books */
+  | 'DISPOSED';
 
 /** A remark in column 11, or an entry of the notes key. `code` is null for a free-text reason. */
 export type Form1342Note = {
@@ -93,7 +101,7 @@ export type Form1342Row = {
   /** Unique to the row within the report's business and year (heading and total rows included) */
   id: string;
   kind: Form1342RowKind;
-  /** CATEGORY_HEADER, CATEGORY_TOTAL and GRAND_TOTAL: the text in column 1; null on ASSET rows */
+  /** The text in column 1 of every row but ASSET rows, where it is null */
   label: string | null;
   /** The group number (from 1) of CATEGORY_HEADER, ASSET and CATEGORY_TOTAL rows */
   categoryNumber: number | null;
@@ -283,6 +291,7 @@ const GENERATED_DATE_LABEL = 'הופק בתאריך';
 const GENERATED_TIME_LABEL = 'בשעה';
 const GENERATED_BY = 'ע"י מערכת אקאונטר';
 const GRAND_TOTAL_LABEL = 'סה"כ כללי';
+const DISPOSED_LABEL = 'מזה: נכסים שנמכרו או נגרעו במהלך השנה, שאינם ביתרה לסוף השנה';
 
 /* ---------------------------------------- formatting ---------------------------------------- */
 
@@ -355,20 +364,32 @@ function eventsInYear<T extends AssetEvent>(events: readonly T[], year: number):
     .sort(compareEvents);
 }
 
-/** `מכ` and `גר` notes, one per sale or write-off, by date */
-function disposalNotes(disposals: readonly AssetEvent[]): Form1342Note[] {
+/**
+ * `מכ` and `גר` notes, one per sale or write-off, by date. One that removed only a part of the
+ * asset's cost (`totalCost`, col 4) says so, with the cost that left.
+ */
+function disposalNotes(
+  disposals: readonly AssetEvent[],
+  disposedCostById: Readonly<Record<string, number>>,
+  totalCost: number,
+): Form1342Note[] {
   return disposals.flatMap((disposal): Form1342Note[] => {
+    const disposedCost = disposedCostById[disposal.id] ?? 0;
+    const part =
+      disposedCost === totalCost
+        ? ''
+        : `חלק מהנכס, בעלות של ${formatForm1342Shekels(disposedCost)}, `;
     const date = formatForm1342Date(disposal.disposal_date);
     switch (disposal.type) {
       case 'SALE':
         return [
           {
             code: FORM_1342_NOTE_CODES.SALE,
-            text: `נמכר בתאריך ${date} בתמורה לסך של ${formatForm1342Shekels(Number(disposal.proceeds))}`,
+            text: `נמכר ${part}בתאריך ${date} בתמורה לסך של ${formatForm1342Shekels(Number(disposal.proceeds))}`,
           },
         ];
       case 'WRITE_OFF':
-        return [{ code: FORM_1342_NOTE_CODES.WRITE_OFF, text: `נגרע בתאריך ${date}` }];
+        return [{ code: FORM_1342_NOTE_CODES.WRITE_OFF, text: `נגרע ${part}בתאריך ${date}` }];
       default:
         return [];
     }
@@ -379,20 +400,23 @@ function disposalNotes(disposals: readonly AssetEvent[]): Form1342Note[] {
  * The `מ` note, "מחיר מקורי לפני קיזוז ₪X": the cost on the books before the year's cost refunds were
  * offset.
  *
- * X = col 4 + `reportYearRefundedCost`: the year-end cost with the year's refunds added back, so that
+ * X = col 4 + `reportYearRefundedCost`: the printed cost with the year's refunds added back, so that
  * X minus the refunds is the printed col 4. `reportYearRefundedCost` is the engine's whole-shekel
  * cost reduction, already in the local currency, also for a foreign-currency asset. The year's sales
- * and write-offs stay deducted (col 4 is after them), whichever came first in the year; they have
- * notes of their own. All of the year's refunds share one note.
+ * and write-offs are not deducted (col 4 is before them), whichever came first in the year; they
+ * have notes of their own. All of the year's refunds share one note.
  */
-function costRefundNote(record: RoundedDepreciationReportAssetRecord): Form1342Note | null {
+function costRefundNote(
+  record: RoundedDepreciationReportAssetRecord,
+  totalCost: number,
+): Form1342Note | null {
   const refunded = record.reportYearRefundedCost ?? 0;
   if (refunded === 0) {
     return null;
   }
   return {
     code: FORM_1342_NOTE_CODES.COST_REFUND,
-    text: `מחיר מקורי לפני קיזוז ${formatForm1342Shekels(record.totalDepreciableCosts + refunded)}`,
+    text: `מחיר מקורי לפני קיזוז ${formatForm1342Shekels(totalCost + refunded)}`,
   };
 }
 
@@ -401,7 +425,9 @@ function costRefundNote(record: RoundedDepreciationReportAssetRecord): Form1342N
  * for column 6 require; null when they match (compared at one decimal) or there is no claimed rate.
  * In order:
  * 1. activated during the year: part year, from the activation date;
- * 2. a sale, write-off or cost refund during the year: its own note explains it, nothing extra;
+ * 2. a sale, write-off or cost refund during the year: its own note explains it, nothing extra,
+ *    except that a sold or written-off asset with nothing claimed and nothing left to depreciate was
+ *    fully depreciated in earlier years;
  * 3. nothing left to depreciate after the year: depreciation completed this year, or fully
  *    depreciated in earlier years (nothing was claimed);
  * 4. a claimed rate below the statutory rate: a reduced rate;
@@ -419,7 +445,8 @@ export function rateDifferenceReason(
     activationDate: TimelessDateString;
     yearDepreciation: number;
     netValue: number;
-    hasYearEvents: boolean;
+    hasDisposals: boolean;
+    hasCostRefunds: boolean;
   },
   year: number,
 ): string | null {
@@ -430,7 +457,10 @@ export function rateDifferenceReason(
   if (getTimelessDateYear(input.activationDate) === year) {
     return `${FORM_1342_RATE_REASONS.PART_YEAR} (מ-${formatForm1342Date(input.activationDate)})`;
   }
-  if (input.hasYearEvents) {
+  if (input.hasDisposals && input.yearDepreciation === 0 && input.netValue === 0) {
+    return FORM_1342_RATE_REASONS.FULLY_DEPRECIATED;
+  }
+  if (input.hasDisposals || input.hasCostRefunds) {
     return null;
   }
   if (input.netValue === 0) {
@@ -467,39 +497,47 @@ type PresentedAmounts = Pick<Form1342Row, 'originalCost' | 'yearChanges'> & {
   pastAccumulatedDepreciation: number;
   totalDepreciation: number;
   netValue: number;
-  /** col 6, in percent, unrounded; null without a year-end cost */
+  /** col 6, in percent, unrounded; null without a cost */
   claimedRate: number | null;
 };
 
 /**
- * Columns 2–4 and 6–10 of an asset or total row, presenting the year's sales, write-offs and cost
- * refunds **net**: they are folded into the year-end figures, with no separate lines.
+ * Columns 2–4 and 6–10 of an asset or total row. The year's sales and write-offs are presented
+ * **gross**: the row shows the asset as if the part that left were still there, and column 11 says
+ * what left and when. The report's year-end figures are after the disposals, so the cost and the
+ * accumulated depreciation that left are added back. From the next year on they are gone from the
+ * opening figures. The year's cost refunds stay **net**: they correct the cost.
  * - col 2: the opening cost (null when 0)
- * - col 4: the year-end cost, after the year's disposals and refunds
- * - col 3 = col 4 − col 2: additions minus the cost disposed of and refunded (negative when an asset
- *   was sold, written off or refunded)
- * - col 9: the year-end accumulated depreciation, after removing what left with the disposed parts
- *   and what the refunds reversed
+ * - col 4: the year-end cost plus the cost disposed of in the year
+ * - col 3 = col 4 − col 2: additions minus the cost refunded (negative only for a refund)
  * - col 7: the year's depreciation, including the disposed parts up to their disposal dates
- * - col 8 = col 9 − col 7, so it can differ from the opening accumulated depreciation, and can be
- *   negative (an asset bought and partly sold in the same year)
+ * - col 9: the year-end accumulated depreciation plus what left with the disposed parts
+ * - col 8 = col 9 − col 7: the accumulated depreciation at the start of the year, minus what the
+ *   year's refunds reversed
  * - col 10 = col 4 − col 9
- * - col 6 = col 7 / col 4 × 100: null when nothing is left at year end (fully disposed of)
+ * - col 6 = col 7 / col 4 × 100: null when there is no cost (fully refunded)
  *
- * This is the one function to replace for a gross presentation (for example the disposed cost and
- * depreciation on lines of their own). Totals go through it too, so they stay consistent with the
- * asset rows.
+ * A refund that counts from its own date can still give a negative col 8 (when it is above the book
+ * value) and a col 6 above the statutory rate (the year's depreciation was on the higher cost).
+ *
+ * This is the one function that decides the presentation. Totals go through it too, and it only
+ * adds and subtracts, so they are the sums of the printed rows.
  */
-function presentAmountsNetOfYearEvents(amounts: {
-  originalCost: number | null;
-  totalDepreciableCosts: number;
-  reportYearClaimedDepreciation: number;
-  totalDepreciation: number;
-}): PresentedAmounts {
+function presentAmounts(
+  amounts: Pick<
+    RoundedDepreciationReportSummaryRecord,
+    | 'originalCost'
+    | 'totalDepreciableCosts'
+    | 'reportYearClaimedDepreciation'
+    | 'totalDepreciation'
+    | 'reportYearDisposedCost'
+    | 'reportYearDisposedDepreciation'
+  >,
+): PresentedAmounts {
   const col2 = amounts.originalCost ?? 0;
-  const col4 = amounts.totalDepreciableCosts;
+  const col4 = amounts.totalDepreciableCosts + (amounts.reportYearDisposedCost ?? 0);
   const col7 = amounts.reportYearClaimedDepreciation;
-  const col9 = amounts.totalDepreciation;
+  const col9 = amounts.totalDepreciation + (amounts.reportYearDisposedDepreciation ?? 0);
   return {
     originalCost: nullIfZero(col2),
     yearChanges: nullIfZero(col4 - col2),
@@ -518,11 +556,11 @@ function assetRow(
   categoryNumber: number,
   year: number,
 ): Form1342Row {
-  const { claimedRate, ...amounts } = presentAmountsNetOfYearEvents(record);
+  const { claimedRate, ...amounts } = presentAmounts(record);
 
   const disposals = eventsInYear(record.disposals, year);
   const costRefunds = eventsInYear(record.costRefunds, year);
-  const refundNote = costRefundNote(record);
+  const refundNote = costRefundNote(record, amounts.totalDepreciableCost);
   const reason = rateDifferenceReason(
     {
       statutoryRate: record.statutoryDepreciationRate,
@@ -531,14 +569,15 @@ function assetRow(
       activationDate: record.activationDate,
       yearDepreciation: amounts.yearDepreciation,
       netValue: amounts.netValue,
-      hasYearEvents: disposals.length > 0 || costRefunds.length > 0 || refundNote !== null,
+      hasDisposals: disposals.length > 0,
+      hasCostRefunds: costRefunds.length > 0 || refundNote !== null,
     },
     year,
   );
 
   // Disposals by date, then the refund note, then the rate reason
   const notes: Form1342Note[] = [
-    ...disposalNotes(disposals),
+    ...disposalNotes(disposals, record.disposedCostById, amounts.totalDepreciableCost),
     ...(refundNote ? [refundNote] : []),
     ...(reason ? [{ code: null, text: reason }] : []),
   ];
@@ -569,7 +608,7 @@ function totalRow(
   return {
     ...EMPTY_CELLS,
     // rates are not shown on total rows
-    ...presentAmountsNetOfYearEvents(summary),
+    ...presentAmounts(summary),
     claimedRate: null,
     id,
     kind,
@@ -580,7 +619,36 @@ function totalRow(
 }
 
 /**
- * Per category with assets: its heading, its asset rows and its total; then the grand total.
+ * The row under the grand total in a year with a sale or write-off: the cost (col 4), accumulated
+ * depreciation (col 9) and reduced cost (col 10) that left the books in the year. The grand total
+ * minus this row is the year-end balance. Null when nothing left. Pass it the grand total's own
+ * summary.
+ */
+function disposedRow(
+  id: string,
+  summary: RoundedDepreciationReportSummaryRecord,
+): Form1342Row | null {
+  const cost = summary.reportYearDisposedCost ?? 0;
+  if (cost === 0) {
+    return null;
+  }
+  const depreciation = summary.reportYearDisposedDepreciation ?? 0;
+  return {
+    ...EMPTY_CELLS,
+    id,
+    kind: 'DISPOSED',
+    label: DISPOSED_LABEL,
+    categoryNumber: null,
+    totalDepreciableCost: cost,
+    totalDepreciation: depreciation,
+    netValue: cost - depreciation,
+    notes: [],
+  };
+}
+
+/**
+ * Per category with assets: its heading, its asset rows and its total; then the grand total, and
+ * under it what the year's sales and write-offs removed, if there were any.
  * Categories without asset rows are left off, and the group numbers run 1..N over the categories
  * printed.
  */
@@ -615,6 +683,10 @@ function buildRows(report: RoundedDepreciationReportData): Form1342Row[] {
   rows.push(
     totalRow(`${report.id}-grand-total`, 'GRAND_TOTAL', GRAND_TOTAL_LABEL, null, report.summary),
   );
+  const disposed = disposedRow(`${report.id}-disposed`, report.summary);
+  if (disposed) {
+    rows.push(disposed);
+  }
   return rows;
 }
 

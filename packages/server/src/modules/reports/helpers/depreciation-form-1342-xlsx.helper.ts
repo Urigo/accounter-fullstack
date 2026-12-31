@@ -43,6 +43,8 @@ const COLUMN_WIDTHS = [
 ] as const;
 const COLUMN_COUNT = COLUMN_WIDTHS.length;
 const TOTAL_WIDTH = COLUMN_WIDTHS.reduce((sum, width) => sum + width, 0);
+/** The width of the label of a total row, which spans form column 1 (A to C) */
+const LABEL_WIDTH = COLUMN_WIDTHS[0] + COLUMN_WIDTHS[1] + COLUMN_WIDTHS[2];
 
 /** The template's fonts */
 const FONT_FAMILY = 'Calibri';
@@ -141,12 +143,12 @@ function noteText(note: Form1342Note): string {
 }
 
 /**
- * The height (in points) of a merged cell holding `text` in `fontSize` across the whole table,
- * wrapped. Excel does not fit a row's height to a merged cell, so the rows that hold one get a
+ * The height (in points) of a merged cell of `width` characters (the whole table, by default)
+ * holding `text` in `fontSize`, wrapped. Excel does not fit a row's height to a merged cell, so the rows that hold one get a
  * height estimated from the text's length.
  */
-function mergedTextHeight(text: string, fontSize: number): number {
-  const charactersPerLine = Math.floor((TOTAL_WIDTH * FONT_SIZE) / fontSize);
+function mergedTextHeight(text: string, fontSize: number, width = TOTAL_WIDTH): number {
+  const charactersPerLine = Math.floor((width * FONT_SIZE) / fontSize);
   const lines = text
     .split('\n')
     .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / charactersPerLine)), 0);
@@ -298,6 +300,25 @@ function tableBodyRow(formRow: Form1342Row): Row {
       const style: CellStyle = { fontWeight: 'bold', topBorderStyle: 'medium' };
       const row = tableRow(style);
       put(row, 0, { ...TABLE_TEXT_CELL, ...style, value: formRow.label ?? undefined }, 3);
+      amountCells(row, formRow, style);
+      return row;
+    }
+    case 'DISPOSED': {
+      const style: CellStyle = { fontWeight: 'bold' };
+      const row = tableRow(style);
+      // longer than the three cells it spans, and Excel does not fit a row's height to a merged cell
+      put(
+        row,
+        0,
+        {
+          ...TABLE_TEXT_CELL,
+          ...style,
+          value: formRow.label ?? undefined,
+          wrap: true,
+          height: mergedTextHeight(formRow.label ?? '', FONT_SIZE, LABEL_WIDTH),
+        },
+        3,
+      );
       amountCells(row, formRow, style);
       return row;
     }
