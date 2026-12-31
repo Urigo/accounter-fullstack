@@ -38,8 +38,9 @@ vi.mock('../../account-discovery.js', () => ({
 
 vi.mock('../../vault-store.js', () => ({
   getVault: vi.fn().mockReturnValue({
+    businesses: [{ id: 'biz-1', apiKey: 'key-1' }],
     accountRecords: [
-      { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted' },
+      { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted', businessId: 'biz-1' },
     ],
   }),
 }));
@@ -545,9 +546,10 @@ describe('scrapePoalim — account list', () => {
     });
     const { getVault } = await import('../../vault-store.js');
     vi.mocked(getVault).mockReturnValueOnce({
+      businesses: [{ id: 'biz-1', apiKey: 'key-1' }],
       accountRecords: [
-        { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted' },
-        { id: 'rec-2', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100001', status: 'accepted' },
+        { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted', businessId: 'biz-1' },
+        { id: 'rec-2', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100001', status: 'accepted', businessId: 'biz-1' },
       ],
     } as unknown as ReturnType<typeof getVault>);
 
@@ -619,9 +621,10 @@ describe('scrapePoalim — a statement fetch that fails', () => {
   async function runForTwoAccounts(overrides: Record<string, unknown>) {
     const { getVault } = await import('../../vault-store.js');
     vi.mocked(getVault).mockReturnValueOnce({
+      businesses: [{ id: 'biz-1', apiKey: 'key-1' }],
       accountRecords: [
-        { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted' },
-        { id: 'rec-2', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100001', status: 'accepted' },
+        { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted', businessId: 'biz-1' },
+        { id: 'rec-2', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100001', status: 'accepted', businessId: 'biz-1' },
       ],
     } as unknown as ReturnType<typeof getVault>);
     return runWith({

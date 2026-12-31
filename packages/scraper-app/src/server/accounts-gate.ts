@@ -8,12 +8,15 @@ export const ACCOUNTS_GATE_TIMEOUT_MS = 15 * 60_000;
 
 /** One look at the accounts a scrape found so far. */
 export type GateResult = {
-  /** Accounts the user hasn't approved in the Accounts tab yet (new or pending). */
+  /** Accounts the user hasn't decided on in the Accounts tab yet (new, or with no business). */
   unknown: string[];
   /** Accounts the user chose to ignore: not fetched where that can be avoided, never uploaded. */
   ignored: string[];
-  /** Approved accounts an upload would be refused for, because Accounter doesn't have them. */
-  missing: MissingAccounts | null;
+  /**
+   * Accounts an upload would be refused for, because the Accounter business they go to doesn't
+   * have them. One entry per business, none when there is nothing to fix.
+   */
+  missing: MissingAccounts[];
 };
 
 export type GateCheck = {
@@ -27,7 +30,7 @@ export type GateCheck = {
 };
 
 function isClear(result: GateResult): boolean {
-  return result.unknown.length === 0 && result.missing === null;
+  return result.unknown.length === 0 && result.missing.length === 0;
 }
 
 type Pending = {
@@ -72,7 +75,7 @@ export class AccountsGate {
           type: 'task-accounts-pending',
           sourceId,
           unknownAccounts: latest.unknown,
-          ...(latest.missing && { missingAccounts: latest.missing }),
+          ...(latest.missing.length > 0 && { missingAccounts: latest.missing }),
         });
 
       const settle = () => {
@@ -92,7 +95,7 @@ export class AccountsGate {
           reject(new BlockedError(latest.unknown));
         } else {
           // isClear is false, so with nothing unknown something is missing.
-          reject(accountsNotSetUpError(latest.missing!));
+          reject(accountsNotSetUpError(latest.missing));
         }
       };
 

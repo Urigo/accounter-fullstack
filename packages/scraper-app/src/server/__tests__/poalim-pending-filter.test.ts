@@ -6,6 +6,8 @@ import type {
   HapoalimForeignTransactionsPersonal,
   HapoalimILSTransactions,
 } from '@accounter/modern-poalim-scraper';
+import type { ValidatedPayload } from '../check-accounts.js';
+import type { scrapePoalimSession } from '../scrapers/poalim.js';
 
 // ── Module mocks (must be at top level, before any imports of the modules) ─────
 
@@ -64,19 +66,19 @@ const closeSession = vi.fn(async () => undefined);
 let sessionGetSecurityPrices: unknown = null;
 
 vi.mock('../scrapers/poalim.js', () => ({
-  scrapePoalimSession: async () => ({
-    accounts: await scrapePoalimImpl(),
-    getSecurityPrices: sessionGetSecurityPrices,
-    close: closeSession,
-  }),
+  scrapePoalimSession: async (...args: Parameters<typeof scrapePoalimSession>) => {
+    // As the real one does: the accounts it lists go through the gate before they are read.
+    await args[6]?.([{ sourceType: 'poalim', payload: ACCOUNT_REF as ValidatedPayload }]);
+    return {
+      accounts: await scrapePoalimImpl(),
+      getSecurityPrices: sessionGetSecurityPrices,
+      close: closeSession,
+    };
+  },
 }));
 
 vi.mock('../account-discovery.js', () => ({
   registerDiscoveredAccounts: async () => undefined,
-}));
-
-vi.mock('../check-accounts.js', () => ({
-  checkAccounts: () => ({ unknown: [], accepted: [] }),
 }));
 
 vi.mock('../history.js', () => ({
@@ -110,15 +112,16 @@ const STUB_VAULT = {
     {
       sourceType: 'poalim',
       sourceId: 'src-1',
-      accountIdentifier: `${ACCOUNT_REF.branchNumber}-${ACCOUNT_REF.accountNumber}`,
+      accountNumber: `${ACCOUNT_REF.branchNumber}-${ACCOUNT_REF.accountNumber}`,
       status: 'accepted',
+      businessId: BUSINESS.id,
     },
   ],
+  businesses: [BUSINESS],
   settings: {
     showBrowser: false,
     concurrentScraping: false,
     serverUrl: 'http://localhost:4000/graphql',
-    apiKey: 'test-key',
   },
 };
 
@@ -131,6 +134,7 @@ vi.mock('../vault-store.js', () => ({
 
 import { UploadError } from '../graphql/upload-error.js';
 import { registerWebSocketRoute } from '../websocket.js';
+import { BUSINESS } from './helpers/business.js';
 
 // ── Payload factories ──────────────────────────────────────────────────────────
 

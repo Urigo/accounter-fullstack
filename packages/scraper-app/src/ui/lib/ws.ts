@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { BusinessTotals } from '../../shared/types.js';
 import type {
   ClientMessage,
   MissingAccounts,
@@ -96,11 +97,11 @@ export type TaskState = {
   technical?: string;
   details?: string;
   /**
-   * Accounts that aren't set up in Accounter: what the upload was refused for (`error`), or
-   * what the paused task waits for (`accounts-pending`).
+   * Accounts that aren't set up in their business in Accounter, by business: what the upload was
+   * refused for (`error`), or what the paused task waits for (`accounts-pending`).
    */
-  missingAccounts?: MissingAccounts;
-  /** While `accounts-pending`: accounts still to approve in the Accounts tab. */
+  missingAccounts?: MissingAccounts[];
+  /** While `accounts-pending`: accounts with no business chosen for them yet. */
   pendingAccounts?: string[];
   blockedAccounts?: string[];
   otpSourceId?: string;
@@ -108,8 +109,12 @@ export type TaskState = {
   pendingRestatements?: RestatementEntry[];
   /** While `restatements-pending`: transactions, or securities' price histories. */
   restatementsKind?: RestatementKind;
+  /** While `restatements-pending`: whose data it is, when the source has several businesses. */
+  restatementsBusiness?: string;
   insertedTransactions?: InsertedTransactionSummary[];
   changedTransactions?: ChangedTransaction[];
+  /** The totals of each business the source uploaded to, once done. */
+  businesses?: BusinessTotals[];
   accountSteps?: AccountStep[];
   monthSteps?: MonthStep[];
   stepWarnings?: StepWarning[];
@@ -124,6 +129,8 @@ export type UseRunSocketResult = {
   taskStates: Map<string, TaskState>;
   runStatus: RunStatus;
   summary: RunCompleteMessage | null;
+  /** Why the last run could not start, or stopped as a whole. */
+  runError: string | null;
   dismissOtp: (sourceId: string) => void;
 };
 
@@ -169,6 +176,7 @@ export function useRunSocket(): UseRunSocketResult {
   const [taskStates, setTaskStates] = useState<Map<string, TaskState>>(new Map());
   const [runStatus, setRunStatus] = useState<RunStatus>('idle');
   const [summary, setSummary] = useState<RunCompleteMessage | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -217,6 +225,7 @@ export function useRunSocket(): UseRunSocketResult {
               skipped: msg.skipped,
               insertedTransactions: msg.insertedTransactions,
               changedTransactions: msg.changedTransactions,
+              businesses: msg.businesses,
             });
             break;
           case 'task-error': {
@@ -263,6 +272,7 @@ export function useRunSocket(): UseRunSocketResult {
               status: 'restatements-pending',
               pendingRestatements: msg.restatements,
               restatementsKind: msg.kind ?? 'transactions',
+              restatementsBusiness: msg.businessName,
             });
             break;
           case 'task-restatements-resolved':
@@ -271,6 +281,7 @@ export function useRunSocket(): UseRunSocketResult {
               status: 'running',
               pendingRestatements: undefined,
               restatementsKind: undefined,
+              restatementsBusiness: undefined,
             });
             break;
           case 'otp-required':
@@ -458,6 +469,8 @@ export function useRunSocket(): UseRunSocketResult {
         setSummary(msg);
       } else if (msg.type === 'task-running') {
         setRunStatus('running');
+      } else if (msg.type === 'run-error' || msg.type === 'error') {
+        setRunError(msg.message);
       }
     };
 
@@ -472,6 +485,7 @@ export function useRunSocket(): UseRunSocketResult {
   }, []);
 
   const send = useCallback((msg: ClientMessage) => {
+    if (msg.type === 'run-start') setRunError(null);
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(msg));
     }
@@ -488,5 +502,5 @@ export function useRunSocket(): UseRunSocketResult {
     });
   }, []);
 
-  return { send, taskStates, runStatus, summary, dismissOtp };
+  return { send, taskStates, runStatus, summary, runError, dismissOtp };
 }

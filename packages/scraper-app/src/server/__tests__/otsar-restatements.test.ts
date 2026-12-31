@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerWebSocketRoute } from '../websocket.js';
+import { BUSINESS } from './helpers/business.js';
 import { startRun } from './helpers/ws-run.js';
 
 /**
@@ -35,15 +36,16 @@ const vault = {
       sourceType: 'otsar-hahayal-credit-card',
       accountNumber: '1234',
       status: 'accepted',
+      businessId: BUSINESS.id,
     },
   ],
+  businesses: [BUSINESS],
   settings: {
     showBrowser: false,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',
     serverUrl: 'http://accounter.test/graphql',
-    apiKey: 'key',
   },
 };
 

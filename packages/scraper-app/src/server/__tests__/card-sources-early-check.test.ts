@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import { UploadError } from '../graphql/upload-error.js';
 import { registerWebSocketRoute } from '../websocket.js';
+import { BUSINESS } from './helpers/business.js';
 import { startRun } from './helpers/ws-run.js';
 
 /**
@@ -22,6 +23,7 @@ type Record = {
   sourceType: 'cal' | 'max';
   accountNumber: string;
   status: 'accepted' | 'ignored' | 'pending';
+  businessId?: string;
 };
 
 const vault = {
@@ -35,13 +37,13 @@ const vault = {
   payoneerAccounts: [],
   leumiAccounts: [],
   accountRecords: [] as Record[],
+  businesses: [BUSINESS],
   settings: {
     showBrowser: false,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',
     serverUrl: 'http://accounter.test/graphql',
-    apiKey: 'key',
   },
 };
 
@@ -73,6 +75,7 @@ const record = (
   sourceType,
   accountNumber,
   status,
+  ...(status === 'accepted' && { businessId: BUSINESS.id }),
 });
 
 let app: FastifyInstance;

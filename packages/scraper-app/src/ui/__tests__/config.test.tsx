@@ -12,6 +12,7 @@ function mockFetchEmpty() {
     vi.fn(async (url: string) => {
       if (url === '/api/vault/sources') return { ok: true, json: async () => [] } as Response;
       if (url === '/api/vault/accounts') return { ok: true, json: async () => [] } as Response;
+      if (url === '/api/vault/businesses') return { ok: true, json: async () => [] } as Response;
       if (url === '/api/vault/settings')
         return {
           ok: true,
@@ -50,11 +51,11 @@ describe('Config tab navigation', () => {
     });
   });
 
-  it('shows server connection fields in Credentials tab', async () => {
+  it('keeps the Accounter server and its API keys in the Businesses tab', async () => {
     render(<Config />);
-    await waitFor(() => screen.getByLabelText(/server url/i));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Businesses' }));
+    expect(await screen.findByLabelText(/accounter server address/i)).toBeTruthy();
     expect(screen.getByLabelText(/api key/i)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /test connection/i })).toBeTruthy();
   });
 
   it('switches to Settings tab on click', async () => {
@@ -79,7 +80,7 @@ describe('Config tab navigation', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Accounts' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/no account records discovered/i)).toBeTruthy();
+      expect(screen.getByText(/no accounts discovered yet/i)).toBeTruthy();
     });
     expect(screen.getByRole('tab', { name: 'Accounts' }).getAttribute('aria-selected')).toBe('true');
   });
@@ -89,7 +90,7 @@ describe('Config tab navigation', () => {
     await waitFor(() => screen.getByText(/no sources/i));
 
     expect(screen.queryByLabelText(/show browser/i)).toBeNull();
-    expect(screen.queryByText(/no account records/i)).toBeNull();
+    expect(screen.queryByText(/no accounts discovered/i)).toBeNull();
   });
 
   it('can navigate back to Credentials after switching away', async () => {

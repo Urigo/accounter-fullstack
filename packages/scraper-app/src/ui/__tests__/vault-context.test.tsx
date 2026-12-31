@@ -11,6 +11,7 @@ vi.mock('../lib/api.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../lib/api.js')>()),
   vaultStatus: vi.fn(),
   vaultChanges: vi.fn(),
+  vaultCreate: vi.fn(),
 }));
 
 const CLEAN: VaultChanges = { dirty: false, neverSaved: false, items: [] };
@@ -40,6 +41,15 @@ async function renderUnlocked() {
     </VaultProvider>,
   );
   await waitFor(() => expect(screen.getByTestId('probe').textContent).toMatch(/^unlocked/));
+}
+
+function CreateProbe() {
+  const vault = useVault();
+  return (
+    <button type="button" onClick={() => void vault.create('password', 'http://a', 'key')}>
+      {vault.error ?? 'create'}
+    </button>
+  );
 }
 
 function deferred<T>() {
@@ -88,5 +98,28 @@ describe('VaultProvider', () => {
     vi.mocked(api.vaultStatus).mockResolvedValue({ state: 'empty' });
     act(() => void window.dispatchEvent(new Event('focus')));
     await waitFor(() => expect(screen.getByTestId('probe').textContent).toMatch(/^welcome/));
+  });
+
+  it.each([
+    {
+      name: 'the reason when the server gives one',
+      error: new api.ApiError(400, 'Accounter does not accept this API key.'),
+      shown: 'Accounter does not accept this API key.',
+    },
+    {
+      name: 'no error codes',
+      error: new api.ApiError(409, 'vault-already-open'),
+      shown: 'Failed to create vault. Please try again.',
+    },
+  ])('shows $name when a vault cannot be created', async ({ error, shown }) => {
+    vi.mocked(api.vaultStatus).mockResolvedValue({ state: 'empty' });
+    vi.mocked(api.vaultCreate).mockRejectedValue(error);
+    render(
+      <VaultProvider>
+        <CreateProbe />
+      </VaultProvider>,
+    );
+    act(() => screen.getByRole('button').click());
+    await waitFor(() => expect(screen.getByRole('button').textContent).toBe(shown));
   });
 });

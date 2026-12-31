@@ -3,7 +3,7 @@
 import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TaskRow } from '../components/task-row.js';
 import type { TaskState } from '../lib/ws.js';
 
@@ -146,7 +146,7 @@ describe('TaskRow — accounts not set up in Accounter', () => {
     status: 'error',
     error: '2 accounts are not set up in Accounter for this business.',
     details: 'Code: ACCOUNT_NOT_SET_UP',
-    missingAccounts: {
+    missingAccounts: [{
       businessId: 'biz-1',
       accounts: [
         {
@@ -168,7 +168,7 @@ describe('TaskRow — accounts not set up in Accounter', () => {
           reason: 'NOT_SET_UP',
         },
       ],
-    },
+    }],
   } as TaskState;
 
   it('lists each missing account with a link that creates it in Accounter', () => {
@@ -211,6 +211,22 @@ describe('TaskRow — accounts not set up in Accounter', () => {
     expect(navigated).toBe(true);
   });
 
+  it('points to Accounts for an account that belongs to another business', async () => {
+    const onNavigateAccounts = vi.fn();
+    render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={missingState}
+        onNavigateAccounts={onNavigateAccounts}
+      />,
+    );
+
+    expect(screen.getByText(/belongs to another business/i)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Accounts' }));
+    expect(onNavigateAccounts).toHaveBeenCalledOnce();
+  });
+
   it('runs the source again', async () => {
     let reruns = 0;
     const { rerender } = render(
@@ -250,7 +266,7 @@ describe('TaskRow — accounts not set up in Accounter', () => {
           {
             status: 'error',
             error: '2 accounts are set up in Accounter without matching bank details.',
-            missingAccounts: {
+            missingAccounts: [{
               businessId: 'biz-1',
               accounts: [
                 {
@@ -267,7 +283,7 @@ describe('TaskRow — accounts not set up in Accounter', () => {
                   setUpAs: [{ bankNumber: 12, branchNumber: 532 }],
                 },
               ],
-            },
+            }],
           } as TaskState
         }
         accounterWebUrl="http://localhost:3001"
@@ -325,11 +341,99 @@ describe('TaskRow — accounts not set up in Accounter', () => {
   });
 });
 
+describe('TaskRow — a source whose accounts go to several businesses', () => {
+  const card = {
+    type: 'CREDIT_CARD' as const,
+    bankNumber: null,
+    branchNumber: null,
+    currencies: ['ILS'],
+    reason: 'NOT_SET_UP' as const,
+  };
+
+  it('lists missing accounts under the business each belongs in', () => {
+    render(
+      <TaskRow
+        sourceId="max-1"
+        nickname="Max"
+        accounterWebUrl="http://localhost:3001"
+        state={{
+          status: 'error',
+          error: '2 accounts are not set up.',
+          missingAccounts: [
+            {
+              businessId: 'acc-biz-1',
+              businessName: 'Example Ltd',
+              accounts: [{ ...card, number: '1111', suggestedName: 'Max card 1111' }],
+            },
+            {
+              businessId: 'acc-biz-2',
+              businessName: 'Private Ltd',
+              accounts: [{ ...card, number: '2222', suggestedName: 'Max card 2222' }],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText('Not set up in Example Ltd')).toBeTruthy();
+    expect(screen.getByText('Not set up in Private Ltd')).toBeTruthy();
+    const links = screen.getAllByRole('link', { name: /create in accounter/i });
+    expect(links.map(l => new URL(l.getAttribute('href')!).pathname)).toEqual([
+      '/businesses/acc-biz-1',
+      '/businesses/acc-biz-2',
+    ]);
+    // One set of instructions for all of them.
+    expect(screen.getAllByText(/the ledger needs one/i)).toHaveLength(1);
+  });
+
+  it('says what each business got, only when there is more than one', () => {
+    const example = { id: 'biz-1', name: 'Example Ltd', inserted: 3, skipped: 1 };
+    const { rerender } = render(
+      <TaskRow
+        sourceId="max-1"
+        nickname="Max"
+        state={{ status: 'done', inserted: 3, skipped: 1, businesses: [example] }}
+      />,
+    );
+    expect(screen.queryByText(/Example Ltd/)).toBeNull();
+
+    rerender(
+      <TaskRow
+        sourceId="max-1"
+        nickname="Max"
+        state={{
+          status: 'done',
+          inserted: 5,
+          skipped: 1,
+          businesses: [example, { id: 'biz-2', name: 'Private Ltd', inserted: 2, skipped: 0 }],
+        }}
+      />,
+    );
+    expect(screen.getByText('Example Ltd: 3 new / 1 skipped')).toBeTruthy();
+    expect(screen.getByText('Private Ltd: 2 new / 0 skipped')).toBeTruthy();
+  });
+
+  it('names the business whose restated data is reviewed', () => {
+    render(
+      <TaskRow
+        sourceId="otsar-1"
+        nickname="Otsar"
+        state={{
+          status: 'restatements-pending',
+          restatementsBusiness: 'Private Ltd',
+          pendingRestatements: [{ id: 'r1', changedFields: [{ field: 'name', newValue: 'B' }] }],
+        }}
+      />,
+    );
+    expect(screen.getByText('Private Ltd')).toBeTruthy();
+  });
+});
+
 describe('TaskRow — paused for accounts', () => {
   const pausedState = {
     status: 'accounts-pending',
     pendingAccounts: [],
-    missingAccounts: {
+    missingAccounts: [{
       businessId: 'biz-1',
       accounts: [
         {
@@ -342,7 +446,7 @@ describe('TaskRow — paused for accounts', () => {
           reason: 'NOT_SET_UP',
         },
       ],
-    },
+    }],
   } as TaskState;
 
   it('says the scrape carries on after a check, and offers no re-run', () => {
@@ -360,7 +464,7 @@ describe('TaskRow — paused for accounts', () => {
 
     expect(screen.getByText(/click check again: the scrape carries on/i)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /run this source again/i })).toBeNull();
-    expect(screen.queryByText(/not approved yet/i)).toBeNull();
+    expect(screen.queryByText(/no business chosen yet/i)).toBeNull();
   });
 
   it('lets one check run at a time, until the server answers', async () => {

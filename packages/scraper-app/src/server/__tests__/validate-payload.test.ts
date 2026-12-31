@@ -818,6 +818,7 @@ describe('runner integration — task-error on PayloadValidationError', () => {
           insertedIds: [],
           insertedTransactions: [],
           changedTransactions: [],
+          businesses: [],
         };
       },
     };

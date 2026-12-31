@@ -8,13 +8,14 @@ const SETTING_LABELS: Record<string, string> = {
   defaultDateRangeMonths: 'Default date range',
   persistHistory: 'Save run history',
   historyFilePath: 'History file path',
-  serverUrl: 'Server URL',
-  apiKey: 'API key',
+  serverUrl: 'Accounter server address',
+  accounterWebUrl: 'Accounter web app address',
 };
 
 export const SECTION_LABELS: Record<VaultChangeItem['section'], string> = {
   sources: 'Credentials',
   accounts: 'Accounts',
+  businesses: 'Businesses',
   settings: 'Settings',
 };
 
@@ -44,7 +45,7 @@ export function describeKind(item: VaultChangeItem): string {
 export function groupChanges(
   changes: VaultChanges | null,
 ): { section: VaultChangeItem['section']; items: VaultChangeItem[] }[] {
-  const order: VaultChangeItem['section'][] = ['sources', 'accounts', 'settings'];
+  const order: VaultChangeItem['section'][] = ['sources', 'accounts', 'businesses', 'settings'];
   return order
     .map(section => ({
       section,

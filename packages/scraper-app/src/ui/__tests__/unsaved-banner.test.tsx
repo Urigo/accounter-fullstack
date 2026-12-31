@@ -15,6 +15,7 @@ const DIRTY: VaultChanges = {
   items: [
     { section: 'sources', kind: 'added', id: 's1', sourceType: 'poalim', label: 'Business' },
     { section: 'accounts', kind: 'added', id: 'a1', sourceType: 'poalim', label: '700-555' },
+    { section: 'businesses', kind: 'added', id: 'b1', label: 'Example Ltd' },
     { section: 'settings', kind: 'edited', id: 'defaultDateRangeMonths', label: 'x' },
   ],
 };
@@ -39,7 +40,7 @@ describe('UnsavedBanner', () => {
 
   it('counts the unsaved changes and names the file', () => {
     renderBanner();
-    expect(screen.getByText(/3 unsaved changes to mine\.vault/i)).toBeTruthy();
+    expect(screen.getByText(/4 unsaved changes to mine\.vault/i)).toBeTruthy();
   });
 
   it('lists the changes grouped by section on demand', async () => {
@@ -48,6 +49,8 @@ describe('UnsavedBanner', () => {
     expect(screen.getByRole('heading', { name: 'Credentials' })).toBeTruthy();
     expect(screen.getByText('Bank Hapoalim: Business')).toBeTruthy();
     expect(screen.getByText(/account 700-555/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Businesses' })).toBeTruthy();
+    expect(screen.getByText('Example Ltd')).toBeTruthy();
     expect(screen.getByText('Default date range')).toBeTruthy();
   });
 
@@ -95,7 +98,7 @@ describe('UnsavedBanner', () => {
   it('keeps a download unsaved until the user confirms they kept the file', async () => {
     const confirmDownloaded = vi.fn().mockResolvedValue(undefined);
     renderBanner({ saveMode: 'download', pendingDownload: true, confirmDownloaded });
-    expect(screen.getByText(/3 unsaved changes/i)).toBeTruthy();
+    expect(screen.getByText(/4 unsaved changes/i)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: /i’ve replaced it/i }));
     expect(confirmDownloaded).toHaveBeenCalledOnce();
   });

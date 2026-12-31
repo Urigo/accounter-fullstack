@@ -93,8 +93,12 @@ export const TaskRunningSchema = z.object({
 
 export type TaskRunningMessage = z.infer<typeof TaskRunningSchema>;
 
+/** The vault business (`Business.id`) a row or an upload went to. */
+const BusinessIdSchema = z.string().optional();
+
 const InsertedTransactionSummarySchema = z.object({
   id: z.string(),
+  businessId: BusinessIdSchema,
   date: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
   amount: z.string().nullable().optional(),
@@ -119,6 +123,7 @@ const ValueDateRestatementSchema = z.object({
 
 const ChangedTransactionSchema = z.object({
   id: z.string(),
+  businessId: BusinessIdSchema,
   changedFields: z.array(ChangedFieldSchema),
   /** Set when the bank restated the row's value date and the row is in a charge. */
   valueDateRestatement: ValueDateRestatementSchema.nullable().optional(),
@@ -146,6 +151,14 @@ export type RestatementEntry = z.infer<typeof RestatementEntrySchema>;
 export const RestatementKindSchema = z.enum(['transactions', 'security-prices']);
 export type RestatementKind = z.infer<typeof RestatementKindSchema>;
 
+/** What a source stored in one business: `BusinessTotals` in `types.ts`. */
+const BusinessTotalsSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  inserted: z.number(),
+  skipped: z.number(),
+});
+
 export const TaskDoneSchema = z.object({
   type: z.literal('task-done'),
   sourceId: z.string(),
@@ -156,6 +169,8 @@ export const TaskDoneSchema = z.object({
   insertedIds: z.array(z.string()),
   insertedTransactions: z.array(InsertedTransactionSummarySchema).optional(),
   changedTransactions: z.array(ChangedTransactionSchema).optional(),
+  /** The totals of each business the source uploaded to. */
+  businesses: z.array(BusinessTotalsSchema).optional(),
 });
 
 export type TaskDoneMessage = z.infer<typeof TaskDoneSchema>;
@@ -209,8 +224,9 @@ export function isSameMissingAccount(a: MissingAccount, b: MissingAccount): bool
 }
 
 export const MissingAccountsSchema = z.object({
-  /** The business the API key uploads for, which the accounts belong to. */
+  /** Accounter's id for the business the accounts are uploaded to, for links into Accounter. */
   businessId: z.string(),
+  businessName: z.string().optional(),
   accounts: z.array(MissingAccountSchema).min(1),
 });
 
@@ -225,8 +241,8 @@ export const TaskErrorSchema = z.object({
   technical: z.string().optional(),
   /** Human-readable supporting lines (error code, server hint), shown with the message. */
   details: z.string().optional(),
-  /** Set when the upload was refused for accounts that aren't set up in Accounter. */
-  missingAccounts: MissingAccountsSchema.optional(),
+  /** Set when an upload was refused for accounts that aren't set up in Accounter, by business. */
+  missingAccounts: z.array(MissingAccountsSchema).min(1).optional(),
 });
 
 export type TaskErrorMessage = z.infer<typeof TaskErrorSchema>;
@@ -242,16 +258,16 @@ export type TaskBlockedMessage = z.infer<typeof TaskBlockedSchema>;
 
 /**
  * The task stopped as soon as it found accounts that need the user, and waits with its browser
- * session open: accounts to approve in the Accounts tab, accounts to create in Accounter, or
- * both. `accounts-recheck` looks again; `accounts-cancel` gives up.
+ * session open: accounts to choose a business for in the Accounts tab, accounts to create in
+ * Accounter, or both. `accounts-recheck` looks again; `accounts-cancel` gives up.
  */
 export const TaskAccountsPendingSchema = z.object({
   type: z.literal('task-accounts-pending'),
   sourceId: z.string(),
-  /** Not approved in the Accounts tab yet. */
+  /** With no business chosen for them in the Accounts tab yet, and not ignored either. */
   unknownAccounts: z.array(z.string()),
-  /** Approved, but not set up in Accounter, so their upload would be refused. */
-  missingAccounts: MissingAccountsSchema.optional(),
+  /** Not set up in the Accounter business they go to, so their upload would be refused. */
+  missingAccounts: z.array(MissingAccountsSchema).min(1).optional(),
 });
 
 export type TaskAccountsPendingMessage = z.infer<typeof TaskAccountsPendingSchema>;
@@ -276,6 +292,8 @@ export const TaskRestatementsPendingSchema = z.object({
    * security key) whose price history the bank rewrote; approving it replaces the stored history.
    */
   kind: RestatementKindSchema.optional(),
+  /** The business whose data it is. A source with several asks for one after another. */
+  businessName: z.string().optional(),
   restatements: z.array(RestatementEntrySchema),
 });
 
@@ -395,6 +413,7 @@ export const TaskAccountTxnsUploadingSchema = z.object({
   accountId: z.string(),
   txnType: TxnTypeSchema,
   count: z.number(),
+  businessId: BusinessIdSchema,
 });
 
 export const TaskAccountTxnsDoneSchema = z.object({

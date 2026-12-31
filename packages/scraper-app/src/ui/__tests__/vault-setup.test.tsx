@@ -163,6 +163,19 @@ describe('VaultSetup — save step', () => {
     expect(screen.getByRole('button', { name: /^back$/i }).hasAttribute('disabled')).toBe(true);
   });
 
+  it('no longer shows a key as refused once the user went back to correct it', async () => {
+    const refusal = 'Accounter does not accept this API key.';
+    renderSetup(makeCtx(vi.fn().mockResolvedValue(false), { error: refusal }));
+    await completeWizard();
+    expect((await screen.findByRole('alert')).textContent).toContain(refusal);
+
+    await userEvent.click(screen.getByRole('button', { name: /^back$/i }));
+    await userEvent.type(screen.getByLabelText(/api key/i), 'the-right-key');
+    await userEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(await screen.findByRole('button', { name: /create vault/i })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('does not advance when creating the vault fails', async () => {
     renderSetup(makeCtx(vi.fn().mockResolvedValue(false)));
     await completeWizard();

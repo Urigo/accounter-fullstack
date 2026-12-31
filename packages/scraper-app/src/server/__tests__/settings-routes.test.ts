@@ -98,14 +98,24 @@ describe('PUT /api/vault/settings', () => {
     expect(settings).not.toHaveProperty('fetchBankOfIsraelRates');
   });
 
+  it('takes no API key: a key belongs to a business', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/vault/settings',
+      payload: { apiKey: 'my-key', showBrowser: true },
+    });
+    expect(res.json()).toMatchObject({ showBrowser: true });
+    expect(res.json()).not.toHaveProperty('apiKey');
+  });
+
   it('GET after PUT reflects saved value', async () => {
     await app.inject({
       method: 'PUT',
       url: '/api/vault/settings',
-      payload: { apiKey: 'my-key' },
+      payload: { serverUrl: 'https://example.com/graphql' },
     });
     const res = await app.inject({ method: 'GET', url: '/api/vault/settings' });
-    expect(res.json()).toMatchObject({ apiKey: 'my-key' });
+    expect(res.json()).toMatchObject({ serverUrl: 'https://example.com/graphql' });
   });
 
   it('survives an export and re-open of the vault file', async () => {
