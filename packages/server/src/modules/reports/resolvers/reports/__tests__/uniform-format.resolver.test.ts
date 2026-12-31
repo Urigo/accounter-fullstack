@@ -257,7 +257,7 @@ describe('uniformFormat: what is missing refuses the export by name', () => {
       const refusal = await refusalOf(books, year);
       expect(refusal.code).toBe('UNIFORM_FORMAT_MISSING_DETAILS');
       expect(refusal.problems).toEqual([
-        `Account "Default category" (default) is the default tax category, which holds the ledger records of charges with no tax category. Choose a tax category for each of these charges and regenerate its ledger. Charges that use it: ${charges}, listed in /tax-categories/default?tab=charges`,
+        `Account "Default category" (default) is the default tax category, which holds the ledger records of charges with no tax category. Choose a tax category for each of these charges and regenerate its ledger. Charges that use it up to the end of the period: ${charges}. All its charges are listed in /tax-categories/default?tab=charges`,
       ]);
     }
   });

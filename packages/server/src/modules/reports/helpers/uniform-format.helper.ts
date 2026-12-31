@@ -632,7 +632,7 @@ export async function accountsForUniformFormat(
       // a sort code would only hide them: what is wrong is the charges that were posted to it
       const chargeIds = await chargesOfAccount(businessId);
       problems.push(
-        `Account "${financialEntity.name}" (${businessId}) is the default tax category, which holds the ledger records of charges with no tax category. Choose a tax category for each of these charges and regenerate its ledger. Charges that use it: ${chargeIds.length}, listed in /tax-categories/${businessId}?tab=charges`,
+        `Account "${financialEntity.name}" (${businessId}) is the default tax category, which holds the ledger records of charges with no tax category. Choose a tax category for each of these charges and regenerate its ledger. Charges that use it up to the end of the period: ${chargeIds.length}. All its charges are listed in /tax-categories/${businessId}?tab=charges`,
       );
     } else if (!sortCode) {
       problems.push(
