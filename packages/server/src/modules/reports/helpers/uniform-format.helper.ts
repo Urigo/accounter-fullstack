@@ -15,6 +15,7 @@ import type {
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { isCryptoCurrency } from '../../exchange-rates/helpers/exchange.helper.js';
 import {
+  accountOpeningBalance,
   closeProfitLossBalances,
   isProfitLossSortCode,
   reportYearOfPeriod,
@@ -521,30 +522,35 @@ export async function accountsForUniformFormat(
     sumLedgerRecords({ fromDate, toDate }),
   ]);
 
-  // The rule of the trial balance and the yearly ledger: a balance-sheet account opens at its
-  // balance from before the period, a profit and loss account opens at zero, and what the profit
-  // and loss accounts accumulated before is one figure, the prior years' result.
-  const closed = closeProfitLossBalances(
-    beforePeriod.map(sum => [sum.businessId, sum[defaultLocalCurrency].total] as const),
-    isProfitLossAccount,
-  );
-  let priorYearsResult = closed.priorYearsResult;
+  // The opening balance of an account in the local currency is by the rule every report shares
+  // (accountOpeningBalance). It asks for the balances before the period and before its year: the
+  // latter are the former without the part of the year that came before the period.
+  const localBalances = (sums: RawBusinessTransactionsSum[]) =>
+    new Map(sums.map(sum => [sum.businessId, sum[defaultLocalCurrency].total]));
+  const balancesBeforePeriod = localBalances(beforePeriod);
+  const balancesBeforeYear = new Map(balancesBeforePeriod);
+  for (const [accountId, balance] of localBalances(yearBeforePeriod)) {
+    balancesBeforeYear.set(accountId, (balancesBeforeYear.get(accountId) ?? 0) - balance);
+  }
+  const openingBalanceOf = (accountId: string) => {
+    const opening = accountOpeningBalance({
+      accountId,
+      balancesBeforePeriod,
+      balancesBeforeYear,
+      isProfitLossEntity: isProfitLossAccount,
+      retainedEarningsAccountId: retainedEarningsAccountId ?? null,
+    });
+    // One balance less the other: the noise of that subtraction would decide how exactly half an
+    // agora is rounded.
+    return isProfitLossAccount(accountId) ? Number(opening.toFixed(8)) : opening;
+  };
 
-  // the sums an account's opening balance is read from, the foreign currency one included
-  const openingSums = new Map<string, RawBusinessTransactionsSum>();
-  for (const sum of beforePeriod) {
-    if (closed.openingBalances.has(sum.businessId)) {
-      openingSums.set(sum.businessId, sum);
-    }
-  }
-  // A period that starts mid-year: a profit and loss account opens at what it accumulated since
-  // 1 January, and only the years before that one are the prior years' result.
-  for (const sum of yearBeforePeriod) {
-    if (isProfitLossAccount(sum.businessId)) {
-      openingSums.set(sum.businessId, sum);
-      priorYearsResult -= sum[defaultLocalCurrency].total;
-    }
-  }
+  // The sums that say which accounts have an opening balance, and hold the foreign currency one:
+  // of a profit and loss account, only what it accumulated since 1 January.
+  const openingSums = [
+    ...beforePeriod.filter(sum => !isProfitLossAccount(sum.businessId)),
+    ...yearBeforePeriod.filter(sum => isProfitLossAccount(sum.businessId)),
+  ];
 
   const businessesBalance = new Map<
     string,
@@ -560,19 +566,23 @@ export async function accountsForUniformFormat(
       };
     }
   >();
-  for (const [businessId, sum] of openingSums) {
-    const opening = sum[defaultLocalCurrency].total;
+  for (const sum of openingSums) {
     const foreign = Object.values(Currency)
       .filter(currency => currency !== defaultLocalCurrency && !isCryptoCurrency(currency))
       .map(currency => ({ currency, total: sum[currency].total }))
       .find(({ total }) => total !== 0);
-    if (opening !== 0 || foreign) {
-      businessesBalance.set(businessId, { ILS: { opening, credit: 0, debit: 0 }, foreign });
+    if (sum[defaultLocalCurrency].total !== 0 || foreign) {
+      businessesBalance.set(sum.businessId, {
+        ILS: { opening: openingBalanceOf(sum.businessId), credit: 0, debit: 0 },
+        foreign,
+      });
     }
   }
 
   // The prior years' result opens on the retained earnings account, so that the opening balances
-  // of the file add up to zero. Under half an agora it is a rounding remainder, not a result.
+  // of the file add up to zero. That account has a row even with no balance or movement of its
+  // own. Under half an agora it is a rounding remainder, not a result.
+  const { priorYearsResult } = closeProfitLossBalances(balancesBeforeYear, isProfitLossAccount);
   if (Math.abs(priorYearsResult) >= 0.005) {
     if (!retainedEarningsAccountId) {
       problems.push(
@@ -582,15 +592,10 @@ export async function accountsForUniformFormat(
       problems.push(
         'The retained earnings account set for the business has a profit and loss sort code (800 to 999). Give it a balance sheet sort code',
       );
-    } else {
-      const existing = businessesBalance.get(retainedEarningsAccountId);
-      if (existing) {
-        existing.ILS.opening += priorYearsResult;
-      } else {
-        businessesBalance.set(retainedEarningsAccountId, {
-          ILS: { opening: priorYearsResult, credit: 0, debit: 0 },
-        });
-      }
+    } else if (!businessesBalance.has(retainedEarningsAccountId)) {
+      businessesBalance.set(retainedEarningsAccountId, {
+        ILS: { opening: openingBalanceOf(retainedEarningsAccountId), credit: 0, debit: 0 },
+      });
     }
   }
 

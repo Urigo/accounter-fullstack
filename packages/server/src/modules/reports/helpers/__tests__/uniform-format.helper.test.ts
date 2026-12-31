@@ -9,6 +9,10 @@ import type {
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
 import {
+  accountOpeningBalance,
+  isProfitLossSortCode,
+} from '../../../financial-entities/helpers/business-transactions.helper.js';
+import {
   ClassificationTimeline,
   type EntityHistoryRow,
 } from '../../../financial-entities/helpers/classification-history.helper.js';
@@ -423,6 +427,52 @@ describe('accountsForUniformFormat: a period that starts after 1 January', () =>
         ]),
       );
     expect(closing(await accountsById(SECOND_HALF))).toEqual(closing(await accountsById(YEAR)));
+  });
+});
+
+describe('accountsForUniformFormat: the opening balance rule of the other reports', () => {
+  /** Every account's balance from the records before a date, credit minus debit */
+  function balancesBefore(date: string) {
+    const balances = new Map<string, number>();
+    for (const r of RECORDS.filter(({ invoice_date }) => invoice_date < date)) {
+      const amount = Number(r.credit_local_amount1);
+      balances.set(r.credit_entity1!, (balances.get(r.credit_entity1!) ?? 0) + amount);
+      balances.set(r.debit_entity1!, (balances.get(r.debit_entity1!) ?? 0) - amount);
+    }
+    return balances;
+  }
+
+  it('opens every account where the account card opens it', async () => {
+    for (const period of [FIRST_YEAR, YEAR, SECOND_HALF]) {
+      const accounts = Object.values(await accountsById(period));
+      expect(accounts.length).toBeGreaterThan(0);
+      for (const account of accounts) {
+        const expected = accountOpeningBalance({
+          accountId: account.id,
+          balancesBeforePeriod: balancesBefore(period.fromDate),
+          balancesBeforeYear: balancesBefore(`${period.fromDate.slice(0, 4)}-01-01`),
+          isProfitLossEntity: id => isProfitLossSortCode(SORT_CODES[id]),
+          retainedEarningsAccountId: 'retained',
+        });
+        expect(account.accountOpeningBalance, `${account.id} ${period.fromDate}`).toBeCloseTo(
+          toDebitPositiveBalance(expected),
+        );
+      }
+    }
+  });
+
+  it('opens a profit and loss account at the exact sum of its year, free of float noise', async () => {
+    // 1000.1 + 52.035 - 1000.1 is 52.0349999... in floating point, which would round down
+    const { accounts } = await accountsForUniformFormat(
+      makeContext('retained', [
+        record('2024-05-01', 'revenue', 'bank', 1000.1),
+        record('2025-02-01', 'revenue', 'bank', 52.035),
+      ]),
+      {} as never,
+      SECOND_HALF.fromDate,
+      SECOND_HALF.toDate,
+    );
+    expect(accounts.find(({ id }) => id === 'revenue')?.accountOpeningBalance).toBe(-52.035);
   });
 });
 
