@@ -51,7 +51,9 @@ export function commitMayHaveApplied(error: unknown): boolean {
   if (/not queryable/i.test(error.message)) {
     return false;
   }
-  const isSqlState = typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code);
+  // Only an answer from Postgres carries a SQLSTATE, and pg gives it a `severity`. A Node socket
+  // error carries an errno in `code` instead, which can look like one (EPIPE): the socket died.
+  const isSqlState = 'severity' in error && typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code);
   // Class 08 is connection_exception, class 57P the server shutting the connection down
   return !isSqlState || code.startsWith('08') || code.startsWith('57P');
 }

@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import {
+  commitMayHaveApplied,
   isUnknownCommitOutcome,
   TRANSACTION_RESOLUTION_UNKNOWN,
   UnknownCommitOutcomeError,
@@ -182,7 +183,9 @@ async function runInTenantTransaction<T>(
     // A failure while COMMIT is in flight leaves the outcome unknown — the
     // transaction may well have committed — so it must never be retried.
     // Re-typing it is what makes the caller rethrow instead of replaying.
-    if (committing && isConnectionLevelError(err)) {
+    // Judged as `TenantAwareDBClient` judges it: any failure but a Postgres refusal or a COMMIT that
+    // was never sent, not only the connection errors this helper retries.
+    if (committing && commitMayHaveApplied(err)) {
       throw new UnknownCommitOutcomeError(
         `Tenant transaction failed while committing; outcome unknown: ${
           err instanceof Error ? err.message : String(err)

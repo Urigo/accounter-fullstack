@@ -384,6 +384,7 @@ describe('TenantAwareDBClient', () => {
         'Postgres rejects it (a deferred constraint)',
         Object.assign(new Error('insert or update violates foreign key constraint'), {
           code: '23503',
+          severity: 'ERROR',
         }),
       ],
       [

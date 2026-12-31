@@ -8,22 +8,27 @@ import {
 } from '../commit-outcome.js';
 
 const withCode = (message: string, code: string) => Object.assign(new Error(message), { code });
+/** What pg throws for an error Postgres answered with: a SQLSTATE `code` and a `severity` */
+const fromPostgres = (message: string, code: string) =>
+  Object.assign(new Error(message), { code, severity: 'ERROR' });
 
 describe('commitMayHaveApplied', () => {
   it.each([
     ['the socket dying while the COMMIT is in flight', new Error('Connection terminated unexpectedly')],
     ['a socket error', withCode('read ECONNRESET', 'ECONNRESET')],
     ['SQLSTATE 08007, transaction resolution unknown', withCode('unknown', '08007')],
-    ['a connection exception', withCode('connection failure', '08006')],
-    ['the server shutting the connection down', withCode('terminating connection', '57P01')],
+    ['a connection exception', fromPostgres('connection failure', '08006')],
+    ['the server shutting the connection down', fromPostgres('terminating connection', '57P01')],
+    ['a broken pipe, whose errno looks like a SQLSTATE', withCode('write EPIPE', 'EPIPE')],
+    ['a socket error the connection helpers do not list', withCode('connect ENETUNREACH', 'ENETUNREACH')],
     ['something that is not an error', 'boom'],
   ])('is true for %s', (_what, error) => {
     expect(commitMayHaveApplied(error)).toBe(true);
   });
 
   it.each([
-    ['Postgres rejecting it (a deferred constraint)', withCode('violates foreign key', '23503')],
-    ['Postgres rejecting it (a serialization failure)', withCode('could not serialize', '40001')],
+    ['Postgres rejecting it (a deferred constraint)', fromPostgres('violates foreign key', '23503')],
+    ['Postgres rejecting it (a serialization failure)', fromPostgres('could not serialize', '40001')],
     [
       'pg refusing to send it on a broken connection',
       new Error('Client has encountered a connection error and is not queryable'),
