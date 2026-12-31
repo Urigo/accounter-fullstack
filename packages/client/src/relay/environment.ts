@@ -39,12 +39,16 @@ const missingFieldHandlers: MissingFieldHandler[] = [
  * same account, in another place or under another name. An asset in the depreciation report has the
  * id of its depreciation record in every year's report, with other amounts in each. The financial
  * statements of a year are read as the draft and as the finalized copy, two documents of one year:
- * filed by the read that asked for them, neither can overwrite the other, whatever their ids.
+ * filed by the read that asked for them, neither can overwrite the other, whatever their ids. A
+ * traveller of a business trip has the id of the person, on every trip they went on and in every
+ * lodging they stayed in.
  */
 const OWNED_BY_PARENT = new Set([
   'DynamicReportNode',
   'DepreciationReportRecord',
   'FinancialStatements',
+  'BusinessTripAttendee',
+  'BusinessTripAttendeeStay',
 ]);
 
 export function getDataID(fieldValue: { [key: string]: unknown }, typeName: string): unknown {

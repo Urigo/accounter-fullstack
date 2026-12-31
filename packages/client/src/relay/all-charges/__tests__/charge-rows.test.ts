@@ -170,6 +170,25 @@ describe('toChargeRow', () => {
     expect(trip.businessTrip).toEqual({ id: 'trip-1', name: 'Berlin' });
   });
 
+  it('shows the counterparty of a trip charge that has one, and asks for none when it has not', () => {
+    const paidByEmployee = toChargeRow(
+      charge({
+        __typename: 'BusinessTripCharge',
+        counterparty: { __typename: 'LtdFinancialEntity', id: 'employee-1', name: 'Dana Example' },
+      } as never),
+      undefined,
+      handlers,
+    );
+    expect(paidByEmployee.counterparty?.counterparty?.name).toBe('Dana Example');
+
+    const severalPaid = toChargeRow(
+      charge({ __typename: 'BusinessTripCharge', counterparty: null } as never),
+      undefined,
+      handlers,
+    );
+    expect(severalPaid.counterparty).toBeUndefined();
+  });
+
   it('leaves out the cells a charge type has no use for', () => {
     const row = toChargeRow(charge({ __typename: 'InternalTransferCharge' }), undefined, handlers);
     // The shared rules of the charges table decide which types have these.

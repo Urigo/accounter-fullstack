@@ -151,6 +151,8 @@ export function AttendeesStayInput<T extends FieldValues>({
               />
             </div>
             <Button
+              aria-label={t('Remove Attendee')}
+              type="button"
               variant="ghost"
               size="icon"
               className="mb-2 size-7.5"
@@ -164,6 +166,8 @@ export function AttendeesStayInput<T extends FieldValues>({
           </div>
         ))}
         <Button
+          aria-label={t('Add Attendee')}
+          type="button"
           variant="ghost"
           size="icon"
           className="size-7.5"

@@ -2,6 +2,7 @@ import { defaultFieldResolver, GraphQLError, type GraphQLSchema } from 'graphql'
 import { getDirective, MapperKind, mapSchema } from '@graphql-tools/utils';
 import { operationInjectorOf } from '../../../agent/operation-injector.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
+import { closedFieldMessage } from '../../../shared/helpers/limited-roles.js';
 import { roleForReading } from '../../../shared/helpers/read-only-role.js';
 import { readOnlyAccessError } from '../helpers/read-only-access.helper.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
@@ -25,6 +26,11 @@ type Requirements = {
    * whole operation (`useReadOnlyRoles`).
    */
   reads: boolean;
+  /**
+   * The coordinate of a field of `Query` or `Mutation` that names no role. Not every role may ask
+   * for it: see `limited-roles.ts`. Null for any other field.
+   */
+  namesNoRole: string | null;
 };
 
 /**
@@ -47,7 +53,9 @@ function requirementsOf(
   const member = !!argsOf('requiresAuth') || roles.length > 0;
   const reads = typeName !== schema.getMutationType()?.name;
   const write = !reads && !OPEN_TO_READ_ONLY_ACCESS.has(fieldName);
-  return write || signIn || member ? { write, signIn, member, roles, reads } : null;
+  const isRoot = !reads || typeName === schema.getQueryType()?.name;
+  const namesNoRole = isRoot && roles.length === 0 ? `${typeName}.${fieldName}` : null;
+  return write || signIn || member ? { write, signIn, member, roles, reads, namesNoRole } : null;
 }
 
 function authProviderOf(context: unknown): AuthContextProvider {
@@ -101,11 +109,17 @@ async function assertMeets(requirements: Requirements, auth: AuthContextProvider
       );
     }
   }
+  const closedMessage =
+    requirements.namesNoRole && closedFieldMessage(ownRole, requirements.namesNoRole);
+  if (closedMessage) {
+    throw new GraphQLError(closedMessage, { extensions: { code: 'FORBIDDEN' } });
+  }
 }
 
 /**
  * Enforces `@requiresAuth`, `@requiresRole`, `@requiresAnyRole` and `@requiresSignIn`, and that
- * credentials which only read run no mutation that changes data, whatever its directives.
+ * credentials which only read run no mutation that changes data, whatever its directives. An
+ * employee of the business and the key of a plug-in reach only the root fields that are open to them.
  */
 export function authDirectiveTransformer(schema: GraphQLSchema): GraphQLSchema {
   return mapSchema(schema, {

@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { Link } from 'react-router';
+import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { ROUTES } from '../../router/routes.js';
@@ -22,6 +23,7 @@ import { UserNav } from './user-nav.js';
  * books being shown instead: the business scope, which also changes it.
  */
 export function Header(): JSX.Element {
+  const { isEmployee } = usePayrollRole();
   return (
     <div className="fixed start-0 end-0 top-0 z-20 border-b bg-hc-canvas/95 backdrop-blur-sm print:hidden">
       <nav className="flex h-14 items-center justify-between gap-4 px-4">
@@ -52,13 +54,18 @@ export function Header(): JSX.Element {
               signing out is in it. */}
           <div className="flex items-center gap-2 max-lg:min-w-0 max-lg:overflow-x-auto max-lg:py-1 max-lg:[scrollbar-width:none]">
             <EnvironmentBadge />
-            <CommandPalette />
-            <NextDeadline />
-            <SyncStatus />
-            <AttentionBadge />
-            <OpenIssuesBadge />
-            <ReceiptsToIssueBadge />
-            <FollowUpsInbox />
+            {/* About the books, which an employee of the business does not see. */}
+            {!isEmployee && (
+              <>
+                <CommandPalette />
+                <NextDeadline />
+                <SyncStatus />
+                <AttentionBadge />
+                <OpenIssuesBadge />
+                <ReceiptsToIssueBadge />
+                <FollowUpsInbox />
+              </>
+            )}
             <LanguageToggle />
             <ThemeToggle />
           </div>

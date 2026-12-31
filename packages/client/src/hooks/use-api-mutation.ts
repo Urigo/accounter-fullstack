@@ -51,6 +51,14 @@ export type SuccessToast = ExternalToast & {
   variant?: 'success' | 'warning' | 'info' | 'error';
 };
 
+/** Raises the notification `id`, or replaces what it says now. */
+export function showSuccessToast(
+  id: string,
+  { title = t('Success'), variant = 'success', ...options }: SuccessToast = {},
+): void {
+  toast[variant](title, { ...options, id });
+}
+
 type Data<TMutation extends MutationParameters> = TMutation['response'] & object;
 
 /** Error notification defaults: long-lived and dismissible, so a failure is never missed. */
@@ -153,12 +161,14 @@ export type UseApiMutation<TVariables, TResult> = {
   error: ResponseError | undefined;
   /**
    * Runs the mutation. Resolves to the selected result, or to `undefined` on failure. `businessId`
-   * sends this call to one business, whichever business the app is scoped to.
+   * sends this call to one business, whichever business the app is scoped to. `notificationId`
+   * shows this call in the notification of another one that it goes on with.
    */
-  execute: (
-    variables: TVariables,
-    options?: Pick<MutateOptions<MutationParameters>, 'businessId'>,
-  ) => Promise<TResult | void>;
+  execute: (variables: TVariables, options?: ExecuteOptions) => Promise<TResult | void>;
+};
+
+type ExecuteOptions = Pick<MutateOptions<MutationParameters>, 'businessId'> & {
+  notificationId?: string;
 };
 
 /**
@@ -213,7 +223,7 @@ export function useApiMutation<
   const execute = useCallback(
     async (
       variables: TMutation['variables'],
-      callOptions?: Pick<MutateOptions<MutationParameters>, 'businessId'>,
+      { notificationId: shared, ...callOptions }: ExecuteOptions = {},
     ): Promise<TResult | void> => {
       const {
         mutation,
@@ -227,7 +237,7 @@ export function useApiMutation<
         refusal,
         updater,
       } = optionsRef.current;
-      const notificationId = resolve(optionsRef.current.notificationId, variables);
+      const notificationId = shared ?? resolve(optionsRef.current.notificationId, variables);
       const errorMessage = resolve(optionsRef.current.errorMessage, variables);
 
       // Claimed synchronously, before anything is awaited, so even two clicks in the same tick
@@ -278,12 +288,7 @@ export function useApiMutation<
 
         const successOptions = resolve(successToast, result, variables);
         if (successOptions !== false) {
-          const {
-            title = t('Success'),
-            variant = 'success',
-            ...toastOptions
-          } = successOptions ?? {};
-          toast[variant](title, { ...toastOptions, id: notificationId });
+          showSuccessToast(notificationId, successOptions);
         }
 
         onSuccess?.(result, variables, data);

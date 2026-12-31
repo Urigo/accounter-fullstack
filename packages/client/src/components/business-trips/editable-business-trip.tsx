@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { useQuery } from 'urql';
-import { EditableBusinessTripDocument, type EditableBusinessTripQuery } from '../../gql/graphql.js';
+import { EditableBusinessTripDocument } from '../../gql/graphql.js';
+import { useLastAnswer } from '../../hooks/use-last-answer.js';
 import { t } from '../../i18n/index.js';
 import { Accommodations } from '../common/business-trip-report/parts/accommodations.js';
 import { Attendees } from '../common/business-trip-report/parts/attendees.js';
@@ -11,6 +12,7 @@ import { ReportHeader } from '../common/business-trip-report/parts/report-header
 import { Summary } from '../common/business-trip-report/parts/summary.js';
 import { TravelAndSubsistence } from '../common/business-trip-report/parts/travel-and-subsistence.js';
 import { UncategorizedTransactions } from '../common/business-trip-report/parts/uncategorized-transactions.js';
+import { LoadErrorAlert } from '../common/load-error-alert.js';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Card } from '../ui/card.js';
@@ -43,30 +45,35 @@ import { Card } from '../ui/card.js';
 interface Props {
   tripId: string;
   isExtended?: boolean;
+  /** Something was saved, for whoever shows this trip's name, dates or travellers around it */
+  onChange?: () => void;
 }
 
-export function EditableBusinessTrip({ tripId, isExtended = false }: Props): ReactElement {
-  const [trip, setTrip] = useState<EditableBusinessTripQuery['businessTrip']>();
-  const [{ data: updatedTripDate }, fetchUpdatedBusinessTrip] = useQuery({
+export function EditableBusinessTrip({
+  tripId,
+  isExtended = false,
+  onChange,
+}: Props): ReactElement {
+  const [{ data, error }, fetchUpdatedBusinessTrip] = useQuery({
     query: EditableBusinessTripDocument,
     variables: {
       businessTripId: tripId,
     },
   });
+  const lastTrip = useLastAnswer(data, error)?.businessTrip;
+  const trip = lastTrip?.id === tripId ? lastTrip : undefined;
 
-  const onChangeDo = fetchUpdatedBusinessTrip;
-
-  useEffect(() => {
-    if (updatedTripDate?.businessTrip) {
-      setTrip(updatedTripDate.businessTrip);
-    }
-  }, [updatedTripDate?.businessTrip]);
+  const onChangeDo = (): void => {
+    fetchUpdatedBusinessTrip();
+    onChange?.();
+  };
 
   return (
     <Card className="p-4">
+      <LoadErrorAlert error={error} title={t('Could not load the trip')} />
       {trip ? (
         <>
-          <ReportHeader data={trip} onChange={onChangeDo} />
+          <ReportHeader data={trip} onChange={onChangeDo} canEdit />
           <Accordion className="w-full" type="multiple">
             <AccordionItem value="attendees">
               <AccordionTrigger>{t('Attendees')}</AccordionTrigger>
@@ -130,7 +137,7 @@ export function EditableBusinessTrip({ tripId, isExtended = false }: Props): Rea
           </Accordion>
         </>
       ) : (
-        <AccounterBarSpinner className="self-center" />
+        !error && <AccounterBarSpinner className="self-center" />
       )}
     </Card>
   );

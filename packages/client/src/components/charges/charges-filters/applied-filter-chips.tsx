@@ -59,9 +59,8 @@ export function AppliedFilterChips({
     pause: !has(values.byFinancialAccounts, values.excludedFinancialAccounts),
   });
   const { selectableTags: tags } = useGetTags({ pause: !has(values.byTags, values.excludedTags) });
-  const { selectableBusinessTrips: businessTrips } = useGetBusinessTrips({
-    pause: !has(values.byBusinessTrips),
-  });
+  const { selectableBusinessTrips: businessTrips, selectableTravellers: tripTravellers } =
+    useGetBusinessTrips({ pause: !has(values.byBusinessTrips, values.byTripTravellers) });
 
   const sources = useMemo<ChipLabelSources>(
     () => ({
@@ -70,10 +69,11 @@ export function AppliedFilterChips({
       financialAccounts,
       tags,
       businessTrips,
+      tripTravellers,
       chargeTypes: chargeTypeNameOptions,
       accountantStatus: Object.values(accountantApprovalOptions),
     }),
-    [owners, businesses, financialAccounts, tags, businessTrips],
+    [owners, businesses, financialAccounts, tags, businessTrips, tripTravellers],
   );
 
   const chips = useMemo(

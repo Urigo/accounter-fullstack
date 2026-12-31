@@ -23,6 +23,19 @@ export {
   workerLoader,
   workersLoader,
 } from './payroll-loaders.js';
+export {
+  expenseSettingsLoader,
+  expensesLoader,
+  myExpensesLoader,
+} from './employee-expenses-loaders.js';
+export {
+  netSuiteBankFeedLoader,
+  netSuiteDocumentsLoader,
+  netSuitePaymentsLoader,
+  netSuiteSettingsLoader,
+  netSuiteTravelReportLoader,
+} from './netsuite-loaders.js';
+export { travellerReportLoader } from './business-trip-loaders.js';
 export { contractsLoader } from './contracts-loader.js';
 export { balanceReportLoader, shouldRevalidateBalanceReport } from './balance-report-loader.js';
 export {
@@ -37,5 +50,4 @@ export {
 export { shouldRevalidateEntityScreen } from './should-revalidate-entity-screen.js';
 
 // TODO: Add more loaders as they are implemented
-// export { businessTripLoader } from './business-trip-loader.js';
 // export { taxReportLoader } from './report-loaders/tax-report-loader.js';

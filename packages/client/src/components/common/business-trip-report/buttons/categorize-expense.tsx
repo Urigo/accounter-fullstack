@@ -5,6 +5,7 @@ import {
   BusinessTripExpenseCategories,
   type CategorizeBusinessTripExpenseInput,
 } from '../../../../gql/schema-types.js';
+import { TRIP_CATEGORY_LABELS } from '../../../../helpers/business-trips.js';
 import { useCategorizeBusinessTripExpense } from '../../../../hooks/use-categorize-business-trip-expense.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
@@ -23,8 +24,9 @@ export function CategorizeExpense(props: {
 
   return (
     <>
-      <Tooltip content={t('Categorize')}>
+      <Tooltip asChild content={t('Categorize')}>
         <Button
+          aria-label={t('Categorize')}
           variant="outline"
           size="icon"
           className="size-7.5"
@@ -50,9 +52,9 @@ export function CategorizeExpense(props: {
   );
 }
 
-const categories = Object.entries(BusinessTripExpenseCategories).map(([key, value]) => ({
-  value,
-  label: key,
+const categories = Object.values(BusinessTripExpenseCategories).map(category => ({
+  value: category,
+  label: TRIP_CATEGORY_LABELS[category],
 }));
 
 type ModalProps = {

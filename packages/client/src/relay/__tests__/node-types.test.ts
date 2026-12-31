@@ -31,5 +31,8 @@ describe('the store keys', () => {
     // an asset has the same id in every year's depreciation report.
     expect(getDataID({ id: 'account-1' }, 'DynamicReportNode')).toBeUndefined();
     expect(getDataID({ id: 'asset-1' }, 'DepreciationReportRecord')).toBeUndefined();
+    // A traveller is known by the person, on every trip they went on.
+    expect(getDataID({ id: 'person-1' }, 'BusinessTripAttendee')).toBeUndefined();
+    expect(getDataID({ id: 'person-1' }, 'BusinessTripAttendeeStay')).toBeUndefined();
   });
 });

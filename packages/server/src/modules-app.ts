@@ -17,6 +17,7 @@ import { GoogleDriveProvider } from './modules/app-providers/google-drive/google
 import { GreenInvoiceClientProvider } from './modules/app-providers/green-invoice-client.js';
 import { GreenInvoiceTokenCacheProvider } from './modules/app-providers/green-invoice-token-cache.js';
 import { IsraeliCorporationsRegistryClient } from './modules/app-providers/israeli-corporations-registry.js';
+import { NetSuiteClientProvider } from './modules/app-providers/netsuite/netsuite-client.provider.js';
 import { TenantAwareDBClient } from './modules/app-providers/tenant-db-client.js';
 import { authDirectiveTransformer } from './modules/auth/directives/auth-directives.js';
 import { authModule } from './modules/auth/index.js';
@@ -35,6 +36,7 @@ import { discussionsModule } from './modules/discussions/index.js';
 import { dividendsModule } from './modules/dividends/index.js';
 import { documentsModule } from './modules/documents/index.js';
 import { emailIngestionModule } from './modules/email-ingestion/index.js';
+import { employeeExpensesModule } from './modules/employee-expenses/index.js';
 import { exchangeRatesModule } from './modules/exchange-rates/index.js';
 import { financialAccountsModule } from './modules/financial-accounts/index.js';
 import { financialEntitiesModule } from './modules/financial-entities/index.js';
@@ -44,6 +46,7 @@ import { greenInvoiceModule } from './modules/green-invoice/index.js';
 import { ledgerModule } from './modules/ledger/index.js';
 import { manualAutomationsModule } from './modules/manual-automations/index.js';
 import { miscExpensesModule } from './modules/misc-expenses/index.js';
+import { netSuiteModule } from './modules/netsuite/index.js';
 import { onboardingModule } from './modules/onboarding/index.js';
 import { payrollModule } from './modules/payroll/index.js';
 import { priceIndexesModule } from './modules/price-indexes/index.js';
@@ -88,6 +91,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       reportsModule,
       salariesModule,
       payrollModule,
+      employeeExpensesModule,
       sortCodesModule,
       tagsModule,
       discussionsModule,
@@ -97,6 +101,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       vatModule,
       deelModule,
       greenInvoiceModule,
+      netSuiteModule,
       providerCredentialsModule,
       contractsModule,
       bankDepositsModule,
@@ -140,6 +145,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       AdminContextProvider,
       CloudinaryProvider,
       DeelClientProvider,
+      NetSuiteClientProvider,
       GreenInvoiceClientProvider,
       GreenInvoiceTokenCacheProvider,
       CoinMarketCapProvider,

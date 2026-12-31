@@ -312,6 +312,14 @@ import migration_2026_12_29T20_00_00_create_demo_viewer_role from './actions/202
 import migration_2026_12_29T22_00_00_report_1344_profiles from './actions/2026-12-29T22-00-00.report-1344-profiles.js';
 import migration_2026_12_29T23_00_00_report_1322 from './actions/2026-12-29T23-00-00.report-1322.js';
 import migration_2026_12_31T09_00_00_fund_account_section_14_from from './actions/2026-12-31T09-00-00.fund-account-section-14-from.js';
+import migration_2026_12_31T10_00_00_provider_key_netsuite from './actions/2026-12-31T10-00-00.provider-key-netsuite.js';
+import migration_2026_12_31T10_10_00_business_trip_names_per_owner from './actions/2026-12-31T10-10-00.business-trip-names-per-owner.js';
+import migration_2026_12_31T10_20_00_netsuite_bank_feed_role from './actions/2026-12-31T10-20-00.netsuite-bank-feed-role.js';
+import migration_2026_12_31T10_30_00_netsuite_links from './actions/2026-12-31T10-30-00.netsuite-links.js';
+import migration_2026_12_31T10_40_00_business_trip_travellers from './actions/2026-12-31T10-40-00.business-trip-travellers.js';
+import migration_2026_12_31T10_50_00_employee_expenses from './actions/2026-12-31T10-50-00.employee-expenses.js';
+import migration_2026_12_31T11_00_00_netsuite_two_way_sync from './actions/2026-12-31T11-00-00.netsuite-two-way-sync.js';
+import migration_2026_12_31T11_10_00_employee_expense_charges_complete from './actions/2026-12-31T11-10-00.employee-expense-charges-complete.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -628,6 +636,14 @@ export const MIGRATIONS = [
   migration_2026_12_29T22_00_00_report_1344_profiles,
   migration_2026_12_29T23_00_00_report_1322,
   migration_2026_12_31T09_00_00_fund_account_section_14_from,
+  migration_2026_12_31T10_00_00_provider_key_netsuite,
+  migration_2026_12_31T10_10_00_business_trip_names_per_owner,
+  migration_2026_12_31T10_20_00_netsuite_bank_feed_role,
+  migration_2026_12_31T10_30_00_netsuite_links,
+  migration_2026_12_31T10_40_00_business_trip_travellers,
+  migration_2026_12_31T10_50_00_employee_expenses,
+  migration_2026_12_31T11_00_00_netsuite_two_way_sync,
+  migration_2026_12_31T11_10_00_employee_expense_charges_complete,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

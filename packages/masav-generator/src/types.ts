@@ -45,6 +45,19 @@ export interface MasavPayment {
   periodTo?: YearMonth;
 }
 
+/**
+ * How names are written in the file. The spec does not say, and each bank reads its own; see "Text
+ * fields" in the README.
+ *
+ * - `CP862`: Hebrew DOS, in visual order.
+ * - `MASAV_7BIT`: the old 7-bit code, in which Hebrew letters are the bytes of `&` and `A`–`Z`, in
+ *   visual order.
+ * - `WINDOWS_1255`: Hebrew Windows, in reading order.
+ * - `UTF_8`: in reading order. A Hebrew letter is two bytes, so a record with one is longer than 128
+ *   bytes.
+ */
+export type MasavTextEncoding = 'CP862' | 'MASAV_7BIT' | 'WINDOWS_1255' | 'UTF_8';
+
 export interface MasavCreditFileInput {
   institution: MasavInstitution;
   /** The value date of the transfers ("תאריך התשלום"). */
@@ -53,6 +66,8 @@ export interface MasavCreditFileInput {
   creationDate: IsoDate;
   /** Serial number of the file, 1–999. Defaults to 1, the value the spec lists. */
   serialNumber?: number;
+  /** How names are written. Defaults to `CP862`. Numbers do not depend on it. */
+  textEncoding?: MasavTextEncoding;
   /** The transfers. At least one. */
   payments: readonly MasavPayment[];
 }
@@ -64,11 +79,11 @@ export interface MasavIssue {
 }
 
 export interface MasavCreditFile {
-  /** The file to upload: CP862 bytes, every record followed by CR LF. */
+  /** The file to upload, in the chosen text encoding, every record followed by CR LF. */
   bytes: Uint8Array;
   /**
    * The same records as Unicode strings, 128 characters each, without line endings. Hebrew is in
-   * the visual (left-to-right) order the file stores it in.
+   * the order the file stores it in.
    */
   records: string[];
   /** Number of movement records. */

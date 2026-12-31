@@ -7,6 +7,7 @@ const ROLE_LABELS: Record<string, string> = {
   member: t('Member'),
   scraper: t('Scraper'),
   gmail_listener: t('Gmail Listener'),
+  netsuite_bank_feed: t('NetSuite bank feed'),
 };
 
 /** The roles a person can have in a business. The others are for programs. */

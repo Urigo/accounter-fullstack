@@ -1,0 +1,21 @@
+{
+  "Flights expenses: expense ID {0} is first class and needs the business class price of the same flight": "הוצאות טיסה: הוצאה {0} היא במחלקה ראשונה, ודרוש לה מחיר של כרטיס במחלקת עסקים באותה טיסה",
+  "The amount an employee paid must be above 0": "הסכום ששילם העובד חייב להיות גדול מ-0",
+  "The date, amount, employee and trip of this expense come from Employee expenses, so they cannot be changed here": "התאריך, הסכום, העובד והנסיעה של ההוצאה הזאת מגיעים מהוצאות העובדים, ולכן אי אפשר לשנות אותם כאן",
+  "This expense was booked from Employee expenses, so it cannot be deleted here: take back its approval there": "ההוצאה הזאת נרשמה מתוך הוצאות העובדים, ולכן אי אפשר למחוק אותה כאן: בטלו שם את האישור שלה",
+  "This expense was booked from Employee expenses, so take back its approval there and choose another type": "ההוצאה הזאת נרשמה מתוך הוצאות העובדים, ולכן בטלו שם את האישור שלה ובחרו סוג אחר",
+  "Private days cannot be negative": "מספר הימים הפרטיים לא יכול להיות שלילי",
+  "A trip expense can only be split between travellers of the trip": "אפשר לחלק הוצאה של נסיעה רק בין הנוסעים שלה",
+  "A traveller can appear only once in the split of a trip expense": "כל נוסע יכול להופיע רק פעם אחת בחלוקה של הוצאת נסיעה",
+  "The weight of every traveller in a split must be above 0": "החלק של כל נוסע בחלוקה חייב להיות גדול מ-0",
+  "Error handling {0}": "שגיאה בטיפול ב{0}",
+  "A stop of a business trip cannot end before it starts": "תחנה בנסיעת עסקים לא יכולה להסתיים לפני שהיא מתחילה",
+  "The business days of a stop cannot be negative": "מספר הימים העסקיים בתחנה לא יכול להיות שלילי",
+  "Attendees are not set": "לא הוגדרו משתתפים לנסיעה",
+  "Business trip dates are not set": "לא הוגדרו תאריכים לנסיעה",
+  "The dates of this traveller are not set": "לא הוגדרו תאריכי הנסיעה של הנוסע הזה",
+  "An employee paid this expense, so a bank transaction cannot be added to it: put the transfer that pays the employee back on the charge of the expense": "עובד שילם את ההוצאה הזאת, ולכן אי אפשר להוסיף לה תנועת בנק: שימו את ההעברה שמחזירה לעובד את הכסף בחיוב של ההוצאה",
+  "This person is not a traveller of the trip": "האדם הזה אינו נוסע בנסיעה",
+  "This person does not travel on the trip": "האדם הזה אינו נוסע בנסיעה הזאת",
+  "{0} has approved expenses on this trip, so they cannot be taken off it: take back the approval of the expenses first": "ל{0} יש הוצאות מאושרות בנסיעה הזאת, ולכן אי אפשר להוציא את הנוסע ממנה: בטלו קודם את האישור של ההוצאות"
+}

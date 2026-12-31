@@ -1,7 +1,8 @@
-import { useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { Building2, FileSearch, Receipt } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useGetBusinesses } from '../../hooks/use-get-businesses.js';
+import { useWorkspaceFeatures } from '../../hooks/use-workspace-features.js';
 import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
 import {
@@ -11,7 +12,7 @@ import {
   CommandItem,
   CommandList,
 } from '../ui/command.js';
-import { sidelinks } from './sidelinks.js';
+import { sidelinks, sidelinksWith, type SideLink } from './sidelinks.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,8 +25,8 @@ type PageEntry = {
 };
 
 /** Every sidebar entry that navigates, with the title of its group. */
-export function navigablePages(): PageEntry[] {
-  return sidelinks.flatMap(link => {
+export function navigablePages(links: SideLink[] = sidelinks): PageEntry[] {
+  return links.flatMap(link => {
     const entries: PageEntry[] = [];
     if (link.href) {
       entries.push({
@@ -51,9 +52,6 @@ export function navigablePages(): PageEntry[] {
   });
 }
 
-/** The sidebar is static, so its pages are listed once, when this chunk loads. */
-const PAGES = navigablePages();
-
 /**
  * The search palette: jump to a page or a business, search charges by text, or open a charge by
  * its id. Loaded when first opened, so cmdk and the businesses query stay out of the first bundle.
@@ -68,6 +66,8 @@ export function CommandPaletteDialog({
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const { businesses } = useGetBusinesses();
+  const { features } = useWorkspaceFeatures();
+  const pages = useMemo(() => navigablePages(sidelinksWith(features)), [features]);
   const text = search.trim();
 
   function go(href: string): void {
@@ -113,7 +113,7 @@ export function CommandPaletteDialog({
           </CommandGroup>
         )}
         <CommandGroup heading={t('Pages')}>
-          {PAGES.map(page => (
+          {pages.map(page => (
             <CommandItem
               key={page.key}
               value={`${page.group ?? ''} ${page.title}`}

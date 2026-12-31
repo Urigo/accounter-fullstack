@@ -1,25 +1,19 @@
 import { useState, type ReactElement } from 'react';
-import { Check, Edit } from 'lucide-react';
-import { useForm, type SubmitHandler } from 'react-hook-form';
+import { Edit, FileText, TriangleAlert } from 'lucide-react';
+import { Link } from 'react-router';
+import { ROUTES } from '@/router/routes.js';
 import { BusinessTripReportAttendeeRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
-import type { BusinessTripAttendeeUpdateInput } from '../../../../gql/schema-types.js';
-import { TIMELESS_DATE_REGEX } from '../../../../helpers/consts.js';
-import { useUpdateBusinessTripAttendee } from '../../../../hooks/use-update-business-trip-attendee.js';
+import { BusinessTripSummaryCategories } from '../../../../gql/schema-types.js';
+import { privateDaysLabel } from '../../../../helpers/business-trips.js';
+import { formatTimelessDate } from '../../../../helpers/dates.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Button } from '../../../ui/button.js';
 import { Card } from '../../../ui/card.js';
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '../../../ui/form.js';
 import { TableCell, TableRow } from '../../../ui/table.js';
 import { ToggleExpansionButton, Tooltip } from '../../index.js';
-import { DatePickerInput } from '../../inputs/date-picker-input.js';
+import { AttendeeDialog } from '../buttons/attendee-dialog.js';
 import { DeleteAttendee } from '../buttons/delete-attendee.js';
 import { AccommodationsTable } from './accommodations-table.js';
 import { FlightsTable } from './flights-table.js';
@@ -31,6 +25,9 @@ import { FlightsTable } from './flights-table.js';
     name
     arrivalDate
     departureDate
+    jobTitle
+    privateDays
+    travelNumber
     flights {
       id
       ...BusinessTripReportFlightsTableFields
@@ -38,6 +35,20 @@ import { FlightsTable } from './flights-table.js';
     accommodations {
       id
       ...BusinessTripReportAccommodationsTableFields
+    }
+    ... on BusinessTripAttendee @defer {
+      summary {
+        rows {
+          type
+          totalLocalCurrency {
+            formatted
+          }
+          excessExpenditure {
+            formatted
+          }
+        }
+        errors
+      }
     }
   }
 `;
@@ -50,147 +61,109 @@ interface Props {
 
 export const AttendeeRow = ({ data, businessTripId, onChange }: Props): ReactElement => {
   const attendee = getFragmentData(BusinessTripReportAttendeeRowFieldsFragmentDoc, data);
-  const [isEditMode, setIsEditMode] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [isExtended, setIsExtended] = useState(false);
-
-  const form = useForm<BusinessTripAttendeeUpdateInput>({
-    defaultValues: {
-      businessTripId,
-      attendeeId: attendee.id,
-      arrivalDate: attendee.arrivalDate,
-      departureDate: attendee.departureDate,
-    },
-  });
-  const { control, handleSubmit } = form;
-
-  const { updateBusinessTripAttendee, fetching: updatingInProcess } =
-    useUpdateBusinessTripAttendee();
-
-  const onSubmit: SubmitHandler<BusinessTripAttendeeUpdateInput> = data => {
-    updateBusinessTripAttendee({ fields: data }).then(() => {
-      onChange?.();
-      setIsEditMode(false);
-    });
-  };
+  const { summary } = attendee;
+  const total = summary?.rows.find(row => row.type === BusinessTripSummaryCategories.Total);
 
   return (
-    <Form {...form}>
-      <TableRow key={attendee.id}>
-        <TableCell>{attendee.name}</TableCell>
+    <>
+      <TableRow>
         <TableCell>
-          {isEditMode ? (
-            <form id={`form ${attendee.id}`} onSubmit={handleSubmit(onSubmit)}>
-              <FormField
-                name="arrivalDate"
-                control={control}
-                defaultValue={attendee.arrivalDate}
-                rules={{
-                  pattern: {
-                    value: TIMELESS_DATE_REGEX,
-                    message: t('Date must be in format yyyy-mm-dd'),
-                  },
-                }}
-                render={({ field, fieldState }): ReactElement => (
-                  <FormItem className="h-min">
-                    <FormLabel className="sr-only" htmlFor={`arrival-date-${attendee.id}`}>
-                      {t('Arrival')}
-                    </FormLabel>
-                    <FormControl>
-                      <DatePickerInput
-                        id={`arrival-date-${attendee.id}`}
-                        data-autofocus
-                        value={field.value ?? undefined}
-                        onChange={date => {
-                          if (date !== field.value) field.onChange(date);
-                        }}
-                        aria-invalid={!!fieldState.error}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </form>
+          <div>{attendee.name}</div>
+          {attendee.jobTitle && <div className="text-hc-fg-2 text-sm">{attendee.jobTitle}</div>}
+        </TableCell>
+        <TableCell>{attendee.travelNumber && <bdi>{attendee.travelNumber}</bdi>}</TableCell>
+        <TableCell>
+          {attendee.arrivalDate ? (
+            <bdi>{formatTimelessDate(attendee.arrivalDate)}</bdi>
           ) : (
-            attendee.arrivalDate
+            <span className="text-red-500">{t('Missing')}</span>
           )}
         </TableCell>
         <TableCell>
-          {isEditMode ? (
-            <FormField
-              name="departureDate"
-              control={control}
-              defaultValue={attendee.departureDate}
-              rules={{
-                pattern: {
-                  value: TIMELESS_DATE_REGEX,
-                  message: t('Date must be in format yyyy-mm-dd'),
-                },
-              }}
-              render={({ field, fieldState }): ReactElement => (
-                <FormItem className="h-min">
-                  <FormLabel className="sr-only" htmlFor={`departure-date-${attendee.id}`}>
-                    {t('Departure')}
-                  </FormLabel>
-                  <FormControl>
-                    <DatePickerInput
-                      id={`departure-date-${attendee.id}`}
-                      value={field.value ?? undefined}
-                      onChange={date => {
-                        if (date !== field.value) field.onChange(date);
-                      }}
-                      aria-invalid={!!fieldState.error}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+          {attendee.departureDate ? (
+            <bdi>{formatTimelessDate(attendee.departureDate)}</bdi>
           ) : (
-            attendee.departureDate
+            <span className="text-red-500">{t('Missing')}</span>
+          )}
+          {attendee.privateDays > 0 && (
+            <div className="text-hc-fg-2 text-sm">{privateDaysLabel(attendee.privateDays)}</div>
           )}
         </TableCell>
-        <TableCell className="flex items-center gap-2">
-          <Tooltip content={t('Edit')}>
-            <Button
-              disabled={updatingInProcess}
-              variant={isEditMode ? 'default' : 'outline'}
-              size="icon"
-              className="size-7.5"
-              onClick={event => {
-                event.stopPropagation();
-                setIsEditMode(curr => !curr);
-              }}
-            >
-              <Edit className="size-5" />
-            </Button>
-          </Tooltip>
-          {isEditMode && (
-            <Tooltip content={t('Confirm Changes')}>
-              <Button
-                type="submit"
-                form={`form ${attendee.id}`}
-                variant="outline"
-                size="icon"
-                className="size-7.5 text-green-500"
+        <TableCell className="text-end tabular-nums rtl:text-start">
+          <bdi dir="ltr">{total?.totalLocalCurrency?.formatted}</bdi>
+        </TableCell>
+        <TableCell className="text-end tabular-nums rtl:text-start">
+          <div className="inline-flex items-center gap-1.5">
+            {!!summary?.errors?.length && (
+              <Tooltip
+                asChild
+                content={
+                  <ul className="max-w-80">
+                    {summary.errors.map(error => (
+                      <li key={error}>{serverText(error)}</li>
+                    ))}
+                  </ul>
+                }
               >
-                <Check className="size-5" />
+                <TriangleAlert
+                  className="size-4 text-orange-600"
+                  role="img"
+                  aria-label={t('The amounts of this traveller are not complete')}
+                />
+              </Tooltip>
+            )}
+            <bdi dir="ltr">{total?.excessExpenditure?.formatted}</bdi>
+          </div>
+        </TableCell>
+        <TableCell>
+          <div className="flex items-center gap-2">
+            <Tooltip asChild content={t('Report of this traveller')}>
+              <Button asChild variant="outline" size="icon" className="size-7.5">
+                <Link
+                  to={ROUTES.BUSINESS_TRIPS.TRAVELLER_REPORT(businessTripId, attendee.id)}
+                  aria-label={t('Report of this traveller')}
+                  onClick={event => event.stopPropagation()}
+                >
+                  <FileText className="size-5" />
+                </Link>
               </Button>
             </Tooltip>
+            <Tooltip asChild content={t('Edit')}>
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-7.5"
+                aria-label={t('Edit')}
+                onClick={event => {
+                  event.stopPropagation();
+                  setIsEditing(true);
+                }}
+              >
+                <Edit className="size-5" />
+              </Button>
+            </Tooltip>
+            <DeleteAttendee
+              businessTripId={businessTripId}
+              attendeeId={attendee.id}
+              onDelete={onChange}
+            />
+            <ToggleExpansionButton toggleExpansion={setIsExtended} isExpanded={isExtended} />
+          </div>
+          {isEditing && (
+            <AttendeeDialog
+              businessTripId={businessTripId}
+              attendee={attendee}
+              onClose={() => setIsEditing(false)}
+              onSaved={onChange}
+            />
           )}
-
-          <DeleteAttendee
-            businessTripId={businessTripId}
-            attendeeId={attendee.id}
-            onDelete={onChange}
-          />
-
-          <ToggleExpansionButton toggleExpansion={setIsExtended} isExpanded={isExtended} />
         </TableCell>
       </TableRow>
       {isExtended && (
-        <TableRow key={`${attendee.id}-expension`}>
-          <TableCell colSpan={4}>
+        <TableRow>
+          <TableCell colSpan={ATTENDEE_COLUMNS}>
             {/* Mantine's `Card shadow="sm" withBorder` carried its own 16px padding; shadcn's has
                 none. The radius and shadow are the house Card's now, so this panel matches the
                 app's other cards rather than Mantine's 4px corners. */}
@@ -220,6 +193,9 @@ export const AttendeeRow = ({ data, businessTripId, onChange }: Props): ReactEle
           </TableCell>
         </TableRow>
       )}
-    </Form>
+    </>
   );
 };
+
+/** Name, trip number, two dates, two amounts and the actions */
+export const ATTENDEE_COLUMNS = 7;

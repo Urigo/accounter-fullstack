@@ -1,6 +1,8 @@
 import { createModule } from 'graphql-modules';
 import { BusinessTripAttendeesProvider } from './providers/business-trips-attendees.provider.js';
+import { BusinessTripCompanyCostsProvider } from './providers/business-trips-company-costs.provider.js';
 import { BusinessTripEmployeePaymentsProvider } from './providers/business-trips-employee-payments.provider.js';
+import { BusinessTripExpenseSharesProvider } from './providers/business-trips-expense-shares.provider.js';
 import { BusinessTripAccommodationsExpensesProvider } from './providers/business-trips-expenses-accommodations.provider.js';
 import { BusinessTripCarRentalExpensesProvider } from './providers/business-trips-expenses-car-rental.provider.js';
 import { BusinessTripFlightsExpensesProvider } from './providers/business-trips-expenses-flights.provider.js';
@@ -40,6 +42,8 @@ export const businessTripsModule = createModule({
     BusinessTripEmployeePaymentsProvider,
     BusinessTripTaxVariablesProvider,
     BusinessTripCarRentalExpensesProvider,
+    BusinessTripCompanyCostsProvider,
+    BusinessTripExpenseSharesProvider,
   ],
 });
 

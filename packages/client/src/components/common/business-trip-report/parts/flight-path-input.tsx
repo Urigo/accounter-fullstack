@@ -14,24 +14,17 @@ import { Label } from '../../../ui/label.js';
 type Props<T extends FieldValues> = {
   formManager: UseFormReturn<T, unknown>;
   flightPathPath: Path<T>;
-  flightPathData?: string[];
-  fetchingAttendees?: boolean;
 };
 
 export function FlightPathInput<T extends FieldValues>({
   formManager,
   flightPathPath,
-  flightPathData,
 }: Props<T>): ReactElement {
   const { control, trigger } = formManager;
   const { controlledFields, append, remove } = useControlledFieldArray(
     formManager,
     flightPathPath as ArrayPath<T>,
   );
-
-  if (!flightPathData) {
-    return <div>{t('Cannot edit flight path stay, lacking some mandatory information!')}</div>;
-  }
 
   return (
     <div>
@@ -65,6 +58,8 @@ export function FlightPathInput<T extends FieldValues>({
               />
             </div>
             <Button
+              aria-label={t('Remove the stop')}
+              type="button"
               variant="ghost"
               size="icon"
               className="mb-2 size-7.5"
@@ -78,6 +73,8 @@ export function FlightPathInput<T extends FieldValues>({
           </div>
         ))}
         <Button
+          aria-label={t('Add a stop')}
+          type="button"
           variant="ghost"
           size="icon"
           className="size-7.5"

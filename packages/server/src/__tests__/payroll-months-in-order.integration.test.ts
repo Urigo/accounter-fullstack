@@ -39,7 +39,7 @@ const {
   OWNER,
   ACCOUNTANT,
   ASSISTANT,
-  EMPLOYEE,
+  SCRAPER,
   start,
   stop,
   execute,
@@ -469,7 +469,7 @@ describe('July without all of June', () => {
   it.each([false, true])(
     'tells nothing about the payroll to a member who may not read it (generateIfMissing: %s)',
     async generateIfMissing => {
-      const { validate } = await readLedger(JULY_CHARGE, { reader: EMPLOYEE, generateIfMissing });
+      const { validate } = await readLedger(JULY_CHARGE, { reader: SCRAPER, generateIfMissing });
       expect(validate.errors).toContain(NO_RECORDS);
       expect(validate.errors.join('\n')).not.toContain(JUNE);
       expect(await ledgerRecordsOf(JULY_CHARGE)).toBe(0);

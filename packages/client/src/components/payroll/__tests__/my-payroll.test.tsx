@@ -8,7 +8,7 @@ import {
   PayrollMonthInputsStatus,
 } from '../../../gql/schema-types.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
-import { employeeSidelinks, sidelinks, sidelinksFor } from '../../layout/sidelinks.js';
+import { sidelinks, sidelinksFor } from '../../layout/sidelinks.js';
 import { MyPayroll } from '../my-payroll/index.js';
 import { payslipFixture } from './fixtures.js';
 
@@ -376,9 +376,24 @@ describe('typing the totals instead', () => {
 });
 
 describe('the sidebar of an employee', () => {
-  it('has only their own payroll', () => {
-    expect(sidelinksFor({ isSuperAdmin: false }, '', 'employee')).toBe(employeeSidelinks);
-    expect(employeeSidelinks.map(link => link.title)).toEqual(['My Payroll']);
+  const features = {
+    employeeExpenses: false,
+    netSuite: false,
+    myExpenses: false,
+    myPayroll: false,
+  };
+  const linksOf = (own: Partial<typeof features>) =>
+    sidelinksFor({ isSuperAdmin: false }, '', 'employee', { ...features, ...own }).map(
+      link => link.title,
+    );
+
+  it('has only what is their own', () => {
+    expect(
+      sidelinksFor({ isSuperAdmin: false }, '', 'employee').map(link => link.title),
+    ).toEqual(['My Payroll']);
+    expect(linksOf({ myPayroll: true })).toEqual(['My Payroll']);
+    expect(linksOf({ myPayroll: true, myExpenses: true })).toEqual(['My Payroll', 'My Expenses']);
+    expect(linksOf({ myExpenses: true })).toEqual(['My Expenses']);
   });
 
   it('is the full sidebar for the owner and the accountant', () => {

@@ -45,6 +45,8 @@ export const sortFieldOptions: Array<{ label: string; value: ChargeSortByField }
   { label: t('Date'), value: ChargeSortByField.Date },
   { label: t('Amount'), value: ChargeSortByField.Amount },
   { label: t('Abs Amount'), value: ChargeSortByField.AbsAmount },
+  { label: t('Business Trip'), value: ChargeSortByField.BusinessTrip },
+  { label: t('Traveller'), value: ChargeSortByField.TripTraveller },
 ];
 
 export const ACCOUNT_TYPE_LABELS: Record<FinancialAccountType, string> = {

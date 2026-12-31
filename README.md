@@ -205,6 +205,18 @@ DB table — not through the app.
   categorised charges, per-bank notes, and what to watch for (also packaged for coding agents as the
   `onboard-user` skill)
 
+## Employee expenses, business trips and NetSuite
+
+Employees send in what they paid, and trips abroad are measured against the tax ceilings. A business
+that keeps its books in Oracle NetSuite can have both, and its bank lines and payments, there.
+
+- [Employee expenses and business trips](docs/employee-expenses/README.md): who does what, setting
+  it up, what is recognised for tax, and an example company to try it on
+- [NetSuite](docs/netsuite/README.md): connecting an account, what goes where, and what to do when
+  something is refused
+- [Bank feed for NetSuite](packages/netsuite-bank-feed/README.md): the plug-ins that bring Israeli
+  bank and card lines into NetSuite
+
 ## AI assistants
 
 AI agents work through the same GraphQL API as the web app, behind a small MCP server.

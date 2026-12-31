@@ -56,6 +56,7 @@ console.log(file.paymentCount, file.totalAgorot, file.warnings)
 | `name` (institution)          | 1–30 characters, Hebrew letters and printable ASCII                            |
 | `paymentDate`, `creationDate` | real dates, `YYYY-MM-DD`, 2000–2099; creation not after payment                |
 | `serialNumber`                | 1–999 (default 1)                                                              |
+| `textEncoding`                | one of the four in [Text fields](#text-fields) (default `CP862`)               |
 | `payments`                    | 1 to 9,999,999 of them; the total fits 15 digits                               |
 | `beneficiaryName`             | not empty, Hebrew letters and printable ASCII; cut to 16 characters            |
 | `beneficiaryId`               | 1–9 digits with a valid Israeli check digit (IDs and company numbers share it) |
@@ -90,21 +91,21 @@ Positions are 1-based.
 
 ### Header record `K` (3.1)
 
-| Start | Len | Type | Field                                  | Value                        |
-| ----: | --: | :--: | -------------------------------------- | ---------------------------- |
-|     1 |   1 |  X   | record type                            | `K`                          |
-|     2 |   8 |  N   | institution / subject code (מוסד/נושא) | from MASAV                   |
-|    10 |   2 |  N   | currency                               | `00`                         |
-|    12 |   6 |  N   | payment date                           | `YYMMDD`                     |
-|    18 |   1 |  N   | filler                                 | `0`                          |
-|    19 |   3 |  N   | serial number                          | `001`                        |
-|    22 |   1 |  N   | filler                                 | `0`                          |
-|    23 |   6 |  N   | file creation date                     | `YYMMDD`                     |
-|    29 |   5 |  N   | sending institution (מוסד שולח)        | from MASAV                   |
-|    34 |   6 |  N   | filler                                 | zeros                        |
-|    40 |  30 |  X   | institution / subject name             | right-aligned, print-ordered |
-|    70 |  56 |  X   | filler                                 | blanks                       |
-|   126 |   3 |  X   | header id                              | `KOT`                        |
+| Start | Len | Type | Field                                  | Value         |
+| ----: | --: | :--: | -------------------------------------- | ------------- |
+|     1 |   1 |  X   | record type                            | `K`           |
+|     2 |   8 |  N   | institution / subject code (מוסד/נושא) | from MASAV    |
+|    10 |   2 |  N   | currency                               | `00`          |
+|    12 |   6 |  N   | payment date                           | `YYMMDD`      |
+|    18 |   1 |  N   | filler                                 | `0`           |
+|    19 |   3 |  N   | serial number                          | `001`         |
+|    22 |   1 |  N   | filler                                 | `0`           |
+|    23 |   6 |  N   | file creation date                     | `YYMMDD`      |
+|    29 |   5 |  N   | sending institution (מוסד שולח)        | from MASAV    |
+|    34 |   6 |  N   | filler                                 | zeros         |
+|    40 |  30 |  X   | institution / subject name             | right-aligned |
+|    70 |  56 |  X   | filler                                 | blanks        |
+|   126 |   3 |  X   | header id                              | `KOT`         |
 
 ### Movement record `1` (3.2), one per payment
 
@@ -155,24 +156,36 @@ structure `EE` + 5-digit secondary id + 13 digits. This package does not use it.
 ## Text fields
 
 The spec says only "ASCII" and, for the names, "ערוך להדפסה" (edited for printing): the institution
-name right-aligned, the beneficiary name right to left. It does not name a Hebrew code page. The
-choices here follow the open-source implementations listed under [Sources](#sources):
+name right-aligned, the beneficiary name right to left. It does not name a Hebrew code page, and
+banks differ, so `textEncoding` chooses one:
 
-- **CP862** ("Hebrew DOS"): א–ת (finals included) are bytes `0x80`–`0x9A`, as in `omrirz/masav` and
-  `manimorris/masav-zikuim`. Printable ASCII is itself.
+| `textEncoding`    | Hebrew letters (א–ת, finals included)                | Order   | Blanks of a payee's name |
+| ----------------- | ---------------------------------------------------- | ------- | ------------------------ |
+| `CP862` (default) | bytes `0x80`–`0x9A` ("Hebrew DOS")                   | visual  | after it                 |
+| `MASAV_7BIT`      | the bytes of `&` (א) and `A`–`Z` (ב–ת), the old code | visual  | before it                |
+| `WINDOWS_1255`    | bytes `0xE0`–`0xFA` ("Hebrew Windows")               | reading | before it                |
+| `UTF_8`           | two bytes each, so the record is longer than 128     | reading | before it                |
+
+`CP862` follows `omrirz/masav` and `manimorris/masav-zikuim`; `MASAV_7BIT` is the table of
+`ElishaMayer/masav` as well as what Oracle NetSuite's Israeli localization writes by default. The
+last two are the other choices NetSuite offers, and the side of the blanks is the one in its files.
+See [Sources](#sources).
+
+- **Ask the bank which one it reads.** Only the names depend on it. If the bank shows them garbled,
+  this is the thing to change.
 - **Visual order**: text that holds Hebrew is stored reversed, so a left-to-right printout reads
   correctly; runs of Latin letters and digits keep their own order. Latin-only text is unchanged.
-- **Alignment**: the institution name is right-aligned, as the spec says. The beneficiary name is
-  padded with blanks on the right, as all the implementations below do.
+- **Reading order**: text is stored as it is typed.
+- **Printable ASCII** is itself in all of them. In the 7-bit code a Latin capital is therefore the
+  same byte as a Hebrew letter, so the bank may show a Latin name in Hebrew letters.
+- **Alignment**: the institution name is right-aligned, as the spec says.
 - **Truncation**: a beneficiary name longer than 16 characters keeps its first 16 (before it is
   reversed). A longer institution name is an error, since it is set once.
 - **Normalization**: Hebrew points are stripped; geresh, gershayim and maqaf become `'`, `"` and
   `-`; whitespace collapses. Any other character outside Hebrew letters and printable ASCII is an
   error.
 
-These are the parts to confirm with a first, small test upload (see below). If the bank shows the
-names garbled, the encoding or the order is the thing to change; the numeric fields do not depend on
-it.
+Confirm these with a first, small test upload (see below).
 
 ## Before the first real upload
 
@@ -222,6 +235,11 @@ Not implemented. How the server could feed this package later:
   - [manimorris/masav-zikuim](https://github.com/manimorris/masav-zikuim) (TypeScript): CP862 via
     `iconv-lite`, names reversed.
   - [ShaynaFishman/MasavSubmitter](https://github.com/ShaynaFishman/MasavSubmitter) (Python).
+- **Oracle NetSuite's Israeli localization**, whose "Israeli EFT File Generator" offers MASAV (its
+  default), Hebrew DOS-862, Hebrew Windows-1255 and UTF8: the 7-bit table, the order and the blanks
+  above are those of files it made from sample payments on 2026-12-31. Its
+  [guide](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_162444859855.html)
+  says to use the default for MASAV's own site and to choose the right encoding for a bank.
 
 The implementations agree with the spec on every position above. They differ on the final record
 (some omit its CR LF; one writes 127 nines), where this package follows the spec: 128 nines and a CR

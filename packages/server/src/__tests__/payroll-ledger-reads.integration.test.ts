@@ -52,6 +52,7 @@ const {
   ACCOUNTANT,
   ASSISTANT,
   EMPLOYEE,
+  SCRAPER,
   start,
   stop,
   request,
@@ -511,7 +512,7 @@ describe('reading the ledger of a salary charge whose payroll is ready to be att
   });
 
   it('does not show the salaries to a member who may not read payroll', async () => {
-    const { validate } = await readLedger(EMPLOYEE);
+    const { validate } = await readLedger(SCRAPER);
     expect(validate.errors).toContain(`No salary records found for charge ${SALARY_CHARGE}`);
     // the payments of the charge, and nothing about what each worker earned
     const proposed = JSON.stringify(validate.proposedRecords);
@@ -583,10 +584,20 @@ describe('storing the ledger of a salary charge whose payroll is ready to be att
   );
 
   it('stores nothing when a member who may not read payroll opens the charge first', async () => {
-    expect((await readLedger(EMPLOYEE, { generateIfMissing: true })).records).toEqual([]);
+    expect((await readLedger(SCRAPER, { generateIfMissing: true })).records).toEqual([]);
     expect(await storedPayroll()).toEqual(NOTHING_STORED);
 
     await readLedger(ACCOUNTANT, { generateIfMissing: true });
     expect(await storedPayroll()).toMatchObject(ATTACHED);
+  });
+
+  it('opens no charge to an employee, and stores nothing for one', async () => {
+    const answer = await request<{ charge: unknown }>(
+      EMPLOYEE,
+      ofCharge('ledger(generateIfMissing: true) { records { invoiceDate } }'),
+    );
+    expect(answer.data?.charge ?? null).toBeNull();
+    expect(answer.errors?.map(({ extensions }) => extensions?.code)).toEqual(['FORBIDDEN']);
+    expect(await storedPayroll()).toEqual(NOTHING_STORED);
   });
 });

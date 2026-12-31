@@ -11,5 +11,6 @@ export type {
   MasavInstitution,
   MasavIssue,
   MasavPayment,
+  MasavTextEncoding,
   YearMonth,
 } from './types.js';

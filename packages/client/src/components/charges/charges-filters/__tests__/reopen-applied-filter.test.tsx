@@ -26,6 +26,7 @@ vi.mock('../sections/entities-section.js', async importOriginal => {
     tags: [],
     tagsFetching: false,
     businessTrips: [],
+    tripTravellers: [],
     businessTripsFetching: false,
     fetching: false,
   };

@@ -81,7 +81,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Deletes one document record. The stored file itself is not removed from file storage. Cannot be undone. The document's discussions (comments, notes and issues people wrote on it) are kept: they move to its charge, labelled with the document they were on. A document with no charge has nowhere to move them, so they are deleted with it, with all their messages, but only when discussionsToDelete says how many there are: otherwise it is refused with an error whose extensions carry code DISCUSSIONS_TO_DELETE_MISMATCH and discussions, the actual number. The discussions and the document go in one transaction; a refused or failed delete changes nothing. When the document was the last thing on its charge (no transactions, documents or misc expenses left) and the charge has no discussions of its own, counting those just moved to it, that charge is deleted too and reported in deletedChargeId; otherwise the charge is kept and drops from APPROVED to PENDING accountant status. An unknown id is an error. "
+    " Deletes one document record. The stored file itself is not removed from file storage. Cannot be undone. The document's discussions (comments, notes and issues people wrote on it) are kept: they move to its charge, labelled with the document they were on. A document with no charge has nowhere to move them, so they are deleted with it, with all their messages, but only when discussionsToDelete says how many there are: otherwise it is refused with an error whose extensions carry code DISCUSSIONS_TO_DELETE_MISMATCH and discussions, the actual number. The discussions and the document go in one transaction; a refused or failed delete changes nothing. When the document was the last thing on its charge (no transactions, documents or misc expenses left) and the charge has no discussions of its own, counting those just moved to it, that charge is deleted too and reported in deletedChargeId; otherwise the charge is kept and drops from APPROVED to PENDING accountant status. An unknown id is an error. The invoice of an approved employee expense is refused with code EMPLOYEE_EXPENSE_IN_USE: take back the approval of the expense instead (undoEmployeeExpenseApproval). "
     deleteDocument(
       documentId: UUID!
       " for a document with no charge: how many discussions will be deleted with it, as shown to the user; omit or 0 when it has none. Any other number than the actual one is refused, and the error states the actual number. Ignored for a document on a charge, whose discussions move to the charge and are not deleted "
@@ -468,7 +468,7 @@ export default gql`
     image: URL
     " URL of the original file "
     file: URL
-    " Moves the document to this existing charge. The all-zero UUID (00000000-0000-0000-0000-000000000000) moves it to a new charge of its own "
+    " Moves the document to this existing charge. The all-zero UUID (00000000-0000-0000-0000-000000000000) moves it to a new charge of its own. The invoice of an expense that an employee paid takes the expense along "
     chargeId: UUID
     " The party being paid, who issued the document (financial entity id) "
     creditorId: UUID

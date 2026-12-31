@@ -37,6 +37,15 @@ function createUnitYoga(
           secureOwnerOnly: String! @requiresAuth @requiresRole(role: "business_owner")
           personOnly: String! @requiresSignIn
           ownerInPerson: String! @requiresSignIn @requiresRole(role: "business_owner")
+          everyMember: String!
+            @requiresAnyRole(roles: ["business_owner", "accountant", "employee"])
+          bankLines: String! @requiresAnyRole(roles: ["business_owner", "netsuite_bank_feed"])
+          myPayroll: MyPayroll! @requiresAuth
+        }
+
+        type MyPayroll {
+          month: String! @requiresAuth
+          cost: String! @requiresAnyRole(roles: ["business_owner", "accountant"])
         }
 
         type Mutation {
@@ -58,6 +67,9 @@ function createUnitYoga(
         secureOwnerOnly: () => 'stacked-ok',
         personOnly: () => 'person-ok',
         ownerInPerson: () => 'owner-in-person-ok',
+        everyMember: () => 'every-member-ok',
+        bankLines: () => 'bank-lines-ok',
+        myPayroll: () => ({ month: 'month-ok', cost: 'cost-ok' }),
       },
       Mutation: {
         change: () => ({ name: 'changed' }),
@@ -189,6 +201,37 @@ describe('authDirectiveTransformer', () => {
     expect(await codeOf(createUnitYoga('business_owner'), 'ownerInPerson')).toBe('FORBIDDEN');
     expect(await codeOf(createUnitYoga(null, PERSON), 'ownerInPerson')).toBe('ONBOARDING_REQUIRED');
     expect(await codeOf(createUnitYoga(null), 'ownerInPerson')).toBe('UNAUTHENTICATED');
+  });
+
+  it('opens to an employee only what is listed for one or names the role', async () => {
+    const employee = createUnitYoga('employee');
+    expect(await codeOf(employee, 'secure')).toBe('FORBIDDEN');
+    expect(await codeOf(employee, 'everyMember')).toBe('ok');
+    expect(await codeOf(employee, 'myPayroll { month }')).toBe('ok');
+    // The rule is for the root: under a field that is open, each field's own directives decide.
+    expect(await codeOf(employee, 'myPayroll { cost }')).toBe('FORBIDDEN');
+    const change = await execute(employee, 'mutation { change { name } }');
+    expect(change.errors?.[0]).toMatchObject({
+      message: 'Your role in this business opens only your own payroll and your own expenses',
+      extensions: { code: 'FORBIDDEN' },
+    });
+    const feedback = await execute(employee, 'mutation { submitAgentFeedback { name } }');
+    expect(feedback.data).toEqual({ submitAgentFeedback: { name: 'sent' } });
+  });
+
+  it('opens to the key of the bank feed only the fields that name its role', async () => {
+    const key = createUnitYoga('netsuite_bank_feed');
+    expect(await codeOf(key, 'bankLines')).toBe('ok');
+    for (const field of ['ownerOrAccountant', 'everyMember', 'myPayroll { month }']) {
+      expect(await codeOf(key, field)).toBe('FORBIDDEN');
+    }
+    const refused = await execute(key, '{ secure }');
+    expect(refused.errors?.[0]).toMatchObject({
+      message: 'This API key only reads bank lines for NetSuite',
+      extensions: { code: 'FORBIDDEN' },
+    });
+    const change = await execute(key, 'mutation { submitAgentFeedback { name } }');
+    expect(change.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
   });
 
   it('lets access that only reads run queries, and no mutation that changes data', async () => {

@@ -411,6 +411,8 @@ export default gql`
     byChargeTypes: [ChargeType!]
     " Include only charges tied to one of these business trips "
     byBusinessTrips: [UUID!]
+    " Include only charges tied to a business trip that any of these employees or other travellers went on: the ids of BusinessTrip.attendees "
+    byTripTravellers: [UUID!]
     " Include only charges with a missing counterparty: a transaction without a business, or a document without a creditor / debtor "
     withMissingCounterparty: Boolean
     " Include only charges with the 'Invoice-Payment currency difference' switch on: main documents in one currency, paid by main transactions in another "
@@ -446,6 +448,10 @@ export default gql`
     AMOUNT
     " the same amount as AMOUNT, ignoring the sign "
     ABS_AMOUNT
+    " the name of the business trip the charge belongs to; the charges of one trip together, by date, and charges of no trip last "
+    BUSINESS_TRIP
+    " the name of the traveller of the charge's business trip (the first by name, when there are several); the charges of one trip together, by date, and charges of no trip last "
+    TRIP_TRAVELLER
   }
 
   " one numbered page of charges, as returned by allCharges and chargesWithMissingRequiredInfo "

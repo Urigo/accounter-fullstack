@@ -6,6 +6,7 @@ import {
   MasavValidationError,
   type MasavCreditFileInput,
   type MasavPayment,
+  type MasavTextEncoding,
 } from '../src/index.js';
 
 // Every name, ID, account and code here is made up. The repo is public: never put real ones in.
@@ -201,6 +202,71 @@ describe('generateMasavCreditFile', () => {
     it('cuts long names to 16 characters before reordering them', () => {
       const file = generateMasavCreditFile(withPayment({ beneficiaryName: 'אבגדהוזחטיכלמנסעפצ' }));
       expect(field(file.records[1]!, 46, 16)).toBe('עסנמלכיטחזוהדגבא');
+    });
+  });
+
+  describe('the text encoding', () => {
+    const nameStart = 130 + 45; // second record, field 11
+    const written = (beneficiaryName: string, textEncoding: MasavTextEncoding) => {
+      const file = generateMasavCreditFile({ ...withPayment({ beneficiaryName }), textEncoding });
+      return {
+        file,
+        name: Buffer.from(file.bytes.slice(nameStart, nameStart + 16)).toString('latin1'),
+      };
+    };
+
+    // Both names are as NetSuite's Israeli localization writes them, with its default encoding.
+    it('writes the old 7-bit code reversed, with the blanks before the name', () => {
+      expect(written('אבגדהוזחטיךכלםמן', 'MASAV_7BIT').name).toBe('ONMLKJIHGFEDCBA&');
+      expect(written('נסעףפץצקרשת', 'MASAV_7BIT').name).toBe('     ZYXWVUTSRQP');
+    });
+
+    it('writes Windows-1255 in reading order, with the blanks before the name', () => {
+      const { file, name } = written('קפה 12', 'WINDOWS_1255');
+      expect(name).toBe(`${' '.repeat(10)}\u00f7\u00f4\u00e4 12`);
+      expect(new TextDecoder('windows-1255').decode(file.bytes)).toBe(
+        file.records.map(record => `${record}\r\n`).join(''),
+      );
+      expect(file.bytes).toHaveLength(4 * 130);
+    });
+
+    it('writes UTF-8 in reading order, where a Hebrew letter takes two bytes', () => {
+      const { file } = written('קפה 12', 'UTF_8');
+      expect(field(file.records[1]!, 46, 16)).toBe('קפה 12'.padStart(16));
+      expect(new TextDecoder().decode(file.bytes)).toBe(
+        file.records.map(record => `${record}\r\n`).join(''),
+      );
+      expect(file.bytes).toHaveLength(4 * 130 + 3);
+    });
+
+    it('arranges the name of the institution the same way', () => {
+      const header = (textEncoding: MasavTextEncoding) =>
+        field(
+          generateMasavCreditFile({
+            ...salaryRun,
+            institution: { ...institution, name: 'חברה 12' },
+            textEncoding,
+          }).records[0]!,
+          40,
+          30,
+        );
+      expect(header('MASAV_7BIT')).toBe('12 הרבח'.padStart(30));
+      expect(header('WINDOWS_1255')).toBe('חברה 12'.padStart(30));
+    });
+
+    it('changes nothing but the names', () => {
+      const [first, ...others] = (['CP862', 'MASAV_7BIT', 'WINDOWS_1255', 'UTF_8'] as const).map(
+        encoding =>
+          written('דנה', encoding).file.records.map(record => record.replaceAll(/[א-ת ]/g, '')),
+      );
+      for (const other of others) {
+        expect(other).toEqual(first);
+      }
+    });
+
+    it('is CP862 when none is chosen', () => {
+      const input = withPayment({ beneficiaryName: 'דנה לוי' });
+      expect(generateMasavCreditFile(input).bytes).toEqual(written('דנה לוי', 'CP862').file.bytes);
     });
   });
 

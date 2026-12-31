@@ -21,6 +21,7 @@
     "check:server": "tsx scripts/check/cli.ts server",
     "db:fetch-prod": "bash scripts/fetch-prod-db.sh",
     "db:migrate": "yarn migration:run",
+    "example:trips": "tsx scripts/example-trips.ts",
     "generate": "concurrently -c blue,green -n GraphQL,SQL \"yarn generate:graphql\" \"yarn generate:sql\"",
     "generate:all": "yarn generate",
     "generate:graphql": "yarn generate:graphql:clear; graphql-codegen && yarn generate:relay",

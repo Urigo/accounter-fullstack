@@ -108,7 +108,7 @@ const TRIP_YEAR = 2024;
 const TRIP_YEAR_REVENUE = 60_000;
 const TRIP_ID = makeUUID('business-trip', 'annual-tax-scope-trip');
 const TRIP_EXPENSE_ID = makeUUID('business-trip', 'annual-tax-scope-trip-expense');
-/** The date of the global rows (ILS per USD, trip expense limits) the trip is computed with */
+/** The date of the global rows (ILS per USD, trip expense limits) the trips are computed with */
 const TRIP_RATES_DATE = `${TRIP_YEAR}-05-31`;
 /**
  * The excess of the trip, in shekels: 1,000 USD of travel and subsistence at 4 ILS per USD, less
@@ -124,6 +124,8 @@ const TRIP_EXCESS = 3200;
 const SECOND_TRIP_YEAR = 2025;
 const SECOND_TRIP_ID = makeUUID('business-trip', 'annual-tax-scope-second-trip');
 const SECOND_TRIP_EXCESS = 1600;
+/** The limits are given for each year, as the migrations know the real ones of both */
+const TRIP_LIMITS_DATES = [TRIP_RATES_DATE, `${SECOND_TRIP_YEAR}-05-31`];
 
 /**
  * BETA's asset: 1,000 USD, activated in 2024 at 4 ILS per USD (4,000 ILS) with no local cost set.
@@ -526,8 +528,8 @@ async function removeTripRates(client: PoolClient) {
     TRIP_RATES_DATE,
   ]);
   await client.query(
-    `DELETE FROM ${qualifyTable('business_trips_tax_variables')} WHERE date = $1`,
-    [TRIP_RATES_DATE],
+    `DELETE FROM ${qualifyTable('business_trips_tax_variables')} WHERE date = ANY($1::DATE[])`,
+    [TRIP_LIMITS_DATES],
   );
 }
 
@@ -543,8 +545,8 @@ async function insertTripRates(client: PoolClient) {
          (date, max_accommodation_per_night_first_7_nights,
           max_accommodation_per_night_nights_8_to_90, max_car_rental_per_day,
           max_tns_with_accommodation, max_tns_without_accommodation)
-       VALUES ($1, 100, 100, 50, 60, 100)`,
-    [TRIP_RATES_DATE],
+       SELECT date, 100, 100, 50, 60, 100 FROM UNNEST($1::DATE[]) AS date`,
+    [TRIP_LIMITS_DATES],
   );
 }
 

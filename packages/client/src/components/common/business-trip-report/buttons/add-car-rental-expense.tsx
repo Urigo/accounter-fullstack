@@ -28,8 +28,9 @@ export function AddCarRentalExpense(props: {
 
   return (
     <>
-      <Tooltip content={t('Add Car Rental Expense')}>
+      <Tooltip asChild content={t('Add Car Rental Expense')}>
         <Button
+          aria-label={t('Add Car Rental Expense')}
           variant="outline"
           size="icon"
           onClick={event => {

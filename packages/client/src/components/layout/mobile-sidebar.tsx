@@ -4,6 +4,7 @@ import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { AGENT_FEEDBACK_LIMIT, useNewAgentFeedbackCount } from '../../hooks/use-agent-feedback.js';
 import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
+import { useWorkspaceFeatures } from '../../hooks/use-workspace-features.js';
 import { direction, t } from '../../i18n/index.js';
 import { Sheet, SheetContent, SheetTrigger } from '../ui/sheet.js';
 import { Nav } from './nav.js';
@@ -21,6 +22,7 @@ export function MobileSidebar(): JSX.Element {
   const [open, setOpen] = useState(false);
   const { viewer } = useSessionViewer();
   const { role } = usePayrollRole();
+  const { features } = useWorkspaceFeatures();
   const pageLoaded = useAfterPageLoad();
   const newAgentFeedback = useNewAgentFeedbackCount({
     pause: viewer?.isSuperAdmin !== true || !pageLoaded,
@@ -32,6 +34,7 @@ export function MobileSidebar(): JSX.Element {
     viewer,
     newFeedbackLabel(newAgentFeedback, AGENT_FEEDBACK_LIMIT),
     role,
+    features,
   ).map(link => {
     if (link.sub) {
       return {

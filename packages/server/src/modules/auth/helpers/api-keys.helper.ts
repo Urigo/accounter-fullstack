@@ -3,7 +3,7 @@ import { getLogger, serializeError } from '../../../observability/log.js';
 
 const { log } = getLogger(import.meta.url);
 
-export const ALLOWED_API_KEY_ROLES = ['scraper', 'gmail_listener'] as const;
+export const ALLOWED_API_KEY_ROLES = ['scraper', 'gmail_listener', 'netsuite_bank_feed'] as const;
 
 export type ApiKeyAction = 'generate' | 'list' | 'revoke';
 

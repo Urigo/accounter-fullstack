@@ -148,7 +148,7 @@ const REPORT_READ_SECURITIES_KEYS: readonly SecuritiesTaxCategoryKey[] = [
 
 /** What a request asks to change: the input of `updateAdminContext`, or a securities patch */
 export type AdminContextChange = {
-  mutation: 'updateAdminContext' | 'updateSecuritiesContext';
+  mutation: 'updateAdminContext' | 'updateSecuritiesContext' | 'setUpEmployeeExpenses';
   context?: AdminContextInput;
   securities?: SecuritiesContextPatch;
 };

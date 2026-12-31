@@ -1,18 +1,22 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import type { BusinessTripAttendeeStayInput } from '../../../__generated__/types.js';
 import type { CountryCode } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
+  assertNotFromEmployeeExpense,
   coreExpenseUpdate,
   createTravelAndSubsistenceExpense,
   deleteTripExpense,
   generateChargeForEmployeePayment,
   lockTripExpense,
   requireEmployeePaymentFields,
+  requireOwnTripExpense,
   updateExistingTripExpense,
 } from '../helpers/business-trips-expenses.helper.js';
+import { moveTripExpense } from '../helpers/trip-expense-category.helper.js';
 import { BusinessTripAttendeesProvider } from '../providers/business-trips-attendees.provider.js';
 import { BusinessTripEmployeePaymentsProvider } from '../providers/business-trips-employee-payments.provider.js';
 import { BusinessTripAccommodationsExpensesProvider } from '../providers/business-trips-expenses-accommodations.provider.js';
@@ -22,9 +26,22 @@ import { BusinessTripOtherExpensesProvider } from '../providers/business-trips-e
 import { BusinessTripExpensesTransactionsMatchProvider } from '../providers/business-trips-expenses-transactions-match.provider.js';
 import { BusinessTripTravelAndSubsistenceExpensesProvider } from '../providers/business-trips-expenses-travel-and-subsistence.provider.js';
 import { BusinessTripExpensesProvider } from '../providers/business-trips-expenses.provider.js';
-import type { BusinessTripsModule } from '../types.js';
+import type { business_trip_transaction_type, BusinessTripsModule } from '../types.js';
 import { commonBusinessTripExpenseFields } from './common.js';
 import { creditShareholdersBusinessTripTravelAndSubsistence } from './credit-shareholders-business-trip-travel-and-subsistence.resolver.js';
+
+/** Changes an expense of a trip and the details of its category, both or neither. */
+async function updateTripExpense(
+  injector: Injector,
+  fields: Parameters<typeof coreExpenseUpdate>[1],
+  category: business_trip_transaction_type,
+  updateDetails: (() => Promise<unknown>) | null,
+): Promise<void> {
+  await injector.get(TenantAwareDBClient).transaction(async () => {
+    await coreExpenseUpdate(injector, fields, category);
+    await updateDetails?.();
+  });
+}
 
 export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
   Mutation: {
@@ -83,6 +100,8 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           );
         }
 
+        await assertNotFromEmployeeExpense(injector, businessTripExpenseId);
+
         // The match row needs an amount. Without one, match the whole transaction, as
         // categorizeBusinessTripExpense does.
         if (amount == null) {
@@ -116,127 +135,164 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
     },
     updateBusinessTripFlightsExpense: async (_, { fields }, { injector }) => {
       try {
-        const coreExpenseUpdatePromise = coreExpenseUpdate(injector, fields, 'FLIGHT');
-
-        const { id, path, flightClass, attendeeIds } = fields;
-        const hasFlightFieldsToUpdate = path || flightClass || attendeeIds?.length;
-        const flightExpenseUpdate = hasFlightFieldsToUpdate
-          ? injector.get(BusinessTripFlightsExpensesProvider).updateBusinessTripFlightsExpense({
-              businessTripExpenseId: id,
-              path: path ? [...path] : undefined,
-              class: flightClass,
-              attendeeIds: fields.attendeeIds as string[] | undefined,
-            })
-          : Promise.resolve();
-
-        await Promise.all([coreExpenseUpdatePromise, flightExpenseUpdate]);
+        const { id, path, flightClass, attendeeIds, businessClassPriceUsd } = fields;
+        const hasFlightFieldsToUpdate =
+          path || flightClass || attendeeIds?.length || businessClassPriceUsd;
+        await updateTripExpense(
+          injector,
+          fields,
+          'FLIGHT',
+          hasFlightFieldsToUpdate
+            ? () =>
+                injector.get(BusinessTripFlightsExpensesProvider).updateBusinessTripFlightsExpense({
+                  businessTripExpenseId: id,
+                  path: path ? [...path] : undefined,
+                  class: flightClass,
+                  attendeeIds: fields.attendeeIds as string[] | undefined,
+                  businessClassPriceUsd,
+                })
+            : null,
+        );
 
         return id;
       } catch (e) {
         console.error(`Error updating business trip flight expense`, e);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
         throw new GraphQLError('Error updating business trip flight expense');
       }
     },
     updateBusinessTripAccommodationsExpense: async (_, { fields }, { injector }) => {
       try {
-        const coreExpenseUpdatePromise = coreExpenseUpdate(injector, fields, 'ACCOMMODATION');
-
         const { id, country, nightsCount, attendeesStay } = fields;
         const hasAccommodationFieldsToUpdate = country || nightsCount || attendeesStay;
-        const accommodationExpenseUpdate = hasAccommodationFieldsToUpdate
-          ? injector
-              .get(BusinessTripAccommodationsExpensesProvider)
-              .updateBusinessTripAccommodationsExpense({
-                businessTripExpenseId: id,
-                country,
-                nightsCount,
-                attendeesStay: fields.attendeesStay as BusinessTripAttendeeStayInput[] | undefined,
-              })
-          : Promise.resolve();
-
-        await Promise.all([coreExpenseUpdatePromise, accommodationExpenseUpdate]);
+        await updateTripExpense(
+          injector,
+          fields,
+          'ACCOMMODATION',
+          hasAccommodationFieldsToUpdate
+            ? () =>
+                injector
+                  .get(BusinessTripAccommodationsExpensesProvider)
+                  .updateBusinessTripAccommodationsExpense({
+                    businessTripExpenseId: id,
+                    country,
+                    nightsCount,
+                    attendeesStay: fields.attendeesStay as
+                      BusinessTripAttendeeStayInput[] | undefined,
+                  })
+            : null,
+        );
 
         return id;
       } catch (e) {
         console.error(`Error updating business trip accommodations expense`, e);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
         throw new GraphQLError('Error updating business trip accommodations expense');
       }
     },
     updateBusinessTripOtherExpense: async (_, { fields }, { injector }) => {
       try {
-        const coreExpenseUpdatePromise = coreExpenseUpdate(injector, fields, 'OTHER');
-
-        const { id, description, deductibleExpense } = fields;
-        const hasOtherFieldsToUpdate = description || deductibleExpense != null;
-        const otherExpenseUpdate = hasOtherFieldsToUpdate
-          ? injector.get(BusinessTripOtherExpensesProvider).updateBusinessTripOtherExpense({
-              businessTripExpenseId: id,
-              description,
-              deductibleExpense,
-            })
-          : Promise.resolve();
-
-        await Promise.all([coreExpenseUpdatePromise, otherExpenseUpdate]);
+        const { id, description, deductibleExpense, educationChildMonths } = fields;
+        const setEducationChildMonths = educationChildMonths !== undefined;
+        const hasOtherFieldsToUpdate =
+          description || deductibleExpense != null || setEducationChildMonths;
+        await updateTripExpense(
+          injector,
+          fields,
+          'OTHER',
+          hasOtherFieldsToUpdate
+            ? () =>
+                injector.get(BusinessTripOtherExpensesProvider).updateBusinessTripOtherExpense({
+                  businessTripExpenseId: id,
+                  description,
+                  deductibleExpense,
+                  setEducationChildMonths,
+                  educationChildMonths,
+                })
+            : null,
+        );
 
         return id;
       } catch (e) {
         console.error(`Error updating business trip other expense`, e);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
         throw new GraphQLError('Error updating business trip other expense');
       }
     },
     updateBusinessTripTravelAndSubsistenceExpense: async (_, { fields }, { injector }) => {
       try {
-        const coreExpenseUpdatePromise = coreExpenseUpdate(
+        const { id, expenseType } = fields;
+        await updateTripExpense(
           injector,
           fields,
           'TRAVEL_AND_SUBSISTENCE',
+          expenseType
+            ? () =>
+                injector
+                  .get(BusinessTripTravelAndSubsistenceExpensesProvider)
+                  .updateBusinessTripTravelAndSubsistenceExpense({
+                    businessTripExpenseId: id,
+                    expenseType,
+                  })
+            : null,
         );
-
-        const { id, expenseType } = fields;
-        const hasTravelAndSubsistenceFieldsToUpdate = expenseType;
-        const travelAndSubsistenceExpenseUpdate = hasTravelAndSubsistenceFieldsToUpdate
-          ? injector
-              .get(BusinessTripTravelAndSubsistenceExpensesProvider)
-              .updateBusinessTripTravelAndSubsistenceExpense({
-                businessTripExpenseId: id,
-                expenseType,
-              })
-          : Promise.resolve();
-
-        await Promise.all([coreExpenseUpdatePromise, travelAndSubsistenceExpenseUpdate]);
 
         return id;
       } catch (e) {
         console.error(`Error updating business trip travel&subsistence expense`, e);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
         throw new GraphQLError('Error updating business trip travel&subsistence expense');
       }
     },
     updateBusinessTripCarRentalExpense: async (_, { fields }, { injector }) => {
       try {
-        const coreExpenseUpdatePromise = coreExpenseUpdate(injector, fields, 'CAR_RENTAL');
-
         const { id, days, isFuelExpense } = fields;
         const hasCarRentalFieldsToUpdate = isFuelExpense != null || days != null;
-        const carRentalExpenseUpdate = hasCarRentalFieldsToUpdate
-          ? injector.get(BusinessTripCarRentalExpensesProvider).updateBusinessTripCarRentalExpense({
-              businessTripExpenseId: id,
-              days,
-              isFuelExpense,
-            })
-          : Promise.resolve();
-
-        await Promise.all([coreExpenseUpdatePromise, carRentalExpenseUpdate]);
+        await updateTripExpense(
+          injector,
+          fields,
+          'CAR_RENTAL',
+          hasCarRentalFieldsToUpdate
+            ? () =>
+                injector
+                  .get(BusinessTripCarRentalExpensesProvider)
+                  .updateBusinessTripCarRentalExpense({
+                    businessTripExpenseId: id,
+                    days,
+                    isFuelExpense,
+                  })
+            : null,
+        );
 
         return id;
       } catch (e) {
         console.error(`Error updating business trip car rental expense`, e);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
         throw new GraphQLError('Error updating business trip car rental expense');
       }
+    },
+    moveBusinessTripExpense: async (_, { businessTripExpenseId, category }, { injector }) => {
+      await injector.get(TenantAwareDBClient).transaction(async client => {
+        await lockTripExpense(injector, businessTripExpenseId, client);
+        await moveTripExpense(injector, businessTripExpenseId, category, client);
+      });
+      return businessTripExpenseId;
     },
     deleteBusinessTripExpense: async (_, { businessTripExpenseId }, { injector }) => {
       try {
         return await injector.get(TenantAwareDBClient).transaction(async client => {
           await lockTripExpense(injector, businessTripExpenseId, client);
+          await requireOwnTripExpense(injector, businessTripExpenseId);
           await deleteTripExpense(injector, businessTripExpenseId);
           return true;
         });
@@ -314,6 +370,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
             path: fields.path ? [...fields.path] : undefined,
             class: fields.flightClass,
             attendeeIds: fields.attendeeIds as string[] | undefined,
+            businessClassPriceUsd: fields.businessClassPriceUsd,
           }),
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
@@ -397,6 +454,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
             id: coreExpense.id,
             description: fields.description,
             deductibleExpense: fields.deductibleExpense,
+            educationChildMonths: fields.educationChildMonths,
           }),
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
@@ -499,6 +557,10 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
     ...commonBusinessTripExpenseFields,
     path: dbExpense => dbExpense.path,
     class: dbExpense => dbExpense.class,
+    businessClassPriceUsd: dbExpense =>
+      dbExpense.business_class_price_usd === null
+        ? null
+        : Number(dbExpense.business_class_price_usd),
     attendees: async (dbExpense, _, { injector }) => {
       if (dbExpense.attendees.length === 0 || !dbExpense.business_trip_id) {
         return [];
@@ -524,5 +586,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
     __isTypeOf: DbExpense => DbExpense.category === 'OTHER',
     ...commonBusinessTripExpenseFields,
     description: dbExpense => dbExpense.description,
+    deductibleExpense: dbExpense => dbExpense.deductible_expense,
+    educationChildMonths: dbExpense => dbExpense.education_child_months,
   },
 };

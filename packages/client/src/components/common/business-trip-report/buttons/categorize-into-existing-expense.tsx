@@ -50,8 +50,9 @@ export function CategorizeIntoExistingExpense(props: {
 
   return (
     <>
-      <Tooltip content={t('Attach Uncategorized Transaction')}>
+      <Tooltip asChild content={t('Attach Uncategorized Transaction')}>
         <Button
+          aria-label={t('Attach Uncategorized Transaction')}
           variant="outline"
           size="icon"
           className="size-7.5"
