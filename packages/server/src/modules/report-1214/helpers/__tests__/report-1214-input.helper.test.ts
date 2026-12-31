@@ -1458,7 +1458,7 @@ describe('assembleReport1214Input', () => {
         [form({ withholdingAccounts: Array.from({ length: 5 }, () => account) })],
         { profile: profile({ capitalGainsSummary: { untransmittedCount: 1 } }) },
       );
-      expect(ruleIds(mappingIssues)).toContain('accounter.capitalGains.securitiesFormLeftOut');
+      expect(ruleIds(mappingIssues)).toContain('accounter.capitalGains.securitiesFormOnPaper');
       expect(input!.capitalGainsSummary).toEqual({ untransmittedCount: 1 });
       expect(input).not.toHaveProperty('capitalGains');
     });

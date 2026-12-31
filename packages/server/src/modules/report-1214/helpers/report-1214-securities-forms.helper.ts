@@ -38,8 +38,13 @@ const { log } = getLogger(import.meta.url);
 export const REPORT_1214_SECURITIES_FORMS_RULES = {
   /** warning: forms 1322 could not be read, so the file is without any of them. */
   securitiesFormsFailed: 'accounter.capitalGains.securitiesFormsFailed',
-  /** warning: a form 1322 that should be in the file is not, for what the message says. */
+  /** warning: a form 1322 is not in the file, as something on it has to be mended first. */
   securitiesFormLeftOut: 'accounter.capitalGains.securitiesFormLeftOut',
+  /**
+   * warning: a form 1322 is not in the file, which has no room for all its withholding accounts. The
+   * form can be right as it is, with nothing to mend: it is filed on paper.
+   */
+  securitiesFormOnPaper: 'accounter.capitalGains.securitiesFormOnPaper',
   /** warning: the forms in the file are the ones computed now, and not a final copy. */
   securitiesFormsNotFinal: 'accounter.capitalGains.securitiesFormsNotFinal',
   /** warning: the forms are in the file although checks of them fail. */
@@ -143,17 +148,33 @@ const MAX_BRANCH = 999;
 const MAX_ACCOUNT = 999_999_999;
 
 /** What keeps a form 1322 out of the file, and what to do about it; null when nothing does */
-export function formProblem(form: Form1322): { problem: string; fix: string } | null {
+export function formProblem(
+  form: Form1322,
+): { ruleId: string; problem: string; fix: string } | null {
+  const { securitiesFormLeftOut, securitiesFormOnPaper } = REPORT_1214_SECURITIES_FORMS_RULES;
   const { withholdingAccounts: accounts } = form;
-  if (accounts.length > MAX_WITHHOLDERS) {
-    return { problem: describeTooManyAccounts(accounts.length), fix: describePaperFix() };
-  }
   if (accounts.some(({ branch, account }) => branch > MAX_BRANCH || account > MAX_ACCOUNT)) {
-    return { problem: describeLongAccount(), fix: describeAccountFix() };
+    return {
+      ruleId: securitiesFormLeftOut,
+      problem: describeLongAccount(),
+      fix: describeAccountFix(),
+    };
   }
   const amounts = [...Object.values(amountsOf(form)), form.lossesCarriedForward];
   if (amounts.some(amount => !Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT)) {
-    return { problem: describeUnwritableAmount(), fix: describeAmountFix() };
+    return {
+      ruleId: securitiesFormLeftOut,
+      problem: describeUnwritableAmount(),
+      fix: describeAmountFix(),
+    };
+  }
+  // last: a form with something to mend is not right as it is, on paper either
+  if (accounts.length > MAX_WITHHOLDERS) {
+    return {
+      ruleId: securitiesFormOnPaper,
+      problem: describeTooManyAccounts(accounts.length),
+      fix: describePaperFix(),
+    };
   }
   return null;
 }
@@ -240,7 +261,7 @@ export function securitiesFormAppendices(
       const fix = source.isFinal ? describePaperFix() : found.fix;
       issues.push(
         formsIssue(
-          REPORT_1214_SECURITIES_FORMS_RULES.securitiesFormLeftOut,
+          found.ruleId,
           `${describeForm(form.key)} is missing from the file of form 1214: ${found.problem}. ${fix}`,
         ),
       );

@@ -152,6 +152,7 @@ describe('the record of a form 1322', () => {
       'more accounts than the record has room for',
       { withholdingAccounts: Array.from({ length: 5 }, () => ACCOUNT) },
       'tax was withheld in 5 accounts',
+      'securitiesFormOnPaper',
     ],
     [
       'an account number that is too long',
@@ -160,13 +161,18 @@ describe('the record of a form 1322', () => {
     ],
     ['an amount that is too long', { salesTotal: 10_000_000_000 }, 'an amount on it'],
     ['a negative amount', { gain: -5 }, 'an amount on it is negative'],
+    [
+      'something to mend, also with too many accounts',
+      { gain: -5, withholdingAccounts: Array.from({ length: 5 }, () => ACCOUNT) },
+      'an amount on it is negative',
+    ],
     ['an amount that is not whole', { lossesCarriedForward: 0.5 }, 'an amount on it'],
-  ])('is left out with a warning for %s, and the other forms stay', (_, over, reason) => {
+  ])('is left out with a warning for %s, and the other forms stay', (_, over, reason, rule = 'securitiesFormLeftOut') => {
     const { appendices, issues, rules } = appendicesOf(
       sourceOf([formOf({ key: 'FOREIGN-H1', ...over }), formOf()]),
     );
     expect(appendices).toHaveLength(1);
-    expect(rules).toEqual(['securitiesFormLeftOut']);
+    expect(rules).toEqual([rule]);
     expect(issues[0]).toMatchObject({ severity: 'warning', path: 'capitalGains' });
     expect(issues[0]!.message).toContain(
       'Form 1322 of assets abroad, January to June is missing from the file of form 1214',
@@ -220,12 +226,12 @@ describe('the warnings about forms 1322', () => {
   it('do not take a form that was left out, and is counted by hand, as counted twice', () => {
     const leftOut = formOf({ withholdingAccounts: Array.from({ length: 5 }, () => ACCOUNT) });
     const { rules } = appendicesOf(sourceOf([leftOut]), { untransmittedCount: 1 });
-    expect(rules).toEqual(['securitiesFormLeftOut']);
+    expect(rules).toEqual(['securitiesFormOnPaper']);
     // the same beside a form that is in the file; another count is not of the form left out
     const both = sourceOf([leftOut, formOf()]);
-    expect(appendicesOf(both, { untransmittedCount: 1 }).rules).toEqual(['securitiesFormLeftOut']);
+    expect(appendicesOf(both, { untransmittedCount: 1 }).rules).toEqual(['securitiesFormOnPaper']);
     expect(appendicesOf(both, { untransmittedCount: 2 }).rules).toEqual([
-      'securitiesFormLeftOut',
+      'securitiesFormOnPaper',
       'securitiesFormsCountedTwice',
     ]);
   });
