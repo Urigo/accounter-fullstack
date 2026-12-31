@@ -142,21 +142,32 @@ const MAX_AMOUNT = 9_999_999_999;
 const MAX_BRANCH = 999;
 const MAX_ACCOUNT = 999_999_999;
 
-/** What keeps a form 1322 out of the file, or null when nothing does */
-export function describeFormProblem(form: Form1322): string | null {
+/** What keeps a form 1322 out of the file, and what to do about it; null when nothing does */
+export function formProblem(form: Form1322): { problem: string; fix: string } | null {
   const { withholdingAccounts: accounts } = form;
   if (accounts.length > MAX_WITHHOLDERS) {
-    return `tax was withheld in ${accounts.length} accounts and the file has room for ${MAX_WITHHOLDERS}. Attach this form on paper, and count it in the 1214 profile as not transmitted`;
+    return { problem: describeTooManyAccounts(accounts.length), fix: describePaperFix() };
   }
   if (accounts.some(({ branch, account }) => branch > MAX_BRANCH || account > MAX_ACCOUNT)) {
-    return 'the number of a branch or an account is longer than the file allows. Check the bank accounts';
+    return { problem: describeLongAccount(), fix: describeAccountFix() };
   }
   const amounts = [...Object.values(amountsOf(form)), form.lossesCarriedForward];
   if (amounts.some(amount => !Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT)) {
-    return 'an amount on it is negative, is not in whole shekels, or is longer than the file allows. Check its fields in forms 1322 and 1325';
+    return { problem: describeUnwritableAmount(), fix: describeAmountFix() };
   }
   return null;
 }
+
+const describeTooManyAccounts = (count: number) =>
+  `tax was withheld in ${count} accounts and the file has room for ${MAX_WITHHOLDERS}`;
+const describeLongAccount = () =>
+  'the number of a branch or an account is longer than the file allows';
+const describeUnwritableAmount = () =>
+  'an amount on it is negative, is not in whole shekels, or is longer than the file allows';
+const describePaperFix = () =>
+  'Attach this form on paper, and count it in the 1214 profile as not transmitted';
+const describeAccountFix = () => 'Check the bank accounts';
+const describeAmountFix = () => 'Check its fields in forms 1322 and 1325';
 
 /** The company column of the form (the corporate tax rate), and its sales. 0 is not written */
 function amountsOf(form: Form1322) {
@@ -215,18 +226,22 @@ export function securitiesFormAppendices(
   profile: Pick<Report1214ProfileProto, 'capitalGainsSummary'>,
   rows: ReadonlyArray<Pick<Report1214AmountProto, 'code' | 'amount'>>,
 ): { appendices: CapitalGainsAppendix[]; issues: Report1214IssueProto[] } {
-  if (!source || source.forms.length === 0) {
+  // a final copy without forms may have been made before the year's sales were read: its sales, none,
+  // are still compared with code 029
+  if (!source || (!source.isFinal && source.forms.length === 0)) {
     return { appendices: [], issues: [] };
   }
   const appendices: CapitalGainsAppendix[] = [];
   const issues: Report1214IssueProto[] = [];
   for (const form of source.forms) {
-    const problem = describeFormProblem(form);
-    if (problem) {
+    const found = formProblem(form);
+    if (found) {
+      // a final copy can no longer be changed
+      const fix = source.isFinal ? describePaperFix() : found.fix;
       issues.push(
         formsIssue(
           REPORT_1214_SECURITIES_FORMS_RULES.securitiesFormLeftOut,
-          `${describeForm(form.key)} is missing from the file of form 1214: ${problem}`,
+          `${describeForm(form.key)} is missing from the file of form 1214: ${found.problem}. ${fix}`,
         ),
       );
     } else {
@@ -249,8 +264,10 @@ export function securitiesFormAppendices(
       ),
     );
   }
+  // the forms left out are counted there on purpose
+  const leftOut = source.forms.length - appendices.length;
   const untransmitted = profile.capitalGainsSummary.untransmittedCount ?? 0;
-  if (appendices.length > 0 && untransmitted > 0) {
+  if (appendices.length > 0 && untransmitted > 0 && untransmitted !== leftOut) {
     issues.push(
       formsIssue(
         REPORT_1214_SECURITIES_FORMS_RULES.securitiesFormsCountedTwice,

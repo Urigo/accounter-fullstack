@@ -156,7 +156,7 @@ describe('the record of a form 1322', () => {
     [
       'an account number that is too long',
       { withholdingAccounts: [{ ...ACCOUNT, account: 1_234_567_890 }] },
-      'longer than the file allows. Check the bank accounts',
+      'longer than the file allows. Attach this form on paper',
     ],
     ['an amount that is too long', { salesTotal: 10_000_000_000 }, 'an amount on it'],
     ['a negative amount', { gain: -5 }, 'an amount on it is negative'],
@@ -184,6 +184,23 @@ describe('the warnings about forms 1322', () => {
     expect(securitiesFormAppendices(YEAR, empty, profile, [])).toEqual(nothing);
   });
 
+  it('compare a final copy without forms with code 029, as sales can be read after it', () => {
+    const final = sourceOf([], { failedChecks: 1 });
+    const { appendices, issues, rules } = appendicesOf(final, { turnover: 1500 });
+    expect(appendices).toEqual([]);
+    expect(rules).toEqual(['securitiesFormsUnchecked', 'securitiesFormsTurnoverDiffers']);
+    expect(issues[1]!.message).toContain('add up to 0, while code 029 states 1500');
+    expect(appendicesOf(sourceOf([]), { turnover: 0 }).rules).toEqual([]);
+  });
+
+  it('tell how to fix a form that is not final, and to use paper for one that is', () => {
+    const wrong = [formOf({ gain: -5 })];
+    const messageOf = (isFinal: boolean) =>
+      appendicesOf(sourceOf(wrong, { isFinal })).issues[0]!.message;
+    expect(messageOf(false)).toContain('Check its fields in forms 1322 and 1325');
+    expect(messageOf(true)).toContain('Attach this form on paper, and count it');
+  });
+
   it('say that the forms are not final, and that checks of them fail', () => {
     const { appendices, rules } = appendicesOf(
       sourceOf([formOf()], { isFinal: false, failedChecks: 2 }),
@@ -204,6 +221,13 @@ describe('the warnings about forms 1322', () => {
     const leftOut = formOf({ withholdingAccounts: Array.from({ length: 5 }, () => ACCOUNT) });
     const { rules } = appendicesOf(sourceOf([leftOut]), { untransmittedCount: 1 });
     expect(rules).toEqual(['securitiesFormLeftOut']);
+    // the same beside a form that is in the file; another count is not of the form left out
+    const both = sourceOf([leftOut, formOf()]);
+    expect(appendicesOf(both, { untransmittedCount: 1 }).rules).toEqual(['securitiesFormLeftOut']);
+    expect(appendicesOf(both, { untransmittedCount: 2 }).rules).toEqual([
+      'securitiesFormLeftOut',
+      'securitiesFormsCountedTwice',
+    ]);
   });
 
   it('say that the sales are not those of code 029', () => {
