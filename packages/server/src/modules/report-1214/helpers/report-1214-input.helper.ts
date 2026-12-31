@@ -86,6 +86,11 @@ import {
   regimeAmountDefaults,
 } from './report-1214-regime-defaults.helper.js';
 import {
+  loadReport1214SecuritiesForms,
+  securitiesFormAppendices,
+  type Report1214SecuritiesForms,
+} from './report-1214-securities-forms.helper.js';
+import {
   loadReport1214SecuritiesTurnover,
   REPORT_1214_SECURITIES_TURNOVER_RULES,
   securitiesTurnoverIssues,
@@ -439,6 +444,8 @@ export interface AssembleReport1214InputParams {
   foreignIncome?: Report1214ForeignIncome;
   /** The year's form 1344 (losses carried forward). Absent or `null`: it was not computed. */
   form1344?: Form1344Result | null;
+  /** The year's forms 1322, which the file attaches, with what went wrong reading them. */
+  securitiesForms?: Report1214SecuritiesForms;
   /** The code sources of the computed amounts; `CODE_SOURCES` unless a test passes its own. */
   codeSources?: Report1214CodeSources;
   /**
@@ -733,6 +740,7 @@ export function assembleReport1214Input({
   securitiesTurnover,
   foreignIncome,
   form1344 = null,
+  securitiesForms,
   codeSources = CODE_SOURCES,
   taxIncentives = null,
   bookAnswers = NO_BOOK_ANSWERS,
@@ -757,6 +765,7 @@ export function assembleReport1214Input({
     ...(taxData?.issues ?? []),
     ...(securitiesTurnover?.issues ?? []),
     ...(foreignIncome?.issues ?? []),
+    ...(securitiesForms?.issues ?? []),
   ];
   const identity = resolveCompanyIdentity({
     business,
@@ -803,6 +812,13 @@ export function assembleReport1214Input({
     codeSources,
     mappingIssues,
   );
+  const securitiesAppendices = securitiesFormAppendices(
+    year,
+    securitiesForms?.source ?? null,
+    profile,
+    rows,
+  );
+  mappingIssues.push(...securitiesAppendices.issues);
   // 834 follows the turnover the report uses for 094 (an override of 094 included)
   mappingIssues.push(
     ...excessExpensesIssues(year, taxData?.tax ?? null, rows),
@@ -851,6 +867,7 @@ export function assembleReport1214Input({
       shareholderToInput(shareholder, payrollSalaries?.salaries[index]),
     ),
     rdInvestments: nonEmptyList(profile.rdInvestments),
+    capitalGains: nonEmptyList(securitiesAppendices.appendices),
   });
   return { input, mappingIssues, amounts: rows, bookAnswers };
 }
@@ -934,6 +951,7 @@ export async function buildReport1214Input(
     securitiesTurnover,
     foreignIncome,
     form1344ProfileRow,
+    securitiesForms,
   ] = await Promise.all([
     injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
     injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
@@ -950,6 +968,7 @@ export async function buildReport1214Input(
     loadReport1214SecuritiesTurnover(injector, ownerId, year),
     loadReport1214ForeignIncome(injector, ownerId, year),
     injector.get(Report1344ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
+    loadReport1214SecuritiesForms(injector, ownerId, year),
   ]);
   const form1344 = taxData.tax
     ? form1344Of({
@@ -970,6 +989,7 @@ export async function buildReport1214Input(
     securitiesTurnover,
     foreignIncome,
     form1344,
+    securitiesForms,
     taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
     bookAnswers: report1214BookAnswers({
       tax: taxData.tax,

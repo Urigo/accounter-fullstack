@@ -120,6 +120,11 @@ const UPDATE = /* GraphQL */ `
     updateReport1322(ownerId: $ownerId, year: $year, input: $input) { ${FIELDS} }
   }
 `;
+const FORM_1214 = /* GraphQL */ `
+  query Report1322Form1214Test($year: Int!) {
+    report1214(year: $year) { validation { warnings { ruleId message } } }
+  }
+`;
 const FINALIZE = /* GraphQL */ `
   mutation Report1322FinalizeTest($year: Int!, $reason: String) {
     finalizeReport1322(year: $year, reason: $reason) { ${FIELDS} }
@@ -782,6 +787,29 @@ describe('finalizing', () => {
     expect(await refusal(FINALIZE, { year: 2024, reason: 'Nothing there' })).toContain(
       'There are no forms 1322 of 2024',
     );
+  });
+});
+
+describe('form 1214', () => {
+  it('takes the final copy of the forms once there is one, and the computed ones before', async () => {
+    const rules = async () => {
+      const { report1214 } = await execute<{
+        report1214: { validation: { warnings: { ruleId: string; message: string }[] } };
+      }>(FORM_1214, { year: YEAR });
+      return report1214.validation.warnings
+        .filter(({ ruleId }) => ruleId.startsWith('accounter.capitalGains.'))
+        .map(({ ruleId }) => ruleId.split('.').at(-1));
+    };
+    expect(await rules()).toEqual(['securitiesFormsNotFinal']);
+    // the sales of the forms are the turnover of code 029, until one is typed over
+    await update({ cells: [{ cellId: 'form:LOCAL-H1:56', value: '7' }] });
+    expect(await rules()).toEqual([
+      'securitiesFormsNotFinal',
+      'securitiesFormsUnchecked',
+      'securitiesFormsTurnoverDiffers',
+    ]);
+    await finalize('The accountant looked at the forms');
+    expect(await rules()).toEqual(['securitiesFormsUnchecked', 'securitiesFormsTurnoverDiffers']);
   });
 });
 

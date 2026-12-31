@@ -4,6 +4,7 @@ import {
   getLayout,
   parse1214,
   validate1214,
+  type Report1214Input,
 } from '@accounter/opcn1214-generator';
 import {
   fillOfficial1214,
@@ -12,6 +13,7 @@ import {
   official1214Template,
 } from '@accounter/opcn1214-generator/official-form';
 import type { AnnualTaxData } from '../../../reports/helpers/annual-tax-data.helper.js';
+import type { Form1322 } from '../../../report-1322/helpers/form-1322.helper.js';
 import { taxIncentivesForYear } from '../../../tax-incentives/helpers/tax-incentives.helper.js';
 import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import type { Report1214ProfileProto, ShareholderProto } from '../../types.js';
@@ -1348,6 +1350,118 @@ describe('assembleReport1214Input', () => {
     expect(mappingIssues).toMatchObject([
       { ruleId: REPORT_1214_MAPPING_RULES.taxYearUnsupported, severity: 'error', path: 'taxYear' },
     ]);
+  });
+
+  describe('with the forms 1322 of the year', () => {
+    const today = () => '2025-03-31';
+    const form = (over: Partial<Form1322> = {}): Form1322 => ({
+      key: 'LOCAL-WITHHELD',
+      foreignAsset: false,
+      period: 'WITHHELD',
+      transactionSymbol: 60,
+      soldToRelatedParty: false,
+      boughtFromRelatedParty: false,
+      reit: false,
+      withholdingAccounts: [{ bank: 12, branch: 600, account: 100_000 }],
+      forms867Count: 1,
+      rows: [],
+      totalRealGain: 500,
+      totalLoss: 0,
+      gain: 500,
+      currentLossOffset: 200,
+      carriedLossOffset: 0,
+      otherCapitalLossOffset: 0,
+      businessLossOffset: 0,
+      taxableIncome: 300,
+      salesTotal: 2000,
+      lossesCarriedForward: 0,
+      overridden: [],
+      ...over,
+    });
+    const withForms = (forms: Form1322[], over: Partial<AssembleReport1214InputParams> = {}) => {
+      const salesTotal = forms.reduce((total, one) => total + one.salesTotal, 0);
+      return assemble({
+        profile: profile({
+          amountOverrides: { ...profile().amountOverrides, '029': salesTotal },
+        }),
+        securitiesForms: {
+          source: { isFinal: true, forms, salesTotal, failedChecks: 0 },
+          issues: [],
+        },
+        ...over,
+      });
+    };
+
+    it('writes a record for each, counts them in 028, and validates', () => {
+      const { input, mappingIssues } = withForms([
+        form(),
+        form({ key: 'LOCAL-H1', period: 'H1', transactionSymbol: 65, withholdingAccounts: [] }),
+        form({
+          key: 'FOREIGN-H2',
+          foreignAsset: true,
+          period: 'H2',
+          transactionSymbol: 65,
+          withholdingAccounts: [],
+          gain: 0,
+          currentLossOffset: 0,
+          lossesCarriedForward: 40,
+        }),
+        form({
+          key: 'FOREIGN-H1',
+          foreignAsset: true,
+          period: 'H1',
+          reit: true,
+          transactionSymbol: 64,
+          withholdingAccounts: [],
+        }),
+      ]);
+      expect(mappingIssues).toEqual([]);
+      expect(validate1214(input).errors).toEqual([]);
+      const { bytes } = generate1214(input!, { today });
+      const lines = new TextDecoder('windows-1255').decode(bytes).split('\r\n');
+      expect(lines.map(line => line.slice(4, 8)).filter(type => type.startsWith('30'))).toEqual([
+        '3060',
+        '3064',
+        '3065',
+        '3065',
+      ]);
+      const { report } = parse1214(bytes);
+      const bySymbol = (list: Report1214Input['capitalGains'] = []) =>
+        [...list].sort((a, b) => a.symbol - b.symbol);
+      expect(bySymbol(report.capitalGains)).toMatchObject([
+        { symbol: 60, amounts: { '013': 500, '033': 200, '056': 2000 } },
+        { symbol: 64, gainFromInvestmentFund: true },
+        { symbol: 65, withholdingStatus: 'notWithheldFirstHalf' },
+        { symbol: 65, withholdingStatus: 'notWithheldSecondHalf', lossesCarriedForward: 40 },
+      ]);
+      // code 028, in the code and amount pairs of record 1000
+      const main = lines.find(line => line.slice(4, 8) === '1000')!;
+      expect(main).toMatch(/028\d*4/);
+    });
+
+    it('leaves the file of a year without any exactly as it was', () => {
+      const fileOf = (securitiesForms?: AssembleReport1214InputParams['securitiesForms']) => {
+        const { input, mappingIssues } = assemble({ securitiesForms });
+        expect(mappingIssues).toEqual([]);
+        expect(input).not.toHaveProperty('capitalGains');
+        return Buffer.from(generate1214(input!, { today }).bytes).toString('base64');
+      };
+      const before = fileOf();
+      const empty = { isFinal: false, forms: [], salesTotal: 0, failedChecks: 0 };
+      expect(fileOf({ source: empty, issues: [] })).toBe(before);
+      expect(fileOf({ source: null, issues: [] })).toBe(before);
+    });
+
+    it('still makes a file when a form cannot be in it, and never changes a typed count', () => {
+      const account = { bank: 12, branch: 600, account: 100_000 };
+      const { input, mappingIssues } = withForms(
+        [form({ withholdingAccounts: Array.from({ length: 5 }, () => account) })],
+        { profile: profile({ capitalGainsSummary: { untransmittedCount: 1 } }) },
+      );
+      expect(ruleIds(mappingIssues)).toContain('accounter.capitalGains.securitiesFormLeftOut');
+      expect(input!.capitalGainsSummary).toEqual({ untransmittedCount: 1 });
+      expect(input).not.toHaveProperty('capitalGains');
+    });
   });
 
   it('builds a complete report that validates and round-trips through the file', () => {

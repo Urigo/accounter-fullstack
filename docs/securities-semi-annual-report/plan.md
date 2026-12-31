@@ -344,6 +344,12 @@ and its detail sheet, form 1325 (נספח ג(1)). `report1322` computes them (se
   between the forms, so the fields 56 come to it to the shekel. A value typed in field 56 does not
   change code 029: a check fails until the two are equal, and the screen shows both. Code 029 has
   its own typed value, in the 1214 profile.
+- **Form 1214 attaches the forms.** Its file has a record for each form 1322: 3060 when tax was
+  withheld, 3065 when it was not, 3064 for a real estate investment fund. Form 1325 has no record.
+  The final copy is used when the year has one, else the forms as computed now, with a warning. A
+  form the file cannot take, such as one with more than four withholding accounts, is left out with
+  the warning `accounter.capitalGains.securitiesFormLeftOut`. Code 028 counts the records and the
+  forms the 1214 profile counts as not transmitted; a warning says when both are there.
 - **A person can type over a computed cell**, also in a year whose ledger is locked: that lock
   closes the books, not the form. The value is stored with the figure, and the number of units, it
   was typed over. When a later trade or another typed value changes that figure, a check fails and
