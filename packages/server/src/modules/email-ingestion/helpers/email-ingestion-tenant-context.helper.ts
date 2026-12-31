@@ -1,4 +1,8 @@
 import type { Pool, PoolClient } from 'pg';
+import { getLogger, serializeError } from '../../../observability/log.js';
+import { holdConnection } from '../../app-providers/hold-connection.js';
+
+const { log } = getLogger(import.meta.url);
 
 /**
  * Error codes/messages that mean the connection itself died, as opposed to the
@@ -106,11 +110,10 @@ export async function withPoolReadRetry<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } catch (err) {
     if (!isConnectionLevelError(err)) throw err;
-    process.stderr.write(
-      `[db] Retrying pool read on a fresh connection after a connection-level failure: ${
-        err instanceof Error ? err.message : String(err)
-      }\n`,
-    );
+    log('warn', 'db-pool-read-retry', {
+      detail: 'retrying on a fresh connection after a connection-level failure',
+      error: serializeError(err),
+    });
     return fn();
   }
 }
@@ -149,11 +152,10 @@ export async function withTenantContext<T>(
     return await runInTenantTransaction(pool, tenantId, fn);
   } catch (err) {
     if (!isConnectionLevelError(err)) throw err;
-    process.stderr.write(
-      `[db] Retrying tenant transaction on a fresh connection after a connection-level failure: ${
-        err instanceof Error ? err.message : String(err)
-      }\n`,
-    );
+    log('warn', 'db-tenant-transaction-retry', {
+      detail: 'retrying on a fresh connection after a connection-level failure',
+      error: serializeError(err),
+    });
     return runInTenantTransaction(pool, tenantId, fn);
   }
 }
@@ -163,14 +165,16 @@ async function runInTenantTransaction<T>(
   tenantId: string,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  const client = await pool.connect();
+  const { client, isLost, release } = await holdConnection(pool);
   let committing = false;
   let brokenConnection: Error | undefined;
   try {
     await client.query('BEGIN');
     await client.query("SELECT set_config('app.current_business_id', $1, true)", [tenantId]);
     const result = await fn(client);
-    committing = true;
+    // On a connection known to be lost, pg fails the COMMIT without sending it. Nothing is in
+    // doubt then: the transaction was not committed.
+    committing = !isLost();
     await client.query('COMMIT');
     return result;
   } catch (err) {
@@ -195,6 +199,6 @@ async function runInTenantTransaction<T>(
     }
     throw err;
   } finally {
-    client.release(brokenConnection);
+    release(brokenConnection);
   }
 }

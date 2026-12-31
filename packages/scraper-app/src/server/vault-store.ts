@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { VaultChangeItem, VaultChanges } from '../shared/types.js';
-import { decryptVault, defaultVault, encryptVault, type Vault } from './vault.js';
+import { businessName, migrateSingleApiKey } from './businesses.js';
+import { migrateLegacyAccountFilters } from './legacy-account-filters.js';
+import { decryptVault, defaultVault, encryptVault, type Business, type Vault } from './vault.js';
 
 // The vault lives only in memory for the lifetime of the session. It is never written to disk:
 // the user opens their own vault file (or creates a new one) and saves it back through the UI.
@@ -54,25 +56,34 @@ export async function openVault(
   // Checked after the (async) decryption, right before assigning, so two overlapping opens can't
   // both pass. Replacing a session would silently drop its unsaved changes.
   if (_session !== null) return 'already-open';
+  // The one API key of an older vault becomes a business. That says nothing new, so it is part of
+  // the baseline and not a change to save. With the filters below moved first, the accounts they
+  // accept go to that business too.
+  const firstBusinessId = randomUUID();
   _session = {
     id: randomUUID(),
-    vault,
+    // Settings an older version kept elsewhere move into place here. The baseline is without the
+    // move, so it shows as an unsaved change until the user saves the vault.
+    vault: migrateSingleApiKey(migrateLegacyAccountFilters(vault), firstBusinessId),
     password,
     origin: 'opened',
     fileName: fileName || DEFAULT_FILE_NAME,
     revision: 0,
-    baseline: canonical(vault),
+    baseline: canonical(migrateSingleApiKey(vault, firstBusinessId)),
     exports: new Map(),
   };
   return 'ok';
 }
 
 /** Returns false when a session is already open. */
-export function createVault(password: string, serverUrl: string, apiKey: string): boolean {
+export function createVault(
+  password: string,
+  accounter: { serverUrl?: string; business?: Omit<Business, 'id'> } = {},
+): boolean {
   if (_session !== null) return false;
   const vault = defaultVault();
-  if (serverUrl) vault.settings.serverUrl = serverUrl;
-  if (apiKey) vault.settings.apiKey = apiKey;
+  if (accounter.serverUrl) vault.settings.serverUrl = accounter.serverUrl;
+  if (accounter.business) vault.businesses.push({ id: randomUUID(), ...accounter.business });
   _session = {
     id: randomUUID(),
     vault,
@@ -99,6 +110,25 @@ export async function updateVault(fn: (v: Vault) => Vault): Promise<void> {
   const s = session();
   s.vault = fn(s.vault);
   s.revision += 1;
+}
+
+/**
+ * Records what Accounter says about a business: its name and id there. The app can ask again at
+ * any time, so this alone is not a change to save: the saved state takes it as well.
+ */
+export async function describeBusiness(
+  id: string,
+  { accounterId, name }: { accounterId: string; name?: string },
+): Promise<void> {
+  const describe = (vault: Vault): Vault => ({
+    ...vault,
+    businesses: vault.businesses.map(b =>
+      b.id === id ? { ...b, accounterId, ...(name && { name }) } : b,
+    ),
+  });
+  const s = session();
+  await updateVault(describe);
+  if (s.baseline !== null) s.baseline = canonical(describe(JSON.parse(s.baseline) as Vault));
 }
 
 export function isLocked(): boolean {
@@ -167,6 +197,8 @@ const SOURCE_ARRAYS = {
   calAccounts: 'cal',
   maxAccounts: 'max',
   otsarHahayalAccounts: 'otsar-hahayal',
+  leumiAccounts: 'leumi',
+  payoneerAccounts: 'payoneer',
 } as const satisfies Partial<Record<keyof Vault, string>>;
 
 type Identified = { id: string };
@@ -217,6 +249,15 @@ function computeChangeItems(before: Vault, after: Vault): VaultChangeItem[] {
       id: rec.id,
       sourceType: rec.sourceType,
       label: rec.branchNumber ? `${rec.branchNumber}-${rec.accountNumber}` : rec.accountNumber,
+    })),
+  );
+
+  items.push(
+    ...diffById(before.businesses, after.businesses, (business, kind) => ({
+      section: 'businesses',
+      kind,
+      id: business.id,
+      label: businessName(business),
     })),
   );
 

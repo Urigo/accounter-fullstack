@@ -23,12 +23,18 @@ The build config exists because the test helpers under `src/__tests__` import
 
 ### Build the workspace generators first
 
-The server imports four sibling packages by name:
+The server imports ten sibling packages by name:
 
 - `@accounter/green-invoice-graphql`
+- `@accounter/israeli-payroll`
+- `@accounter/israeli-payroll-forms`
+- `@accounter/masav-generator`
+- `@accounter/opcn1214-generator`
 - `@accounter/pcn874-generator`
 - `@accounter/shaam6111-generator`
+- `@accounter/tax-form-pdf` (through the form generators)
 - `@accounter/shaam-uniform-format-generator`
+- `@accounter/yoga-plugin-agent-api`
 
 These resolve through the workspace `node_modules` symlinks and each package's own `exports`, whose
 `types` and `import` conditions both point into `dist`. So **their `dist` has to exist before the
@@ -38,7 +44,7 @@ both read the same module resolution. Either one, run against unbuilt generators
 came from a generator).
 
 Every pipeline already orders this correctly — root `yarn build` runs `build:tools` before
-`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the four explicitly.
+`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the ten explicitly.
 Only hand-run commands in a fresh clone need care:
 
 ```bash
@@ -49,8 +55,8 @@ yarn workspace @accounter/server typecheck
 
 ### The dev loop and the generators
 
-`yarn dev` watches the server's own `src` **and** the four generators' `dist` directories, so the
-loop differs depending on what you edit:
+`yarn dev` watches the server's own `src` **and** the ten sibling packages' `dist` directories, so
+the loop differs depending on what you edit:
 
 | You edit                 | What happens                                                            |
 | ------------------------ | ----------------------------------------------------------------------- |
@@ -61,9 +67,9 @@ loop differs depending on what you edit:
 yarn workspace @accounter/pcn874-generator build # server rebuilds and restarts on its own
 ```
 
-There is no watch on the generators' _source_: `bob build` has no watch mode, and rebuilding all
-four on every server-source save would cost more than it saves. Watching their build output instead
-means one explicit generator build is all it takes.
+There is no watch on the generators' _source_: rebuilding all ten on every server-source save would
+cost more than it saves. Watching their build output instead means one explicit generator build is
+all it takes.
 
 Note that nodemon's `--ignore` patterns are **not** anchored to the package directory — an
 `--ignore 'dist/**'` here would also silently swallow `../<generator>/dist/**` and break these
@@ -81,14 +87,14 @@ against the finished types.
 
 ## Super-Admin & Client Onboarding
 
-Super-admins are platform operators identified by their Auth0 user ID in the `super_admins` DB
-table. They are the only users who can call the `bootstrapNewClient` mutation to provision a new
-tenant from scratch.
+Super-admins are platform operators whose account is listed in the `super_admins` DB table. They are
+the only users who can call the `bootstrapNewClient` mutation to provision a new tenant from
+scratch.
 
 ### Registering a Super-Admin
 
 ```bash
-AUTH0_USER_ID='auth0|<id>' yarn @accounter/server seed:super-admin
+SUPER_ADMIN_EMAIL='ops@example.com' yarn workspace @accounter/server seed:super-admin
 ```
 
 The app DB user has no INSERT privilege on `super_admins` (RLS-enforced); this script uses the
@@ -97,8 +103,8 @@ DBA-level credentials from `.env`.
 ### Bootstrapping a New Client
 
 Call the `bootstrapNewClient` GraphQL mutation as a super-admin. It creates the full tenant setup in
-one transaction: admin business entity, authority businesses, all required tax categories,
-`user_context`, and an Auth0 invitation for the new owner.
+one transaction: admin business entity, authority businesses, all required tax categories, the admin
+context (on the admin business's `businesses_admin` row), and an invitation for the new owner.
 
 See the full operational runbook at
 [docs/super-user/super-admin-runbook.md](../../docs/super-user/super-admin-runbook.md).
@@ -176,8 +182,8 @@ DB-backed tests including:
 
 **Prerequisites:**
 
-- PostgreSQL running
-- Migrations applied (see below)
+- PostgreSQL running on a local host. The tests use their own database on it, which the test setup
+  creates and migrates (see [The test database](#the-test-database))
 
 ### 3. Demo Seed E2E (`yarn test:demo-seed`)
 
@@ -189,12 +195,17 @@ Full seed-and-validate pipeline test that:
 
 **Prerequisites:**
 
-- PostgreSQL running
-- Migrations applied
-- `ALLOW_DEMO_SEED=1` environment variable
+- PostgreSQL running on a local host. The test always refuses a remote one: it checks its target
+  before it starts the seed, and it strips `ALLOW_REMOTE_DB` from the seed's environment, so there
+  is no opt-in
+- `ALLOW_DEMO_SEED=1` environment variable; without it the test is skipped. The test passes it
+  through to the seed script and never sets it itself
 
-**Graceful Failure**: If migrations are stale, the test fails with a clear error message directing
-you to run migrations, rather than hanging or producing cryptic errors.
+It seeds and resets a database of its own, `accounter_demo_seed_test`, which its setup creates and
+migrates. It never uses the database `POSTGRES_DB` names, or the one the other tests share.
+
+**Graceful Failure**: If the test database could not be brought to the latest migration, the test
+fails with a pointer to the setup's output, rather than hanging or producing cryptic errors.
 
 ### Running Tests
 
@@ -218,19 +229,29 @@ This package includes a Vitest-friendly PostgreSQL test harness with:
 - Admin context seeding (`seedAdminCore`) for domain fixtures
 - Diagnostics when `DEBUG=accounter:test` (pool metrics + lifecycle logs)
 
-### Prerequisite: Latest DB Migrations
+### The test database
 
-Tests assume the database schema is at the latest migration. Tests DO NOT run migrations
-automatically (to avoid corrupting populated databases or violating FKs).
+The tests have a database of their own, `accounter_test`, on the server that `POSTGRES_HOST` and
+`POSTGRES_PORT` name. They never use the database `POSTGRES_DB` names. That one is your dev
+database, and tests commit migrations and reference data. The demo seed test uses a second one,
+`accounter_demo_seed_test`, because it empties the domain tables and leaves a demo company behind.
 
-Bring your DB to the latest migration using the migrations workspace:
+There is nothing to prepare. Before any test runs, the vitest global setup
+(`scripts/vitest-global-setup.ts`):
 
-- Fresh DB and migrate up: `yarn workspace @accounter-helper/migrations db:init`
+1. creates `accounter_test` when a local server does not have it yet
+   (`src/__tests__/helpers/ensure-test-database.ts`);
+2. brings it to the latest migration;
+3. writes the countries reference data.
 
-- Migrate existing DB up: `yarn workspace @accounter-helper/migrations migration:run`
+The database is only ever created on a local server. When Postgres is not running, the setup prints
+a warning with the reason and the tests that need no database still run.
 
-If the smoke test fails with "is at latest migration (schema ready)", your DB is behind. Run the
-commands above, then re-run tests.
+To start over, drop `accounter_test` (for example `dropdb -h localhost -U postgres accounter_test`);
+the next run creates it again.
+
+If the smoke test fails with "is at latest migration (schema ready)", the setup could not migrate
+the test database. Its reason is in the `[test-setup]` lines at the top of the run.
 
 ### Running tests with diagnostics
 
@@ -241,6 +262,12 @@ Enable harness diagnostics to see pool metrics and lifecycle events:
 ### Notes
 
 - Seeding in tests is done inside transactions to prevent cross-test leakage.
+- Test files run at the same time on this one database, so give your rows ids that no other file
+  uses, and delete and count only the rows your file made. Never switch a table's triggers with
+  `ALTER TABLE ... DISABLE TRIGGER`: that switches them for every file. To store raw bank rows
+  without what their insert triggers add, use `createTriggerlessPool`
+  (`src/__tests__/helpers/triggerless-pool.ts`), or `SET LOCAL session_replication_role = replica`
+  in a transaction of your own.
 - The harness exposes `LATEST_MIGRATION_NAME` so tests can assert exact schema version via
   `accounter_schema.migration`.
 - Env file writes during seeding are isolated when `TEST_ENV_FILE` is set; otherwise `.env` in repo
@@ -269,7 +296,8 @@ that can be seeded with deterministic UUIDs for stable demo data across deployme
 ### Quick Start
 
 ```bash
-# Seed demo data (staging/local only - requires explicit flag)
+# Seed demo data (staging/local only - requires explicit flag,
+# see docs/demo-staging-guide.md#safety-guards)
 ALLOW_DEMO_SEED=1 yarn seed:staging-demo
 
 # Validate seeded data integrity
@@ -283,7 +311,9 @@ ALLOW_DEMO_SEED=1 yarn seed:staging-demo && yarn validate:demo
 
 - **Deterministic UUIDs**: Stable entity IDs via UUID v5 generation
 - **Modular Registry**: Self-contained use-case fixtures with metadata
-- **Production Safeguards**: Hard refusal to run in production environments
+- **Production Safeguards**: The seed truncates the domain tables, so it refuses a non-local host
+  without an explicit opt-in, a database whose name says production whatever is set, and any other
+  database that is not a demo database (see [Database safety](../../README.md#database-safety))
 - **Comprehensive Validation**: Ledger balance checks, entity reconciliation
 
 ### Documentation

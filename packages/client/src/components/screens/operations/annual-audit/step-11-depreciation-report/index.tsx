@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { t } from '../../../../../i18n/index.js';
 import { ROUTES } from '../../../../../router/routes.js';
 import { type BaseStepProps } from '../step-base.js';
 import { StepWithLink } from '../step-with-link.js';
@@ -23,9 +24,8 @@ export function Step11DepreciationReport({ adminBusinessId, year, ...props }: St
       stepId="11"
       adminBusinessId={adminBusinessId}
       year={year}
-      description="Review and export the final depreciation report for the year"
-      linkLabel="Open Depreciation Report"
-      linkHref={depreciationHref}
+      description={t('Review and export the final depreciation report for the year')}
+      links={[{ label: t('Open Depreciation Report'), href: depreciationHref }]}
     />
   );
 }

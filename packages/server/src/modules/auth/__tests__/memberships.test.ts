@@ -43,7 +43,7 @@ function contextWith(
 describe('myMemberships resolver', () => {
   it('returns all memberships for a multi-business user, resolving missing names', async () => {
     const getAuthContext = vi.fn().mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: { userId: 'user-1' },
       tenant: { businessId: 'business-1', roleId: 'business_owner' },
       memberships: [
@@ -79,7 +79,7 @@ describe('myMemberships resolver', () => {
 
   it('leaves a membership unnamed when its business row is unreadable, keeping the others', async () => {
     const getAuthContext = vi.fn().mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: { userId: 'user-1' },
       tenant: { businessId: 'business-1', roleId: 'business_owner' },
       memberships: [
@@ -105,7 +105,7 @@ describe('myMemberships resolver', () => {
 
   it('leaves a membership unnamed when the business row carries no name', async () => {
     const getAuthContext = vi.fn().mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: { userId: 'user-1' },
       tenant: { businessId: 'business-1', roleId: 'business_owner' },
       memberships: [{ businessId: 'business-1', roleId: 'business_owner' }],
@@ -119,7 +119,7 @@ describe('myMemberships resolver', () => {
 
   it('returns an empty list for an authenticated user with no memberships', async () => {
     const getAuthContext = vi.fn().mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: { businessId: '', roleId: undefined },
       memberships: [],
     });
@@ -131,7 +131,7 @@ describe('myMemberships resolver', () => {
 
   it('returns an empty list when the auth context has no memberships field', async () => {
     const getAuthContext = vi.fn().mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: { businessId: 'business-1' },
     });
 

@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import type { Page } from 'playwright';
 import { getAccounts } from './accounts.js';
 import { getCreditCardTransactions } from './credit-card-transactions.js';
 import { getCreditCards } from './credit-cards.js';
@@ -20,6 +20,10 @@ export interface OtsarHahayalOptions {
   validateSchema?: boolean;
   fromDate?: string;
   toDate?: string;
+  /**
+   * @deprecated Ignored: the scraper runs on `init()`'s shared browser, so pass `headless` to
+   * `init()` instead.
+   */
   headless?: boolean;
 }
 
@@ -31,7 +35,16 @@ const DEFAULT_OPTIONS: OtsarHahayalOptions = {
   validateSchema: false,
 };
 
+/** How long a scrape may take before its context is closed, in case something hangs. */
+const SAFETY_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * Scrapes Otsar Hahayal through `page`, a page of a context on `init()`'s shared browser (opened
+ * with `acceptDownloads`, which the foreign-transactions export needs). The returned `close` closes
+ * that context, not the browser.
+ */
 export async function otsarHahayal(
+  page: Page,
   credentials: OtsarHahayalCredentials,
   userOptions?: OtsarHahayalOptions,
 ) {
@@ -42,54 +55,60 @@ export async function otsarHahayal(
     now.getDate() + 1,
   ).toISOString();
   const options = { ...DEFAULT_OPTIONS, fromDate, toDate: now.toISOString(), ...userOptions };
+  if (userOptions?.headless !== undefined) {
+    console.warn('The Otsar Hahayal `headless` option is ignored: pass `headless` to init().');
+  }
 
-  const browser = await chromium.launch({ headless: options.headless === true });
-  const context = await browser.newContext({ acceptDownloads: true });
-  const page = await context.newPage();
+  const context = page.context();
+  // after 5 min close the context to prevent hanging in case of unforeseen issues
+  const timeoutId = setTimeout(() => {
+    console.warn('Otsar Hahayal scraper timed out after 5 minutes. Closing its browser context.');
+    void context.close().catch(() => {});
+  }, SAFETY_TIMEOUT_MS);
+  // A pending safety timer must not keep a finished process alive.
+  timeoutId.unref?.();
 
-  // after 5 min close the browser to prevent hanging in case of unforeseen issues
-  const timeoutId = setTimeout(
-    async () => {
-      console.warn('Otsar Hahayal scraper timed out after 5 minutes. Closing browser.');
-      await browser.close();
-    },
-    5 * 60 * 1000,
-  );
+  try {
+    const headers = await loginAndGetUserData(credentials, page);
 
-  const headers = await loginAndGetUserData(credentials, page);
+    return {
+      // accounts
+      getAccounts: async () => getAccounts(page, options),
 
-  return {
-    // accounts
-    getAccounts: async () => getAccounts(page, options),
+      // local transactions
+      ilsTransactions: async (account: {
+        accountNumber: number;
+        accountType?: number;
+        branch: string;
+      }) => getIlsTransactions(page, headers, options, account),
 
-    // local transactions
-    ilsTransactions: async (account: {
-      accountNumber: number;
-      accountType?: number;
-      branch: string;
-    }) => getIlsTransactions(page, headers, options, account),
+      // foreign transactions
+      foreignTransactions: async () => getForeignTransactions(page, options),
 
-    // foreign transactions
-    foreignTransactions: async () => getForeignTransactions(page, options),
+      // credit cards
+      getCreditCards: async () => getCreditCards(page, options, headers),
 
-    // credit cards
-    getCreditCards: async () => getCreditCards(page, options, headers),
+      // credit card transactions
+      getCreditCardTransactions: async (
+        card: {
+          resourceId: string;
+          cardType: number;
+          debitDay: number;
+        },
+        month: TimelessDateString,
+      ) => getCreditCardTransactions(page, headers, options, card, month),
 
-    // credit card transactions
-    getCreditCardTransactions: async (
-      card: {
-        resourceId: string;
-        cardType: number;
-        debitDay: number;
+      // investments
+
+      /** Ends the scrape: closes this scraper's context (the shared browser stays open). */
+      close: async () => {
+        clearTimeout(timeoutId);
+        await context.close();
       },
-      month: TimelessDateString,
-    ) => getCreditCardTransactions(page, headers, options, card, month),
-
-    // investments
-
-    close: async () => {
-      clearTimeout(timeoutId);
-      await browser.close();
-    },
-  };
+    };
+  } catch (error) {
+    // `init()` closes the context of a scraper that throws; only the timer is ours to clear.
+    clearTimeout(timeoutId);
+    throw error;
+  }
 }

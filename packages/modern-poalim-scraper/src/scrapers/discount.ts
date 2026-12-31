@@ -1,8 +1,7 @@
 import { addMonths, format, min, subYears } from 'date-fns';
-import { type Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import { getAccountSchema } from '../scrapers/types/discount/get-account.js';
 import { zodLastTransactionsSchema } from '../scrapers/types/discount/get-last-transactions.js';
-import { waitUntilElementFound } from '../utils/browser-util.js';
 import { fetchGetWithinPage } from '../utils/fetch.js';
 import { sleep } from '../utils/sleep.js';
 
@@ -44,20 +43,54 @@ export async function discount(
   };
 }
 
+/**
+ * How long a login may take to reach the dashboard, the error banner or the change-password
+ * form.
+ */
+const LOGIN_TIMEOUT_MS = 30_000;
+
+const ERROR_BANNER = '#general-error';
+const CHANGE_PASSWORD_FORM = 'form[name="changePasswordForm"]';
+
+/** The first match, as Puppeteer's `$`/`click` took it. */
+const first = (page: Page, selector: string) => page.locator(selector).first();
+
+const isDashboardUrl = (url: URL) => url.href.includes('MY_ACCOUNT_HOMEPAGE');
+
+/**
+ * Resolves with what the login led to. The three waiters are started before the login button is
+ * clicked (as `Promise.all` in `login` does), so a fast response cannot be missed.
+ */
+function waitForLoginOutcome(page: Page) {
+  return Promise.race([
+    // 'commit' so that a slow `load` does not fail a login that has reached the dashboard URL; the
+    // best-effort settling is done by `login`.
+    page
+      .waitForURL(isDashboardUrl, { timeout: LOGIN_TIMEOUT_MS, waitUntil: 'commit' })
+      .then(() => 'dashboard' as const),
+    first(page, ERROR_BANNER)
+      .waitFor({ state: 'visible', timeout: LOGIN_TIMEOUT_MS })
+      .then(() => 'error' as const),
+    first(page, CHANGE_PASSWORD_FORM)
+      .waitFor({ state: 'visible', timeout: LOGIN_TIMEOUT_MS })
+      .then(() => 'password-change' as const),
+  ]);
+}
+
 async function login(credentials: DiscountCredentials, page: Page) {
   console.debug('Logging in to Discount');
   await page.goto(LOGIN_URL);
 
-  // Wait for and click the login button
-  await waitUntilElementFound(page, '#tzId', true);
+  await first(page, '#tzId').waitFor({ state: 'visible', timeout: 10_000 });
 
   console.debug('Filling in login form');
 
-  // Fill login form
-  await page.type('#tzId', credentials.ID);
-  await page.type('#tzPassword', credentials.password);
+  // `fill` sets the value and fires `input`/`change`, not per-key events (`pressSequentially`
+  // does).
+  await first(page, '#tzId').fill(credentials.ID);
+  await first(page, '#tzPassword').fill(credentials.password);
   if (credentials.code) {
-    await page.type('#aidnum', credentials.code);
+    await first(page, '#aidnum').fill(credentials.code);
   }
 
   // TODO: see if we can remove this
@@ -65,42 +98,42 @@ async function login(credentials: DiscountCredentials, page: Page) {
 
   console.debug('Clicking login button');
 
-  // Wait for submit button and click
-  await waitUntilElementFound(page, '.sendBtn');
-  await page.click('.sendBtn');
+  // `click` waits for the button to be attached, visible and enabled.
+  const [outcome] = await Promise.all([
+    waitForLoginOutcome(page).catch((cause: unknown) => {
+      throw new Error('Login failed', { cause });
+    }),
+    first(page, '.sendBtn').click({ timeout: 10_000 }),
+  ]);
 
-  // Handle post-login scenarios
-  try {
-    // Wait for either navigation or error
-    await Promise.race([
-      page.waitForNavigation({ waitUntil: 'networkidle0' }),
-      waitUntilElementFound(page, '#general-error', true),
-    ]);
+  if (outcome === 'password-change') {
+    throw new Error('Password change required');
+  }
+  if (outcome === 'error') {
+    // Best effort: the banner's text tells a wrong password from a blocked account in the logs.
+    const bannerText = await first(page, ERROR_BANNER)
+      .innerText({ timeout: 1000 })
+      .catch(() => undefined);
+    const detail = bannerText?.trim();
+    throw new Error('Login failed', {
+      cause: new Error(`The login page showed ${ERROR_BANNER}${detail ? `: ${detail}` : ''}`),
+    });
+  }
 
-    // Check for password change requirement
-    const passwordChangeForm = await page.$('form[name="changePasswordForm"]');
-    if (passwordChangeForm) {
-      throw new Error('Password change required');
-    }
+  // The dashboard's own requests (session setup) should be done before the first data call. Both
+  // waits are best effort: a dashboard that is slow to load or has background traffic never goes
+  // fully idle, and that must not fail the scrape (the Puppeteer version accepted the URL as soon
+  // as it was right, and tolerated a `networkidle0` timeout).
+  await page.waitForLoadState('load', { timeout: 15_000 }).catch(() => {
+    console.debug('Discount dashboard did not finish loading within 15s, carrying on');
+  });
+  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {
+    console.debug('Discount dashboard did not go network-idle within 15s, carrying on');
+  });
 
-    // Wait for dashboard to load
-    await page.waitForFunction(() => window.location.href.includes('MY_ACCOUNT_HOMEPAGE'));
-  } catch (e) {
-    if (e instanceof Error && e.message === 'Password change required') {
-      throw e;
-    }
-
-    // Check if login failed
-    const errorElement = await page.$('#general-error');
-    if (errorElement) {
-      throw new Error('Login failed', { cause: e });
-    }
-
-    // Check if we successfully reached the dashboard
-    const currentUrl = page.url();
-    if (!currentUrl.includes('MY_ACCOUNT_HOMEPAGE')) {
-      throw new Error('Login failed', { cause: e });
-    }
+  // The URL usually wins the race, so an expiry notice shown over the dashboard is only found here.
+  if (await first(page, CHANGE_PASSWORD_FORM).isVisible()) {
+    throw new Error('Password change required');
   }
 }
 

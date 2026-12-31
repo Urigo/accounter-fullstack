@@ -1,13 +1,12 @@
-import {
-  UpdateBusinessTripAccountantApprovalDocument,
-  type AccountantStatus,
-  type UpdateBusinessTripAccountantApprovalMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { type AccountantStatus } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
+import type { UseUpdateBusinessTripAccountantApprovalMutation } from '../relay/__generated__/UseUpdateBusinessTripAccountantApprovalMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateBusinessTripAccountantApproval(
+const mutation: MutationNode<UseUpdateBusinessTripAccountantApprovalMutation> = graphql`
+  mutation UseUpdateBusinessTripAccountantApprovalMutation(
     $businessTripId: UUID!
     $status: AccountantStatus!
   ) {
@@ -18,7 +17,7 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateBusinessTripAccountantApproval = {
   fetching: boolean;
   updateBusinessTripAccountantApproval: (
-    variables: UpdateBusinessTripAccountantApprovalMutationVariables,
+    variables: UseUpdateBusinessTripAccountantApprovalMutation['variables'],
   ) => Promise<AccountantStatus | void>;
 };
 
@@ -30,13 +29,15 @@ export const useUpdateBusinessTripAccountantApproval =
     // TODO: add local data update method after change
 
     const { fetching, execute } = useApiMutation({
-      document: UpdateBusinessTripAccountantApprovalDocument,
+      mutation,
       notificationId: variables => `${NOTIFICATION_ID}-${variables.businessTripId}`,
-      loadingMessage: 'Updating accountant approval status',
+      loadingMessage: t('Updating accountant approval status'),
       errorMessage: variables =>
-        `Error toggling accountant approval for trip [${variables.businessTripId}]`,
+        t('Error toggling accountant approval for trip [{businessTripId}]', {
+          businessTripId: variables.businessTripId,
+        }),
       select: data => data.updateBusinessTripAccountantApproval,
-      successToast: { description: 'Accountant approval status updated' },
+      successToast: { description: t('Accountant approval status updated') },
     });
 
     return {

@@ -3,11 +3,11 @@ import { extractSecurityKeys, extractTransactionSecurityKeys } from '../security
 
 describe('extractSecurityKeys', () => {
   it('extracts the key from a sell description', () => {
-    expect(extractSecurityKeys('ניע"ז מכירה 0005129523')).toEqual(['5129523']);
+    expect(extractSecurityKeys('ניע"ז מכירה 0004900001')).toEqual(['4900001']);
   });
 
   it('extracts the key from a buy description', () => {
-    expect(extractSecurityKeys('ניע"ז קניה 0077774297')).toEqual(['77774297']);
+    expect(extractSecurityKeys('ניע"ז קניה 0077000001')).toEqual(['77000001']);
   });
 
   it('returns an empty array for a description with no padded key', () => {
@@ -21,11 +21,11 @@ describe('extractSecurityKeys', () => {
   });
 
   it('extracts several keys in order of appearance', () => {
-    expect(extractSecurityKeys('ניע"ז 0005129523 / 0077774297')).toEqual(['5129523', '77774297']);
+    expect(extractSecurityKeys('ניע"ז 0004900001 / 0077000001')).toEqual(['4900001', '77000001']);
   });
 
   it('de-duplicates a key repeated in one description', () => {
-    expect(extractSecurityKeys('0005129523 ניע"ז מכירה 0005129523')).toEqual(['5129523']);
+    expect(extractSecurityKeys('0004900001 ניע"ז מכירה 0004900001')).toEqual(['4900001']);
   });
 
   it('ignores digit runs that do not start with a zero', () => {
@@ -80,10 +80,10 @@ describe('extractTransactionSecurityKeys', () => {
   it('prefers the padded key in the description over the reference', () => {
     expect(
       extractTransactionSecurityKeys({
-        source_description: 'ניע"ז מכירה 0005129523',
-        source_reference: '3900123',
+        source_description: 'ניע"ז מכירה 0004900001',
+        source_reference: '3000001',
       }),
-    ).toEqual(['5129523']);
+    ).toEqual(['4900001']);
   });
 
   it('does not read the reference of a row that is not a securities movement', () => {

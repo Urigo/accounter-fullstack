@@ -27,21 +27,27 @@ export const AmountCell = ({ foreignAmount, localAmount, diff }: Props): ReactEl
         <>
           <div className="flex gap-2  items-center">
             {isForeign && (
-              <p className={isForeignAmountDiff ? 'line-through' : ''}>{foreignAmount.formatted}</p>
+              <p className={isForeignAmountDiff ? 'line-through' : ''}>
+                <bdi dir="ltr">{foreignAmount.formatted}</bdi>
+              </p>
             )}
             {isForeignAmountDiff && diff.foreignAmount && (
               <p className="border-2 border-yellow-500 rounded-md">
-                {diff.foreignAmount.formatted}
+                <bdi dir="ltr">{diff.foreignAmount.formatted}</bdi>
               </p>
             )}
           </div>
 
           <div className="flex gap-2  items-center">
             {localAmount != null && (
-              <p className={isLocalAmountDiff ? 'line-through' : ''}>{localAmount.formatted}</p>
+              <p className={isLocalAmountDiff ? 'line-through' : ''}>
+                <bdi dir="ltr">{localAmount.formatted}</bdi>
+              </p>
             )}
             {isLocalAmountDiff && diff.localAmount && (
-              <p className="border-2 border-yellow-500 rounded-md">{diff.localAmount.formatted}</p>
+              <p className="border-2 border-yellow-500 rounded-md">
+                <bdi dir="ltr">{diff.localAmount.formatted}</bdi>
+              </p>
             )}
           </div>
         </>

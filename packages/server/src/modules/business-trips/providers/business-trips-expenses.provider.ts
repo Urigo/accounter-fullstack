@@ -1,8 +1,11 @@
 import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
@@ -14,6 +17,7 @@ import type {
   IGetBusinessTripsExpensesByIdsQuery,
   IInsertBusinessTripExpenseParams,
   IInsertBusinessTripExpenseQuery,
+  ILockBusinessTripExpenseQuery,
   IUpdateBusinessTripExpenseParams,
   IUpdateBusinessTripExpenseQuery,
 } from '../types.js';
@@ -52,8 +56,14 @@ const updateBusinessTripExpense = sql<IUpdateBusinessTripExpenseQuery>`
 
 const insertBusinessTripExpense = sql<IInsertBusinessTripExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions (business_trip_id, category, owner_id)
-  VALUES($businessTripId, $category, $ownerId)
+  VALUES($businessTripId!, $category!, $ownerId!)
   RETURNING *;`;
+
+const lockBusinessTripExpense = sql<ILockBusinessTripExpenseQuery>`
+  SELECT id
+  FROM accounter_schema.business_trips_transactions
+  WHERE id = $businessTripExpenseId!
+  FOR UPDATE;`;
 
 const deleteBusinessTripExpense = sql<IDeleteBusinessTripExpenseQuery>`
   DELETE FROM accounter_schema.business_trips_transactions
@@ -85,9 +95,7 @@ export class BusinessTripExpensesProvider {
       },
       this.db,
     );
-    return businessTripIds.map(id =>
-      businessTrips.filter(record => record.business_trip_id === id),
-    );
+    return filterByKeys(businessTripIds, businessTrips, record => record.business_trip_id);
   }
 
   public getBusinessTripsExpensesByBusinessTripIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -101,7 +109,7 @@ export class BusinessTripExpensesProvider {
       },
       this.db,
     );
-    return expenseIds.map(id => businessTripsExpenses.find(record => record.id === id));
+    return findByKeys(expenseIds, businessTripsExpenses, record => record.id);
   }
 
   public getBusinessTripsExpensesByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -112,9 +120,11 @@ export class BusinessTripExpensesProvider {
     return updateBusinessTripExpense.run(params, this.db);
   }
 
-  public async insertBusinessTripExpense(params: IInsertBusinessTripExpenseParams) {
+  public async insertBusinessTripExpense(
+    params: OptionalOwnerId<IInsertBusinessTripExpenseParams>,
+  ) {
     if (params.businessTripId) {
-      this.invalidateByBusinessTripId(params.businessTripId);
+      await this.invalidateByBusinessTripId(params.businessTripId);
     }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTripExpense.run(reassureOwnerIdExists(params, ownerId), this.db);
@@ -229,49 +239,66 @@ export class BusinessTripExpensesProvider {
       );
   }
 
-  public deleteBusinessTripExpense(params: IDeleteBusinessTripExpenseParams) {
+  /**
+   * Locks an expense until the `transaction()` scope of `client` ends, so nothing can be matched to
+   * it while the scope decides whether to delete it. False when there is no such expense.
+   */
+  public async lockBusinessTripExpense(businessTripExpenseId: string, client: PoolClient) {
+    const [locked] = await lockBusinessTripExpense.run({ businessTripExpenseId }, client);
+    return !!locked;
+  }
+
+  public async deleteBusinessTripExpense(params: IDeleteBusinessTripExpenseParams) {
     if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+      // Awaited: a read left running would outlive a caller's transaction, on a released connection
+      await this.invalidateById(params.businessTripExpenseId);
     }
     return deleteBusinessTripExpense.run(params, this.db);
   }
 
-  private invalidateExpenseExtensionsById(expenseId: string) {
-    this.flightExpensesProvider.invalidateById(expenseId);
-    this.accommodationsExpensesProvider.invalidateById(expenseId);
-    this.travelAndSubsistenceExpensesProvider.invalidateById(expenseId);
-    this.otherExpensesProvider.invalidateById(expenseId);
-    this.carRentalExpensesProvider.invalidateById(expenseId);
+  private async invalidateExpenseExtensionsById(expenseId: string) {
+    await Promise.all([
+      this.flightExpensesProvider.invalidateById(expenseId),
+      this.accommodationsExpensesProvider.invalidateById(expenseId),
+      this.travelAndSubsistenceExpensesProvider.invalidateById(expenseId),
+      this.otherExpensesProvider.invalidateById(expenseId),
+      this.carRentalExpensesProvider.invalidateById(expenseId),
+    ]);
   }
 
-  private invalidateExpenseExtensionsByBusinessTripId(businessTripId: string) {
-    this.flightExpensesProvider.invalidateByBusinessTripId(businessTripId);
-    this.accommodationsExpensesProvider.invalidateByBusinessTripId(businessTripId);
-    this.travelAndSubsistenceExpensesProvider.invalidateByBusinessTripId(businessTripId);
-    this.otherExpensesProvider.invalidateByBusinessTripId(businessTripId);
-    this.carRentalExpensesProvider.invalidateByBusinessTripId(businessTripId);
+  private async invalidateExpenseExtensionsByBusinessTripId(businessTripId: string) {
+    await Promise.all([
+      this.flightExpensesProvider.invalidateByBusinessTripId(businessTripId),
+      this.accommodationsExpensesProvider.invalidateByBusinessTripId(businessTripId),
+      this.travelAndSubsistenceExpensesProvider.invalidateByBusinessTripId(businessTripId),
+      this.otherExpensesProvider.invalidateByBusinessTripId(businessTripId),
+      this.carRentalExpensesProvider.invalidateByBusinessTripId(businessTripId),
+    ]);
   }
 
   public async invalidateById(expenseId: string) {
     const expense = await this.getBusinessTripsExpensesByIdLoader.load(expenseId);
     if (expense?.business_trip_id) {
       this.getBusinessTripsExpensesByBusinessTripIdLoader.clear(expense.business_trip_id);
-      this.invalidateExpenseExtensionsByBusinessTripId(expense.business_trip_id);
+      await this.invalidateExpenseExtensionsByBusinessTripId(expense.business_trip_id);
     }
     this.getBusinessTripsExpensesByIdLoader.clear(expenseId);
-    this.invalidateExpenseExtensionsById(expenseId);
+    await this.invalidateExpenseExtensionsById(expenseId);
   }
 
   public async invalidateByBusinessTripId(businessTripId: string) {
     const expenses = await this.getBusinessTripsExpensesByBusinessTripIdLoader.load(businessTripId);
-    for (const expense of expenses ?? []) {
-      if (expense.id) {
-        this.getBusinessTripsExpensesByIdLoader.clear(expense.id);
-        this.invalidateExpenseExtensionsById(expense.id);
-      }
-    }
+    // Together, not one by one, so that each loader reads the expenses of the trip in one query
+    await Promise.all(
+      (expenses ?? []).map(async ({ id }) => {
+        if (id) {
+          this.getBusinessTripsExpensesByIdLoader.clear(id);
+          await this.invalidateExpenseExtensionsById(id);
+        }
+      }),
+    );
     this.getBusinessTripsExpensesByBusinessTripIdLoader.clear(businessTripId);
-    this.invalidateExpenseExtensionsByBusinessTripId(businessTripId);
+    await this.invalidateExpenseExtensionsByBusinessTripId(businessTripId);
   }
 
   public clearCache() {

@@ -1,13 +1,11 @@
-import {
-  InsertBusinessTripAttendeeDocument,
-  type InsertBusinessTripAttendeeMutation,
-  type InsertBusinessTripAttendeeMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseInsertBusinessTripAttendeeMutation } from '../relay/__generated__/UseInsertBusinessTripAttendeeMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation InsertBusinessTripAttendee($fields: InsertBusinessTripAttendeeInput!) {
+const mutation: MutationNode<UseInsertBusinessTripAttendeeMutation> = graphql`
+  mutation UseInsertBusinessTripAttendeeMutation($fields: InsertBusinessTripAttendeeInput!) {
     insertBusinessTripAttendee(fields: $fields)
   }
 `;
@@ -15,8 +13,10 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseInsertBusinessTripAttendee = {
   fetching: boolean;
   insertBusinessTripAttendee: (
-    variables: InsertBusinessTripAttendeeMutationVariables,
-  ) => Promise<InsertBusinessTripAttendeeMutation['insertBusinessTripAttendee'] | void>;
+    variables: UseInsertBusinessTripAttendeeMutation['variables'],
+  ) => Promise<
+    UseInsertBusinessTripAttendeeMutation['response']['insertBusinessTripAttendee'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'insertBusinessTripAttendee';
@@ -26,12 +26,12 @@ export const useInsertBusinessTripAttendee = (): UseInsertBusinessTripAttendee =
   // TODO: add local data update method after insert
 
   const { fetching, execute } = useApiMutation({
-    document: InsertBusinessTripAttendeeDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Adding attendee',
-    errorMessage: 'Error adding attendee to business trip',
+    loadingMessage: t('Adding attendee'),
+    errorMessage: t('Error adding attendee to business trip'),
     select: data => data.insertBusinessTripAttendee,
-    successToast: { description: 'Attendee was added to the business trip' },
+    successToast: { description: t('Attendee was added to the business trip') },
   });
 
   return {

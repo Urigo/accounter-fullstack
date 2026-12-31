@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Loader2, Settings } from 'lucide-react';
 import { useQuery } from 'urql';
-import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible.js';
+import { Collapsible } from '@/components/ui/collapsible.js';
 import {
   AnnualAuditStepStatus,
   ChargeSortByField,
   LedgerValidationStatusDocument,
 } from '../../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../../helpers/index.js';
+import { t } from '../../../../../i18n/index.js';
 import { getLedgerValidationHref } from '../../../../charges-ledger-validation.js';
 import { Badge } from '../../../../ui/badge.js';
 import { CardContent } from '../../../../ui/card.js';
@@ -18,8 +19,9 @@ import {
   type StepAction,
   type StepStatus,
 } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query LedgerValidationStatus($limit: Int, $filters: ChargeFilter) {
     chargesWithLedgerChanges(limit: $limit, filters: $filters) {
@@ -40,7 +42,7 @@ export function Step02LedgerChanges(props: Step02Props) {
   const [pendingChanges, setPendingChanges] = useState<number>(Infinity);
   const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
   const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
-  const { year, adminBusinessId, onStatusChange, id } = props;
+  const { year, adminBusinessId, onStatusChange, id, refetchManualData } = props;
 
   const [{ data, fetching, error }, fetchStatus] = useQuery({
     query: LedgerValidationStatusDocument,
@@ -123,15 +125,24 @@ export function Step02LedgerChanges(props: Step02Props) {
   const actions = useMemo((): StepAction[] => {
     if (persistedManualStatus) {
       return [
-        { label: 'View Ledger Status', href },
-        { label: 'Revalidate', onClick: fetchStatus, disabled: fetching },
+        { label: t('View Ledger Status'), href },
+        { label: t('Revalidate'), onClick: fetchStatus, disabled: fetching },
       ];
     }
-    return [{ label: 'View Ledger Status', href }];
+    return [{ label: t('View Ledger Status'), href }];
   }, [persistedManualStatus, href, fetchStatus, fetching]);
 
   const finalStatus = overriddenStatus ?? status;
   const statusMismatch = overriddenStatus && overriddenStatus !== status;
+
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setOverriddenStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
 
   return (
     <BaseStepCard
@@ -142,7 +153,7 @@ export function Step02LedgerChanges(props: Step02Props) {
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : statusMismatch ? (
           <Badge variant="outline" className="text-xs border-blue-200 text-blue-700">
-            Manual override
+            {t('Manual override')}
           </Badge>
         ) : undefined
       }
@@ -158,7 +169,7 @@ export function Step02LedgerChanges(props: Step02Props) {
               <Settings className="h-4 w-4 text-gray-400" />
               <div className="flex-1">
                 <span className="text-sm text-gray-600 font-medium">
-                  Checking for pending ledger changes...
+                  {t('Checking for pending ledger changes…')}
                 </span>
               </div>
             </div>
@@ -168,22 +179,24 @@ export function Step02LedgerChanges(props: Step02Props) {
               <div className="flex-1">
                 <span className="text-sm text-red-800 font-medium">
                   {pendingChanges === Infinity
-                    ? 'Trigger revalidation manually'
-                    : `${pendingChanges} pending ledger change${pendingChanges > 1 ? 's' : ''} detected`}
+                    ? t('Trigger revalidation manually')
+                    : pendingChanges > 1
+                      ? t('{count} pending ledger changes detected', { count: pendingChanges })
+                      : t('{count} pending ledger change detected', { count: pendingChanges })}
                 </span>
                 {/* <div className="text-xs text-red-600 mt-1">
                 Last updated: {new Date(ledgerStatus.lastUpdate).toLocaleString()}
               </div> */}
               </div>
               <Badge variant="destructive" className="text-xs">
-                Action Required
+                {t('Action Required')}
               </Badge>
             </div>
           )}
         </CardContent>
       )}
       <Collapsible open={isDetailsExpanded}>
-        <CollapsibleContent>
+        <StepDetails open={isDetailsExpanded}>
           {adminBusinessId && (
             <div className="px-6 pb-4 pt-2 border-t">
               <ApprovalControl
@@ -194,11 +207,11 @@ export function Step02LedgerChanges(props: Step02Props) {
                   (persistedStep02Record?.status as AnnualAuditStepStatus | undefined) ?? undefined
                 }
                 initialNotes={persistedManualNotes}
-                onSaved={status => setOverriddenStatus(status)}
+                onSaved={onApprovalSaved}
               />
             </div>
           )}
-        </CollapsibleContent>
+        </StepDetails>
       </Collapsible>
     </BaseStepCard>
   );

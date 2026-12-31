@@ -5,7 +5,7 @@ import { ApiKeysProvider, type ApiKeyRecord } from '../providers/api-keys.provid
 
 const generateApiKeyResolver = apiKeysResolvers.Mutation?.generateApiKey as (
   source: unknown,
-  args: { name: string; roleId: string },
+  args: { name: string; roleId: string; expiresInDays?: number | null },
   context: { injector: { get<T>(token: unknown): T } },
   info: GraphQLResolveInfo,
 ) => Promise<{
@@ -27,13 +27,12 @@ describe('generateApiKey mutation', () => {
   beforeEach(() => {
     mockAuthProvider = {
       getAuthContext: vi.fn().mockResolvedValue({
-        authType: 'jwt',
+        authType: 'session',
         token: 'token',
         user: {
           userId: 'owner-user-id',
           roleId: 'business_owner',
           email: 'owner@example.com',
-          auth0UserId: 'auth0|owner-user-id',
           permissions: [],
           emailVerified: true,
           permissionsVersion: 1,
@@ -53,8 +52,10 @@ describe('generateApiKey mutation', () => {
             id: 'api-key-id-1',
             name: 'nightly scraper key',
             role_id: 'scraper',
+            key_hint: 'wxyz',
             last_used_at: null,
             created_at: new Date('2030-01-01T00:00:00.000Z'),
+            expires_at: new Date('2031-01-01T00:00:00.000Z'),
           },
         ],
       }),
@@ -101,13 +102,14 @@ describe('generateApiKey mutation', () => {
       id: 'api-key-id-1',
       name: 'nightly scraper key',
       roleId: 'scraper',
+      hint: 'wxyz',
       lastUsedAt: null,
       createdAt: new Date('2030-01-01T00:00:00.000Z'),
+      expiresAt: new Date('2031-01-01T00:00:00.000Z'),
     });
-    expect(result.apiKey).toMatch(/^[a-f0-9]{128}$/);
   });
 
-  it('plaintext key is 128 hex characters', async () => {
+  it('gives a key that secret scanners recognize, with 256 random bits', async () => {
     const result = await generateApiKeyResolver(
       {},
       { name: 'automation key', roleId: 'scraper' },
@@ -115,8 +117,34 @@ describe('generateApiKey mutation', () => {
       mockInfo,
     );
 
-    expect(result.apiKey).toHaveLength(128);
-    expect(result.apiKey).toMatch(/^[a-f0-9]{128}$/);
+    expect(result.apiKey).toMatch(/^acct_key_[\w-]{43}$/);
+  });
+
+  it('expires in a year unless asked otherwise, and never later than in two', async () => {
+    const generate = (expiresInDays?: number | null) =>
+      generateApiKeyResolver(
+        {},
+        { name: 'automation key', roleId: 'scraper', expiresInDays },
+        createContext(),
+        mockInfo,
+      );
+    const lastDays = () => mockDb.query.mock.lastCall?.[1].at(-1);
+
+    await generate();
+    expect(lastDays()).toBe(365);
+    await generate(null);
+    expect(lastDays()).toBe(365);
+    await generate(30);
+    expect(lastDays()).toBe(30);
+
+    mockDb.query.mockClear();
+    for (const days of [0, -1, 731]) {
+      await expect(generate(days)).rejects.toMatchObject({
+        message: 'An API key must expire within 1 to 730 days',
+        extensions: { code: 'INVALID_ARGUMENT' },
+      });
+    }
+    expect(mockDb.query).not.toHaveBeenCalled();
   });
 
   it('stores SHA-256 hash in database (not plaintext)', async () => {
@@ -155,6 +183,23 @@ describe('generateApiKey mutation', () => {
     }
   });
 
+  it('rejects a blank name and stores a trimmed one', async () => {
+    await expect(
+      generateApiKeyResolver({}, { name: '   ', roleId: 'scraper' }, createContext(), mockInfo),
+    ).rejects.toSatisfy(
+      error => error instanceof GraphQLError && error.extensions?.code === 'INVALID_ARGUMENT',
+    );
+    expect(mockDb.query).not.toHaveBeenCalled();
+
+    await generateApiKeyResolver(
+      {},
+      { name: '  nightly scraper key  ', roleId: 'scraper' },
+      createContext(),
+      mockInfo,
+    );
+    expect(mockDb.query.mock.calls[0][1]).toContain('nightly scraper key');
+  });
+
   it('API key returned only in response (not stored in plaintext)', async () => {
     const result = await generateApiKeyResolver(
       {},
@@ -185,7 +230,6 @@ describe('generateApiKey mutation', () => {
         entityId: 'api-key-id-1',
         ownerId: 'business-123',
         userId: 'owner-user-id',
-        auth0UserId: 'auth0|owner-user-id',
       }),
     );
   });

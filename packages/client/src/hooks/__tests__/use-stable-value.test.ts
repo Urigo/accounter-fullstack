@@ -67,4 +67,26 @@ describe('useStableValue', () => {
     expect(changed).not.toBe(first);
     expect(changed).toEqual([1, 2, 3, 4]);
   });
+  it('treats null and undefined as different, and does not coerce types', () => {
+    const harness = renderStableValue<{ value: unknown }>();
+
+    const first = harness.render({ value: null });
+    const second = harness.render({ value: undefined });
+    expect(second).not.toBe(first);
+
+    const third = harness.render({ value: 1 });
+    const fourth = harness.render({ value: '1' });
+    expect(fourth).not.toBe(third);
+  });
+
+  it('keeps the reference for a large refetched result', () => {
+    const harness = renderStableValue<{ charges: { id: string; amount: { raw: number } }[] }>();
+    const make = () => ({
+      charges: Array.from({ length: 500 }, (_, i) => ({ id: `c${i}`, amount: { raw: i } })),
+    });
+
+    const first = harness.render(make());
+    const second = harness.render(make());
+    expect(second).toBe(first);
+  });
 });

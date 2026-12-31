@@ -1,10 +1,39 @@
 import { GraphQLError } from 'graphql';
-import { ALLOWED_ROLES, invalidTokenError, mapAuth0Error } from '../helpers/invitations.helper.js';
+import type { Injector } from 'graphql-modules';
+import { getLogger, serializeError } from '../../../observability/log.js';
+import type { CallerIdentity } from '../helpers/caller-email.helper.js';
+import { createInvitationForCurrentBusiness } from '../helpers/create-invitation.helper.js';
+import { invalidTokenError } from '../helpers/invitations.helper.js';
 import { AcceptInvitationsProvider } from '../providers/accept-invitations.provider.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
-import { Auth0ManagementProvider } from '../providers/auth0-management.provider.js';
 import { InvitationsProvider } from '../providers/invitations.provider.js';
 import type { AuthModule } from '../types.js';
+
+const { log } = getLogger(import.meta.url);
+
+/**
+ * Whoever is signed in: the person an invitation is accepted for. Not an auth context, which people
+ * with no business yet, whom this exists for, do not have.
+ */
+async function requireCaller(injector: Injector): Promise<CallerIdentity> {
+  const caller = await injector.get(AuthContextProvider).getCallerIdentity();
+  if (!caller) {
+    throw new GraphQLError('Authentication required', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+  return caller;
+}
+
+function toAcceptError(error: unknown): GraphQLError {
+  if (error instanceof GraphQLError) {
+    return error;
+  }
+  log('error', 'invitation-accept-failed', { error: serializeError(error) });
+  return new GraphQLError('Failed to accept invitation', {
+    extensions: { code: 'INVITATION_ACCEPT_FAILED' },
+  });
+}
 
 export const invitationsResolvers: AuthModule.Resolvers = {
   Query: {
@@ -17,130 +46,36 @@ export const invitationsResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to list invitations', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'INVITATION_LIST_FAILED' },
         });
       }
     },
   },
   Mutation: {
-    createInvitation: async (_, { email, roleId }, { injector }) => {
-      const authContext = await injector.get(AuthContextProvider).getAuthContext();
-
-      if (!authContext?.user || !authContext.tenant?.businessId) {
-        throw new GraphQLError('Authentication required', {
-          extensions: { code: 'UNAUTHENTICATED' },
-        });
-      }
-
-      if (authContext.user.roleId !== 'business_owner') {
-        throw new GraphQLError('Requires role: business_owner', {
-          extensions: { code: 'FORBIDDEN' },
-        });
-      }
-
-      if (!ALLOWED_ROLES.has(roleId)) {
-        throw new GraphQLError(`Invalid roleId: ${roleId}`, {
-          extensions: { code: 'BAD_USER_INPUT' },
-        });
-      }
-
-      const normalizedEmail = email.trim().toLowerCase();
-      const businessId = authContext.tenant.businessId;
-      const invitedByUserId = authContext.user.userId;
-
-      const existingInvitation = await injector
-        .get(InvitationsProvider)
-        .getInvitationByEmailLoader.load(normalizedEmail);
-
-      if ((existingInvitation?.length ?? 0) > 0) {
-        throw new GraphQLError('An active invitation already exists for this user', {
-          extensions: { code: 'INVITATION_ALREADY_PENDING' },
-        });
-      }
-
-      let auth0User: { userId: string; created: boolean };
-      try {
-        auth0User = await injector.get(Auth0ManagementProvider).createBlockedUser(normalizedEmail);
-      } catch (error) {
-        throw mapAuth0Error(error);
-      }
-      const auth0UserId = auth0User.userId;
-
-      try {
-        return await injector.get(InvitationsProvider).insertInvitation({
-          email: normalizedEmail,
-          roleId,
-          auth0UserId,
-          auth0UserCreated: auth0User.created,
-          invitedByUserId,
-          ownerId: businessId,
-        });
-      } catch (error) {
-        // An Auth0 user that existed before this invitation is not ours to clean up.
-        if (!auth0User.created) {
-          throw error;
-        }
-        // If DB operations fail, attempt to clean up the created Auth0 user to prevent dangling
-        // resources, unless a concurrent invitation has meanwhile reused it.
-        const auth0Management = injector.get(Auth0ManagementProvider);
-        try {
-          const stillNeeded =
-            (await injector.get(InvitationsProvider).isAuth0UserReferenced(auth0UserId)) ||
-            !(await auth0Management.isUnusedInvitationUser(auth0UserId));
-          if (!stillNeeded) {
-            await auth0Management.deleteUser(auth0UserId);
-          }
-        } catch (cleanupError) {
-          console.error(
-            `Failed to cleanup Auth0 user ${auth0UserId} after DB error:`,
-            cleanupError,
-          );
-        }
-        // Re-throw the original error to ensure the GraphQL operation fails correctly.
-        throw error;
-      }
-    },
+    createInvitation: (_, { email, roleId, inviteRemovedMember }, { injector }) =>
+      createInvitationForCurrentBusiness(injector, email, roleId, inviteRemovedMember),
     acceptInvitation: async (_, { token }, { injector }) => {
-      const authContextProvider = injector.get(AuthContextProvider);
-      const authContext = await authContextProvider.getAuthContext();
-      const jwtIdentity = authContext ? null : await authContextProvider.getJwtIdentity();
-
-      const identity = authContext?.user ?? jwtIdentity;
-      const auth0UserId = identity?.auth0UserId ?? null;
-      // Pass the email only when the token marks it verified. Otherwise the provider
-      // resolves the verified email from the Auth0 profile instead.
-      const authenticatedUserEmail = (identity?.emailVerified && identity.email) || null;
-
-      // Only a signed-in end user can accept an invitation, for themselves. API keys and the
-      // gateway control-plane identity carry no Auth0 subject, and are rejected explicitly too.
-      if (
-        !auth0UserId ||
-        authContext?.authType === 'apiKey' ||
-        authContext?.authType === 'gatewayControlPlane'
-      ) {
-        throw new GraphQLError('Authentication required', {
-          extensions: { code: 'UNAUTHENTICATED' },
-        });
-      }
-
+      // Asked before the invitation is looked up, so that an anonymous caller learns nothing of it.
+      const caller = await requireCaller(injector);
       const normalizedToken = token.trim();
       if (!normalizedToken) {
         throw invalidTokenError();
       }
-
       try {
         return await injector
           .get(AcceptInvitationsProvider)
-          .acceptInvitation(normalizedToken, auth0UserId, authenticatedUserEmail);
+          .acceptInvitation(normalizedToken, caller);
       } catch (error) {
-        if (error instanceof GraphQLError) {
-          throw error;
-        }
-
-        throw new GraphQLError('Failed to accept invitation', {
-          extensions: { code: 'INVITATION_ACCEPT_FAILED' },
-        });
+        throw toAcceptError(error);
+      }
+    },
+    claimInvitation: async (_, { invitationId }, { injector }) => {
+      const caller = await requireCaller(injector);
+      try {
+        return await injector.get(AcceptInvitationsProvider).claimInvitation(invitationId, caller);
+      } catch (error) {
+        throw toAcceptError(error);
       }
     },
     revokeInvitation: async (_, { id }, { injector }) => {
@@ -152,7 +87,7 @@ export const invitationsResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to revoke invitation', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'INVITATION_REVOCATION_FAILED' },
         });
       }

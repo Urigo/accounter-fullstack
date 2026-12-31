@@ -1,10 +1,13 @@
+import { existsSync } from 'node:fs';
 // Script to test out discount scraping. Run with:
 // tsx packages/modern-poalim-scraper/src/test/scrape-discount.ts
-import dotenv from 'dotenv';
 import { init } from '../index.js';
 import { DiscountOptions } from '../scrapers/discount.js';
 
-dotenv.config({ path: [`.env`, `../../.env`] });
+// Either file may be missing; neither overrides a variable that is already set, so the first wins.
+for (const file of ['.env', '../../.env']) {
+  if (existsSync(file)) process.loadEnvFile(file);
+}
 
 async function main() {
   if (!process.env['DISCOUNT_ID'] || !process.env['DISCOUNT_PASSWORD'])

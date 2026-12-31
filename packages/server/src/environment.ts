@@ -1,14 +1,14 @@
-import { config as dotenv } from 'dotenv';
 import zod from 'zod';
+import { isLoopbackUrl, signInProblems, toSignInConfig } from './auth/config.js';
+import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js';
+import { loadEnvFiles } from './shared/helpers/env-files.js';
 
 // Prefer isolated test env file when provided, otherwise fall back to repo-level .env
-dotenv({
-  path:
-    process.env.TEST_ENV_FILE && process.env.TEST_ENV_FILE.trim() !== ''
-      ? process.env.TEST_ENV_FILE
-      : ['.env', '../../.env'],
-  debug: process.env.RELEASE ? false : true,
-});
+loadEnvFiles(
+  process.env.TEST_ENV_FILE && process.env.TEST_ENV_FILE.trim() !== ''
+    ? process.env.TEST_ENV_FILE
+    : ['.env', '../../.env'],
+);
 
 const isNumberString = (input: unknown) => zod.string().regex(/^\d+$/).safeParse(input).success;
 
@@ -59,10 +59,13 @@ const PostgresModel = zod.object({
    * Postgres-side backstop against leaked sessions: a connection left `idle in
    * transaction` this long is terminated by the server.
    *
-   * Must stay comfortably above the longest legitimate in-request pause. The
-   * request-scoped session model keeps a transaction open across external I/O
-   * (document OCR, Green Invoice, Cloudinary), so a too-aggressive value would
-   * kill live requests. 5 minutes bounds a leak without touching real traffic.
+   * Must stay comfortably above the longest legitimate in-request pause.
+   * Document ingestion hands its connection back for the download / Cloudinary /
+   * OCR stretch (`releaseDbConnectionForExternalWork`), but other external I/O —
+   * Green Invoice, for one — still runs inside the request's open transaction,
+   * so a too-aggressive value would kill live requests. 5 minutes bounds a leak
+   * without touching real traffic. Every watchdog ceiling must stay below it by
+   * two sweeps (see `watchdogCeilingProblems`).
    */
   POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS: emptyString(NumberFromString)
     .optional()
@@ -83,21 +86,32 @@ const PostgresModel = zod.object({
   /**
    * Client-side counterpart to the above: a TenantAwareDBClient whose last
    * query finished this long ago is force-disposed by the watchdog, returning
-   * its connection to the pool. Same reasoning for the default.
+   * its connection to the pool.
+   *
+   * Must sit below `POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS` by at least two
+   * sweep intervals (enforced at startup, see `watchdogCeilingProblems`). If
+   * Postgres gets there first, it kills the session, the client's error handler
+   * drops it, and the watchdog's line — the only one that names the last query
+   * and the operation — is never written. The default is 300s - 2 x 30s.
    */
-  POSTGRES_CLIENT_MAX_IDLE_MS: emptyString(NumberFromString).optional().default(300_000),
+  POSTGRES_CLIENT_MAX_IDLE_MS: emptyString(NumberFromString).optional().default(240_000),
   /**
    * The same ceiling for a client whose GraphQL operation is *still executing*.
+   * Defaults to `POSTGRES_CLIENT_MAX_IDLE_MS`, and is never lower than it — nor
+   * than `POSTGRES_STATEMENT_TIMEOUT_MS + 30s`, since a long query bumps activity
+   * only at its start and end, and a lower ceiling would reclaim the client of a
+   * request whose query is still legitimately running.
    *
-   * Such a request is allowed to be quiet on the database for much longer than
-   * an ordinary one: document ingestion fetches a file, uploads it to Cloudinary
-   * and waits on OCR before it writes anything. Reclaiming its client on the
-   * ordinary ceiling would leave the request running with no connection, so its
-   * final INSERT fails with "already disposed" after all the expensive work.
-   * Still bounded, because the executing flag lives on a request context that a
-   * missed lifecycle hook could leave set forever.
+   * It used to default to 15 minutes, for document ingestion, which is quiet on
+   * the database while it downloads a file, uploads it to Cloudinary and waits
+   * on OCR. That allowance could never take effect: a client holding a
+   * connection that long is `idle in transaction`, and Postgres terminates it at
+   * `POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS` first. Ingestion now hands its
+   * connection back for the external stretch (`releaseDbConnectionForExternalWork`),
+   * so it is not a connection holder at all while it waits. Like every ceiling,
+   * this must stay below the idle-in-transaction timeout (enforced at startup).
    */
-  POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS: emptyString(NumberFromString).optional().default(900_000),
+  POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS: emptyString(NumberFromString).optional(),
   /**
    * Ceiling for a client whose caller already hung up.
    *
@@ -167,6 +181,14 @@ const CredentialsModel = zod.object({
 
 const GeneralModel = zod.object({
   FRONTEND_URL: zod.url().optional(),
+  // The port the GraphQL server listens on. Not `PORT`: Render sets that on every web service, and
+  // the deployed server listens on 4000 as configured there. `yarn stack` gives each local stack
+  // its own, so several can run side by side.
+  SERVER_PORT: emptyString(
+    zod
+      .preprocess(numberFromNumberOrNumberString, zod.number().int().min(1).max(65_535))
+      .optional(),
+  ),
 });
 
 const OtelModel = zod
@@ -243,14 +265,45 @@ const GatewayControlPlaneModel = zod.object({
   GATEWAY_CP_TOKEN: emptyString(zod.string().optional()),
 });
 
-const EmailIngestionModel = zod.object({
-  EMAIL_INGESTION_V2_ENABLED: emptyString(
-    zod
-      .union([zod.literal('1'), zod.literal('0')])
-      .optional()
-      .default('0'),
-  ),
-  EMAIL_INGESTION_SHADOW_MODE: emptyString(
+// One level for Yoga and Hive (whose Yoga plugin logs through Yoga's logger). Validated here so a
+// typo fails startup, and never derived from `DEBUG`, which Yoga would otherwise follow.
+const LOG_THRESHOLDS = ['debug', 'info', 'warn', 'error', 'silent'] as const;
+type LogThreshold = (typeof LOG_THRESHOLDS)[number];
+
+const LoggingModel = zod.object({
+  SERVER_LOG_LEVEL: emptyString(zod.enum(LOG_THRESHOLDS).optional().default('info')),
+  // Per-module levels, `<module>=<level>` pairs separated by commas: `deel=debug,db=warn`. Fails
+  // startup on a malformed pair or an unknown level; a module that matches nothing warns at startup.
+  SERVER_LOG_LEVEL_OVERRIDES: emptyString(zod.string().optional()).transform((raw, ctx) => {
+    const levels: Record<string, LogThreshold> = {};
+    for (const pair of (raw ?? '').split(',')) {
+      if (!pair.trim()) {
+        continue;
+      }
+      const [module, level, ...rest] = pair.split('=').map(part => part.trim());
+      const threshold = LOG_THRESHOLDS.find(candidate => candidate === level);
+      if (!module || !threshold || rest.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Invalid SERVER_LOG_LEVEL_OVERRIDES entry "${pair.trim()}": expected <module>=<${LOG_THRESHOLDS.join('|')}>`,
+        });
+        return zod.NEVER;
+      }
+      levels[module] = threshold;
+    }
+    return levels;
+  }),
+  // The deployed version (e.g. a git sha or tag), stamped on every log line as `release`. Falls back
+  // to the commit Render sets on every deploy, so Render needs no extra configuration.
+  RELEASE: emptyString(zod.string().optional()),
+  RENDER_GIT_COMMIT: emptyString(zod.string().optional()),
+});
+
+// Local-development escape hatch: lets a request authenticate with `X-Dev-Auth: <user-id>` instead
+// of a sign-in. Validated so that a value like `true` fails startup instead of silently leaving the
+// bypass off.
+const DevAuthModel = zod.object({
+  ALLOW_DEV_AUTH: emptyString(
     zod
       .union([zod.literal('1'), zod.literal('0')])
       .optional()
@@ -267,56 +320,164 @@ const PriceIndexSyncModel = zod.object({
   ),
 });
 
-// The Auth0 SDK (v7+) requires `domain` to be a bare hostname and throws from the
-// `ManagementClient` constructor when it carries a scheme, path, query string or
-// fragment. The rest of the codebase already assumes a bare hostname too (it builds
-// `https://${domain}/...` for the JWKS and issuer URLs), so validate it here: a bad
-// value fails at startup with an actionable message instead of throwing later from
-// inside the DI container.
-const Auth0DomainModel = zod
-  .string()
-  .min(1)
-  .refine(value => !/^[a-z][a-z\d+\-.]*:\/\//i.test(value), {
-    message:
-      'AUTH0_DOMAIN must not include a scheme (use "tenant.us.auth0.com", not "https://tenant.us.auth0.com")',
+// Structural limits on one GraphQL operation, enforced during validation for every caller (see
+// `useOperationLimits` of `@accounter/yoga-plugin-agent-api`). `0` disables a limit; unset or empty takes the default.
+// The defaults are calibrated on the operations this repo sends, and a test keeps those well under
+// them: see `DEFAULT_OPERATION_LIMITS`.
+const operationLimit = (fallback: number) =>
+  emptyString(NonNegativeNumberFromString.optional().default(fallback));
+
+const GraphQLLimitsModel = zod.object({
+  /** The deepest field nesting an operation may have. */
+  GRAPHQL_MAX_DEPTH: operationLimit(DEFAULT_OPERATION_LIMITS.depth),
+  /** The most aliased fields. Aliases are how one operation asks for the same field many times. */
+  GRAPHQL_MAX_ALIASES: operationLimit(DEFAULT_OPERATION_LIMITS.aliases),
+  /** The most top-level fields: each is a query or mutation of its own. */
+  GRAPHQL_MAX_ROOT_FIELDS: operationLimit(DEFAULT_OPERATION_LIMITS.rootFields),
+  /** The most field selections in all, with every fragment expanded where it is spread. */
+  GRAPHQL_MAX_FIELDS: operationLimit(DEFAULT_OPERATION_LIMITS.fields),
+});
+
+const ExchangeRatesSyncModel = zod.object({
+  EXCHANGE_RATES_SYNC_ENABLED: emptyString(
+    zod
+      .union([zod.literal('1'), zod.literal('0')])
+      .optional()
+      .default('1'),
+  ),
+});
+
+// EODHD (eodhd.com) day-end prices of securities. Without a token nothing is fetched: stored prices
+// are still served, and the sync job does not run.
+const EodhdModel = zod.object({
+  EODHD_API_TOKEN: emptyString(zod.string().trim().min(1).optional()),
+  EODHD_SYNC_ENABLED: emptyString(
+    zod
+      .union([zod.literal('1'), zod.literal('0')])
+      .optional()
+      .default('1'),
+  ),
+  /** The most EODHD requests one sync run may make; each costs one call of the plan's daily quota */
+  EODHD_SYNC_MAX_REQUESTS: emptyString(NonNegativeNumberFromString.optional().default(100)),
+  /**
+   * The most EODHD requests GraphQL requests may make in a day (UTC), per server process, to fetch
+   * prices the sync has not stored yet. 0 serves only stored prices.
+   */
+  EODHD_ON_DEMAND_MAX_REQUESTS: emptyString(NonNegativeNumberFromString.optional().default(20)),
+});
+
+const httpUrl = emptyString(zod.url({ protocol: /^https?$/ }).optional());
+const optionalString = emptyString(zod.string().trim().min(1).optional());
+
+// How people sign in. `AUTH_PUBLIC_URL` turns it on; how the values must fit together is checked in
+// `src/auth/config.ts`. See docs/architecture/authentication.md.
+const SignInModel = zod
+  .object({
+    AUTH_PUBLIC_URL: httpUrl,
+    AUTH_ALLOWED_ORIGINS: optionalString,
+    FRONTEND_URL: httpUrl,
+    GOOGLE_SIGN_IN_CLIENT_ID: optionalString,
+    GOOGLE_SIGN_IN_CLIENT_SECRET: optionalString,
+    PASSKEY_RP_ID: optionalString,
+    MCP_RESOURCE_URL: httpUrl,
+    MCP_SERVER_SECRET: emptyString(zod.string().trim().min(32).optional()),
   })
-  .refine(value => !/[/?#]/.test(value), {
-    message: 'AUTH0_DOMAIN must be a bare hostname, without a path, query string or fragment',
+  .superRefine((data, ctx) => {
+    for (const { variable, message } of signInProblems(data)) {
+      ctx.addIssue({ code: 'custom', path: [variable], message });
+    }
   });
 
-const Auth0Model = zod.union([
-  zod.object({
-    AUTH0_DOMAIN: Auth0DomainModel,
-    AUTH0_AUDIENCE: zod.string().min(1),
-    AUTH0_CLIENT_ID: zod.string().min(1),
-    AUTH0_CLIENT_SECRET: zod.string().min(1),
-    AUTH0_MANAGEMENT_AUDIENCE: zod.string().min(1),
-  }),
-  // If no Auth0 variables are provided, validation passes (optional configuration)
-  // We use a looser object check here because process.env is always an object
-  zod
-    .object({
-      AUTH0_DOMAIN: zod.literal('').optional(),
-      AUTH0_AUDIENCE: zod.literal('').optional(),
-      AUTH0_CLIENT_ID: zod.literal('').optional(),
-      AUTH0_CLIENT_SECRET: zod.literal('').optional(),
-      AUTH0_MANAGEMENT_AUDIENCE: zod.literal('').optional(),
-    })
-    .transform(() => undefined),
-]);
+// Email the server sends: sign-in links, invitations and security notices.
+const EmailModel = zod
+  .object({
+    EMAIL_PROVIDER: emptyString(zod.enum(['postmark', 'resend', 'console']).optional()),
+    EMAIL_API_KEY: optionalString,
+    EMAIL_FROM: optionalString,
+    FRONTEND_URL: httpUrl,
+  })
+  .superRefine((data, ctx) => {
+    if (!data.EMAIL_PROVIDER) {
+      return;
+    }
+    if (data.EMAIL_PROVIDER === 'console') {
+      // The links it writes to the log sign people in.
+      if (!data.FRONTEND_URL || !isLoopbackUrl(data.FRONTEND_URL)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['EMAIL_PROVIDER'],
+          message:
+            'EMAIL_PROVIDER=console writes emails to the log instead of sending them, so it needs a FRONTEND_URL on localhost.',
+        });
+      }
+      return;
+    }
+    for (const variable of ['EMAIL_API_KEY', 'EMAIL_FROM'] as const) {
+      if (!data[variable]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [variable],
+          message: `${variable} is required when EMAIL_PROVIDER is "${data.EMAIL_PROVIDER}".`,
+        });
+      }
+    }
+  });
+
+const models = {
+  postgres: PostgresModel,
+  cloudinary: CloudinaryModel,
+  hive: HiveModel,
+  googleDrive: GoogleDriveModel,
+  credentials: CredentialsModel,
+  general: GeneralModel,
+  signIn: SignInModel,
+  email: EmailModel,
+  devAuth: DevAuthModel,
+  otel: OtelModel,
+  gatewayControlPlane: GatewayControlPlaneModel,
+  priceIndexSync: PriceIndexSyncModel,
+  exchangeRatesSync: ExchangeRatesSyncModel,
+  eodhd: EodhdModel,
+  logging: LoggingModel,
+  graphqlLimits: GraphQLLimitsModel,
+};
+
+/** The variable names a model declares; a union contributes the keys of each object option. */
+function declaredKeys(model: zod.ZodType): string[] {
+  if (model instanceof zod.ZodObject) {
+    return Object.keys(model.shape);
+  }
+  if (model instanceof zod.ZodUnion) {
+    return (model.options as readonly zod.ZodType[]).flatMap(declaredKeys);
+  }
+  return [];
+}
+
+/**
+ * Every variable the schema declares. `packages/server/.env.template` must list exactly these
+ * (plus a short allowlist), which `environment-template.test.ts` enforces.
+ */
+export const ENV_SCHEMA_KEYS: ReadonlySet<string> = new Set(
+  Object.values(models).flatMap(model => declaredKeys(model)),
+);
 
 const configs = {
-  postgres: PostgresModel.safeParse(process.env),
-  cloudinary: CloudinaryModel.safeParse(process.env),
-  hive: HiveModel.safeParse(process.env),
-  googleDrive: GoogleDriveModel.safeParse(process.env),
-  auth0: Auth0Model.safeParse(process.env),
-  credentials: CredentialsModel.safeParse(process.env),
-  general: GeneralModel.safeParse(process.env),
-  otel: OtelModel.safeParse(process.env),
-  emailIngestion: EmailIngestionModel.safeParse(process.env),
-  gatewayControlPlane: GatewayControlPlaneModel.safeParse(process.env),
-  priceIndexSync: PriceIndexSyncModel.safeParse(process.env),
+  postgres: models.postgres.safeParse(process.env),
+  cloudinary: models.cloudinary.safeParse(process.env),
+  hive: models.hive.safeParse(process.env),
+  googleDrive: models.googleDrive.safeParse(process.env),
+  credentials: models.credentials.safeParse(process.env),
+  general: models.general.safeParse(process.env),
+  signIn: models.signIn.safeParse(process.env),
+  email: models.email.safeParse(process.env),
+  devAuth: models.devAuth.safeParse(process.env),
+  otel: models.otel.safeParse(process.env),
+  gatewayControlPlane: models.gatewayControlPlane.safeParse(process.env),
+  priceIndexSync: models.priceIndexSync.safeParse(process.env),
+  exchangeRatesSync: models.exchangeRatesSync.safeParse(process.env),
+  eodhd: models.eodhd.safeParse(process.env),
+  logging: models.logging.safeParse(process.env),
+  graphqlLimits: models.graphqlLimits.safeParse(process.env),
 };
 
 const environmentErrors: Array<string> = [];
@@ -341,16 +502,30 @@ function extractConfig<Output>(config: zod.ZodSafeParseResult<Output>): Output {
 }
 
 const postgres = extractConfig(configs.postgres);
+
+/**
+ * Lowest ceiling that cannot reclaim a client mid-query: a long query bumps
+ * activity only at its start and end, so a ceiling below the statement timeout
+ * would reclaim a connection out from under a query that is still running. The
+ * margin keeps a query that runs right up to the statement timeout from being
+ * caught at the boundary.
+ */
+const longQueryFloorMs = postgres.POSTGRES_STATEMENT_TIMEOUT_MS + 30_000;
 const cloudinary = extractConfig(configs.cloudinary);
 const hive = extractConfig(configs.hive);
 const googleDrive = extractConfig(configs.googleDrive);
-const auth0 = extractConfig(configs.auth0);
 const credentials = extractConfig(configs.credentials);
 const general = extractConfig(configs.general);
+const signIn = extractConfig(configs.signIn);
+const email = extractConfig(configs.email);
+const devAuth = extractConfig(configs.devAuth);
 const otel = extractConfig(configs.otel);
-const emailIngestion = extractConfig(configs.emailIngestion);
 const gatewayControlPlane = extractConfig(configs.gatewayControlPlane);
 const priceIndexSync = extractConfig(configs.priceIndexSync);
+const exchangeRatesSync = extractConfig(configs.exchangeRatesSync);
+const eodhd = extractConfig(configs.eodhd);
+const logging = extractConfig(configs.logging);
+const graphqlLimits = extractConfig(configs.graphqlLimits);
 
 export const env = {
   postgres: {
@@ -366,18 +541,17 @@ export const env = {
     idleInTransactionTimeoutMs: postgres.POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS,
     idleTimeoutMs: postgres.POSTGRES_IDLE_TIMEOUT_MS,
     clientMaxIdleMs: postgres.POSTGRES_CLIENT_MAX_IDLE_MS,
+    // Both floored at `longQueryFloorMs` rather than merely documented as
+    // needing to clear it: these apply while a request is still executing, so a
+    // query may well be running when the watchdog sweeps.
     activeClientMaxIdleMs: Math.max(
-      postgres.POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS,
+      postgres.POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS ?? postgres.POSTGRES_CLIENT_MAX_IDLE_MS,
       postgres.POSTGRES_CLIENT_MAX_IDLE_MS,
+      longQueryFloorMs,
     ),
-    // Floored above the statement timeout rather than merely documented as
-    // needing to be: a long query bumps activity only at its start and end, so
-    // an aborted ceiling below it would reclaim a connection out from under a
-    // query that is still running. The margin is what keeps a query that runs
-    // right up to the statement timeout from being caught at the boundary.
     abortedClientMaxIdleMs: Math.max(
       postgres.POSTGRES_ABORTED_CLIENT_MAX_IDLE_MS,
-      postgres.POSTGRES_STATEMENT_TIMEOUT_MS + 30_000,
+      longQueryFloorMs,
     ),
     watchdogIntervalMs:
       postgres.POSTGRES_WATCHDOG_INTERVAL_MS ??
@@ -402,17 +576,22 @@ export const env = {
       }
     : undefined,
   credentialsEncryptionKey: credentials.CREDENTIALS_ENCRYPTION_KEY,
-  auth0: auth0
-    ? {
-        domain: auth0.AUTH0_DOMAIN,
-        audience: auth0.AUTH0_AUDIENCE,
-        clientId: auth0.AUTH0_CLIENT_ID,
-        clientSecret: auth0.AUTH0_CLIENT_SECRET,
-        managementAudience: auth0.AUTH0_MANAGEMENT_AUDIENCE,
-      }
-    : undefined,
   general: {
     frontendUrl: general?.FRONTEND_URL,
+    serverPort: general?.SERVER_PORT ?? 4000,
+  },
+  /** How people sign in; null when nobody can. */
+  signIn: toSignInConfig(signIn),
+  /** How the server sends email; null when it sends none. */
+  email: email.EMAIL_PROVIDER
+    ? {
+        provider: email.EMAIL_PROVIDER,
+        apiKey: email.EMAIL_API_KEY ?? '',
+        from: email.EMAIL_FROM ?? 'Accounter <accounter@localhost>',
+      }
+    : null,
+  devAuth: {
+    enabled: devAuth.ALLOW_DEV_AUTH === '1',
   },
   otel: {
     enabled: otel.OTEL_ENABLED === '1',
@@ -430,14 +609,89 @@ export const env = {
         : undefined,
     startupStrict: otel.OTEL_STARTUP_STRICT === 'true',
   },
-  emailIngestion: {
-    v2Enabled: emailIngestion.EMAIL_INGESTION_V2_ENABLED === '1',
-    shadowMode: emailIngestion.EMAIL_INGESTION_SHADOW_MODE === '1',
-  },
   gatewayControlPlane: {
     token: gatewayControlPlane.GATEWAY_CP_TOKEN,
   },
   priceIndexSync: {
     enabled: priceIndexSync.PRICE_INDEX_SYNC_ENABLED === '1',
   },
+  exchangeRatesSync: {
+    enabled: exchangeRatesSync.EXCHANGE_RATES_SYNC_ENABLED === '1',
+  },
+  eodhd: {
+    apiToken: eodhd.EODHD_API_TOKEN,
+    syncEnabled: eodhd.EODHD_SYNC_ENABLED === '1',
+    maxRequestsPerSync: eodhd.EODHD_SYNC_MAX_REQUESTS,
+    maxOnDemandRequestsPerDay: eodhd.EODHD_ON_DEMAND_MAX_REQUESTS,
+  },
+  logging: {
+    level: logging.SERVER_LOG_LEVEL,
+    moduleLevels: logging.SERVER_LOG_LEVEL_OVERRIDES,
+    release: logging.RELEASE ?? logging.RENDER_GIT_COMMIT,
+  },
+  graphqlLimits: {
+    depth: graphqlLimits.GRAPHQL_MAX_DEPTH,
+    aliases: graphqlLimits.GRAPHQL_MAX_ALIASES,
+    rootFields: graphqlLimits.GRAPHQL_MAX_ROOT_FIELDS,
+    fields: graphqlLimits.GRAPHQL_MAX_FIELDS,
+  },
 } as const;
+
+/** The settings {@link watchdogCeilingProblems} checks. */
+export type WatchdogCeilingSettings = Pick<
+  (typeof env)['postgres'],
+  | 'idleInTransactionTimeoutMs'
+  | 'clientMaxIdleMs'
+  | 'activeClientMaxIdleMs'
+  | 'abortedClientMaxIdleMs'
+  | 'watchdogIntervalMs'
+>;
+
+/**
+ * Every leak-watchdog ceiling must leave the watchdog time to act before
+ * Postgres does.
+ *
+ * Postgres terminates a session left `idle in transaction` for
+ * `idleInTransactionTimeoutMs`. A leaked client is noticed by the watchdog only
+ * on a sweep, so up to one interval after its ceiling has passed; a second
+ * interval of margin absorbs timer drift and a sweep that lands just short. If
+ * Postgres wins that race, the connection is dropped through the client's error
+ * handler instead, and the watchdog's line — the one that names the last query
+ * and the leaking operation — is never written. That is what happened in the
+ * 2026-10-09 production logs (#4871): 19 sessions killed, no watchdog lines.
+ *
+ * @returns one message per ceiling that is too high; empty when all are fine.
+ */
+export function watchdogCeilingProblems(settings: WatchdogCeilingSettings): string[] {
+  const margin = 2 * settings.watchdogIntervalMs;
+  const limit = settings.idleInTransactionTimeoutMs - margin;
+  const ceilings: Array<[name: string, value: number, note?: string]> = [
+    ['POSTGRES_CLIENT_MAX_IDLE_MS', settings.clientMaxIdleMs],
+    [
+      'POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS',
+      settings.activeClientMaxIdleMs,
+      'defaults to POSTGRES_CLIENT_MAX_IDLE_MS; never lower than it or POSTGRES_STATEMENT_TIMEOUT_MS + 30s',
+    ],
+    [
+      'POSTGRES_ABORTED_CLIENT_MAX_IDLE_MS',
+      settings.abortedClientMaxIdleMs,
+      'never lower than POSTGRES_STATEMENT_TIMEOUT_MS + 30s',
+    ],
+  ];
+
+  return ceilings
+    .filter(([, value]) => value > limit)
+    .map(
+      ([name, value, note]) =>
+        `${name} is effectively ${value}ms${note ? ` (${note})` : ''}, but must be at most ` +
+        `${limit}ms: POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS (${settings.idleInTransactionTimeoutMs}ms) ` +
+        `minus two watchdog sweeps (2 x ${settings.watchdogIntervalMs}ms). Lower the ceiling or raise ` +
+        `the idle-in-transaction timeout.`,
+    );
+}
+
+const watchdogProblems = watchdogCeilingProblems(env.postgres);
+if (watchdogProblems.length) {
+  console.error('❌ Invalid environment variables:', watchdogProblems.join('\n'));
+  process.exit(1);
+}

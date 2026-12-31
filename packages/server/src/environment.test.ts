@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js';
 
 /**
  * `environment.ts` reads `process.env` at import time, so each case needs a
- * fresh module registry. dotenv does not override variables already present in
+ * fresh module registry. The env-file loader does not override variables already present in
  * `process.env`, so the values set here win over any local `.env`.
  */
 async function loadEnv(overrides: Record<string, string>) {
@@ -29,6 +31,7 @@ const MANAGED_KEYS = [
   'POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS',
   'POSTGRES_ABORTED_CLIENT_MAX_IDLE_MS',
   'POSTGRES_STATEMENT_TIMEOUT_MS',
+  'POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS',
   'POSTGRES_MONITOR_INTERVAL_MS',
   'POSTGRES_CONNECTION_TIMEOUT_MS',
 ];
@@ -59,7 +62,8 @@ describe('postgres pool configuration', () => {
   it('derives the watchdog interval when not configured', async () => {
     const env = await loadEnv(REQUIRED);
 
-    expect(env.postgres.clientMaxIdleMs).toBe(300_000);
+    expect(env.postgres.clientMaxIdleMs).toBe(240_000);
+    expect(env.postgres.activeClientMaxIdleMs).toBe(240_000);
     expect(env.postgres.watchdogIntervalMs).toBe(30_000);
   });
 
@@ -83,6 +87,7 @@ describe('postgres pool configuration', () => {
     const env = await loadEnv({
       ...REQUIRED,
       POSTGRES_STATEMENT_TIMEOUT_MS: '300000',
+      POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS: '900000',
       POSTGRES_ABORTED_CLIENT_MAX_IDLE_MS: '60000',
     });
 
@@ -93,6 +98,7 @@ describe('postgres pool configuration', () => {
     const env = await loadEnv({
       ...REQUIRED,
       POSTGRES_STATEMENT_TIMEOUT_MS: '120000',
+      POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS: '900000',
       POSTGRES_ABORTED_CLIENT_MAX_IDLE_MS: '400000',
     });
 
@@ -102,11 +108,25 @@ describe('postgres pool configuration', () => {
   it('never lets the active ceiling fall below the ordinary one', async () => {
     const env = await loadEnv({
       ...REQUIRED,
+      POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS: '900000',
       POSTGRES_CLIENT_MAX_IDLE_MS: '600000',
       POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS: '60000',
     });
 
     expect(env.postgres.activeClientMaxIdleMs).toBe(600_000);
+  });
+
+  it('keeps the active ceiling above the statement timeout', async () => {
+    // An executing request may be mid-query when the watchdog sweeps, and a
+    // query bumps activity only at its start and end.
+    const env = await loadEnv({
+      ...REQUIRED,
+      POSTGRES_STATEMENT_TIMEOUT_MS: '300000',
+      POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS: '900000',
+    });
+
+    expect(env.postgres.clientMaxIdleMs).toBe(240_000);
+    expect(env.postgres.activeClientMaxIdleMs).toBe(330_000);
   });
 
   it('accepts 0 for the monitor interval, which disables the heartbeat', async () => {
@@ -121,5 +141,322 @@ describe('postgres pool configuration', () => {
     await expect(
       loadEnv({ ...REQUIRED, POSTGRES_CONNECTION_TIMEOUT_MS: '0' }),
     ).rejects.toBeDefined();
+  });
+
+  it('refuses to start when a watchdog ceiling would lose the race to Postgres', async () => {
+    // The old 15-minute in-flight default: Postgres kills the session at 5
+    // minutes, so the watchdog — and its log line — could never fire first.
+    await expect(
+      loadEnv({ ...REQUIRED, POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS: '900000' }),
+    ).rejects.toBeDefined();
+  });
+
+  it('caps the statement timeout at 210s under the default idle-in-transaction timeout', async () => {
+    // The active and aborted ceilings are floored at the statement timeout + 30s,
+    // and must leave two 30s sweeps before the 300s Postgres timeout.
+    const env = await loadEnv({ ...REQUIRED, POSTGRES_STATEMENT_TIMEOUT_MS: '210000' });
+    expect(env.postgres.abortedClientMaxIdleMs).toBe(240_000);
+
+    await expect(
+      loadEnv({ ...REQUIRED, POSTGRES_STATEMENT_TIMEOUT_MS: '210001' }),
+    ).rejects.toBeDefined();
+  });
+
+  it('starts when a raised idle-in-transaction timeout clears every ceiling', async () => {
+    const env = await loadEnv({
+      ...REQUIRED,
+      POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS: '1000000',
+      POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS: '900000',
+    });
+
+    expect(env.postgres.activeClientMaxIdleMs).toBe(900_000);
+  });
+});
+
+describe('watchdogCeilingProblems', () => {
+  const DEFAULTS = {
+    idleInTransactionTimeoutMs: 300_000,
+    clientMaxIdleMs: 240_000,
+    activeClientMaxIdleMs: 240_000,
+    abortedClientMaxIdleMs: 150_000,
+    watchdogIntervalMs: 30_000,
+  };
+
+  /** The module validates on import, so it needs a valid environment to load at all. */
+  async function load() {
+    const original = Object.fromEntries(Object.keys(REQUIRED).map(key => [key, process.env[key]]));
+    try {
+      await loadEnv(REQUIRED);
+      const { watchdogCeilingProblems } = await import('./environment.js');
+      return watchdogCeilingProblems;
+    } finally {
+      for (const [key, value] of Object.entries(original)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  }
+
+  it('accepts the defaults', async () => {
+    const watchdogCeilingProblems = await load();
+
+    expect(watchdogCeilingProblems(DEFAULTS)).toEqual([]);
+  });
+
+  it.each([
+    ['clientMaxIdleMs', 'POSTGRES_CLIENT_MAX_IDLE_MS'],
+    ['activeClientMaxIdleMs', 'POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS'],
+    ['abortedClientMaxIdleMs', 'POSTGRES_ABORTED_CLIENT_MAX_IDLE_MS'],
+  ] as const)('flags %s at or above the idle-in-transaction timeout', async (key, variable) => {
+    const watchdogCeilingProblems = await load();
+
+    const problems = watchdogCeilingProblems({ ...DEFAULTS, [key]: 300_000 });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(variable);
+  });
+
+  it('flags a ceiling inside the two-sweep margin', async () => {
+    const watchdogCeilingProblems = await load();
+
+    // Below the timeout, but a sweep could land after Postgres already acted.
+    expect(watchdogCeilingProblems({ ...DEFAULTS, clientMaxIdleMs: 240_001 })).toHaveLength(1);
+  });
+});
+
+describe('server log level', () => {
+  const KEYS = [
+    'SERVER_LOG_LEVEL',
+    'SERVER_LOG_LEVEL_OVERRIDES',
+    'RELEASE',
+    'RENDER_GIT_COMMIT',
+    'DEBUG',
+    ...Object.keys(REQUIRED),
+  ];
+  let original: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    original = Object.fromEntries(KEYS.map(key => [key, process.env[key]]));
+    delete process.env['SERVER_LOG_LEVEL'];
+    delete process.env['SERVER_LOG_LEVEL_OVERRIDES'];
+    delete process.env['RELEASE'];
+    delete process.env['RENDER_GIT_COMMIT'];
+    delete process.env['DEBUG'];
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    vi.resetModules();
+  });
+
+  it.each([
+    ['unset', {}],
+    ['empty', { SERVER_LOG_LEVEL: '' }],
+  ])('defaults to info when %s', async (_, overrides) => {
+    const env = await loadEnv({ ...REQUIRED, ...overrides });
+    expect(env.logging.level).toBe('info');
+  });
+
+  it('does not follow DEBUG', async () => {
+    const env = await loadEnv({ ...REQUIRED, DEBUG: '1' });
+    expect(env.logging.level).toBe('info');
+  });
+
+  it('accepts silent', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL: 'silent' });
+    expect(env.logging.level).toBe('silent');
+  });
+
+  it('accepts an explicit level', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL: 'debug' });
+    expect(env.logging.level).toBe('debug');
+  });
+
+  it('rejects an unknown level at startup', async () => {
+    await expect(loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL: 'verbose' })).rejects.toBeDefined();
+  });
+
+  it.each([
+    ['neither is set', {}, undefined],
+    ['only Render sets the commit', { RENDER_GIT_COMMIT: 'abc123' }, 'abc123'],
+    ['RELEASE is set', { RELEASE: 'v1.2.3', RENDER_GIT_COMMIT: 'abc123' }, 'v1.2.3'],
+  ])(
+    'takes release from RELEASE, else RENDER_GIT_COMMIT, when %s',
+    async (_, overrides, release) => {
+      const env = await loadEnv({ ...REQUIRED, ...overrides });
+      expect(env.logging.release).toBe(release);
+    },
+  );
+
+  it('has no per-module levels by default', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL_OVERRIDES: '' });
+    expect(env.logging.moduleLevels).toEqual({});
+  });
+
+  it('parses per-module levels', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL_OVERRIDES: 'deel=debug, db=warn,' });
+    expect(env.logging.moduleLevels).toEqual({ deel: 'debug', db: 'warn' });
+  });
+
+  it.each(['deel', 'deel=verbose', '=debug', 'deel=debug=warn'])(
+    'rejects the malformed per-module level %s at startup',
+    async value => {
+      await expect(
+        loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL_OVERRIDES: value }),
+      ).rejects.toBeDefined();
+    },
+  );
+});
+
+describe('dev auth bypass', () => {
+  const KEYS = ['ALLOW_DEV_AUTH', ...Object.keys(REQUIRED)];
+  let original: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    original = Object.fromEntries(KEYS.map(key => [key, process.env[key]]));
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    vi.resetModules();
+  });
+
+  // An empty value stays in `process.env`, so a local `.env` cannot fill it in.
+  it('is off by default', async () => {
+    const env = await loadEnv({ ...REQUIRED, ALLOW_DEV_AUTH: '' });
+    expect(env.devAuth.enabled).toBe(false);
+  });
+
+  it.each([
+    ['1', true],
+    ['0', false],
+  ])('ALLOW_DEV_AUTH=%s gives %s', async (value, enabled) => {
+    const env = await loadEnv({ ...REQUIRED, ALLOW_DEV_AUTH: value });
+    expect(env.devAuth.enabled).toBe(enabled);
+  });
+
+  it('rejects any other value at startup', async () => {
+    await expect(loadEnv({ ...REQUIRED, ALLOW_DEV_AUTH: 'true' })).rejects.toBeDefined();
+  });
+});
+
+describe('server port', () => {
+  const KEYS = ['SERVER_PORT', ...Object.keys(REQUIRED)];
+  let original: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    original = Object.fromEntries(KEYS.map(key => [key, process.env[key]]));
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    vi.resetModules();
+  });
+
+  it('listens on 4000 by default', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_PORT: '' });
+    expect(env.general.serverPort).toBe(4000);
+  });
+
+  it('honours an explicit port', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_PORT: '4020' });
+    expect(env.general.serverPort).toBe(4020);
+  });
+
+  it.each(['0', '65536', 'abc', '40.5'])('rejects SERVER_PORT=%s at startup', async value => {
+    await expect(loadEnv({ ...REQUIRED, SERVER_PORT: value })).rejects.toBeDefined();
+  });
+});
+
+describe('graphql operation limits', () => {
+  const VARIABLES = {
+    depth: 'GRAPHQL_MAX_DEPTH',
+    aliases: 'GRAPHQL_MAX_ALIASES',
+    rootFields: 'GRAPHQL_MAX_ROOT_FIELDS',
+    fields: 'GRAPHQL_MAX_FIELDS',
+  } as const;
+  const KEYS = [...Object.values(VARIABLES), ...Object.keys(REQUIRED)];
+  let original: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    original = Object.fromEntries(KEYS.map(key => [key, process.env[key]]));
+    for (const key of Object.values(VARIABLES)) {
+      delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    vi.resetModules();
+  });
+
+  it.each([
+    ['unset', {}],
+    ['empty', Object.fromEntries(Object.values(VARIABLES).map(key => [key, '']))],
+  ])('uses the calibrated defaults when %s', async (_, overrides) => {
+    const env = await loadEnv({ ...REQUIRED, ...overrides });
+
+    expect(env.graphqlLimits).toEqual(DEFAULT_OPERATION_LIMITS);
+  });
+
+  it('honours explicit limits', async () => {
+    const env = await loadEnv({
+      ...REQUIRED,
+      GRAPHQL_MAX_DEPTH: '9',
+      GRAPHQL_MAX_ALIASES: '5',
+      GRAPHQL_MAX_ROOT_FIELDS: '3',
+      GRAPHQL_MAX_FIELDS: '4000',
+    });
+
+    expect(env.graphqlLimits).toEqual({ depth: 9, aliases: 5, rootFields: 3, fields: 4000 });
+  });
+
+  it('accepts 0, which disables that limit only', async () => {
+    const env = await loadEnv({ ...REQUIRED, GRAPHQL_MAX_ALIASES: '0' });
+
+    expect(env.graphqlLimits).toEqual({ ...DEFAULT_OPERATION_LIMITS, aliases: 0 });
+  });
+
+  it.each(['-1', '12.5', 'off'])('rejects %s at startup', async value => {
+    await expect(loadEnv({ ...REQUIRED, GRAPHQL_MAX_DEPTH: value })).rejects.toBeDefined();
+  });
+
+  it('shows the same defaults in .env.template', () => {
+    const template = readFileSync(new URL('../.env.template', import.meta.url), 'utf8');
+    const documented = Object.fromEntries(
+      Object.entries(VARIABLES).map(([name, variable]) => [
+        name,
+        Number(new RegExp(`^# ${variable}=(\\d+)$`, 'm').exec(template)?.[1]),
+      ]),
+    );
+
+    expect(documented).toEqual(DEFAULT_OPERATION_LIMITS);
   });
 });

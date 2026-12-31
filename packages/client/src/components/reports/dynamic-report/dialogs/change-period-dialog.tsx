@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog.js';
 import { Label } from '@/components/ui/label.js';
 import type { TimelessDateString } from '@/helpers/index.js';
+import { t } from '../../../../i18n/index.js';
 
 export interface ChangePeriodDialogRef {
   changePeriod: (fromDate: string, toDate: string) => void;
@@ -51,15 +52,16 @@ export const ChangePeriodDialog = forwardRef<ChangePeriodDialogRef, Props>(
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Change Draft Period</DialogTitle>
+            <DialogTitle>{t('Change Draft Period')}</DialogTitle>
             <DialogDescription>
-              Every figure in the report is recalculated for the new period. Save the draft to keep
-              it.
+              {t(
+                'Every figure in the report is recalculated for the new period. Save the draft to keep it.',
+              )}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap gap-4 py-4">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="change-period-from">From</Label>
+              <Label htmlFor="change-period-from">{t('From')}</Label>
               <DatePickerInput
                 id="change-period-from"
                 value={fromDate as TimelessDateString}
@@ -68,7 +70,7 @@ export const ChangePeriodDialog = forwardRef<ChangePeriodDialogRef, Props>(
               />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="change-period-to">To</Label>
+              <Label htmlFor="change-period-to">{t('To')}</Label>
               <DatePickerInput
                 id="change-period-to"
                 value={toDate as TimelessDateString}
@@ -79,15 +81,15 @@ export const ChangePeriodDialog = forwardRef<ChangePeriodDialogRef, Props>(
           </div>
           {fromDate && toDate && fromDate > toDate && (
             <p className="text-sm text-destructive">
-              The start date must not be after the end date.
+              {t('The start date must not be after the end date.')}
             </p>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button onClick={handleConfirm} disabled={!isValid}>
-              Apply
+              {t('Apply')}
             </Button>
           </DialogFooter>
         </DialogContent>

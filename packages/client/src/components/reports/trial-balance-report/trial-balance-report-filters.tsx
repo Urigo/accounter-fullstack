@@ -1,5 +1,5 @@
-import { useContext, useEffect, useState, type ReactElement } from 'react';
-import equal from 'deep-equal';
+import { useEffect, useState, type ReactElement } from 'react';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { encodeFilters } from '@/router/routes.js';
@@ -8,13 +8,15 @@ import { isObjectEmpty, TIMELESS_DATE_REGEX } from '../../../helpers/index.js';
 import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { t } from '../../../i18n/index.js';
 import { DatePickerInput, PopUpModal } from '../../common/index.js';
 import { NegatableMultiSelect } from '../../common/inputs/negatable-multi-select.js';
 import { Button } from '../../ui/button.js';
+import { Checkbox } from '../../ui/checkbox.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Switch } from '../../ui/switch.js';
+import { useActiveBusinessId, withOwners } from './report-owners.js';
 
 export type TrialBalanceReportFilters = BusinessTransactionsFilter & {
   isShowZeroedAccounts?: boolean;
@@ -31,17 +33,12 @@ function TrialBalanceReportFilterForm({
   setFilter,
   closeModal,
 }: TrialBalanceReportFilterFormProps): ReactElement {
-  const { userContext } = useContext(UserContext);
+  const activeBusinessId = useActiveBusinessId();
   const form = useForm<TrialBalanceReportFilters>({
-    defaultValues: {
-      ...filter,
-      // Seeded into the form rather than only into the input's `value`: the select
-      // rendered the default owner as selected while the form field stayed undefined,
-      // so submitting without touching it dropped the owner from the filter.
-      ownerIds:
-        filter.ownerIds ??
-        (userContext?.context.adminBusinessId ? [userContext.context.adminBusinessId] : undefined),
-    },
+    // The default owner is seeded into the form rather than only into the input's `value`: the
+    // select rendered it as selected while the form field stayed undefined, so submitting without
+    // touching it dropped the owner from the filter.
+    defaultValues: withOwners(filter, activeBusinessId),
   });
   const { control, handleSubmit } = form;
   const { selectableBusinesses: businesses, fetching: businessesLoading } = useGetBusinesses();
@@ -62,7 +59,9 @@ function TrialBalanceReportFilterForm({
   const onSubmit: SubmitHandler<TrialBalanceReportFilters> = data => {
     if (data.fromDate?.trim() === '') data.fromDate = undefined;
     if (data.toDate?.trim() === '') data.toDate = undefined;
-    setFilter(data);
+    // With every owner deselected the report is of the active business: name it in the filter, so
+    // the selector and the link say so.
+    setFilter(withOwners(data, activeBusinessId));
     closeModal();
   };
 
@@ -73,7 +72,7 @@ function TrialBalanceReportFilterForm({
 
   return (
     <>
-      {businessesLoading ? <div>Loading...</div> : <div />}
+      {businessesLoading ? <div>{t('Loading…')}</div> : <div />}
       <Form {...form}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-2">
           <FormField
@@ -82,7 +81,7 @@ function TrialBalanceReportFilterForm({
             defaultValue={undefined}
             render={({ field }): ReactElement => (
               <FormItem>
-                <FormLabel>Owners</FormLabel>
+                <FormLabel>{t('Owners')}</FormLabel>
                 <FormControl>
                   <NegatableMultiSelect
                     ref={field.ref}
@@ -92,8 +91,8 @@ function TrialBalanceReportFilterForm({
                     onValueChange={field.onChange}
                     loading={ownersLoading}
                     disabled={!!soleAdminBusinessId}
-                    placeholder="Scroll to see all options"
-                    aria-label="Owners"
+                    placeholder={t('Scroll to see all options')}
+                    aria-label={t('Owners')}
                   />
                 </FormControl>
                 <FormMessage />
@@ -106,7 +105,7 @@ function TrialBalanceReportFilterForm({
             defaultValue={undefined}
             render={({ field }): ReactElement => (
               <FormItem>
-                <FormLabel>Businesses</FormLabel>
+                <FormLabel>{t('Businesses')}</FormLabel>
                 <FormControl>
                   <NegatableMultiSelect
                     ref={field.ref}
@@ -115,8 +114,8 @@ function TrialBalanceReportFilterForm({
                     value={field.value ?? []}
                     onValueChange={field.onChange}
                     loading={businessesLoading}
-                    placeholder="Scroll to see all options"
-                    aria-label="Businesses"
+                    placeholder={t('Scroll to see all options')}
+                    aria-label={t('Businesses')}
                   />
                 </FormControl>
                 <FormMessage />
@@ -128,15 +127,15 @@ function TrialBalanceReportFilterForm({
             control={control}
             defaultValue={filter.fromDate}
             rules={{
-              required: 'Required',
+              required: t('Required'),
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem>
-                <FormLabel htmlFor="trial-balance-from-date">From Date</FormLabel>
+                <FormLabel htmlFor="trial-balance-from-date">{t('From Date')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="trial-balance-from-date"
@@ -159,12 +158,12 @@ function TrialBalanceReportFilterForm({
             rules={{
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem>
-                <FormLabel htmlFor="trial-balance-to-date">To Date</FormLabel>
+                <FormLabel htmlFor="trial-balance-to-date">{t('To Date')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="trial-balance-to-date"
@@ -186,7 +185,7 @@ function TrialBalanceReportFilterForm({
             render={({ field }) => (
               <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
                 <div className="space-y-0.5">
-                  <FormLabel>Show zeroed accounts</FormLabel>
+                  <FormLabel>{t('Show zeroed accounts')}</FormLabel>
                 </div>
                 <div className="flex flex-row items-center gap-1">
                   <FormControl>
@@ -196,32 +195,37 @@ function TrialBalanceReportFilterForm({
                       checked={field.value === true}
                     />
                   </FormControl>
-                  <span>{field.value ? 'show' : 'remove'}</span>
+                  <span>{field.value ? t('show') : t('remove')}</span>
                 </div>
               </FormItem>
             )}
           />
+          <FormField
+            name="afterIncomeTransfer"
+            control={control}
+            render={({ field }) => (
+              <FormItem className="flex flex-row items-center gap-2 rounded-lg border p-3 shadow-sm">
+                <FormControl>
+                  <Checkbox
+                    id="trial-balance-after-income-transfer"
+                    checked={field.value === true}
+                    onCheckedChange={checked => field.onChange(checked === true)}
+                  />
+                </FormControl>
+                <FormLabel htmlFor="trial-balance-after-income-transfer">
+                  {t('after income transfer')}
+                </FormLabel>
+              </FormItem>
+            )}
+          />
           <div className="flex justify-center mt-5 gap-3">
-            <button
-              type="submit"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-            >
-              Filter
-            </button>
-            <button
-              type="button"
-              className="text-white bg-orange-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-orange-600 rounded-sm text-lg"
-              onClick={clearFilter}
-            >
-              Clear
-            </button>
-            <button
-              type="button"
-              className="text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-              onClick={closeModal}
-            >
-              Cancel
-            </button>
+            <Button type="submit">{t('Filter')}</Button>
+            <Button type="button" variant="outline" onClick={clearFilter}>
+              {t('Clear')}
+            </Button>
+            <Button type="button" variant="outline" onClick={closeModal}>
+              {t('Cancel')}
+            </Button>
           </div>
         </form>
       </Form>
@@ -251,7 +255,7 @@ export function TrialBalanceReportFilters({
 
   function onSetFilter(newFilter: TrialBalanceReportFilters): void {
     // looks for actual changes before triggering update
-    if (!equal(newFilter, filter)) {
+    if (!dequal(newFilter, filter)) {
       setFilter(newFilter);
       setIsFiltered(isFilterApplied(newFilter));
     }

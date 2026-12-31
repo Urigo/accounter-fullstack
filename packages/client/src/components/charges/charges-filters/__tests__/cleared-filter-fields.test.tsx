@@ -6,7 +6,7 @@ import { useForm, type UseFormReturn } from 'react-hook-form';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetFilterForm } from '../../../../helpers/form.js';
 import { Form } from '../../../ui/form.js';
-import { buildEmptyFormValues } from '../constants.js';
+import { buildEmptyFormValues, missingInfoOptions } from '../constants.js';
 import { FreeTextField } from '../free-text-field.js';
 import { NegatableMultiSelectField } from '../negatable-multi-select-field.js';
 import type { ChargeFilterFormValues } from '../schema.js';
@@ -200,5 +200,52 @@ describe('clearing a filter that was applied when the form opened', () => {
     act(() => form.setValue('withoutInvoice', undefined, { shouldDirty: true }));
 
     expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('turns "With Open Issues" on and off, beside "With Open Documents"', () => {
+    renderWith({}, control => <CompletenessSection control={control} />);
+    const labels = [...container.querySelectorAll('label')].map(node => node.textContent);
+    expect(labels.indexOf('With Open Issues')).toBe(labels.indexOf('With Open Documents') + 1);
+
+    const toggle = (): HTMLElement => {
+      const row = [...container.querySelectorAll('label')].find(
+        node => node.textContent === 'With Open Issues',
+      )?.parentElement?.parentElement;
+      const found = row?.querySelector<HTMLElement>('[role="switch"]');
+      expect(found, 'no "With Open Issues" switch').toBeTruthy();
+      return found!;
+    };
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+
+    act(() => toggle().dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(form.getValues('withOpenIssues')).toBe(true);
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+
+    act(() => toggle().dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(form.getValues('withOpenIssues')).toBeUndefined();
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('selects every missing-info item at once, and clears them again', () => {
+    renderWith({ missingInfo: [missingInfoOptions[0].value] }, control => (
+      <CompletenessSection control={control} />
+    ));
+    const button = (label: string): HTMLElement => {
+      const found = [...container.querySelectorAll('button')].find(
+        node => node.textContent === label,
+      );
+      expect(found, `no "${label}" button`).toBeDefined();
+      return found!;
+    };
+    const pressed = (): number => container.querySelectorAll('[aria-pressed="true"]').length;
+    expect(pressed()).toBe(1);
+
+    act(() => button('Select all').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(form.getValues('missingInfo')).toEqual(missingInfoOptions.map(option => option.value));
+    expect(pressed()).toBe(missingInfoOptions.length);
+
+    act(() => button('Clear').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(form.getValues('missingInfo')).toBeUndefined();
+    expect(pressed()).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import { gql } from 'graphql-modules';
 
 export default gql`
-  " mock " # eslint-disable-next-line @graphql-eslint/no-unreachable-types
+  " Placeholder so the vat module has a schema; not used by any field " # eslint-disable-next-line @graphql-eslint/no-unreachable-types
   scalar VatMock
 `;

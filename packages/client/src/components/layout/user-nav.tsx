@@ -1,18 +1,24 @@
-import { useContext, useState, type JSX } from 'react';
-import { Banknote, CircleCheckBig, FileDown, KeyRound, Shield, User2Icon } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { useAuth0 } from '@auth0/auth0-react';
-import { useFetchDeelDocuments } from '../../hooks/use-fetch-deel-documents.js';
-import { useMyMemberships } from '../../hooks/use-my-memberships.js';
+import { lazy, Suspense, useContext, useState, type JSX } from 'react';
+import {
+  CircleCheckBig,
+  CircleUserRound,
+  FileDown,
+  KeyRound,
+  LogOut,
+  Shield,
+  User2Icon,
+} from 'lucide-react';
+import { Link } from 'react-router';
+import { roleLabel } from '../../helpers/role-labels.js';
+import { useSessionViewer } from '../../hooks/use-viewer.js';
+import { t } from '../../i18n/index.js';
+import { authMode } from '../../lib/auth-mode.js';
+import { signOut } from '../../lib/sign-out.js';
 import { UserContext } from '../../providers/index.js';
-import { getBusinessScopeIds, setBusinessScope } from '../../providers/urql.js';
 import { ROUTES } from '../../router/routes.js';
-import { LogoutButton } from '../common/buttons/logout-button.js';
-import { MultiSelect } from '../common/inputs/multi-select.js';
-import { BalanceChargeModal } from '../common/modals/balance-charge-modal.js';
-import { SyncDocumentsModal } from '../common/modals/sync-green-invoice-documents-modal.js';
 import { Tooltip } from '../common/tooltip.js';
-import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar.js';
+import { canRunManualAutomations } from '../manual-automations/manual-automations-access.js';
+import { Avatar, AvatarFallback } from '../ui/avatar.js';
 import { Button } from '../ui/button.js';
 import {
   DropdownMenu,
@@ -23,115 +29,71 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
 
-export function UserNav(): JSX.Element | null {
-  const { userContext } = useContext(UserContext);
-  const { isAuthenticated, user } = useAuth0();
-  const [pullDocumentsOpened, setPullDocumentsOpened] = useState(false);
-  const [balanceChargeModalOpen, setBalanceChargeModalOpen] = useState(false);
-  const [selectedBusinessIds, setSelectedBusinessIds] = useState<string[]>(getBusinessScopeIds);
-  const { fetching: fetchingDeelDocuments, fetchDocuments: fetchDeelDocuments } =
-    useFetchDeelDocuments();
-  // Scope-independent: `userContext.memberships` is fetched under the active
-  // business scope, so it names only the in-scope businesses — leaving the rest
-  // of this very picker as bare UUIDs. Skipped entirely when the picker could
-  // not render anyway.
-  const contextMemberships = userContext?.context.memberships ?? [];
-  const { memberships: unscopedMemberships } = useMyMemberships({
-    pause: contextMemberships.length < 2,
-  });
+// Loaded when first opened: they bring the form and date-picker stack, which would otherwise be in
+// the first bundle every screen loads.
+const SyncDocumentsModal = lazy(() =>
+  import('../common/modals/sync-green-invoice-documents-modal.js').then(m => ({
+    default: m.SyncDocumentsModal,
+  })),
+);
+const BalanceChargeModal = lazy(() =>
+  import('../common/modals/balance-charge-modal.js').then(m => ({ default: m.BalanceChargeModal })),
+);
 
-  if (!isAuthenticated || !user) {
-    return null;
+type UserNavModal = 'balance-charge' | 'pull-documents';
+
+export function UserNav(): JSX.Element {
+  const { userContext } = useContext(UserContext);
+  const { viewer } = useSessionViewer();
+  const [openModal, setOpenModal] = useState<UserNavModal | null>(null);
+
+  const email = viewer?.email;
+
+  const membership = userContext?.context.memberships.find(
+    ({ businessId }) => businessId === userContext.context.adminBusinessId,
+  );
+  const role = roleLabel(membership?.role ?? 'member');
+
+  function showModal(modal: UserNavModal): void {
+    setOpenModal(modal);
   }
 
-  const userName = user.name ?? user.email ?? userContext?.username ?? 'User';
-  const userEmail = user.email ?? 'No email';
-  const initials = userName
-    .split(' ')
-    .map(namePart => namePart[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
-
-  const rawUser = user as Record<string, unknown>;
-  const roleFromClaim = ((): string | null => {
-    if (typeof rawUser['https://accounter.app/role'] === 'string') {
-      return rawUser['https://accounter.app/role'];
-    }
-    if (typeof rawUser.role === 'string') {
-      return rawUser.role;
-    }
-    if (
-      Array.isArray(rawUser['https://accounter.app/roles']) &&
-      rawUser['https://accounter.app/roles'].length > 0
-    ) {
-      return String(rawUser['https://accounter.app/roles'][0]);
-    }
-    if (Array.isArray(rawUser.roles) && rawUser.roles.length > 0) {
-      return String(rawUser.roles[0]);
-    }
-    return null;
-  })();
-
-  const roleLabel = (roleFromClaim ?? (userContext?.context.adminBusinessId ? 'admin' : 'member'))
-    .split(/[_-]/g)
-    .map(part => part[0]?.toUpperCase() + part.slice(1))
-    .join(' ');
-
-  // Fall back while the unscoped query is in flight, or when it fails — its role
-  // gate is narrower than this menu's audience. Both lists hold the same
-  // businesses, so only the labels change and the picker does not pop in and out.
-  const businessOptions = (
-    unscopedMemberships.length > 0 ? unscopedMemberships : contextMemberships
-  ).map(m => ({
-    value: m.businessId,
-    label: m.businessName ?? 'Unknown',
-    description: m.businessId,
-  }));
-
-  function handleBusinessScopeChange(ids: string[]): void {
-    setSelectedBusinessIds(ids);
-    setBusinessScope(ids);
+  function closeModal(): void {
+    setOpenModal(null);
   }
 
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="relative h-8 w-8 rounded-full">
+          <Button
+            variant="ghost"
+            className="relative h-8 w-8 rounded-full"
+            aria-label={t('User menu')}
+          >
             <Avatar className="h-8 w-8 items-center flex flex-row justify-center">
-              <AvatarImage src={user.picture} alt={userName} />
-              <AvatarFallback>{initials || <User2Icon size={20} />}</AvatarFallback>
+              <AvatarFallback>
+                {email?.[0]?.toUpperCase() ?? <User2Icon size={20} />}
+              </AvatarFallback>
             </Avatar>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-56" align="end" forceMount>
           <DropdownMenuLabel className="font-normal">
             <div className="flex flex-col space-y-1">
-              <p className="text-sm font-medium leading-none">{userName}</p>
-              <p className="text-xs leading-none text-muted-foreground">{userEmail}</p>
-              <p className="text-xs leading-none text-muted-foreground">Role: {roleLabel}</p>
+              <p className="text-sm font-medium leading-none">{email ?? t('No email')}</p>
+              <p className="text-xs leading-none text-muted-foreground">
+                {t('Role: {role}', { role })}
+              </p>
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {businessOptions.length > 1 && (
-            <>
-              <DropdownMenuLabel className="font-normal">
-                <span className="text-xs text-muted-foreground">Business scope</span>
-              </DropdownMenuLabel>
-              <div className="px-2 pb-1">
-                <MultiSelect
-                  options={businessOptions}
-                  defaultValue={selectedBusinessIds}
-                  onValueChange={handleBusinessScopeChange}
-                  placeholder="All businesses"
-                  maxCount={2}
-                  className="text-xs"
-                />
-              </div>
-              <DropdownMenuSeparator />
-            </>
-          )}
+          <DropdownMenuItem asChild>
+            <Link to={ROUTES.ACCOUNT}>
+              <CircleUserRound className="size-4" />
+              {t('Your account')}
+            </Link>
+          </DropdownMenuItem>
           {userContext?.context.adminBusinessId && (
             <>
               <DropdownMenuItem asChild>
@@ -142,67 +104,65 @@ export function UserNav(): JSX.Element | null {
                   }}
                 >
                   <Shield className="size-4" />
-                  <span className="hidden sm:inline">Admin Configurations</span>
+                  {t('Admin Configurations')}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to={ROUTES.BUSINESSES.AUTH_MANAGEMENT(userContext.context.adminBusinessId)}>
                   <KeyRound className="size-4" />
-                  <span className="hidden sm:inline">Access Management</span>
+                  {t('Access Management')}
                 </Link>
               </DropdownMenuItem>
             </>
           )}
           <DropdownMenuItem asChild>
-            <Button variant="ghost" onClick={() => setBalanceChargeModalOpen(true)}>
-              Add Balance Charge
+            <Button variant="ghost" onClick={() => showModal('balance-charge')}>
+              {t('Add Balance Charge')}
             </Button>
           </DropdownMenuItem>
-          <Tooltip content="Pull Deel Documents">
-            <DropdownMenuItem asChild>
-              <Button
-                variant="ghost"
-                disabled={fetchingDeelDocuments}
-                onClick={() => fetchDeelDocuments()}
-              >
-                <Banknote className="size-4" />
-                <span className="hidden sm:inline">Pull Deel Documents</span>
-              </Button>
-            </DropdownMenuItem>
-          </Tooltip>
           <DropdownMenuItem>
-            <Tooltip content="Pull Green Invoice Documents">
+            <Tooltip content={t('Pull Green Invoice Documents')}>
               <Button
                 variant="ghost"
                 size="icon"
                 className="size-7.5"
-                onClick={() => setPullDocumentsOpened(true)}
+                onClick={() => showModal('pull-documents')}
               >
                 <FileDown className="size-5" />
               </Button>
             </Tooltip>
           </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link to={ROUTES.CHARGES.CRON_JOBS}>
-              <CircleCheckBig className="size-4" />
-              <span className="hidden sm:inline">Cron Jobs</span>
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem>
-            <LogoutButton />
-          </DropdownMenuItem>
+          {canRunManualAutomations(userContext?.context) && (
+            <Tooltip
+              content={t(
+                'Run data fix-ups on demand: flag fees, merge charges, fill debit dates, pull Deel documents',
+              )}
+            >
+              <DropdownMenuItem asChild>
+                <Link to={ROUTES.CHARGES.MANUAL_AUTOMATIONS}>
+                  <CircleCheckBig className="size-4" />
+                  {t('Manual Automations')}
+                </Link>
+              </DropdownMenuItem>
+            </Tooltip>
+          )}
+          {authMode === 'dev' ? null : (
+            <DropdownMenuItem onSelect={() => void signOut()}>
+              <LogOut className="size-4" />
+              {t('Log out')}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <SyncDocumentsModal
-        close={() => setPullDocumentsOpened(false)}
-        opened={pullDocumentsOpened}
-      />
-
-      <BalanceChargeModal
-        open={balanceChargeModalOpen}
-        onOpenChange={setBalanceChargeModalOpen}
-        onClose={() => setBalanceChargeModalOpen(false)}
-      />
+      <Suspense fallback={null}>
+        {openModal === 'pull-documents' && <SyncDocumentsModal close={closeModal} opened />}
+        {openModal === 'balance-charge' && (
+          <BalanceChargeModal
+            open
+            onOpenChange={open => (open ? setOpenModal('balance-charge') : closeModal())}
+          />
+        )}
+      </Suspense>
     </>
   );
 }

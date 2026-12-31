@@ -2,13 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EntityEnsureProvider } from '../modules/financial-entities/providers/entity-ensure.provider.js';
 import { UUID_REGEX } from '../shared/constants.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { TenantAwareDBClient } from '../modules/app-providers/tenant-db-client.js';
 
 /**
  * Integration tests for the green-field client bootstrap flow.
  *
- * These tests validate the DB-side logic (entity creation, user_context, super_admins table)
- * without invoking Auth0 or the full GraphQL stack.
+ * These tests validate the DB-side logic (entity creation, admin context, super_admins table)
+ * without anybody signing in, and without the full GraphQL stack.
  */
 describe('bootstrapNewClient integration', () => {
   let db: TestDatabase;
@@ -117,29 +118,25 @@ describe('bootstrapNewClient integration', () => {
 
   it('should register and verify a super-admin', async () => {
     await db.withTransaction(async client => {
-      const testAuth0Id = 'auth0|test-super-admin-123';
+      const superAdmin = '00000000-0000-4000-8000-00000000ad01';
+      const somebodyElse = '00000000-0000-4000-8000-00000000ad02';
+      await ensureUserAccount(client, superAdmin);
+      await ensureUserAccount(client, somebodyElse);
 
-      // Insert super admin
-      await client.query(
-        `INSERT INTO accounter_schema.super_admins (auth0_user_id, note)
-         VALUES ($1, $2) ON CONFLICT (auth0_user_id) DO NOTHING`,
-        [testAuth0Id, 'integration test'],
-      );
+      // Twice, as an operator who is not sure may run it.
+      for (let time = 0; time < 2; time += 1) {
+        await client.query(
+          `INSERT INTO accounter_schema.super_admins (user_id, note)
+           VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+          [superAdmin, 'integration test'],
+        );
+      }
 
-      // Verify it exists
-      const result = await client.query(
-        `SELECT auth0_user_id FROM accounter_schema.super_admins WHERE auth0_user_id = $1`,
-        [testAuth0Id],
+      const { rows } = await client.query(
+        `SELECT user_id FROM accounter_schema.super_admins WHERE user_id = ANY($1)`,
+        [[superAdmin, somebodyElse]],
       );
-      expect(result.rows).toHaveLength(1);
-      expect(result.rows[0].auth0_user_id).toBe(testAuth0Id);
-
-      // Verify a non-super-admin returns empty
-      const none = await client.query(
-        `SELECT auth0_user_id FROM accounter_schema.super_admins WHERE auth0_user_id = $1`,
-        ['auth0|not-a-super-admin'],
-      );
-      expect(none.rows).toHaveLength(0);
+      expect(rows).toEqual([{ user_id: superAdmin }]);
     });
   });
 });

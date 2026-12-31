@@ -5,13 +5,13 @@ import {
   toErrorPayload,
   toToolErrorResult,
   type McpErrorCode,
+  type McpErrorPayload,
 } from '../errors/taxonomy.js';
 import { log } from '../logger.js';
+import type { NativeUpstream } from '../native/upstream.js';
 import { outcomeForCode, type Metrics, type RequestOutcome } from '../observability/metrics.js';
 import { withSpan } from '../observability/tracing.js';
 import { rateLimitKey, type RateLimiterLike } from '../rate-limit/limiter.js';
-import type { UpstreamGraphQLClient } from '../upstream/graphql-client.js';
-import { listShapeFields } from './output.js';
 import { evaluateToolPolicy } from './policy.js';
 import {
   validateToolInput,
@@ -22,7 +22,7 @@ import {
 } from './registry.js';
 
 /**
- * Curated tool execution: input validation → authorization policy → handler.
+ * Tool execution: input validation → authorization policy → handler.
  *
  * Every failure is normalized through the unified error taxonomy
  * ({@link toErrorPayload}) and returned as an MCP tool result with `isError`
@@ -70,27 +70,6 @@ function safeObserve(
     });
     return undefined;
   }
-}
-
-/**
- * Optional per-tool convention: input fields carrying scope narrowing. Either a
- * `memberBusinessIds` array or a singular `memberBusinessId` string is honored.
- */
-function requestedMemberBusinessIds(input: unknown): string[] | undefined {
-  if (!input || typeof input !== 'object') {
-    return undefined;
-  }
-  const record = input as { memberBusinessIds?: unknown; memberBusinessId?: unknown };
-  if (
-    Array.isArray(record.memberBusinessIds) &&
-    record.memberBusinessIds.every(id => typeof id === 'string')
-  ) {
-    return record.memberBusinessIds as string[];
-  }
-  if (typeof record.memberBusinessId === 'string') {
-    return [record.memberBusinessId];
-  }
-  return undefined;
 }
 
 /**
@@ -148,7 +127,8 @@ export interface ExecuteToolParams {
   rawArgs: unknown;
   auth: McpAuthContext;
   correlationId: string;
-  client: UpstreamGraphQLClient;
+  /** The GraphQL server the tools send to. Omitted: the process-wide one. */
+  graphql?: NativeUpstream;
   authorization?: string;
   /** Optional rate limiter; when provided, enforced before the handler runs. */
   limiter?: RateLimiterLike;
@@ -208,11 +188,10 @@ export async function executeRegisteredTool(params: ExecuteToolParams): Promise<
   const observation = input === undefined ? undefined : safeObserve(tool, input, result);
 
   // Tool-contributed fields are spread first so the canonical fields below
-  // always win a name collision — cf. `completionFields` and `shapeListResult`.
+  // always win a name collision — cf. `completionFields`.
   // A tool cannot misreport its own name, outcome, or caller.
   log('info', 'tool call', {
     ...observation?.fields,
-    ...listShapeFields(result),
     event: TOOL_CALL_EVENT,
     tool: tool.name,
     outcome,
@@ -227,7 +206,41 @@ export async function executeRegisteredTool(params: ExecuteToolParams): Promise<
     metrics?.recordLabeled(counter, label);
   }
 
+  // A text-only tool's `structuredContent` exists for the lines above (the outcome code, what
+  // `observe` reads). The caller gets the text, on the success path and on every error path.
+  if (tool.textOnly && result.structuredContent !== undefined) {
+    return {
+      content: result.isError ? textOnlyError(result) : result.content,
+      ...(result.isError ? { isError: true } : {}),
+    };
+  }
   return result;
+}
+
+/**
+ * The text of a text-only tool's error. A taxonomy error (a refused input, a policy refusal, a
+ * failed upstream) is built as a line plus its JSON; here it is said once, in lines: what went
+ * wrong, each field that was refused, and the reference to quote.
+ */
+function textOnlyError(result: ToolResult): ToolResult['content'] {
+  const payload = result.structuredContent as Partial<McpErrorPayload> | undefined;
+  if (typeof payload?.message !== 'string' || typeof payload.correlationId !== 'string') {
+    // The tool wrote its own error text.
+    return result.content;
+  }
+  const lines = [`${payload.code}: ${payload.message}`];
+  for (const issue of payload.issues ?? []) {
+    lines.push(`- ${issue.path || '(arguments)'}: ${issue.message}`);
+  }
+  if (payload.retryable) {
+    lines.push(
+      payload.retryAfterMs === undefined
+        ? 'The same call can be tried again.'
+        : `The same call can be tried again in ${Math.ceil(payload.retryAfterMs / 1000)}s.`,
+    );
+  }
+  lines.push(`(ref ${payload.correlationId})`);
+  return [{ type: 'text', text: lines.join('\n') }];
 }
 
 /**
@@ -252,7 +265,7 @@ interface ToolRun {
 }
 
 async function runTool(params: ExecuteToolParams): Promise<ToolRun> {
-  const { tool, rawArgs, auth, correlationId, client, authorization, limiter } = params;
+  const { tool, rawArgs, auth, correlationId, graphql, authorization, limiter } = params;
 
   // 1. Strict input validation (unknown fields rejected).
   const validation = validateToolInput(tool, rawArgs);
@@ -267,11 +280,18 @@ async function runTool(params: ExecuteToolParams): Promise<ToolRun> {
   }
   const input = validation.data;
 
-  // 2. Authorization policy (roles + business scope narrowing).
+  // 2. Authorization policy (roles + business scope narrowing). A tool whose input names a
+  // business says which it means; the policy still holds the answer to the caller's memberships.
+  let requested: readonly string[] | undefined;
+  try {
+    requested = tool.scopeOf?.(input, auth);
+  } catch (error) {
+    return { result: toToolErrorResult(toErrorPayload(error, correlationId)) };
+  }
   const decision = evaluateToolPolicy({
     policy: tool.policy,
     auth,
-    requestedMemberBusinessIds: requestedMemberBusinessIds(input),
+    requestedMemberBusinessIds: requested,
   });
   if (!decision.allowed) {
     return {
@@ -329,12 +349,12 @@ async function runTool(params: ExecuteToolParams): Promise<ToolRun> {
   //
   // `upstream` is built here, where the resolved read scope is known, so a
   // handler cannot forget to forward `x-business-scope` — it only has to pass
-  // `context.upstream` through to `client.query`/`client.mutate`.
+  // `context.upstream` along with each request it sends.
   const context: ToolExecutionContext = {
     auth,
     readScope: decision.readScope,
     correlationId,
-    client,
+    graphql,
     authorization,
     upstream: {
       correlationId,

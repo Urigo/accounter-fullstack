@@ -14,7 +14,8 @@ export function generateHeaderRecord(header: HeaderRecord): string {
     padOrTrim(header.vatFileNumber ?? '', 9) +
     padOrTrim(header.withholdingTaxFileNumber ?? '', 9) +
     padOrTrim(header.industryCode, 4) +
-    padOrTrim(header.businessDescription ?? '', 50, ' ', false) +
+    // right-aligned (Hebrew text), per the spec
+    padOrTrim(header.businessDescription ?? '', 50, ' ') +
     padOrTrim(header.businessType.toString(), 2, '0') +
     padOrTrim(header.reportingMethod.toString(), 2, '0') +
     padOrTrim(header.accountingMethod.toString(), 2, '0') +
@@ -33,7 +34,8 @@ export function generateHeaderRecord(header: HeaderRecord): string {
     padOrTrim(
       header.partnershipProfitShare == null
         ? '999999'
-        : header.partnershipProfitShare.toFixed().replace('.', ''),
+        : // the last two of the six digits are decimals: 50% is 005000
+          Math.round(header.partnershipProfitShare * 100).toString(),
       6,
     ) +
     padOrTrim(header.currencyType.toString(), 2) +

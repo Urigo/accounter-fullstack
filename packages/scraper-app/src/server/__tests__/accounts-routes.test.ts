@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defaultVault, encryptVault } from '../vault.js';
 import { closeVault, getSessionInfo, openVault } from '../vault-store.js';
 import { registerVaultRoutes } from '../vault-routes.js';
+import { BUSINESS } from './helpers/business.js';
 
 const PASSWORD = 'test-password-123';
 
@@ -19,6 +20,7 @@ beforeEach(async () => {
     branchNumber: '700',
     status: 'pending',
   });
+  vault.businesses.push(BUSINESS, { id: 'biz-2', name: 'Second Ltd', apiKey: 'key-2' });
   await openVault(await encryptVault(vault, PASSWORD), PASSWORD, 'test.vault');
 
   app = Fastify();
@@ -49,11 +51,33 @@ describe('GET /api/vault/accounts', () => {
 });
 
 describe('PUT /api/vault/accounts/:id', () => {
+  const decide = (payload: Record<string, string>) =>
+    app.inject({ method: 'PUT', url: '/api/vault/accounts/acc-1', payload });
+
+  it('sends an account to a business, moves it to another, and forgets both once ignored', async () => {
+    const first = (await decide({ status: 'accepted', businessId: BUSINESS.id })).json();
+    expect(first).toEqual([expect.objectContaining({ status: 'accepted', businessId: 'biz-1' })]);
+
+    const second = (await decide({ status: 'accepted', businessId: 'biz-2' })).json();
+    expect(second).toEqual([expect.objectContaining({ status: 'accepted', businessId: 'biz-2' })]);
+
+    const ignored = (await decide({ status: 'ignored' })).json() as object[];
+    expect(ignored[0]).toMatchObject({ status: 'ignored' });
+    expect(ignored[0]).not.toHaveProperty('businessId');
+  });
+
+  it('refuses to accept an account with no business, or one the vault does not have', async () => {
+    expect((await decide({ status: 'accepted' })).statusCode).toBe(400);
+    expect((await decide({ status: 'accepted', businessId: 'nope' })).statusCode).toBe(400);
+    const res = await app.inject({ method: 'GET', url: '/api/vault/accounts' });
+    expect(res.json()).toMatchObject([{ status: 'pending' }]);
+  });
+
   it('sets status to accepted and returns updated list', async () => {
     const res = await app.inject({
       method: 'PUT',
       url: '/api/vault/accounts/acc-1',
-      payload: { status: 'accepted' },
+      payload: { status: 'accepted', businessId: BUSINESS.id },
     });
     expect(res.statusCode).toBe(200);
     const list = res.json() as Array<{ id: string; status: string }>;
@@ -74,7 +98,7 @@ describe('PUT /api/vault/accounts/:id', () => {
     await app.inject({
       method: 'PUT',
       url: '/api/vault/accounts/acc-1',
-      payload: { status: 'accepted' },
+      payload: { status: 'accepted', businessId: BUSINESS.id },
     });
 
     const { blob } = (
@@ -99,7 +123,7 @@ describe('PUT /api/vault/accounts/:id', () => {
     const res = await app.inject({
       method: 'PUT',
       url: '/api/vault/accounts/does-not-exist',
-      payload: { status: 'accepted' },
+      payload: { status: 'accepted', businessId: BUSINESS.id },
     });
     expect(res.statusCode).toBe(404);
   });
@@ -118,7 +142,7 @@ describe('PUT /api/vault/accounts/:id', () => {
     const res = await app.inject({
       method: 'PUT',
       url: '/api/vault/accounts/acc-1',
-      payload: { status: 'accepted' },
+      payload: { status: 'accepted', businessId: BUSINESS.id },
     });
     expect(res.statusCode).toBe(401);
   });

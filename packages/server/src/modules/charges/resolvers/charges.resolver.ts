@@ -5,15 +5,12 @@ import { EMPTY_UUID } from '../../../shared/constants.js';
 import { ChargeSortByField, ChargeTypeEnum } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { isInvoice, isReceipt } from '../../documents/helpers/common.helper.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { IssuedDocumentsProvider } from '../../documents/providers/issued-documents.provider.js';
-import { ledgerGenerationByCharge } from '../../ledger/helpers/ledger-by-charge-type.helper.js';
-import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
-import { ledgerRecordsGenerationFullMatchComparison } from '../../ledger/helpers/ledgrer-storage.helper.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
@@ -27,8 +24,17 @@ import { getChargeType } from '../helpers/charge-type.js';
 import { getChargeBusinesses, isEnrichedFilteredCharge } from '../helpers/common.helper.js';
 import { deleteCharges } from '../helpers/delete-charges.helper.js';
 import { isChargeEmpty } from '../helpers/delete-empty-charges.helper.js';
-import { fetchFilteredCharges } from '../helpers/filtered-charges.helper.js';
+import { discussionsToDeleteMismatch } from '../helpers/discussions-to-delete.helper.js';
+import {
+  fetchChargesConnection,
+  fetchFilteredCharges,
+} from '../helpers/filtered-charges.helper.js';
+import { refuseFinancialTypeForChargesWithTransactions } from '../helpers/financial-type-guard.helper.js';
+import { getChargeLedgerValidationStatus } from '../helpers/ledger-validation-status.helper.js';
 import { mergeChargesExecutor } from '../helpers/merge-charges.helper.js';
+import { loadNode } from '../helpers/node.helper.js';
+import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
+import { ChargePriorPeriodProvider } from '../providers/charge-prior-period.provider.js';
 import { ChargeSpreadProvider } from '../providers/charge-spread.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import type {
@@ -38,6 +44,9 @@ import type {
   IUpdateChargeParams,
 } from '../types.js';
 import { commonChargeFields, commonDocumentsFields, commonTransactionFields } from './common.js';
+
+/** Most charges `updateChargesFields` takes in one call. */
+export const MAX_CHARGES_FIELDS_UPDATES = 500;
 
 async function chargeTypeChecker(
   chargeType: ChargeTypeEnum,
@@ -49,49 +58,6 @@ async function chargeTypeChecker(
   } catch (error) {
     throw errorSimplifier('Failed to determine charge type', error);
   }
-}
-
-/**
- * Whether a charge holds no transactions, documents, ledger records or misc
- * expenses. Counts only: enriched rows (from `getChargesByFilters`) carry the
- * aggregates, and otherwise the per-charge loaders are read for their length
- * alone — the meta helpers would additionally re-derive amounts, dates and
- * validation flags this check has no use for.
- */
-async function isChargeEmptyForLedger(
-  charge: IGetChargesByIdsResult,
-  injector: Injector,
-): Promise<boolean> {
-  const isEnriched = isEnrichedFilteredCharge(charge);
-
-  const [transactionsCount, documentsCount, ledgerCount, miscExpensesCount] = await Promise.all([
-    isEnriched
-      ? Number(charge.transactions_count ?? 0)
-      : injector
-          .get(TransactionsProvider)
-          .transactionsByChargeIDLoader.load(charge.id)
-          .then(transactions => transactions.length),
-    isEnriched
-      ? Number(charge.documents_count ?? 0)
-      : injector
-          .get(DocumentsProvider)
-          .getDocumentsByChargeIdLoader.load(charge.id)
-          .then(documents => documents.length),
-    isEnriched
-      ? Number(charge.ledger_count ?? 0)
-      : injector
-          .get(LedgerProvider)
-          .getLedgerRecordsByChargesIdLoader.load(charge.id)
-          .then(records => records.length),
-    injector
-      .get(MiscExpensesProvider)
-      .getExpensesByChargeIdLoader.load(charge.id)
-      .then(expenses => expenses.length),
-  ]);
-
-  return (
-    transactionsCount === 0 && documentsCount === 0 && ledgerCount === 0 && miscExpensesCount === 0
-  );
 }
 
 /**
@@ -171,6 +137,23 @@ export const chargesResolvers: ChargesModule.Resolvers &
     },
     allCharges: async (_, { filters, page, limit }, { injector }) => {
       return fetchFilteredCharges(injector, { filters, page, limit });
+    },
+    charges: async (_, { filters, first, after }, { injector }) => {
+      return fetchChargesConnection(injector, { filters, first, after });
+    },
+    node: async (_, { id }, { injector }) => {
+      try {
+        return await loadNode(id, injector);
+      } catch (error) {
+        throw errorSimplifier('Failed to fetch node by ID', error);
+      }
+    },
+    nodes: async (_, { ids }, { injector }) => {
+      try {
+        return await Promise.all(ids.map(id => loadNode(id, injector)));
+      } catch (error) {
+        throw errorSimplifier('Failed to fetch nodes by ID', error);
+      }
     },
     chargesWithMissingRequiredInfo: async (_, { filters, page, limit }, { injector }) => {
       try {
@@ -256,6 +239,9 @@ export const chargesResolvers: ChargesModule.Resolvers &
         chargeId,
       };
       try {
+        await refuseFinancialTypeForChargesWithTransactions(injector, [
+          { chargeId, type: fields.type },
+        ]);
         const updatedCharge = await injector
           .get(ChargesProvider)
           .updateCharge({ ...adjustedFields })
@@ -400,6 +386,10 @@ export const chargesResolvers: ChargesModule.Resolvers &
         chargeIds,
       };
       try {
+        await refuseFinancialTypeForChargesWithTransactions(
+          injector,
+          chargeIds.map(chargeId => ({ chargeId, type: fields.type })),
+        );
         const res = await injector
           .get(ChargesProvider)
           .batchUpdateCharges({ ...adjustedFields })
@@ -480,6 +470,103 @@ export const chargesResolvers: ChargesModule.Resolvers &
         };
       }
     },
+    updateChargesFields: async (_, { updates }, { injector }) => {
+      try {
+        if (updates.length === 0) {
+          throw new GraphQLError('No charges provided for update');
+        }
+        if (updates.length > MAX_CHARGES_FIELDS_UPDATES) {
+          throw new GraphQLError(
+            `Too many charges in one update (${updates.length}); the limit is ${MAX_CHARGES_FIELDS_UPDATES}`,
+          );
+        }
+        const chargeIds = updates.map(update => update.chargeId);
+        const duplicates = chargeIds.filter((id, index) => chargeIds.indexOf(id) !== index);
+        if (duplicates.length > 0) {
+          throw new GraphQLError(
+            `Charges listed more than once: "${Array.from(new Set(duplicates)).join('", "')}"`,
+          );
+        }
+        const empty = updates.filter(
+          update => update.userDescription == null && update.type == null,
+        );
+        if (empty.length > 0) {
+          throw new GraphQLError(
+            `No userDescription or type given for charges "${empty.map(update => update.chargeId).join('", "')}"`,
+          );
+        }
+
+        // Refuse the whole list before writing anything if a charge is missing (or not visible
+        // to the caller), so a typo in one id does not leave the rest half-applied.
+        const existing = await injector
+          .get(ChargesProvider)
+          .getChargeByIdLoader.loadMany(chargeIds);
+        const missing = chargeIds.filter(
+          (_id, index) => !existing[index] || existing[index] instanceof Error,
+        );
+        if (missing.length > 0) {
+          throw new GraphQLError(`Charges not found: "${missing.join('", "')}"`);
+        }
+
+        await refuseFinancialTypeForChargesWithTransactions(injector, updates);
+
+        const updated = await injector
+          .get(ChargesProvider)
+          .updateChargesDescriptionAndType({
+            chargeIds,
+            userDescriptions: updates.map(update => update.userDescription ?? null),
+            types: updates.map(update => update.type ?? null),
+          })
+          .catch(e => {
+            console.error(e);
+            throw new GraphQLError('Error updating charges');
+          });
+        const updatedById = new Map<string, IGetChargesByIdsResult>(
+          updated.map(charge => [charge.id, charge as IGetChargesByIdsResult]),
+        );
+
+        // A type change is accountant-relevant (as in updateCharge); a description is not.
+        const retypedIds = updates.filter(update => update.type != null).map(u => u.chargeId);
+        if (retypedIds.length > 0) {
+          const degraded = await degradeChargesAccountantApproval(injector, retypedIds);
+          for (const [id, charge] of degraded) {
+            updatedById.set(id, charge);
+          }
+        }
+
+        const charges = chargeIds.map(id => updatedById.get(id));
+        if (charges.some(charge => !charge)) {
+          throw new GraphQLError('Some updated charges could not be read back');
+        }
+        return { charges: charges as IGetChargesByIdsResult[] };
+      } catch (e) {
+        let message = 'Error updating charges';
+        if (e instanceof GraphQLError) {
+          message = e.message;
+        } else {
+          console.error(e);
+        }
+        return {
+          __typename: 'CommonError',
+          message,
+        };
+      }
+    },
+    setChargePriorPeriodYear: async (_, { chargeId, belongsToYear }, { injector }) => {
+      const changed = await injector
+        .get(ChargePriorPeriodProvider)
+        .setPriorPeriodYear(chargeId, belongsToYear ?? null);
+      const degraded = changed
+        ? await degradeChargesAccountantApproval(injector, [chargeId])
+        : undefined;
+      const charge =
+        degraded?.get(chargeId) ??
+        (await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId));
+      if (!charge) {
+        throw new GraphQLError(`Charge ID="${chargeId}" not found`);
+      }
+      return charge;
+    },
     mergeCharges: async (_, { baseChargeID, chargeIdsToMerge, fields }, { injector }) => {
       try {
         const charge = await injector.get(ChargesProvider).getChargeByIdLoader.load(baseChargeID);
@@ -487,31 +574,46 @@ export const chargesResolvers: ChargesModule.Resolvers &
           throw new Error(`Charge not found`);
         }
 
-        if (fields) {
-          const adjustedFields: IUpdateChargeParams = {
-            accountantStatus: fields?.accountantApproval,
-            type: fields?.type,
-            isProperty: fields?.isDecreasedVAT,
-            isInvoicePaymentDifferentCurrency: fields?.isInvoicePaymentDifferentCurrency,
-            optionalVAT: fields?.optionalVAT,
-            optionalDocuments: fields?.optionalDocuments,
-            userDescription: fields?.userDescription,
-            chargeId: baseChargeID,
-          };
-          await injector
-            .get(ChargesProvider)
-            .updateCharge({ ...adjustedFields })
-            .catch(e => {
-              const message = `Failed to update charge ID="${baseChargeID}" before merge`;
-              console.error(`${message}: ${e}`);
-              if (e instanceof GraphQLError) {
-                throw e;
-              }
-              throw new Error(message);
-            });
-        }
+        await refuseFinancialTypeForChargesWithTransactions(injector, [
+          { chargeId: baseChargeID, type: fields?.type, mergedChargeIds: chargeIdsToMerge },
+        ]);
 
-        await mergeChargesExecutor(chargeIdsToMerge, baseChargeID, injector);
+        // The base charge's own changes and the merge are one transaction: a merge that fails
+        // leaves the base charge as it was, too.
+        await injector
+          .get(TenantAwareDBClient)
+          .transaction(async client => {
+            if (fields) {
+              const adjustedFields: IUpdateChargeParams = {
+                accountantStatus: fields?.accountantApproval,
+                type: fields?.type,
+                isProperty: fields?.isDecreasedVAT,
+                isInvoicePaymentDifferentCurrency: fields?.isInvoicePaymentDifferentCurrency,
+                optionalVAT: fields?.optionalVAT,
+                optionalDocuments: fields?.optionalDocuments,
+                userDescription: fields?.userDescription,
+                chargeId: baseChargeID,
+              };
+              await injector
+                .get(ChargesProvider)
+                .updateCharge({ ...adjustedFields }, client)
+                .catch(e => {
+                  const message = `Failed to update charge ID="${baseChargeID}" before merge`;
+                  console.error(`${message}: ${e}`);
+                  if (e instanceof GraphQLError) {
+                    throw e;
+                  }
+                  throw new Error(message);
+                });
+            }
+
+            await mergeChargesExecutor(chargeIdsToMerge, baseChargeID, injector);
+          })
+          .catch(e => {
+            // rolled back: the base charge is as it was, not as `updateCharge` cached it
+            injector.get(ChargesProvider).invalidateCharge(baseChargeID);
+            throw e;
+          });
 
         const degradedCharges = await degradeChargesAccountantApproval(injector, [baseChargeID]);
 
@@ -539,12 +641,16 @@ export const chargesResolvers: ChargesModule.Resolvers &
         };
       }
     },
-    deleteCharge: async (_, { chargeId }, { injector }) => {
+    deleteCharge: async (_, { chargeId, discussionsToDelete }, { injector }) => {
       try {
         const [charge, isEmpty] = await Promise.all([
           injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId),
-          // deleting a stock distribution's charge dismisses the distribution
-          isChargeEmpty(chargeId, injector, { dismissSecurityExecutions: true }),
+          // deleting a stock distribution's charge dismisses the distribution, and its own
+          // discussions go with it once the caller has said how many
+          isChargeEmpty(chargeId, injector, {
+            dismissSecurityExecutions: true,
+            deleteDiscussions: true,
+          }),
         ]);
         if (!charge) {
           throw new GraphQLError(`Charge ID="${chargeId}" not found`);
@@ -555,7 +661,18 @@ export const chargesResolvers: ChargesModule.Resolvers &
           );
         }
 
-        await deleteCharges([chargeId], injector);
+        // The discussions and the charge go in one transaction. The count is the number the
+        // delete actually removed, so a discussion added since the caller looked cannot slip
+        // through: a mismatch rolls the whole delete back.
+        await injector.get(TenantAwareDBClient).transaction(async client => {
+          const deleted = await injector
+            .get(ChargeDiscussionsProvider)
+            .deleteChargeDiscussions(chargeId, client);
+          if (deleted !== (discussionsToDelete ?? 0)) {
+            throw discussionsToDeleteMismatch(`charge "${chargeId}"`, deleted, discussionsToDelete);
+          }
+          await deleteCharges([chargeId], injector);
+        });
         return true;
       } catch (e) {
         if (e instanceof GraphQLError) {
@@ -756,66 +873,12 @@ export const chargesResolvers: ChargesModule.Resolvers &
         })
         .then(records => records.length);
     },
-    invalidLedger: async (DbCharge, _, context, info) => {
-      const { injector } = context;
-
-      try {
-        const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-        if (await isChargeLocked(DbCharge, injector, ledgerLock)) {
-          return 'VALID';
-        }
-
-        // An empty common-type charge (no transactions, documents, ledger
-        // records or misc expenses) generates an empty, error-free ledger that
-        // trivially matches the empty stored ledger — skip the expensive
-        // generation. Scoped to common-type charges: specialized types may
-        // legitimately report errors on missing data.
-        const chargeType = await getChargeType(DbCharge, injector);
-        if (
-          (chargeType === ChargeTypeEnum.Common ||
-            chargeType === ChargeTypeEnum.CreditcardBankCharge) &&
-          (await isChargeEmptyForLedger(DbCharge, injector))
-        ) {
-          return 'VALID';
-        }
-
-        const generatedLedgerPromise = ledgerGenerationByCharge(
-          DbCharge,
-          { insertLedgerRecordsIfNotExists: false },
-          context,
-          info,
-        );
-
-        const currentRecordPromise = injector
-          .get(LedgerProvider)
-          .getLedgerRecordsByChargesIdLoader.load(DbCharge.id);
-
-        const [currentRecord, generated] = await Promise.all([
-          currentRecordPromise,
-          generatedLedgerPromise,
-        ]);
-
-        if (
-          !generated ||
-          'message' in generated ||
-          generated.balance?.isBalanced === false ||
-          generated.errors?.length > 0
-        ) {
-          return 'INVALID';
-        }
-
-        const fullMatching = ledgerRecordsGenerationFullMatchComparison(
-          currentRecord,
-          generated.records,
-        );
-
-        return fullMatching.isFullyMatched ? 'VALID' : 'DIFF';
-      } catch (err) {
-        console.error(err);
-        return 'INVALID';
-      }
-    },
+    invalidLedger: (DbCharge, _, context, info) =>
+      getChargeLedgerValidationStatus(DbCharge, context, info),
     miscExpensesCount: async (DbCharge, _, { injector }) => {
+      if (isEnrichedFilteredCharge(DbCharge)) {
+        return Number(DbCharge.misc_expenses_count ?? 0);
+      }
       try {
         return injector
           .get(MiscExpensesProvider)

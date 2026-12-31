@@ -1,11 +1,20 @@
 import type {
   AccountantStatus,
+  BalanceReportOwnAccountKind,
+  BalanceReportShareBy,
   Shaam6111Data,
   VatReportFilter,
 } from '../../__generated__/types.js';
+import type { TimelessDateString } from '../../shared/types/index.js';
 import type { IGetChargesByIdsResult } from '../charges/types.js';
 import type { IGetLedgerRecordsByDatesResult } from '../ledger/types.js';
-import type { RawVatReportRecord } from './helpers/vat-report.helper.js';
+import type { IGetNormalizedBalanceTransactionsResult } from './__generated__/balance-report.types.js';
+import type { DepreciationReportData } from './helpers/depreciation-report-data.helper.js';
+import type { Shaam6111Issue } from './helpers/shaam6111-computation.helper.js';
+import type {
+  IncompleteVatReportDocument,
+  RawVatReportRecord,
+} from './helpers/vat-report.helper.js';
 
 export type { currency } from './__generated__/balance-report.types.js';
 export type * from './__generated__/types.js';
@@ -14,6 +23,12 @@ export type * from './__generated__/dynamic-report-comments.types.js';
 export type * from './__generated__/balance-report.types.js';
 export type * from './__generated__/vat-report.types.js';
 export type * from './__generated__/annual-revenue-report.types.js';
+export type * from './__generated__/saved-report-views.types.js';
+export type {
+  IGetShaam6111SettingsUpToYearQuery,
+  IGetShaam6111SettingsUpToYearResult,
+  IUpsertShaam6111SettingsQuery,
+} from './__generated__/shaam6111-settings.types.js';
 
 /**
  * Stamp stored per leaf in `dynamic_report_template_snapshots.leaf_approvals`. A report-level
@@ -37,6 +52,101 @@ export type LeafApproval = {
  * An absent entry means UNAPPROVED and never touched.
  */
 export type LeafApprovals = Record<string, LeafApproval>;
+
+/** `BalanceReportTotals`: USD sums, and the sums of each currency on its own */
+export type BalanceReportTotalsProto = {
+  income: number;
+  /** Zero or negative */
+  expense: number;
+  byCurrency: Map<string, { income: number; expense: number }>;
+  transactionsCount: number;
+  unconvertedCount: number;
+};
+
+/** One period's sums, before the bank balance is added to it */
+export type BalanceReportPeriodSums = {
+  key: string;
+  fromDate: TimelessDateString;
+  toDate: TimelessDateString;
+  totals: BalanceReportTotalsProto;
+  cumulativeNet: number;
+};
+
+/** `BalanceReportAccountBalance`: what one bank account held at the end of a day */
+export type BalanceReportAccountBalanceProto = {
+  accountId: string;
+  usd: number;
+  /** Currencies whose balance is not zero */
+  byCurrency: Map<string, number>;
+  /** The newest day the account reported a balance on, up to the day asked for */
+  asOfDate: TimelessDateString;
+};
+
+/** `BalanceReportBankBalance`: what the bank accounts held at the end of a day */
+export type BalanceReportBankBalanceProto = {
+  /** The accounts that reported a balance by then; they add up to the rest */
+  accounts: BalanceReportAccountBalanceProto[];
+  usd: number;
+  /** Currencies whose balance is not zero */
+  byCurrency: Map<string, number>;
+  /** The newest day any of the accounts reported a balance on, up to the day asked for */
+  asOfDate: TimelessDateString;
+  /** Currencies with a balance and no exchange rate: `usd` leaves them out */
+  unconvertedCurrencies: string[];
+};
+
+/** `BalanceReportDay` */
+export type BalanceReportDayProto = {
+  date: TimelessDateString;
+  bankBalance: BalanceReportBankBalanceProto;
+};
+
+export type BalanceReportPeriodProto = BalanceReportPeriodSums & {
+  /** The balance at the period's end. Read once for the whole report, when first asked for. */
+  bankBalance: () => Promise<BalanceReportBankBalanceProto | null>;
+};
+
+/** `BalanceReportShare`: a counterparty or a tag, null for the transactions without one */
+export type BalanceReportShareProto = {
+  by: BalanceReportShareBy;
+  id: string | null;
+  usd: number;
+  transactionsCount: number;
+};
+
+/** `BalanceReportOwnAccountMove`: what went to (negative) or came from one own account */
+export type BalanceReportOwnAccountMoveProto = { businessId: string; usd: number };
+
+/** `BalanceReportOwnAccountMoves`: a sum in USD per counterparty of one kind, the largest first */
+export type BalanceReportOwnAccountMovesProto = {
+  kind: BalanceReportOwnAccountKind;
+  usd: number;
+  counterparties: BalanceReportOwnAccountMoveProto[];
+};
+
+/** `BalanceReportBankBalanceChange`, in USD: the closing balance is the sum of all the others */
+export type BalanceReportBankBalanceChangeProto = {
+  opening: number;
+  net: number;
+  moves: BalanceReportOwnAccountMovesProto[];
+  otherAccounts: number;
+  timing: number;
+  other: number;
+  closing: number;
+};
+
+export type BalanceReportProto = {
+  periods: BalanceReportPeriodProto[];
+  total: BalanceReportTotalsProto;
+  /** What the report counts */
+  transactions: IGetNormalizedBalanceTransactionsResult[];
+  openingBankBalance: () => Promise<BalanceReportBankBalanceProto | null>;
+  dailyBankBalances: () => Promise<BalanceReportDayProto[]>;
+  bankBalanceChange: () => Promise<BalanceReportBankBalanceChangeProto | null>;
+};
+
+/** `DepreciationReportResult`, as the `depreciationReport` query returns it (raw amounts) */
+export type DepreciationReportResultProto = DepreciationReportData;
 
 export type CommentaryProto = {
   amount: number;
@@ -82,15 +192,34 @@ export type TaxReportYearProto = {
   fines: CommentaryProto;
   untaxableGifts: CommentaryProto;
   businessTripsExcessExpensesAmount: number;
+  /** Problems that make the year's figures unreliable, each a whole sentence. */
+  warnings: string[];
   salaryExcessExpensesAmount: number;
   reserves: CommentaryProto;
   nontaxableLinkage: CommentaryProto;
+  /** Added back; they earn `donationsTaxCredit` */
+  donations: CommentaryProto;
+  /** What charges of earlier tax years took off the profit (positive) or added to it (negative) */
+  priorPeriodAdjustments: CommentaryProto;
+  /** The unrealized securities fair value gain or loss, taken out of taxable income */
+  securitiesFairValue: CommentaryProto;
 
   taxableIncome: number;
   taxRate: number;
   specialTaxableIncome: CommentaryProto;
   specialTaxRate: number;
+  /** The section 46 credit for the donations, which `annualTaxExpense` is after */
+  donationsTaxCredit: number;
+  /** The donations that earned no credit in the year */
+  uncreditedDonations: number;
   annualTaxExpense: number;
+  taxableLoss: number;
+  taxableIncomeLoss: number;
+  specialTaxableIncomeLoss: number;
+  capitalLossOffset: number;
+  capitalLoss: number;
+  foreignTaxCredit: number;
+  mixedRateLoss: boolean;
 };
 
 /** The records `getVatRecords` builds for one month. */
@@ -100,6 +229,13 @@ export type VatReportRecords = {
   missingInfo: IGetChargesByIdsResult[];
   differentMonthDoc: IGetChargesByIdsResult[];
   businessTrips: IGetChargesByIdsResult[];
+  /**
+   * VAT-relevant documents left out of `income`/`expenses` because they lack an amount, currency
+   * or date, or cannot be computed (no VAT or exchange rate, and the like). Always filled, for the
+   * whole month whatever the options or the `chargesType` filter, so callers whose output must
+   * cover the month (PCN874, ledger) can refuse or flag it (#4946, #4979).
+   */
+  incompleteDocuments: IncompleteVatReportDocument[];
 };
 
 /**
@@ -113,4 +249,10 @@ export type VatReportResultProto = VatReportRecords & {
 export type Shaam6111ReportProto = {
   reportData: Shaam6111Data;
   businessId: string;
+  /** The registered name the form shows (the company identity's name) */
+  companyName: string;
+  /** Diagnostics found while computing the report (mapping gaps, missing header data) */
+  issues: Shaam6111Issue[];
+  /** The year's manual tax-adjustment amounts, by line code */
+  taxAdjustmentOverrides: Record<string, number>;
 };

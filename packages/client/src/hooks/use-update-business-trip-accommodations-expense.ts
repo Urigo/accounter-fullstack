@@ -1,13 +1,11 @@
-import {
-  UpdateBusinessTripAccommodationsExpenseDocument,
-  type UpdateBusinessTripAccommodationsExpenseMutation,
-  type UpdateBusinessTripAccommodationsExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseUpdateBusinessTripAccommodationsExpenseMutation } from '../relay/__generated__/UseUpdateBusinessTripAccommodationsExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateBusinessTripAccommodationsExpense(
+const mutation: MutationNode<UseUpdateBusinessTripAccommodationsExpenseMutation> = graphql`
+  mutation UseUpdateBusinessTripAccommodationsExpenseMutation(
     $fields: UpdateBusinessTripAccommodationsExpenseInput!
   ) {
     updateBusinessTripAccommodationsExpense(fields: $fields)
@@ -17,9 +15,9 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateBusinessTripAccommodationsExpense = {
   fetching: boolean;
   updateBusinessTripAccommodationsExpense: (
-    variables: UpdateBusinessTripAccommodationsExpenseMutationVariables,
+    variables: UseUpdateBusinessTripAccommodationsExpenseMutation['variables'],
   ) => Promise<
-    | UpdateBusinessTripAccommodationsExpenseMutation['updateBusinessTripAccommodationsExpense']
+    | UseUpdateBusinessTripAccommodationsExpenseMutation['response']['updateBusinessTripAccommodationsExpense']
     | void
   >;
 };
@@ -32,12 +30,12 @@ export const useUpdateBusinessTripAccommodationsExpense =
     // TODO: add local data update method after update
 
     const { fetching, execute } = useApiMutation({
-      document: UpdateBusinessTripAccommodationsExpenseDocument,
+      mutation,
       notificationId: NOTIFICATION_ID,
-      loadingMessage: 'Updating trip accommodations expense',
-      errorMessage: 'Error updating business trip accommodations expense',
+      loadingMessage: t('Updating trip accommodations expense'),
+      errorMessage: t('Error updating business trip accommodations expense'),
       select: data => data.updateBusinessTripAccommodationsExpense,
-      successToast: { description: 'Business trip accommodations expense was updated' },
+      successToast: { description: t('Business trip accommodations expense was updated') },
     });
 
     return {

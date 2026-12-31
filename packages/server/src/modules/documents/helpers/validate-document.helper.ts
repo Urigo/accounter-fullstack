@@ -1,9 +1,7 @@
 import { Injector } from 'graphql-modules';
-import { Currency, DocumentType } from '../../../shared/enums.js';
-import { getTimelessDateMonth, getTimelessDateYear } from '../../../shared/helpers/index.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
+import { DocumentType } from '../../../shared/enums.js';
 import { VatProvider } from '../../vat/providers/vat.provider.js';
+import { DocumentsProvider } from '../providers/documents.provider.js';
 import type { IGetAllDocumentsResult } from '../types.js';
 import { isInvoice } from './common.helper.js';
 
@@ -41,58 +39,28 @@ export function validateDocumentVat(
   return true;
 }
 
+/**
+ * Whether the document has the allocation number it needs, if it needs one. The rule (which
+ * invoices need one, from which amount, at which rate) lives in the database function
+ * `documents_allocation_status`, which the charges' missing info reads too; see
+ * `DocumentAllocationStatus`. The document must be stored.
+ *
+ * Throws when no stored exchange rate converts the document's amount, since whether it needs an
+ * allocation number cannot be told then, and when the document is not found.
+ */
 export async function validateDocumentAllocation(
-  document: IGetAllDocumentsResult,
+  document: Pick<IGetAllDocumentsResult, 'id' | 'currency_code' | 'date'>,
   injector: Injector,
 ): Promise<boolean> {
-  try {
-    if (document.type !== DocumentType.InvoiceReceipt && document.type !== DocumentType.Invoice) {
-      return true;
-    }
-    if (!document.vat_amount) {
-      return true;
-    }
-    if (!document.date || !document.total_amount || !document.currency_code) {
-      // cannot validate without date, amount and currency
-      return false;
-    }
-    const docYear = getTimelessDateYear(document.date);
-    const docMonth = getTimelessDateMonth(document.date);
-
-    const { defaultLocalCurrency } = await injector
-      .get(AdminContextProvider)
-      .getVerifiedAdminContext();
-
-    // set amount to local currency
-    let amount = Math.abs(document.total_amount) - Math.abs(document.vat_amount);
-    if (document.currency_code !== defaultLocalCurrency) {
-      const exchangeRate = await injector
-        .get(ExchangeProvider)
-        .getExchangeRates(document.currency_code as Currency, defaultLocalCurrency, document.date);
-      amount = amount * exchangeRate;
-    }
-
-    if (docYear < 2025) {
-      return true;
-    }
-    if (docYear === 2025 && amount < 20_000) {
-      return true;
-    }
-    if (docYear === 2026) {
-      const amountBar = docMonth < 6 ? 10_000 : 5000;
-      if (amount < amountBar) {
-        return true;
-      }
-    }
-    if (docYear >= 2027 && amount < 5000) {
-      return true;
-    }
-    return !!document.allocation_number && document.allocation_number !== '';
-  } catch (error) {
-    const message = `Error validating document allocation for document ID=${document.id}`;
-    console.error(`${message}: ${error}`);
-    throw new Error(message, { cause: error });
+  const status = await injector
+    .get(DocumentsProvider)
+    .getAllocationStatusByDocumentIdLoader.load(document.id);
+  if (status === 'NO_RATE') {
+    throw new Error(
+      `No ${document.currency_code} exchange rate is stored on or before ${document.date}, so whether document ID=${document.id} needs an allocation number cannot be told`,
+    );
   }
+  return status === 'NOT_REQUIRED' || status === 'PRESENT';
 }
 
 export function basicDocumentValidation(document: IGetAllDocumentsResult) {

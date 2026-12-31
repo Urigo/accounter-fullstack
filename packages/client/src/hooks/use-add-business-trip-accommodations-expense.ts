@@ -1,13 +1,12 @@
-import {
-  AddBusinessTripAccommodationsExpenseDocument,
-  type AddBusinessTripAccommodationsExpenseMutation,
-  type AddBusinessTripAccommodationsExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
+import type { UseAddBusinessTripAccommodationsExpenseMutation } from '../relay/__generated__/UseAddBusinessTripAccommodationsExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AddBusinessTripAccommodationsExpense(
+const mutation: MutationNode<UseAddBusinessTripAccommodationsExpenseMutation> = graphql`
+  mutation UseAddBusinessTripAccommodationsExpenseMutation(
     $fields: AddBusinessTripAccommodationsExpenseInput!
   ) {
     addBusinessTripAccommodationsExpense(fields: $fields)
@@ -17,9 +16,10 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseAddBusinessTripAccommodationsExpense = {
   fetching: boolean;
   addBusinessTripAccommodationsExpense: (
-    variables: AddBusinessTripAccommodationsExpenseMutationVariables,
+    variables: UseAddBusinessTripAccommodationsExpenseMutation['variables'],
   ) => Promise<
-    AddBusinessTripAccommodationsExpenseMutation['addBusinessTripAccommodationsExpense'] | void
+    | UseAddBusinessTripAccommodationsExpenseMutation['response']['addBusinessTripAccommodationsExpense']
+    | void
   >;
 };
 
@@ -31,12 +31,13 @@ export const useAddBusinessTripAccommodationsExpense =
     // TODO: add local data update method after update
 
     const { fetching, execute } = useApiMutation({
-      document: AddBusinessTripAccommodationsExpenseDocument,
+      mutation,
+      dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
       notificationId: NOTIFICATION_ID,
-      loadingMessage: 'Adding Business Trip Accommodations Expense',
-      errorMessage: 'Error adding business trip accommodations expense',
+      loadingMessage: t('Adding Business Trip Accommodations Expense'),
+      errorMessage: t('Error adding business trip accommodations expense'),
       select: data => data.addBusinessTripAccommodationsExpense,
-      successToast: { description: 'Business trip accommodations expense added' },
+      successToast: { description: t('Business trip accommodations expense added') },
     });
 
     return {

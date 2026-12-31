@@ -1,12 +1,14 @@
 import { useState, type ReactElement } from 'react';
 import { Car, Check, Edit, Fuel } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
-import {
-  BusinessTripReportCarRentalRowFieldsFragmentDoc,
-  type UpdateBusinessTripCarRentalExpenseInput,
-} from '../../../../gql/graphql.js';
+import { BusinessTripReportCarRentalRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import {
+  BusinessTripExpenseCategories,
+  type UpdateBusinessTripCarRentalExpenseInput,
+} from '../../../../gql/schema-types.js';
 import { useUpdateBusinessTripCarRentalExpense } from '../../../../hooks/use-update-business-trip-car-rental-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel } from '../../../ui/form.js';
 import { Switch } from '../../../ui/switch.js';
@@ -15,14 +17,21 @@ import { Tooltip } from '../../index.js';
 import { NumberInput } from '../../inputs/number-input.js';
 import { CategorizeIntoExistingExpense } from '../buttons/categorize-into-existing-expense.js';
 import { DeleteBusinessTripExpense } from '../buttons/delete-business-trip-expense.js';
+import { MoveExpense } from '../buttons/move-expense.js';
 import { CoreExpenseRow } from './core-expense-row.js';
+import { MissingDetail } from './missing-detail.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportCarRentalRowFields on BusinessTripCarRentalExpense {
     id
+    isFromEmployeeExpense
+    canChangeCategory
     payedByEmployee
     ...BusinessTripReportCoreExpenseRowFields
+    amount {
+      raw
+    }
     days
     isFuelExpense
   }
@@ -57,16 +66,17 @@ export const CarRentalRow = ({ data, businessTripId, onChange }: Props): ReactEl
   };
 
   return (
-    <TableRow key={carRentalExpense.id}>
-      <CoreExpenseRow
-        data={carRentalExpense}
-        isEditMode={isEditMode}
-        control={control}
-        businessTripId={businessTripId}
-      />
+    <Form {...form}>
+      <TableRow key={carRentalExpense.id}>
+        <CoreExpenseRow
+          data={carRentalExpense}
+          isEditMode={isEditMode}
+          control={control}
+          businessTripId={businessTripId}
+          onChange={onChange}
+        />
 
-      <TableCell>
-        <Form {...form}>
+        <TableCell>
           <form id={`form ${carRentalExpense.id}`} onSubmit={handleSubmit(onSubmit)}>
             <div className="flex flex-col gap-2 justify-center">
               {carRentalExpense.isFuelExpense !== true &&
@@ -83,22 +93,20 @@ export const CarRentalRow = ({ data, businessTripId, onChange }: Props): ReactEl
                         hideControls
                         decimalScale={2}
                         error={fieldState.error?.message}
-                        placeholder="Rent Days"
+                        placeholder={t('Rent Days')}
                       />
                     )}
                   />
                 ) : (
-                  <div className={carRentalExpense.days ? undefined : 'text-red-500'}>
-                    {carRentalExpense.days ?? 'Missing'}
+                  <div>
+                    {carRentalExpense.days || <MissingDetail amount={carRentalExpense.amount} />}
                   </div>
                 ))}
             </div>
           </form>
-        </Form>
-      </TableCell>
-      <TableCell>
-        {isEditMode ? (
-          <Form {...form}>
+        </TableCell>
+        <TableCell>
+          {isEditMode ? (
             <FormField
               name="isFuelExpense"
               control={control}
@@ -106,7 +114,7 @@ export const CarRentalRow = ({ data, businessTripId, onChange }: Props): ReactEl
               render={({ field }) => (
                 <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
                   <div className="space-y-0.5">
-                    <FormLabel>Is Fuel Expense</FormLabel>
+                    <FormLabel>{t('Is Fuel Expense')}</FormLabel>
                   </div>
                   <FormControl>
                     <Switch
@@ -118,53 +126,65 @@ export const CarRentalRow = ({ data, businessTripId, onChange }: Props): ReactEl
                 </FormItem>
               )}
             />
-          </Form>
-        ) : carRentalExpense.isFuelExpense === true ? (
-          <Fuel />
-        ) : (
-          <Car />
-        )}
-      </TableCell>
-      <TableCell>
-        <Tooltip content="Edit">
-          <Button
-            disabled={updatingInProcess}
-            variant={isEditMode ? 'default' : 'outline'}
-            size="icon"
-            className="size-7.5"
-            onClick={event => {
-              event.stopPropagation();
-              setIsEditMode(curr => !curr);
-            }}
-          >
-            <Edit className="size-5" />
-          </Button>
-        </Tooltip>
-        {isEditMode && (
-          <Tooltip content="Confirm Changes">
+          ) : carRentalExpense.isFuelExpense === true ? (
+            <Fuel />
+          ) : (
+            <Car />
+          )}
+        </TableCell>
+        <TableCell>
+          <Tooltip asChild content={t('Edit')}>
             <Button
-              type="submit"
-              form={`form ${carRentalExpense.id}`}
-              variant="outline"
+              aria-label={t('Edit')}
+              disabled={updatingInProcess}
+              variant={isEditMode ? 'default' : 'outline'}
               size="icon"
-              className="size-7.5 text-green-500"
+              className="size-7.5"
+              onClick={event => {
+                event.stopPropagation();
+                setIsEditMode(curr => !curr);
+              }}
             >
-              <Check className="size-5" />
+              <Edit className="size-5" />
             </Button>
           </Tooltip>
-        )}
+          {isEditMode && (
+            <Tooltip asChild content={t('Confirm Changes')}>
+              <Button
+                aria-label={t('Confirm Changes')}
+                type="submit"
+                form={`form ${carRentalExpense.id}`}
+                variant="outline"
+                size="icon"
+                className="size-7.5 text-green-500"
+              >
+                <Check className="size-5" />
+              </Button>
+            </Tooltip>
+          )}
 
-        <CategorizeIntoExistingExpense
-          businessTripExpenseId={carRentalExpense.id}
-          businessTripId={businessTripId}
-          onChange={onChange}
-        />
+          <CategorizeIntoExistingExpense
+            businessTripExpenseId={carRentalExpense.id}
+            businessTripId={businessTripId}
+            onChange={onChange}
+          />
 
-        <DeleteBusinessTripExpense
-          businessTripExpenseId={carRentalExpense.id}
-          onDelete={onChange}
-        />
-      </TableCell>
-    </TableRow>
+          {carRentalExpense.canChangeCategory && (
+            <MoveExpense
+              expenseId={carRentalExpense.id}
+              category={BusinessTripExpenseCategories.CarRental}
+              onMoved={onChange}
+            />
+          )}
+
+          {!carRentalExpense.isFromEmployeeExpense && (
+            <DeleteBusinessTripExpense
+              businessTripExpenseId={carRentalExpense.id}
+              onDelete={onChange}
+            />
+          )}
+        </TableCell>
+      </TableRow>
+    </Form>
   );
 };

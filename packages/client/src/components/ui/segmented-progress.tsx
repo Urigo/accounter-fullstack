@@ -37,10 +37,7 @@ function SegmentedProgress({ segments, className, ...props }: SegmentedProgressP
   return (
     <div
       data-slot="segmented-progress"
-      className={cn(
-        'flex h-4 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800',
-        className,
-      )}
+      className={cn('flex h-4 w-full overflow-hidden rounded-full bg-gray-200 ', className)}
       {...props}
     >
       {segments.map(segment => (

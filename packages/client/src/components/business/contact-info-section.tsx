@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { Globe, Mail, MapPin, Phone, Plus, Save, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Badge } from '@/components/ui/badge.js';
@@ -23,23 +24,29 @@ import {
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
 import { Textarea } from '@/components/ui/textarea.js';
-import {
-  BusinessContactSectionFragmentDoc,
-  type BusinessContactSectionFragment,
-  type UpdateBusinessInput,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import type { UpdateBusinessInput } from '@/gql/schema-types.js';
+import { CountryCode } from '@/helpers/countries.js';
 import { dirtyFieldMarker, relevantDataPicker, type MakeBoolean } from '@/helpers/index.js';
 import { duplicateEmailError, hasNoDuplicateEmails } from '@/helpers/list-input-validation.js';
 import { useAllCountries } from '@/hooks/use-get-countries.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
 import { useUpdateClient } from '@/hooks/use-update-client.js';
-import { UserContext } from '@/providers/user-provider.js';
+import { UserContext } from '@/providers/user-context.js';
+import { t } from '../../i18n/index.js';
+import type {
+  ContactInfoSection_business$data,
+  ContactInfoSection_business$key,
+} from '../../relay/__generated__/ContactInfoSection_business.graphql.js';
 import { ComboBox } from '../common';
+import {
+  IsraeliCorporationLookup,
+  REGISTRY_FORM_FIELDS,
+  type RegistryFormFields,
+} from './israeli-corporation-lookup.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment BusinessContactSection on Business {
+const businessFragment = graphql`
+  fragment ContactInfoSection_business on Business {
     __typename
     id
     ... on LtdFinancialEntity {
@@ -66,8 +73,8 @@ import { ComboBox } from '../common';
 `;
 
 const contactInfoSchema = z.object({
-  businessName: z.string().min(1, 'Business name is required'),
-  locality: z.string().min(1, 'Locality is required'),
+  businessName: z.string().min(1, t('Business name is required')),
+  locality: z.string().min(1, t('Locality is required')),
   localName: z.string().optional(),
   govId: z.string().optional(),
   address: z.string().optional(),
@@ -75,29 +82,29 @@ const contactInfoSchema = z.object({
   zipCode: z.string().optional(),
   localAddress: z.string().optional(),
   phone: z.string().optional(),
-  website: z.url('Invalid URL').optional().or(z.literal('')),
+  website: z.url(t('Invalid URL')).optional().or(z.literal('')),
   generalContacts: z
     .array(z.email())
-    .refine(hasNoDuplicateEmails, { message: 'Contacts must be unique' })
+    .refine(hasNoDuplicateEmails, { message: t('Contacts must be unique') })
     .optional(),
   billingEmails: z
     .array(z.email())
-    .refine(hasNoDuplicateEmails, { message: 'Billing emails must be unique' })
+    .refine(hasNoDuplicateEmails, { message: t('Billing emails must be unique') })
     .optional(),
 });
 
 type ContactInfoFormValues = z.infer<typeof contactInfoSchema>;
 
 function ContactsSectionFragmentToFormValues(
-  business?: BusinessContactSectionFragment,
+  business?: ContactInfoSection_business$data,
 ): ContactInfoFormValues {
   if (!business || business.__typename !== 'LtdFinancialEntity') {
     return {} as ContactInfoFormValues;
   }
 
   return {
-    businessName: business.name,
-    locality: business.country?.code,
+    businessName: business.name ?? '',
+    locality: business.country?.code ?? '',
     localName: business.hebrewName ?? undefined,
     govId: business.governmentId ?? undefined,
     address: business.address ?? undefined,
@@ -111,7 +118,7 @@ function ContactsSectionFragmentToFormValues(
       ?.split(',')
       .map(email => email.trim())
       .filter(email => !!email),
-    billingEmails: business.clientInfo?.emails,
+    billingEmails: business.clientInfo?.emails ? [...business.clientInfo.emails] : undefined,
   };
 }
 
@@ -134,12 +141,12 @@ function convertFormDataToUpdateBusinessInput(
 }
 
 interface Props {
-  data?: FragmentType<typeof BusinessContactSectionFragmentDoc>;
+  business: ContactInfoSection_business$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export function ContactInfoSection({ data, refetchBusiness }: Props) {
-  const business = getFragmentData(BusinessContactSectionFragmentDoc, data);
+export function ContactInfoSection({ business: businessKey, refetchBusiness }: Props) {
+  const business = useFragment(businessFragment, businessKey);
   const [defaultFormValues, setDefaultFormValues] = useState(
     ContactsSectionFragmentToFormValues(business),
   );
@@ -152,6 +159,10 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
     resolver: zodResolver(contactInfoSchema),
     defaultValues: defaultFormValues,
   });
+  useUnsavedChangesGuard(
+    Object.keys(form.formState.dirtyFields).length > 0,
+    t('You have unsaved changes in the contact info. Discard them and leave?'),
+  );
 
   // handle countries
   const { countries, fetching: fetchingCountries } = useAllCountries();
@@ -160,6 +171,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
   const [newBillingEmail, setNewBillingEmail] = useState('');
 
   const locality = form.watch('locality');
+  const govId = form.watch('govId');
   const address = form.watch('address');
   const city = form.watch('city');
   const zipCode = form.watch('zipCode');
@@ -191,6 +203,16 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
 
   const isClient = business && 'clientInfo' in business && !!business.clientInfo;
   const isLocalEntity = locality === userContext?.context.locality;
+  const isIsraeli = locality === CountryCode.Israel;
+
+  const fillEmptyFields = (fields: RegistryFormFields) => {
+    for (const name of REGISTRY_FORM_FIELDS) {
+      const value = fields[name];
+      if (value && !form.getValues(name)?.trim()) {
+        form.setValue(name, value, { shouldDirty: true });
+      }
+    }
+  };
 
   const addGeneralContact = (currentContacts: string[]) => {
     if (newContact.trim()) {
@@ -288,8 +310,8 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Contact Information</CardTitle>
-        <CardDescription>Business contact details and address information</CardDescription>
+        <CardTitle>{t('Contact Information')}</CardTitle>
+        <CardDescription>{t('Business contact details and address information')}</CardDescription>
       </CardHeader>
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)}>
@@ -300,7 +322,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                 name="businessName"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Business Name</FormLabel>
+                    <FormLabel>{t('Business Name')}</FormLabel>
                     <FormControl>
                       <Input {...field} className={dirtyFieldMarker(fieldState)} />
                     </FormControl>
@@ -314,7 +336,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                 name="locality"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Locality / Country</FormLabel>
+                    <FormLabel>{t('Locality / Country')}</FormLabel>
                     <ComboBox
                       onChange={field.onChange}
                       data={countries.map(country => ({
@@ -323,7 +345,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                       }))}
                       value={field.value}
                       disabled={fetchingCountries}
-                      placeholder="Scroll to see all options"
+                      placeholder={t('Scroll to see all options')}
                       formPart
                       triggerProps={{
                         className: dirtyFieldMarker(fieldState),
@@ -334,17 +356,17 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                 )}
               />
 
-              {isLocalEntity && (
+              {(isLocalEntity || isIsraeli) && (
                 <FormField
                   control={form.control}
                   name="localName"
                   render={({ field, fieldState }) => (
                     <FormItem>
-                      <FormLabel>Local Name</FormLabel>
+                      <FormLabel>{t('Local Name')}</FormLabel>
                       <FormControl>
                         <Input
                           {...field}
-                          placeholder="Business name in local language"
+                          placeholder={t('Business name in local language')}
                           className={dirtyFieldMarker(fieldState)}
                         />
                       </FormControl>
@@ -359,11 +381,11 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                 name="govId"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Government ID</FormLabel>
+                    <FormLabel>{t('Government ID')}</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
-                        placeholder="Enter Government ID"
+                        placeholder={t('Enter Government ID')}
                         className={dirtyFieldMarker(fieldState)}
                       />
                     </FormControl>
@@ -372,6 +394,8 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                 )}
               />
 
+              {isIsraeli && <IsraeliCorporationLookup govId={govId} onApply={fillEmptyFields} />}
+
               <FormField
                 control={form.control}
                 name="address"
@@ -379,13 +403,13 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                   <FormItem className="md:col-span-2">
                     <FormLabel className="flex items-center gap-2">
                       <MapPin className="h-4 w-4" />
-                      Address
+                      {t('Address')}
                     </FormLabel>
                     <FormControl>
                       <Textarea
                         {...field}
                         rows={3}
-                        placeholder="Enter business address"
+                        placeholder={t('Enter business address')}
                         className={dirtyFieldMarker(fieldState)}
                       />
                     </FormControl>
@@ -399,11 +423,11 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                 name="city"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>City</FormLabel>
+                    <FormLabel>{t('City')}</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
-                        placeholder="Enter City"
+                        placeholder={t('Enter City')}
                         className={dirtyFieldMarker(fieldState)}
                       />
                     </FormControl>
@@ -417,11 +441,11 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                 name="zipCode"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Zip Code</FormLabel>
+                    <FormLabel>{t('Zip Code')}</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
-                        placeholder="Enter Zip Code"
+                        placeholder={t('Enter Zip Code')}
                         className={dirtyFieldMarker(fieldState)}
                       />
                     </FormControl>
@@ -438,13 +462,13 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                     <FormItem className="md:col-span-2">
                       <FormLabel className="flex items-center gap-2">
                         <MapPin className="h-4 w-4" />
-                        Local Address
+                        {t('Local Address')}
                       </FormLabel>
                       <FormControl>
                         <Textarea
                           {...field}
                           rows={3}
-                          placeholder="Enter address in local language"
+                          placeholder={t('Enter address in local language')}
                           className={dirtyFieldMarker(fieldState)}
                         />
                       </FormControl>
@@ -461,7 +485,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                   <FormItem>
                     <FormLabel className="flex items-center gap-2">
                       <Phone className="h-4 w-4" />
-                      Phone
+                      {t('Phone')}
                     </FormLabel>
                     <FormControl>
                       <Input
@@ -483,7 +507,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                   <FormItem>
                     <FormLabel className="flex items-center gap-2">
                       <Globe className="h-4 w-4" />
-                      Website
+                      {t('Website')}
                     </FormLabel>
                     <FormControl>
                       <Input
@@ -505,7 +529,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                   <FormItem className="md:col-span-2">
                     <FormLabel className="flex items-center gap-2">
                       <Mail className="h-4 w-4" />
-                      General Contacts
+                      {t('General Contacts')}
                     </FormLabel>
                     <FormControl>
                       <div className="space-y-2">
@@ -515,12 +539,12 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                           }
                         >
                           {field.value?.map((contact, index) => (
-                            <Badge key={index} variant="secondary" className="gap-1 pr-1">
+                            <Badge key={index} variant="secondary" className="gap-1 pe-1">
                               {contact}
                               <button
                                 type="button"
                                 onClick={() => removeGeneralContact(field.value ?? [], index)}
-                                className="ml-1 hover:bg-muted rounded-sm p-0.5"
+                                className="ms-1 hover:bg-muted rounded-sm p-0.5"
                               >
                                 <X className="h-3 w-3" />
                               </button>
@@ -537,7 +561,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                                 addGeneralContact(field.value ?? []);
                               }
                             }}
-                            placeholder="Add contact email"
+                            placeholder={t('Add contact email')}
                             type="email"
                           />
                           <Button
@@ -565,7 +589,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                     <FormItem className="md:col-span-2">
                       <FormLabel className="flex items-center gap-2">
                         <Mail className="h-4 w-4" />
-                        Billing Emails
+                        {t('Billing Emails')}
                       </FormLabel>
                       <FormControl>
                         <div className="space-y-2">
@@ -575,12 +599,12 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                             }
                           >
                             {field.value?.map((email, index) => (
-                              <Badge key={index} variant="secondary" className="gap-1 pr-1">
+                              <Badge key={index} variant="secondary" className="gap-1 pe-1">
                                 {email}
                                 <button
                                   type="button"
                                   onClick={() => removeBillingEmail(field.value ?? [], index)}
-                                  className="ml-1 hover:bg-muted rounded-sm p-0.5"
+                                  className="ms-1 hover:bg-muted rounded-sm p-0.5"
                                 >
                                   <X className="h-3 w-3" />
                                 </button>
@@ -597,7 +621,7 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                                   addBillingEmail(field.value ?? []);
                                 }
                               }}
-                              placeholder="Add billing email"
+                              placeholder={t('Add billing email')}
                               type="email"
                             />
                             <Button
@@ -628,8 +652,8 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
                 Object.keys(form.formState.dirtyFields).length === 0
               }
             >
-              <Save className="h-4 w-4 mr-2" />
-              Save Changes
+              <Save className="h-4 w-4 me-2" />
+              {t('Save Changes')}
             </Button>
           </CardFooter>
         </form>

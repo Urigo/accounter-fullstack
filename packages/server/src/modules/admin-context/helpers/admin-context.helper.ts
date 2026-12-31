@@ -8,6 +8,7 @@ import type {
 } from '../../financial-entities/types.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { AdminContextProvider } from '../providers/admin-context.provider.js';
+import type { AdminContext } from '../types.js';
 import {
   securitiesTaxCategoryLabel,
   type SecuritiesContextPatch,
@@ -117,4 +118,18 @@ export async function validateSecuritiesContextPatch(
       throw new GraphQLError(`Sort code ${patch.sortCode} not found`);
     }
   }
+}
+
+/**
+ * The counterparties that stand for the business's own accounts: a transaction with one of them
+ * moves money between two of its accounts, unless it is a fee.
+ */
+export function getFinancialAccountsBusinessesIds({
+  financialAccounts: { internalWalletsIds },
+  bankDeposits: { bankDepositBusinessId },
+}: Pick<AdminContext, 'financialAccounts' | 'bankDeposits'>): string[] {
+  // TODO: the deposit business should be removed after bank deposit conversion to financial account is done (then - it should be added to internalWalletsIds)
+  return bankDepositBusinessId
+    ? [...internalWalletsIds, bankDepositBusinessId]
+    : internalWalletsIds;
 }

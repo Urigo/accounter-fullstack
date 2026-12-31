@@ -1,8 +1,9 @@
 import { useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
-import type { AddBusinessTripCarRentalExpenseInput } from '../../../../gql/graphql.js';
+import type { AddBusinessTripCarRentalExpenseInput } from '../../../../gql/schema-types.js';
 import { useAddBusinessTripCarRentalExpense } from '../../../../hooks/use-add-business-trip-car-rental-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import {
   Form,
@@ -27,8 +28,9 @@ export function AddCarRentalExpense(props: {
 
   return (
     <>
-      <Tooltip content="Add Car Rental Expense">
+      <Tooltip asChild content={t('Add Car Rental Expense')}>
         <Button
+          aria-label={t('Add Car Rental Expense')}
           variant="outline"
           size="icon"
           onClick={event => {
@@ -77,7 +79,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
   };
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Add Car Rental Expense">
+    <PopUpModal opened={opened} onClose={close} withCloseButton title={t('Add Car Rental Expense')}>
       <Form {...form}>
         <form onSubmit={handleSubmit(onSubmit)}>
           <AddExpenseFields
@@ -96,7 +98,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
                 hideControls
                 decimalScale={2}
                 error={fieldState.error?.message}
-                label="Rent Days"
+                label={t('Rent Days')}
               />
             )}
           />
@@ -107,7 +109,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             render={({ field: { value, ...field } }) => (
               <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
                 <div className="space-y-0.5">
-                  <FormLabel>Is Fuel Expense</FormLabel>
+                  <FormLabel>{t('Is Fuel Expense')}</FormLabel>
                 </div>
                 <FormControl>
                   <Switch {...field} checked={value === true} onCheckedChange={field.onChange} />
@@ -118,12 +120,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
           />
 
           <div className="flex justify-center mt-5 gap-3">
-            <button
-              type="submit"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-            >
-              Add
-            </button>
+            <Button type="submit">{t('Add')}</Button>
           </div>
         </form>
       </Form>

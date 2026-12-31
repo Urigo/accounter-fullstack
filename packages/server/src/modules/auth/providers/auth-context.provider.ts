@@ -1,29 +1,52 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { GraphQLError } from 'graphql';
-import { Inject, Injectable, Scope } from 'graphql-modules';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
+import { hashSecret, isSameSecret } from '../../../auth/secrets.js';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import type { RawAuth } from '../../../plugins/auth-plugin.js';
 import {
+  leaveOutEmployers,
   narrowReadScope,
   readScopeFromMemberships,
   resolveWriteTargetBusinessId,
 } from '../../../shared/helpers/auth-scope.js';
 import { ENVIRONMENT, RAW_AUTH } from '../../../shared/tokens.js';
-import type { AuthContext, BusinessMembership } from '../../../shared/types/auth.js';
+import type {
+  AuthContext,
+  AuthorizedReadScope,
+  BusinessMembership,
+} from '../../../shared/types/auth.js';
 import type { Environment } from '../../../shared/types/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import { ALLOWED_API_KEY_ROLES } from '../helpers/api-keys.helper.js';
+import type { CallerIdentity } from '../helpers/caller-email.helper.js';
+import { AccessTokensProvider, type AccessTokenUse } from './access-tokens.provider.js';
+import { McpTokensProvider } from './mcp-tokens.provider.js';
+import { UserAccountsProvider } from './user-accounts.provider.js';
+import { UserSessionsProvider, type UserSession } from './user-sessions.provider.js';
 
-// Global cache for JWKS functions to prevent re-fetching on every request
-const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+const { log } = getLogger(import.meta.url);
 
 type QueryableDB = Pick<DBProvider, 'query'>;
 
-type JwtIdentity = {
-  auth0UserId: string;
-  email: string | null;
-  emailVerified: boolean;
+/** Whoever signed in to make the request, whether or not they belong to a business. */
+type Person = CallerIdentity & {
+  memberships: BusinessMembership[];
+  /** The browser session. Local dev auth has none. */
+  session: UserSession | null;
 };
+
+function tokenEnded(): GraphQLError {
+  // As an HTTP status too: that is how a program learns that it needs another token.
+  return new GraphQLError('This access token does not work. It expired or was revoked.', {
+    extensions: { code: 'UNAUTHENTICATED', http: { status: 401 } },
+  });
+}
+
+function tokenReachesNothing(): GraphQLError {
+  return new GraphQLError('This access token does not reach any business of its owner.', {
+    extensions: { code: 'FORBIDDEN' },
+  });
+}
 
 export async function handleDevBypassAuth(
   db: QueryableDB,
@@ -41,9 +64,8 @@ export async function handleDevBypassAuth(
     user_id: string;
     business_id: string;
     role_id: string;
-    auth0_user_id: string | null;
   }>(
-    `SELECT user_id, business_id, role_id, auth0_user_id
+    `SELECT user_id, business_id, role_id
      FROM accounter_schema.business_users
      WHERE user_id = $1
      ORDER BY updated_at DESC`,
@@ -65,7 +87,6 @@ export async function handleDevBypassAuth(
     token: normalizedUserId,
     user: {
       userId: primary.user_id,
-      auth0UserId: primary.auth0_user_id,
       email: 'dev-user',
       roleId: primary.role_id,
       permissions: [],
@@ -88,114 +109,202 @@ export async function handleDevBypassAuth(
   global: true,
 })
 export class AuthContextProvider {
-  private cachedContext: AuthContext | null | undefined = undefined;
-  private handlingAuth: Promise<AuthContext | null> | null = null;
-  private jwtIdentity: Promise<JwtIdentity | null> | null = null;
+  private readonly accounts: UserAccountsProvider;
+  private readonly sessions: UserSessionsProvider;
+  private readonly accessTokens: AccessTokensProvider;
+  // Each is resolved once per operation, whoever asks and however often: `rawAuth` does not change
+  // while it runs, and fields that ask at the same time share one lookup.
+  private person: Promise<Person | null> | null = null;
+  private context: Promise<AuthContext | null> | null = null;
 
   constructor(
     @Inject(ENVIRONMENT) private env: Environment,
     @Inject(RAW_AUTH) private rawAuth: RawAuth,
     @Inject(DBProvider) private db: DBProvider,
-  ) {}
+    // Optional: absent when the provider is built directly (tests, scripts).
+    @Optional() @Inject(CONTEXT) private requestContext?: GraphQLModules.GlobalContext,
+    // The same, and shared between operations because it keeps the keys it verifies with.
+    @Optional() @Inject(McpTokensProvider) private mcpTokens?: McpTokensProvider,
+  ) {
+    // These only wrap the pool. Building them here lets tests and scripts build this from a database.
+    this.accounts = new UserAccountsProvider(db);
+    this.sessions = new UserSessionsProvider(db);
+    this.accessTokens = new AccessTokensProvider(db, this.accounts);
+  }
 
   /**
-   * The verified identity behind this request's JWT, or null.
+   * Who signed in to make this request, member of a business or not. Null when nobody did: no
+   * credentials, expired ones, or a program with a key or token, even when it acts for a person.
    *
-   * Memoized for the operation: the auth directives call this on every guarded
-   * field that fails to resolve an auth context, so an unprovisioned user with a
-   * multi-field query would otherwise pay for one `jwtVerify` per field. Caching
-   * the promise (not the value) also collapses concurrent field resolution into a
-   * single verification. Safe because `rawAuth` is fixed for the operation.
+   * Throws `AUTH_UNAVAILABLE` when that could not be found out. That is not an answer: whoever sent
+   * the request may well be signed in, and must not be sent to sign in again.
    */
-  public getJwtIdentity(): Promise<JwtIdentity | null> {
-    this.jwtIdentity ??= this.resolveJwtIdentity();
-    return this.jwtIdentity;
+  public async getCallerIdentity(): Promise<CallerIdentity | null> {
+    const person = await this.getPerson();
+    return person && { userId: person.userId, email: person.email };
   }
 
-  private async resolveJwtIdentity(): Promise<JwtIdentity | null> {
-    const token = this.rawAuth.token;
-    if (this.rawAuth.authType !== 'jwt' || !token) {
+  /** The browser session behind this request; null for every other way to authenticate. */
+  public async getSession(): Promise<UserSession | null> {
+    return (await this.getPerson())?.session ?? null;
+  }
+
+  /**
+   * Who the request acts as, and for which businesses. Null for whoever belongs to none, and when
+   * {@link getCallerIdentity} is null and there is no other valid credential either. Throws
+   * `AUTH_UNAVAILABLE` under the same conditions.
+   */
+  public getAuthContext(): Promise<AuthContext | null> {
+    this.context ??= this.resolveContext();
+    return this.context;
+  }
+
+  private async resolveContext(): Promise<AuthContext | null> {
+    const authenticated = await this.orUnavailable(() => this.authenticate());
+    const context = authenticated && this.applyRequestedReadScope(authenticated);
+
+    // Who the operation runs as, for the request log (`requestLogPlugin`). Internal ids only: never
+    // the email or the token.
+    const state = this.requestContext?.requestLog;
+    if (state && context) {
+      state.userId = context.user?.userId ?? null;
+      state.businessId = context.tenant.businessId || null;
+    }
+    return context;
+  }
+
+  private async authenticate(): Promise<AuthContext | null> {
+    const { authType, token } = this.rawAuth;
+    if (!authType || !token) {
       return null;
     }
+    switch (authType) {
+      case 'apiKey':
+        return this.resolveApiKeyContext(token);
+      case 'devBypass':
+        return handleDevBypassAuth(this.db, token);
+      case 'gatewayControlPlane':
+        return this.resolveGatewayControlPlaneContext(token);
+      case 'accessToken':
+        return this.resolveTokenContext(await this.accessTokens.find(token));
+      case 'mcp':
+        return this.resolveTokenContext((await this.mcpTokens?.find(token)) ?? null);
+      case 'session': {
+        const person = await this.getPerson();
+        return person && this.toContext(person);
+      }
+    }
+  }
 
+  /** The context of someone who acts for themselves or through a program; null without a business. */
+  private toContext({ userId, email, memberships }: Omit<Person, 'session'>): AuthContext | null {
+    const [primary] = memberships;
+    if (!primary) {
+      return null;
+    }
+    return {
+      authType: this.rawAuth.authType,
+      token: this.rawAuth.token,
+      user: {
+        userId,
+        email: email ?? '',
+        emailVerified: email !== null,
+        roleId: primary.roleId,
+        permissions: [],
+        permissionsVersion: 0,
+      },
+      tenant: { businessId: primary.businessId, roleId: primary.roleId },
+      memberships,
+    };
+  }
+
+  /**
+   * A program that acts for the person who made its token, or an assistant for the person who
+   * connected it. It gets the access they have now, or less, never more.
+   */
+  private async resolveTokenContext(use: AccessTokenUse | null): Promise<AuthContext> {
+    if (!use) {
+      throw tokenEnded();
+    }
+    const { userId, email, access, businessIds } = use;
+    const memberships = await this.accounts.listMemberships(userId);
+    const context = this.toContext({
+      userId,
+      email,
+      memberships: memberships.filter(
+        ({ businessId }) => !businessIds || businessIds.includes(businessId),
+      ),
+    });
+    if (!context) {
+      throw tokenReachesNothing();
+    }
+    return { ...context, readOnly: access === 'READ' };
+  }
+
+  private getPerson(): Promise<Person | null> {
+    this.person ??= this.orUnavailable(() => this.resolvePerson());
+    return this.person;
+  }
+
+  private async resolvePerson(): Promise<Person | null> {
+    const { authType, token } = this.rawAuth;
+    if (!token) {
+      return null;
+    }
+    switch (authType) {
+      case 'session':
+        return this.resolveSessionPerson(token);
+      case 'devBypass': {
+        const context = await handleDevBypassAuth(this.db, token);
+        return context?.user
+          ? {
+              userId: context.user.userId,
+              email: null,
+              memberships: context.memberships ?? [],
+              session: null,
+            }
+          : null;
+      }
+      default:
+        return null;
+    }
+  }
+
+  private async resolveSessionPerson(secret: string): Promise<Person | null> {
+    const session = await this.sessions.find(secret);
+    if (!session) {
+      return null;
+    }
+    const { userId, email } = session;
+    return { userId, email, memberships: await this.accounts.listMemberships(userId), session };
+  }
+
+  /** Runs a check of the credentials, and tells a check that failed apart from bad credentials. */
+  private async orUnavailable<T>(check: () => Promise<T>): Promise<T> {
     try {
-      if (!this.env.auth0) {
-        return null;
+      return await check();
+    } catch (error) {
+      if (error instanceof GraphQLError) {
+        throw error;
       }
-
-      const domain = this.env.auth0.domain;
-      let JWKS = jwksCache.get(domain);
-
-      if (!JWKS) {
-        JWKS = createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`));
-        jwksCache.set(domain, JWKS);
-      }
-
-      const { payload } = await jwtVerify(token, JWKS, {
-        issuer: `https://${domain}/`,
-        audience: this.env.auth0.audience,
+      log('error', 'auth-check-failed', {
+        authType: this.rawAuth.authType,
+        error: serializeError(error),
       });
-
-      const auth0UserId = payload.sub;
-      if (!auth0UserId) {
-        return null;
-      }
-
-      const jwtEmailClaim = payload['email'];
-      const jwtEmailVerifiedClaim = payload['email_verified'];
-
-      return {
-        auth0UserId,
-        email: typeof jwtEmailClaim === 'string' ? jwtEmailClaim : null,
-        emailVerified: jwtEmailVerifiedClaim === true,
-      };
-    } catch {
-      return null;
+      throw new GraphQLError('Checking who is signed in failed. Try again in a moment.', {
+        extensions: { code: 'AUTH_UNAVAILABLE' },
+      });
     }
-  }
-
-  public async getAuthContext(): Promise<AuthContext | null> {
-    if (this.cachedContext !== undefined) {
-      return this.cachedContext;
-    }
-
-    if (!this.rawAuth.authType) {
-      return null;
-    }
-
-    if (this.handlingAuth) {
-      return this.handlingAuth;
-    }
-
-    if (this.rawAuth.authType === 'jwt') {
-      this.handlingAuth = this.handleJwtAuth();
-      return this.handlingAuth;
-    }
-
-    if (this.rawAuth.authType === 'apiKey') {
-      this.handlingAuth = this.handleApiKeyAuth();
-      return this.handlingAuth;
-    }
-
-    if (this.rawAuth.authType === 'devBypass') {
-      this.handlingAuth = this.handleDevBypassAuth();
-      return this.handlingAuth;
-    }
-
-    if (this.rawAuth.authType === 'gatewayControlPlane') {
-      this.handlingAuth = this.handleGatewayControlPlaneAuth();
-      return this.handlingAuth;
-    }
-
-    return null;
   }
 
   /**
    * Resolve the request's read scope and attach it to the context.
    *
-   * - Defaults to every business the user belongs to.
+   * - Defaults to every business the user belongs to, and never includes one they are only an
+   *   employee of, unless it is the one the request acts in: an employee does not read the books,
+   *   and the role that is checked is the one in the business the request acts in.
    * - When a valid `X-Business-Scope` header is present, narrows to that subset;
-   *   rejects (returns null) if it requests a business outside the memberships
+   *   rejects it if it requests a business outside the memberships
    *   or if the header was malformed.
    * - API keys are pinned to their single business and ignore the header.
    */
@@ -209,12 +318,12 @@ export class AuthContextProvider {
 
     const requested = this.rawAuth.requestedBusinessScope;
     if (!requested || requested.kind === 'absent') {
-      return { ...context, activeReadScope: defaultScope };
+      return this.withReadScope(context, defaultScope);
     }
 
     if (requested.kind === 'invalid') {
-      console.warn('AuthContext: rejecting request with malformed X-Business-Scope header', {
-        errors: requested.errors,
+      log('warn', 'business-scope-malformed', {
+        errors: requested.errors.map(({ code }) => code),
         userId: context.user?.userId,
       });
       throw new GraphQLError('X-Business-Scope header is malformed', {
@@ -224,7 +333,7 @@ export class AuthContextProvider {
 
     const narrowed = narrowReadScope(memberships, requested.businessIds);
     if (!narrowed) {
-      console.warn('AuthContext: rejecting X-Business-Scope outside of user memberships', {
+      log('warn', 'business-scope-outside-memberships', {
         requested: requested.businessIds,
         allowed: memberships.map(m => m.businessId),
         userId: context.user?.userId,
@@ -234,75 +343,47 @@ export class AuthContextProvider {
       });
     }
 
+    return this.withReadScope(context, narrowed);
+  }
+
+  /**
+   * The context reading `scope`, less the businesses the person is only an employee of
+   * (`leaveOutEmployers`).
+   */
+  private withReadScope(context: AuthContext, scope: AuthorizedReadScope): AuthContext {
+    const memberships = context.memberships ?? [];
+    const activeReadScope = leaveOutEmployers(scope, memberships, context.tenant.businessId);
+
     // Re-point the single write-target / owning business to stay consistent with
     // the narrowed scope. Without this, `tenant.businessId` keeps pointing at the
     // primary membership even when it falls outside the requested scope, so any
     // consumer reading `tenant.businessId` directly would operate on the wrong
     // business. When the primary is still in scope this is a no-op.
-    const writeTargetId = resolveWriteTargetBusinessId(context.tenant.businessId, narrowed);
+    const writeTargetId = resolveWriteTargetBusinessId(context.tenant.businessId, activeReadScope);
     const targetMembership = writeTargetId
       ? memberships.find(m => m.businessId === writeTargetId)
       : undefined;
-    const tenant =
-      writeTargetId && writeTargetId !== context.tenant.businessId
-        ? {
-            ...context.tenant,
-            businessId: writeTargetId,
-            roleId: targetMembership?.roleId ?? context.tenant.roleId,
-            businessName: targetMembership?.businessName,
-          }
-        : context.tenant;
-
-    return { ...context, tenant, activeReadScope: narrowed };
-  }
-
-  private async handleDevBypassAuth(): Promise<AuthContext | null> {
-    const userId = this.rawAuth.token;
-    if (!userId) {
-      return null;
+    if (!writeTargetId || writeTargetId === context.tenant.businessId) {
+      return { ...context, activeReadScope };
     }
 
-    try {
-      const context = await handleDevBypassAuth(this.db, userId);
-      const scoped = context ? this.applyRequestedReadScope(context) : null;
-      this.cachedContext = scoped;
-      this.handlingAuth = null;
-      return scoped;
-    } catch (error) {
-      this.handlingAuth = null;
-      if (error instanceof GraphQLError) {
-        throw error;
-      }
-      console.error('AuthContext: Failed to process dev bypass auth', error);
-      return null;
-    }
-  }
+    const tenant = {
+      ...context.tenant,
+      businessId: writeTargetId,
+      roleId: targetMembership?.roleId ?? context.tenant.roleId,
+      businessName: targetMembership?.businessName,
+    };
 
-  private async handleApiKeyAuth(): Promise<AuthContext | null> {
-    const token = this.rawAuth.token;
-    if (!token) {
-      return null;
-    }
+    // The role the user has in that business is the one authorization checks must see.
+    const user = context.user && {
+      ...context.user,
+      roleId: targetMembership?.roleId ?? context.user.roleId,
+    };
 
-    try {
-      const context = await this.resolveApiKeyContext(token);
-      const scoped = context ? this.applyRequestedReadScope(context) : null;
-      this.cachedContext = scoped;
-      this.handlingAuth = null;
-      return scoped;
-    } catch (error) {
-      this.handlingAuth = null;
-      if (error instanceof GraphQLError) {
-        throw error;
-      }
-      console.error('AuthContext: Failed to process API key', error);
-      return null;
-    }
+    return { ...context, user, tenant, activeReadScope };
   }
 
   private async resolveApiKeyContext(plaintextKey: string): Promise<AuthContext | null> {
-    const keyHash = createHash('sha256').update(plaintextKey).digest('hex');
-
     const { rows } = await this.db.query<{
       id: string;
       business_id: string;
@@ -311,8 +392,9 @@ export class AuthContextProvider {
       `SELECT id, business_id, role_id
        FROM accounter_schema.api_keys
        WHERE key_hash = $1
-         AND revoked_at IS NULL`,
-      [keyHash],
+         AND revoked_at IS NULL
+         AND (expires_at IS NULL OR expires_at > NOW())`,
+      [hashSecret(plaintextKey)],
     );
 
     if (!rows.length) {
@@ -322,7 +404,7 @@ export class AuthContextProvider {
     const apiKey = rows[0];
 
     if (!ALLOWED_API_KEY_ROLES.includes(apiKey.role_id as (typeof ALLOWED_API_KEY_ROLES)[number])) {
-      console.warn(`AuthContext: API key has disallowed role '${apiKey.role_id}', rejecting`);
+      log('warn', 'api-key-role-not-allowed', { apiKeyId: apiKey.id, roleId: apiKey.role_id });
       return null;
     }
 
@@ -343,7 +425,6 @@ export class AuthContextProvider {
       },
       user: {
         userId: `api-key:${apiKey.id}`,
-        auth0UserId: null,
         email: '',
         roleId: apiKey.role_id,
         permissions: [],
@@ -356,47 +437,22 @@ export class AuthContextProvider {
     };
   }
 
-  private async handleGatewayControlPlaneAuth(): Promise<AuthContext | null> {
-    // Yield to the microtask queue so getAuthContext can assign this.handlingAuth
-    // before any early-return path clears it. Without this, the function runs
-    // synchronously (no await), clearing this.handlingAuth before the caller's
-    // assignment, which then overwrites null with the resolved promise.
-    await Promise.resolve();
-
-    const token = this.rawAuth.token;
-    if (!token) {
-      this.handlingAuth = null;
-      this.cachedContext = null;
-      return null;
-    }
-
+  private resolveGatewayControlPlaneContext(token: string): AuthContext | null {
     const expectedToken = this.env.gatewayControlPlane?.token;
     if (!expectedToken) {
-      // eslint-disable-next-line no-console
-      console.warn(
-        'AuthContext: GATEWAY_CP_TOKEN is not configured; rejecting gateway control-plane auth attempt',
-      );
-      this.handlingAuth = null;
-      this.cachedContext = null;
+      log('warn', 'gateway-token-not-configured', {
+        hint: 'Set GATEWAY_CP_TOKEN to accept requests from the email gateway.',
+      });
       return null;
     }
-
-    // Timing-safe comparison: hash both values to ensure equal-length buffers
-    // and prevent token-length leakage.
-    const tokenHash = createHash('sha256').update(token).digest();
-    const expectedHash = createHash('sha256').update(expectedToken).digest();
-    if (!timingSafeEqual(tokenHash, expectedHash)) {
-      this.handlingAuth = null;
-      this.cachedContext = null;
+    if (!isSameSecret(token, expectedToken)) {
       return null;
     }
-
-    const context: AuthContext = {
+    return {
       authType: 'gatewayControlPlane',
       token,
       user: {
         userId: 'gateway-control-plane',
-        auth0UserId: null,
         email: '',
         roleId: 'gateway_control_plane',
         permissions: [],
@@ -408,200 +464,5 @@ export class AuthContextProvider {
       // control-plane operations only use the raw DBProvider pool.
       tenant: { businessId: '' },
     };
-
-    this.cachedContext = context;
-    this.handlingAuth = null;
-    return context;
-  }
-
-  private async handleJwtAuth(): Promise<AuthContext | null> {
-    const token = this.rawAuth.token;
-    if (!token) {
-      return null;
-    }
-
-    try {
-      if (!this.env.auth0) {
-        throw new Error('Auth0 configuration is missing');
-      }
-
-      // 1. Verify JWT signature using Auth0 JWKS
-      const domain = this.env.auth0.domain;
-      let JWKS = jwksCache.get(domain);
-
-      if (!JWKS) {
-        JWKS = createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`));
-        jwksCache.set(domain, JWKS);
-      }
-
-      const { payload } = await jwtVerify(token, JWKS, {
-        issuer: `https://${domain}/`,
-        audience: this.env.auth0.audience,
-      });
-
-      // 2. Extract Auth0 user ID
-      const auth0UserId = payload.sub;
-
-      if (!auth0UserId) {
-        console.error('AuthContext: Missing sub claim in JWT');
-        // Share the verdict with getJwtIdentity(): a token with no `sub` is
-        // identity-less there too, and re-verifying it would reach the same
-        // conclusion at the cost of a second signature check.
-        this.jwtIdentity ??= Promise.resolve(null);
-        this.handlingAuth = null;
-        this.cachedContext = null;
-        return null;
-      }
-
-      const jwtEmailClaim = payload['email'];
-      const jwtEmailVerifiedClaim = payload['email_verified'];
-      const jwtEmail = typeof jwtEmailClaim === 'string' ? jwtEmailClaim : null;
-      const jwtEmailVerified = jwtEmailVerifiedClaim === true;
-
-      // Hand this verification to getJwtIdentity(). The auth directives call
-      // getAuthContext() first and only fall back to getJwtIdentity() when it
-      // yields no user, which is exactly the unprovisioned case — without this,
-      // every such request would verify the same signature twice.
-      this.jwtIdentity ??= Promise.resolve({
-        auth0UserId,
-        email: jwtEmail,
-        emailVerified: jwtEmailVerified,
-      });
-
-      // 3. Map to local user and business (with verified-email fallback relinking).
-      const userContext = await this.mapAuth0UserToLocal(auth0UserId, jwtEmail, jwtEmailVerified);
-
-      if (!userContext) {
-        console.warn(`AuthContext: User not found/linked in local DB: ${auth0UserId}`);
-        this.handlingAuth = null;
-        this.cachedContext = null;
-        return null;
-      }
-
-      // 4. Construct AuthContext
-      const authContext: AuthContext = {
-        authType: 'jwt', // Will be treated as AuthType
-        token,
-        user: {
-          userId: userContext.userId,
-          roleId: userContext.roleId,
-          email: jwtEmail ?? '',
-          auth0UserId,
-          permissions: (payload['permissions'] as string[]) ?? [],
-          emailVerified: jwtEmailVerified,
-          permissionsVersion: 0,
-        },
-        tenant: {
-          businessId: userContext.businessId,
-          roleId: userContext.roleId,
-        },
-        memberships: userContext.memberships,
-        accessTokenExpiresAt: payload.exp,
-      };
-      const scoped = this.applyRequestedReadScope(authContext);
-      this.cachedContext = scoped;
-      this.handlingAuth = null;
-      return scoped;
-    } catch (error) {
-      this.handlingAuth = null;
-      if (error instanceof GraphQLError) {
-        throw error;
-      }
-      console.error('AuthContext: Failed to process authentication token', error);
-      return null;
-    }
-  }
-
-  private async mapAuth0UserToLocal(
-    auth0UserId: string,
-    email: string | null,
-    emailVerified: boolean,
-  ): Promise<{
-    userId: string;
-    businessId: string;
-    roleId: string;
-    memberships: BusinessMembership[];
-  } | null> {
-    // Resolve ALL memberships for the auth0 subject (previously LIMIT 1).
-    const byAuth0Query = `
-      SELECT bu.user_id, bu.business_id, bu.role_id
-      FROM accounter_schema.business_users bu
-      WHERE bu.auth0_user_id = $1
-      ORDER BY bu.updated_at DESC
-    `;
-
-    // Identify the local user by a verified, accepted invitation email.
-    const byVerifiedEmailQuery = `
-      SELECT bu.user_id
-      FROM accounter_schema.invitations i
-      JOIN accounter_schema.business_users bu
-        ON bu.user_id = i.user_id
-       AND bu.business_id = i.business_id
-      WHERE LOWER(i.email) = LOWER($1)
-        AND i.accepted_at IS NOT NULL
-      ORDER BY i.accepted_at DESC
-      LIMIT 1
-    `;
-
-    const relinkAuth0IdQuery = `
-      UPDATE accounter_schema.business_users
-      SET auth0_user_id = $1, updated_at = NOW()
-      WHERE user_id = $2
-    `;
-
-    // All memberships for a local user id, after relinking.
-    const byUserIdQuery = `
-      SELECT bu.user_id, bu.business_id, bu.role_id
-      FROM accounter_schema.business_users bu
-      WHERE bu.user_id = $1
-      ORDER BY bu.updated_at DESC
-    `;
-
-    type MembershipRow = { user_id: string; business_id: string; role_id: string };
-
-    const toResult = (rows: MembershipRow[]) => {
-      const primary = rows[0];
-      const memberships: BusinessMembership[] = rows.map(row => ({
-        businessId: row.business_id,
-        roleId: row.role_id,
-      }));
-      return {
-        userId: primary.user_id,
-        businessId: primary.business_id,
-        roleId: primary.role_id,
-        memberships,
-      };
-    };
-
-    try {
-      const byAuth0Result = await this.db.query<MembershipRow>(byAuth0Query, [auth0UserId]);
-      if (byAuth0Result.rowCount && byAuth0Result.rowCount > 0) {
-        return toResult(byAuth0Result.rows);
-      }
-
-      if (!email || !emailVerified) {
-        return null;
-      }
-
-      const byEmailResult = await this.db.query<{ user_id: string }>(byVerifiedEmailQuery, [email]);
-      if (!byEmailResult.rowCount || byEmailResult.rowCount === 0) {
-        return null;
-      }
-
-      const userId = byEmailResult.rows[0].user_id;
-
-      // Sync newly authenticated Auth0 subject across all memberships of this local user.
-      await this.db.query(relinkAuth0IdQuery, [auth0UserId, userId]);
-
-      const membershipsResult = await this.db.query<MembershipRow>(byUserIdQuery, [userId]);
-      if (!membershipsResult.rowCount || membershipsResult.rowCount === 0) {
-        return null;
-      }
-
-      return toResult(membershipsResult.rows);
-    } catch (error) {
-      console.error('AuthContext: DB lookup failed', error);
-      throw error;
-    }
   }
 }

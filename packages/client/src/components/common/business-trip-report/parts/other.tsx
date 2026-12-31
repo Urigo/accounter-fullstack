@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react';
+import { differenceInDays } from 'date-fns';
 import { BusinessTripReportOtherFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Table,
   TableBody,
@@ -13,10 +15,14 @@ import { AddOtherExpense } from '../buttons/add-other-expense.js';
 import { CoreExpenseHeader } from './core-expense-row.js';
 import { OtherRow } from './other-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportOtherFields on BusinessTrip {
     id
+    dates {
+      start
+      end
+    }
     otherExpenses {
       id
       date
@@ -25,16 +31,24 @@ import { OtherRow } from './other-row.js';
   }
 `;
 
+/** Somewhat less than the 10 months from which the server recognises the school of children */
+const LONG_STAY_DAYS = 300;
+
 interface Props {
   data: FragmentType<typeof BusinessTripReportOtherFieldsFragmentDoc>;
   onChange: () => void;
 }
 
 export const Other = ({ data, onChange }: Props): ReactElement => {
-  const { otherExpenses, id } = getFragmentData(BusinessTripReportOtherFieldsFragmentDoc, data);
+  const { otherExpenses, id, dates } = getFragmentData(
+    BusinessTripReportOtherFieldsFragmentDoc,
+    data,
+  );
+  const isLongStay =
+    !!dates && differenceInDays(new Date(dates.end), new Date(dates.start)) >= LONG_STAY_DAYS;
 
   if (!otherExpenses?.length) {
-    return <AddOtherExpense businessTripId={id} onAdd={onChange} />;
+    return <AddOtherExpense businessTripId={id} isLongStay={isLongStay} onAdd={onChange} />;
   }
 
   return (
@@ -43,8 +57,8 @@ export const Other = ({ data, onChange }: Props): ReactElement => {
         <TableHeader>
           <TableRow>
             <CoreExpenseHeader />
-            <TableHead>Description</TableHead>
-            <TableHead>Deductible Expense</TableHead>
+            <TableHead>{t('Description')}</TableHead>
+            <TableHead>{t('Deductible Expense')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
@@ -63,13 +77,14 @@ export const Other = ({ data, onChange }: Props): ReactElement => {
               <OtherRow
                 data={otherExpense}
                 businessTripId={id}
+                isLongStay={isLongStay}
                 onChange={onChange}
                 key={otherExpense.id}
               />
             ))}
           <TableRow>
             <TableCell colSpan={6}>
-              <AddOtherExpense businessTripId={id} onAdd={onChange} />
+              <AddOtherExpense businessTripId={id} isLongStay={isLongStay} onAdd={onChange} />
             </TableCell>
           </TableRow>
         </TableBody>

@@ -4,8 +4,16 @@ import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { formatCurrency, resolveWriteTargetBusinessId } from '../../../shared/helpers/index.js';
 import type { AuthContext } from '../../../shared/types/auth.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
+import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
+import { LedgerRecordsLockProvider } from '../../ledger/providers/ledger-records-lock.provider.js';
+import {
+  LedgerYearEndBalancesProvider,
+  yearEndsLockedBetween,
+} from '../../ledger/providers/ledger-year-end-balances.provider.js';
+import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../helpers/dividend-payment-businesses.js';
 import {
   mergeSecuritiesContext,
   parseStoredSecuritiesContext,
@@ -14,19 +22,31 @@ import {
 } from '../helpers/securities-context.helper.js';
 import type {
   AdminContext,
+  IGetAdminContextForUpdateQuery,
   IGetAdminContextsQuery,
   IGetAdminContextsResult,
+  IGetAdminContextWithSecurityBusinessesQuery,
+  IGetLedgerLockForShareQuery,
+  IGetLedgerLockForUpdateQuery,
   IGetSecuritiesContextForUpdateQuery,
   IGetSecurityBusinessIdsQuery,
   IUpdateAdminContextParams,
   IUpdateAdminContextQuery,
+  IUpdateLedgerLockQuery,
   IUpdateSecuritiesContextQuery,
 } from '../types.js';
 
+/**
+ * The admin context is stored on the admin business's `businesses_admin` row. A business has one
+ * when `default_tax_category_id` is set: the settings a context requires are all set or all empty
+ * (see `REQUIRED_ADMIN_CONTEXT_COLUMNS`). Every query that returns a context row returns the
+ * whole row, so `normalizeContext` takes one row shape.
+ */
 const getAdminContexts = sql<IGetAdminContextsQuery>`
   SELECT *
-  FROM accounter_schema.user_context
-  WHERE owner_id IN $$ownerIds;
+  FROM accounter_schema.businesses_admin
+  WHERE id IN $$ownerIds
+    AND default_tax_category_id IS NOT NULL;
 `;
 
 /**
@@ -39,9 +59,44 @@ const getSecurityBusinessIds = sql<IGetSecurityBusinessIdsQuery>`
   WHERE owner_id IN $$ownerIds;
 `;
 
+/**
+ * The request's own context row together with the ids of its owner's security businesses, in one
+ * statement: every request that reads the context pays one database round trip for it, not two.
+ */
+const getAdminContextWithSecurityBusinesses = sql<IGetAdminContextWithSecurityBusinessesQuery>`
+  SELECT
+    ba.*,
+    ARRAY(
+      SELECT bs.id
+      FROM accounter_schema.businesses_securities bs
+      WHERE bs.owner_id = ba.id
+    ) AS "own_security_business_ids!"
+  FROM accounter_schema.businesses_admin ba
+  WHERE ba.id = $ownerId!
+    AND ba.default_tax_category_id IS NOT NULL;
+`;
+
+/** A nullable numeric column as a number. */
+function optionalNumber(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * The start date is the admin business's `registration_date`, the one date
+ * `AdminBusiness.registrationDate` shows too.
+ */
+
 const updateAdminContext = sql<IUpdateAdminContextQuery>`
-  UPDATE accounter_schema.user_context
+  UPDATE accounter_schema.businesses_admin
   SET
+    registration_date = COALESCE(
+      $dateEstablished::DATE,
+      registration_date
+    ),
     default_local_currency = COALESCE(
       $defaultLocalCurrency,
       default_local_currency
@@ -77,6 +132,14 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
     tax_expenses_tax_category_id = COALESCE(
       $taxExpensesTaxCategoryId,
       tax_expenses_tax_category_id
+    ),
+    deferred_tax_asset_tax_category_id = COALESCE(
+      $deferredTaxAssetTaxCategoryId,
+      deferred_tax_asset_tax_category_id
+    ),
+    deferred_tax_expenses_tax_category_id = COALESCE(
+      $deferredTaxExpensesTaxCategoryId,
+      deferred_tax_expenses_tax_category_id
     ),
     social_security_business_id = COALESCE(
       $socialSecurityBusinessId,
@@ -138,9 +201,25 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $marketingDepreciationExpensesTaxCategoryId,
       marketing_depreciation_expenses_tax_category_id
     ),
+    depreciation_disposal_gain_tax_category_id = COALESCE(
+      $depreciationDisposalGainTaxCategoryId,
+      depreciation_disposal_gain_tax_category_id
+    ),
+    depreciation_disposal_loss_tax_category_id = COALESCE(
+      $depreciationDisposalLossTaxCategoryId,
+      depreciation_disposal_loss_tax_category_id
+    ),
+    depreciation_correction_tax_category_id = COALESCE(
+      $depreciationCorrectionTaxCategoryId,
+      depreciation_correction_tax_category_id
+    ),
     bank_deposit_interest_income_tax_category_id = COALESCE(
       $bankDepositInterestIncomeTaxCategoryId,
       bank_deposit_interest_income_tax_category_id
+    ),
+    bank_deposit_withholding_tax_category_id = COALESCE(
+      $bankDepositWithholdingTaxCategoryId,
+      bank_deposit_withholding_tax_category_id
     ),
     business_trip_tax_category_id = COALESCE(
       $businessTripTaxCategoryId,
@@ -222,6 +301,22 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $vacationReserveTaxCategoryId,
       vacation_reserve_tax_category_id
     ),
+    vacation_reserve_divisor_five_day_week = COALESCE(
+      $vacationReserveDivisorFiveDayWeek,
+      vacation_reserve_divisor_five_day_week
+    ),
+    vacation_reserve_divisor_six_day_week = COALESCE(
+      $vacationReserveDivisorSixDayWeek,
+      vacation_reserve_divisor_six_day_week
+    ),
+    vacation_reserve_employer_cost_rate = COALESCE(
+      $vacationReserveEmployerCostRate,
+      vacation_reserve_employer_cost_rate
+    ),
+    vacation_reserve_include_employer_costs = COALESCE(
+      $vacationReserveIncludeEmployerCosts,
+      vacation_reserve_include_employer_costs
+    ),
     poalim_business_id = COALESCE(
       $poalimBusinessId,
       poalim_business_id
@@ -254,6 +349,10 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $etanaBusinessId,
       etana_business_id
     ),
+    payoneer_business_id = COALESCE(
+      $payoneerBusinessId,
+      payoneer_business_id
+    ),
     kraken_business_id = COALESCE(
       $krakenBusinessId,
       kraken_business_id
@@ -282,16 +381,20 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $salaryExcessExpensesTaxCategoryId,
       salary_excess_expenses_tax_category_id
     ),
+    donations_tax_category_id = COALESCE(
+      $donationsTaxCategoryId,
+      donations_tax_category_id
+    ),
+    retained_earnings_tax_category_id = COALESCE(
+      $retainedEarningsTaxCategoryId,
+      retained_earnings_tax_category_id
+    ),
     ledger_lock = COALESCE(
       $ledgerLock,
       ledger_lock
     ),
-    -- foreign_securities_business_id and foreign_securities_fees_category_id are deprecated:
-    -- superseded by securities_context, where updateAdminContext writes them instead
-    date_established = COALESCE(
-      $dateEstablished,
-      date_established
-    ),
+    -- the foreign securities business and fees category are kept in securities_context, where
+    -- updateAdminContext writes them instead
     initial_accounter_year = COALESCE(
       $initialAccounterYear,
       initial_accounter_year
@@ -300,16 +403,57 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $locality,
       locality
     )
-  WHERE owner_id = $ownerId
+  WHERE id = $ownerId
+    AND default_tax_category_id IS NOT NULL
   RETURNING *;
 `;
 
 /** Locks the row, so concurrent patches of the jsonb document apply one after the other */
 const getSecuritiesContextForUpdate = sql<IGetSecuritiesContextForUpdateQuery>`
   SELECT securities_context
-  FROM accounter_schema.user_context
-  WHERE owner_id = $ownerId!
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+    AND default_tax_category_id IS NOT NULL
   FOR UPDATE;
+`;
+
+/**
+ * The whole stored row, locked: what a change of the settings is checked against and logged from,
+ * so two changes of one business apply one after the other
+ */
+const getAdminContextForUpdate = sql<IGetAdminContextForUpdateQuery>`
+  SELECT *
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+    AND default_tax_category_id IS NOT NULL
+  FOR UPDATE;
+`;
+
+const getLedgerLockForUpdate = sql<IGetLedgerLockForUpdateQuery>`
+  SELECT ledger_lock
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+    AND default_tax_category_id IS NOT NULL
+  FOR UPDATE;
+`;
+
+/**
+ * Read inside a ledger write's transaction. FOR SHARE lets ledger writes of one owner run side by
+ * side, while a lock or reopen (FOR UPDATE on the same row) waits for them to finish, and a write
+ * waits for a lock move that is under way and reads the date it left.
+ */
+const getLedgerLockForShare = sql<IGetLedgerLockForShareQuery>`
+  SELECT ledger_lock
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+  FOR SHARE;
+`;
+
+const updateLedgerLock = sql<IUpdateLedgerLockQuery>`
+  UPDATE accounter_schema.businesses_admin
+  SET ledger_lock = $ledgerLock!
+  WHERE id = $ownerId!
+  RETURNING ledger_lock;
 `;
 
 /**
@@ -317,11 +461,56 @@ const getSecuritiesContextForUpdate = sql<IGetSecuritiesContextForUpdateQuery>`
  * (see `updateSecuritiesContext`), so a patch never has to be expressed in SQL.
  */
 const updateSecuritiesContext = sql<IUpdateSecuritiesContextQuery>`
-  UPDATE accounter_schema.user_context
+  UPDATE accounter_schema.businesses_admin
   SET securities_context = $securitiesContext!
-  WHERE owner_id = $ownerId!
+  WHERE id = $ownerId!
   RETURNING *;
 `;
+
+/**
+ * The settings every admin context has. The CHECK `businesses_admin_admin_context_complete`
+ * keeps them all set or all empty, and the queries above only return rows where they are set.
+ */
+const REQUIRED_ADMIN_CONTEXT_COLUMNS = [
+  'default_tax_category_id',
+  'vat_business_id',
+  'input_vat_tax_category_id',
+  'output_vat_tax_category_id',
+  'tax_business_id',
+  'tax_expenses_tax_category_id',
+  'social_security_business_id',
+  'exchange_rate_tax_category_id',
+  'income_exchange_rate_tax_category_id',
+  'exchange_rate_revaluation_tax_category_id',
+  'fee_tax_category_id',
+  'general_fee_tax_category_id',
+  'fine_tax_category_id',
+  'untaxable_gifts_tax_category_id',
+  'balance_cancellation_tax_category_id',
+  'development_foreign_tax_category_id',
+  'development_local_tax_category_id',
+  'expenses_to_pay_tax_category_id',
+  'expenses_in_advance_tax_category_id',
+  'income_to_collect_tax_category_id',
+  'salary_excess_expenses_tax_category_id',
+  'locality',
+] as const satisfies ReadonlyArray<keyof IGetAdminContextsResult>;
+
+type RequiredAdminContextColumn = (typeof REQUIRED_ADMIN_CONTEXT_COLUMNS)[number];
+
+type AdminContextRow = Omit<IGetAdminContextsResult, RequiredAdminContextColumn> & {
+  [K in RequiredAdminContextColumn]: NonNullable<IGetAdminContextsResult[K]>;
+};
+
+function toAdminContextRow(row: IGetAdminContextsResult): AdminContextRow {
+  const missing = REQUIRED_ADMIN_CONTEXT_COLUMNS.filter(column => row[column] == null);
+  if (missing.length > 0) {
+    throw new GraphQLError(
+      `Admin context of business ${row.id} is incomplete, missing: ${missing.join(', ')}`,
+    );
+  }
+  return row as AdminContextRow;
+}
 
 @Injectable({
   scope: Scope.Operation,
@@ -336,17 +525,17 @@ export class AdminContextProvider {
   constructor(
     private authContextProvider: AuthContextProvider,
     private db: TenantAwareDBClient,
+    private auditLogsProvider: AuditLogsProvider,
+    private ledgerRecordsLockProvider: LedgerRecordsLockProvider,
+    private ledgerYearEndBalancesProvider: LedgerYearEndBalancesProvider,
   ) {}
 
-  public normalizeContext(rawContext: IGetAdminContextsResult): AdminContext {
+  public normalizeContext(row: IGetAdminContextsResult): AdminContext {
+    const rawContext = toAdminContextRow(row);
     // The foreign-securities business and fees category come from `securities_context` alone: the
     // `foreign_securities_*` columns it superseded are deprecated and no longer read.
     const securities = parseStoredSecuritiesContext(rawContext.securities_context);
-    const dividendPaymentBusinessIds = [
-      '4bcca705-5b47-41c5-ba26-1e42c69cbf0d', // Uri Dividend
-      '909fbe3c-0419-44ed-817d-ab774e93748a', // Dotan Dividend
-      // TODO: fetch those IDs from DB somehow
-    ];
+    const dividendPaymentBusinessIds = [...DIVIDEND_PAYMENT_BUSINESS_IDS];
     const bankAccountIds = [
       rawContext.poalim_business_id,
       rawContext.discount_business_id,
@@ -372,11 +561,11 @@ export class AdminContextProvider {
       defaultCryptoConversionFiatCurrency: formatCurrency(
         rawContext.default_fiat_currency_for_crypto_conversions,
       ),
-      ownerId: rawContext.owner_id,
+      ownerId: rawContext.id,
       defaultTaxCategoryId: rawContext.default_tax_category_id,
       locality: rawContext.locality,
       ledgerLock: rawContext.ledger_lock ?? undefined,
-      dateEstablished: rawContext.date_established ?? undefined,
+      dateEstablished: rawContext.registration_date ?? undefined,
       initialAccounterYear: rawContext.initial_accounter_year ?? undefined,
 
       authorities: {
@@ -386,6 +575,8 @@ export class AdminContextProvider {
         propertyOutputVatTaxCategoryId: rawContext.property_output_vat_tax_category_id,
         taxBusinessId: rawContext.tax_business_id,
         taxExpensesTaxCategoryId: rawContext.tax_expenses_tax_category_id,
+        deferredTaxAssetTaxCategoryId: rawContext.deferred_tax_asset_tax_category_id,
+        deferredTaxExpensesTaxCategoryId: rawContext.deferred_tax_expenses_tax_category_id,
         socialSecurityBusinessId: rawContext.social_security_business_id,
         vatReportExcludedBusinessNames,
       },
@@ -395,11 +586,15 @@ export class AdminContextProvider {
         gnmDepreciationExpensesTaxCategoryId: rawContext.gnm_depreciation_expenses_tax_category_id,
         marketingDepreciationExpensesTaxCategoryId:
           rawContext.marketing_depreciation_expenses_tax_category_id,
+        disposalGainTaxCategoryId: rawContext.depreciation_disposal_gain_tax_category_id,
+        disposalLossTaxCategoryId: rawContext.depreciation_disposal_loss_tax_category_id,
+        correctionTaxCategoryId: rawContext.depreciation_correction_tax_category_id,
       },
       bankDeposits: {
         bankDepositBusinessId: rawContext.bank_deposit_business_id,
         bankDepositInterestIncomeTaxCategoryId:
           rawContext.bank_deposit_interest_income_tax_category_id,
+        bankDepositWithholdingTaxCategoryId: rawContext.bank_deposit_withholding_tax_category_id,
       },
       foreignSecurities: {
         foreignSecuritiesBusinessId: securities.foreignSecuritiesBusinessId,
@@ -432,6 +627,7 @@ export class AdminContextProvider {
         calBusinessId: rawContext.cal_business_id,
         otsarHahayalCreditCardBusinessId: rawContext.otsar_hahayal_credit_card_business_id,
         etanaBusinessId: rawContext.etana_business_id,
+        payoneerBusinessId: rawContext.payoneer_business_id,
         krakenBusinessId: rawContext.kraken_business_id,
         etherScanBusinessId: rawContext.etherscan_business_id,
         foreignSecuritiesBusinessId: securities.foreignSecuritiesBusinessId,
@@ -441,6 +637,7 @@ export class AdminContextProvider {
           ...bankAccountIds,
           ...creditCardIds,
           rawContext.etana_business_id,
+          rawContext.payoneer_business_id,
           rawContext.kraken_business_id,
           rawContext.etherscan_business_id,
           securities.foreignSecuritiesBusinessId,
@@ -463,6 +660,16 @@ export class AdminContextProvider {
         recoveryReserveTaxCategoryId: rawContext.recovery_reserve_tax_category_id,
         vacationReserveExpensesTaxCategoryId: rawContext.vacation_reserve_expenses_tax_category_id,
         vacationReserveTaxCategoryId: rawContext.vacation_reserve_tax_category_id,
+        vacationReserveDivisorFiveDayWeek: optionalNumber(
+          rawContext.vacation_reserve_divisor_five_day_week,
+        ),
+        vacationReserveDivisorSixDayWeek: optionalNumber(
+          rawContext.vacation_reserve_divisor_six_day_week,
+        ),
+        vacationReserveEmployerCostRate: optionalNumber(
+          rawContext.vacation_reserve_employer_cost_rate,
+        ),
+        vacationReserveIncludeEmployerCosts: rawContext.vacation_reserve_include_employer_costs,
       },
       crossYear: {
         expensesToPayTaxCategoryId: rawContext.expenses_to_pay_tax_category_id,
@@ -484,6 +691,8 @@ export class AdminContextProvider {
           developmentForeignTaxCategoryId: rawContext.development_foreign_tax_category_id,
           developmentLocalTaxCategoryId: rawContext.development_local_tax_category_id,
           salaryExcessExpensesTaxCategoryId: rawContext.salary_excess_expenses_tax_category_id,
+          donationsTaxCategoryId: rawContext.donations_tax_category_id ?? null,
+          retainedEarningsTaxCategoryId: rawContext.retained_earnings_tax_category_id ?? null,
         },
       },
     };
@@ -549,9 +758,12 @@ export class AdminContextProvider {
 
     const ownerId = await this.resolveOwnerIdForRequest();
 
-    const contexts = await getAdminContexts.run({ ownerIds: [ownerId] }, this.db);
-    const context = contexts[0]
-      ? await this.withOwnSecurityBusinesses(this.normalizeContext(contexts[0]), ownerId)
+    const [row] = await getAdminContextWithSecurityBusinesses.run({ ownerId }, this.db);
+    const context = row
+      ? this.withSecurityBusinesses(
+          this.normalizeContext(row),
+          (row.own_security_business_ids ?? []).filter((id): id is string => !!id),
+        )
       : null;
     this.cachedContext = context;
     return context;
@@ -615,6 +827,188 @@ export class AdminContextProvider {
   }
 
   /**
+   * Moves the ledger lock date and writes its audit entry (who, from, to, reason) in one
+   * transaction. The current lock is re-read with `FOR UPDATE`, so concurrent lock/unlock calls
+   * are checked against the stored value rather than the request cache.
+   * - `LOCK` moves the lock forward only; locking to the current date is a no-op.
+   * - `LOCK` also flags the owner's records dated on or before `date` as locked, and freezes the
+   *   balances of each 31 December it moves past (`LedgerYearEndBalancesProvider`): the figures
+   *   step 3 of the next annual audit checks the opening balances against.
+   * - `LOCK` with `expectedFrom` is refused when the stored date is another one: the caller checked
+   *   the charges against that date before opening this transaction (`checkLedgerLockReadiness`).
+   * - `UNLOCK` moves the date back to an earlier date and requires a reason. Flagged records stay
+   *   locked: reopening allows new entries (adjustments), not changes to reported records.
+   * Returns whether the lock moved.
+   */
+  public async moveLedgerLock({
+    action,
+    date,
+    reason,
+    userId,
+    expectedFrom,
+    override,
+  }: {
+    action: 'LOCK' | 'UNLOCK';
+    date: TimelessDateString;
+    reason?: string | null;
+    userId?: string | null;
+    /**
+     * The lock date the caller's checks were made against. When given and the stored date differs
+     * (another request moved the lock meanwhile), the move is refused.
+     */
+    expectedFrom?: TimelessDateString | null;
+    /** A lock made although charges were not ready for it: kept in the audit entry as it is. */
+    override?: {
+      reason: string;
+      blockersCount: number;
+      blockers: { chargeId: string; reason: string }[];
+    };
+  }): Promise<boolean> {
+    const trimmedReason = reason?.trim();
+    if (action === 'UNLOCK' && !trimmedReason) {
+      throw new GraphQLError('A reason is required to reopen the ledger');
+    }
+
+    const ownerId = await this.resolveOwnerIdForRequest();
+
+    const moved = await this.db.transaction(async client => {
+      const [current] = await getLedgerLockForUpdate.run({ ownerId }, client);
+      if (!current) {
+        throw new GraphQLError('Admin context not found for the authenticated user.', {
+          extensions: { code: 'FORBIDDEN' },
+        });
+      }
+      const from = current.ledger_lock ?? null;
+      if (expectedFrom !== undefined && from !== expectedFrom) {
+        throw new GraphQLError(
+          'The ledger lock date changed while the charges were being checked. Nothing was locked: try again.',
+        );
+      }
+
+      if (action === 'LOCK') {
+        if (from && date < from) {
+          throw new GraphQLError(
+            `Ledger is already locked until ${from}. Use unlockLedger to reopen it.`,
+          );
+        }
+        if (from === date) {
+          return false;
+        }
+      } else {
+        if (!from) {
+          throw new GraphQLError('Ledger is not locked');
+        }
+        if (date >= from) {
+          throw new GraphQLError(
+            `Reopen date must be before the current lock date (${from}). Use lockLedgerRecords to move the lock forward.`,
+          );
+        }
+      }
+
+      await updateLedgerLock.run({ ownerId, ledgerLock: date }, client);
+      if (action === 'LOCK') {
+        // per-record lock: reported records stay locked even if the date is moved back later
+        await this.ledgerRecordsLockProvider.lockRecordsUpTo({ ownerId, date }, client);
+        // the year ends the lock now covers: their balances are what next year opens with
+        for (const year of yearEndsLockedBetween(from, date)) {
+          await this.ledgerYearEndBalancesProvider.freezeYearEnd(
+            { ownerId, year, ledgerLock: date },
+            client,
+          );
+        }
+      }
+      await this.auditLogsProvider.log(
+        {
+          ownerId,
+          userId: userId ?? undefined,
+          action: action === 'LOCK' ? 'LEDGER_LOCKED' : 'LEDGER_UNLOCKED',
+          entity: 'LedgerLock',
+          entityId: ownerId,
+          details: {
+            from,
+            to: date,
+            ...(trimmedReason ? { reason: trimmedReason } : {}),
+            ...(override ? { override } : {}),
+          },
+        },
+        client,
+      );
+      return true;
+    });
+
+    if (moved) {
+      this.cachedContext = null;
+      this.cachedContextInitializing = null;
+      this.adminContextByOwnerIdLoader.clear(ownerId);
+    }
+    return moved;
+  }
+
+  /**
+   * The owner's ledger lock date, read inside the caller's transaction with the admin-context row
+   * locked until that transaction ends. `moveLedgerLock` takes the same row lock, so the lock
+   * cannot move between a check made on this date and a write that follows it on `client`.
+   *
+   * A scope that needs both this lock and `getLedgerLockForWrite` (any ledger write) takes this one
+   * first: two transactions that each hold the share lock and then ask for this one deadlock.
+   */
+  public async getLedgerLockForUpdate(
+    client: Parameters<typeof getLedgerLockForUpdate.run>[1],
+  ): Promise<TimelessDateString | null> {
+    const ownerId = await this.resolveOwnerIdForRequest();
+    const [current] = await getLedgerLockForUpdate.run({ ownerId }, client);
+    if (!current) {
+      throw new GraphQLError('Admin context not found for the authenticated user.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return current.ledger_lock ?? null;
+  }
+
+  /**
+   * The stored admin-context row of the request's owner, read inside the caller's transaction with
+   * the row locked until that transaction ends: the settings as they are stored, not as the
+   * request cached them. It is the row `getLedgerLockForUpdate` locks, so the same ordering rule
+   * holds: take it before any ledger write lock.
+   */
+  public async getStoredRowForUpdate(
+    client: Parameters<typeof getAdminContextForUpdate.run>[1],
+  ): Promise<IGetAdminContextsResult> {
+    const ownerId = await this.resolveOwnerIdForRequest();
+    const [row] = await getAdminContextForUpdate.run({ ownerId }, client);
+    if (!row) {
+      throw new GraphQLError('Admin context not found for the authenticated user.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return row;
+  }
+
+  /**
+   * The stored ledger lock date of an owner (the request's own by default), for a write to the
+   * ledger: read inside the caller's transaction, not from the request's cache, with the
+   * admin-context row share-locked until that transaction ends. `moveLedgerLock` locks the same row
+   * for update, so the two take turns: either the write commits first and the lock then marks what
+   * it wrote, or the lock commits first and the write reads the new date and refuses.
+   *
+   * Call it first in the transaction, before any charge or ledger row is locked: `moveLedgerLock`,
+   * the merges and the classification guards all lock this row first, and a writer that took it
+   * last could deadlock with them. Ledger writes of one owner do not wait for each other.
+   *
+   * Undefined when the owner has no admin-context row the request can see.
+   */
+  public async getLedgerLockForWrite(
+    client: Parameters<typeof getLedgerLockForShare.run>[1],
+    ownerId?: string | null,
+  ): Promise<TimelessDateString | null | undefined> {
+    const [current] = await getLedgerLockForShare.run(
+      { ownerId: ownerId || (await this.resolveOwnerIdForRequest()) },
+      client,
+    );
+    return current ? (current.ledger_lock ?? null) : undefined;
+  }
+
+  /**
    * Applies a change to the tenant's securities context. Read, merged and written back whole, from
    * the stored row rather than the request cache, and with the row locked for the duration: two
    * requests patching different keys at once must not overwrite each other.
@@ -665,7 +1059,7 @@ export class AdminContextProvider {
       getAdminContexts.run({ ownerIds: uniqueOwnerIds }, this.db),
       this.securityBusinessIdsByOwner(uniqueOwnerIds),
     ]);
-    const contextsByOwnerId = new Map(contexts.map(c => [c.owner_id, c]));
+    const contextsByOwnerId = new Map(contexts.map(c => [c.id, c]));
     return ownerIds.map(id => {
       const context = contextsByOwnerId.get(id);
       return context

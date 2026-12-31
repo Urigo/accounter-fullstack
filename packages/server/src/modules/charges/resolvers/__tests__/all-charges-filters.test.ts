@@ -1,5 +1,6 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
+import { MissingChargeInfo } from '../../../../shared/enums.js';
 import { ChargesProvider } from '../../providers/charges.provider.js';
 import { chargesResolvers } from '../charges.resolver.js';
 
@@ -72,6 +73,7 @@ describe('Query.allCharges filter forwarding', () => {
       byTags: ['tag-1'],
       byBusinesses: ['biz-1'],
       byBusinessTrips: ['trip-1'],
+      byTripTravellers: ['traveller-1'],
       byFinancialAccounts: ['account-1'],
       chargesType: 'EXPENSE',
       freeText: 'Coffee',
@@ -84,6 +86,7 @@ describe('Query.allCharges filter forwarding', () => {
       tags: ['tag-1'],
       businessIds: ['biz-1'],
       businessTripIds: ['trip-1'],
+      tripTravellerIds: ['traveller-1'],
       accountIds: ['account-1'],
       chargeType: 'EXPENSE',
       withoutInvoice: true,
@@ -97,6 +100,18 @@ describe('Query.allCharges filter forwarding', () => {
   it('forwards the untagged-charges predicate', async () => {
     const params = await paramsFor({ withoutTags: true });
     expect(params.withoutTags).toBe(true);
+  });
+
+  it('forwards the open-issues predicate', async () => {
+    expect((await paramsFor({ withOpenIssues: true })).withOpenIssues).toBe(true);
+    expect((await paramsFor({ withOpenDocuments: true })).withOpenIssues).toBeUndefined();
+  });
+
+  it('forwards the missing-info reasons', async () => {
+    const params = await paramsFor({
+      missingInfo: [MissingChargeInfo.Vat, MissingChargeInfo.Description],
+    });
+    expect(params.missingInfo).toEqual([MissingChargeInfo.Vat, MissingChargeInfo.Description]);
   });
 
   // `byTags` narrows to specific tags while `withoutTags` asks for charges with

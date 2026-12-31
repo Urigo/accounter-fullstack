@@ -1,7 +1,10 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -9,6 +12,7 @@ import type {
   IDeleteExpenseQuery,
   IGetExpensesByChargeIdsQuery,
   IGetExpensesByChargeIdsResult,
+  IGetExpensesByChargeIdWithChargeLockQuery,
   IGetExpensesByFinancialEntityIdsQuery,
   IGetExpensesByIdsQuery,
   IInsertExpenseParams,
@@ -25,6 +29,18 @@ const getExpensesByChargeIds = sql<IGetExpensesByChargeIdsQuery>`
   SELECT *
   FROM accounter_schema.misc_expenses
   WHERE charge_id IN $$chargeIds;`;
+
+// the charge row is locked until the transaction ends, so writers checking its expenses before
+// adding to them take turns
+const getExpensesByChargeIdWithChargeLock = sql<IGetExpensesByChargeIdWithChargeLockQuery>`
+  SELECT *
+  FROM accounter_schema.misc_expenses
+  WHERE charge_id = (
+    SELECT id
+    FROM accounter_schema.charges
+    WHERE id = $chargeId!
+    FOR UPDATE
+  );`;
 
 const getExpensesByIds = sql<IGetExpensesByIdsQuery>`
   SELECT *
@@ -86,12 +102,12 @@ const replaceMiscExpensesChargeId = sql<IReplaceMiscExpensesChargeIdQuery>`
 
 const insertExpense = sql<IInsertExpenseQuery>`
   INSERT INTO accounter_schema.misc_expenses (charge_id, creditor_id, debtor_id, amount, currency, description, invoice_date, value_date, owner_id)
-  VALUES ($chargeId, $creditorId, $debtorId, $amount, $currency, $description, $invoiceDate, $valueDate, $ownerId)
+  VALUES ($chargeId!, $creditorId!, $debtorId!, $amount!, $currency!, $description, $invoiceDate!, $valueDate!, $ownerId!)
   RETURNING *;`;
 
 const insertExpenses = sql<IInsertExpensesQuery>`
   INSERT INTO accounter_schema.misc_expenses (charge_id, creditor_id, debtor_id, amount, currency, description, invoice_date, value_date, owner_id)
-  VALUES $$miscExpenses(chargeId, creditorId, debtorId, amount, currency, description, invoiceDate, valueDate, ownerId)
+  VALUES $$miscExpenses(chargeId!, creditorId!, debtorId!, amount!, currency!, description, invoiceDate!, valueDate!, ownerId!)
   RETURNING *;`;
 
 const deleteExpense = sql<IDeleteExpenseQuery>`
@@ -126,6 +142,15 @@ export class MiscExpensesProvider {
     this.batchExpensesByChargeIds(chargeIds),
   );
 
+  /**
+   * The misc expenses of a charge, read inside the caller's transaction with the charge row locked
+   * until it ends: a check of the charge's expenses then holds until the caller's own insert
+   * commits. Not cached.
+   */
+  public async getExpensesByChargeIdWithChargeLock(chargeId: string, client: PoolClient) {
+    return getExpensesByChargeIdWithChargeLock.run({ chargeId }, client);
+  }
+
   private async batchExpensesByFinancialEntityIds(financialEntityIds: readonly string[]) {
     const expenses = await getExpensesByFinancialEntityIds.run({ financialEntityIds }, this.db);
     const expensesByFinancialEntityId = new Map<string, IGetExpensesByChargeIdsResult[]>();
@@ -151,7 +176,7 @@ export class MiscExpensesProvider {
 
   private async batchExpensesByIds(ids: readonly string[]) {
     const expenses = await getExpensesByIds.run({ ids }, this.db);
-    return ids.map(id => expenses.find(expense => expense.id === id));
+    return findByKeys(ids, expenses, expense => expense.id);
   }
 
   public getExpensesByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -165,23 +190,29 @@ export class MiscExpensesProvider {
     return updateExpense.run(params, this.db);
   }
 
-  public async replaceMiscExpensesChargeId(params: IReplaceMiscExpensesChargeIdParams) {
+  public async replaceMiscExpensesChargeId(
+    params: IReplaceMiscExpensesChargeIdParams,
+    client?: PoolClient,
+  ) {
     if (params.assertChargeID) {
       await this.invalidateByChargeId(params.assertChargeID);
     }
     if (params.replaceChargeID) {
       await this.invalidateByChargeId(params.replaceChargeID);
     }
-    return replaceMiscExpensesChargeId.run(params, this.db);
+    return replaceMiscExpensesChargeId.run(params, client ?? this.db);
   }
 
-  public async insertExpense(params: IInsertExpenseParams) {
+  public async insertExpense(params: OptionalOwnerId<IInsertExpenseParams>) {
     if (params.chargeId) await this.invalidateByChargeId(params.chargeId);
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertExpense.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
-  public async insertExpenses(params: IInsertExpensesParams) {
+  public async insertExpenses(
+    params: { miscExpenses: OptionalOwnerId<IInsertExpensesParams['miscExpenses'][number]>[] },
+    client?: PoolClient,
+  ) {
     const chargeIds = Array.from(
       new Set(params.miscExpenses.map(({ chargeId }) => chargeId)),
     ).filter(id => !!id) as string[];
@@ -197,7 +228,7 @@ export class MiscExpensesProvider {
           ownerId: expense.ownerId || ownerId,
         })),
       },
-      this.db,
+      client ?? this.db,
     );
   }
 

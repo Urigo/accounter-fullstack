@@ -5,16 +5,17 @@ import { toast } from 'sonner';
 import { useQuery } from 'urql';
 import {
   UncategorizedTransactionsByBusinessTripDocument,
-  type CategorizeIntoExistingBusinessTripExpenseInput,
   type UncategorizedTransactionsByBusinessTripQuery,
 } from '../../../../gql/graphql.js';
+import type { CategorizeIntoExistingBusinessTripExpenseInput } from '../../../../gql/schema-types.js';
 import { useCategorizeIntoExistingBusinessTripExpense } from '../../../../hooks/use-categorize-into-existing-business-trip-expense.js';
+import { ltr, t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { LoadingOverlay } from '../../../ui/overlay.js';
 import { ComboBox, PopUpModal, Tooltip } from '../../index.js';
 import { NumberInput } from '../../inputs/number-input.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query UncategorizedTransactionsByBusinessTrip($businessTripId: UUID!) {
     businessTrip(id: $businessTripId) {
@@ -49,8 +50,9 @@ export function CategorizeIntoExistingExpense(props: {
 
   return (
     <>
-      <Tooltip content="Attach Uncategorized Transaction">
+      <Tooltip asChild content={t('Attach Uncategorized Transaction')}>
         <Button
+          aria-label={t('Attach Uncategorized Transaction')}
           variant="outline"
           size="icon"
           className="size-7.5"
@@ -131,12 +133,14 @@ function ModalContent({
             eventDate: transaction.eventDate,
             rawAmount: transaction.amount.raw,
             value: transaction.id,
-            label: `${transaction.eventDate} | ${transaction.counterparty?.name} | ${transaction.amount.formatted}`,
+            label: `${transaction.eventDate} | ${transaction.counterparty?.name} | ${ltr(transaction.amount.formatted)}`,
             // Mantine's `itemComponent` laid the description and reference out in their own
             // grid rows; ComboBox gives each option a second line, so they are joined into it.
             description: [
               transaction.sourceDescription,
-              transaction.referenceKey ? `Reference: ${transaction.referenceKey}` : null,
+              transaction.referenceKey
+                ? t('Reference: {key}', { key: transaction.referenceKey })
+                : null,
             ]
               .filter((part): part is string => !!part)
               .join(' · '),
@@ -148,14 +152,19 @@ function ModalContent({
 
   useEffect(() => {
     if (error) {
-      toast.error('Error', {
-        description: 'Oops, we have an error fetching transactions to categorize',
+      toast.error(t('Error'), {
+        description: t('Oops, we have an error fetching transactions to categorize'),
       });
     }
   }, [error]);
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Set Transaction Category">
+    <PopUpModal
+      opened={opened}
+      onClose={close}
+      withCloseButton
+      title={t('Set Transaction Category')}
+    >
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3 mt-3">
         <Controller
           name="transactionId"
@@ -165,9 +174,9 @@ function ModalContent({
               {...field}
               data={uncategorizedTransactions}
               disabled={fetchingUncategorizedTransactions}
-              label="Transactions"
+              label={t('Transactions')}
               required
-              placeholder="Scroll to see all options"
+              placeholder={t('Scroll to see all options')}
               error={fieldState.error?.message}
               onChange={transactionId => {
                 const transaction = uncategorizedTransactions.find(
@@ -191,17 +200,12 @@ function ModalContent({
               hideControls
               decimalScale={2}
               error={fieldState.error?.message}
-              label="Amount"
+              label={t('Amount')}
             />
           )}
         />
         <div className="flex justify-center gap-3">
-          <button
-            type="submit"
-            className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          >
-            Confirm
-          </button>
+          <Button type="submit">{t('Confirm')}</Button>
         </div>
       </form>
       <LoadingOverlay visible={updatingInProcess} blur={1} />

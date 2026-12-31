@@ -2,96 +2,94 @@
 
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { VaultMenu } from '../components/vault-menu.js';
 import type { VaultContextValue } from '../contexts/vault-context.js';
 import { ApiError } from '../lib/api.js';
 import { makeVaultCtx, WithVault } from './helpers/vault-ctx.js';
 
-function renderMenu(overrides: Partial<VaultContextValue> = {}) {
+/** Renders the menu, opened. */
+async function openMenu(overrides: Partial<VaultContextValue> = {}) {
   const ctx = makeVaultCtx(overrides);
   render(
     <WithVault ctx={ctx}>
       <VaultMenu />
     </WithVault>,
   );
+  await userEvent.click(screen.getByRole('button', { name: /^Vault mine\.vault: / }));
   return ctx;
 }
 
-async function openMenu() {
-  await userEvent.click(screen.getByRole('button', { name: /vault mine\.vault/i }));
-}
+const choose = async (item: string) =>
+  userEvent.click(await screen.findByRole('menuitem', { name: item }));
+
+const dirty = (neverSaved: boolean) => ({ changes: { dirty: true, neverSaved, items: [] } });
 
 describe('VaultMenu', () => {
-  it('closes a clean vault straight away', async () => {
-    const ctx = renderMenu();
-    await openMenu();
-    await userEvent.click(screen.getByRole('menuitem', { name: /close vault/i }));
-    expect(ctx.close).toHaveBeenCalledOnce();
+  it.each([
+    ['All changes saved', {}],
+    ['Unsaved changes', dirty(false)],
+    ['Not saved yet', dirty(true)],
+  ])('says whether the vault is in its file: %s', async (state, overrides) => {
+    await openMenu(overrides);
+    // The menu is named by the button that opened it.
+    const menu = screen.getByRole('menu', { name: `Vault mine.vault: ${state}` });
+    expect(menu.textContent).toContain(state);
   });
 
-  it('explains why the vault could not be closed during a scrape', async () => {
-    renderMenu({ close: vi.fn().mockRejectedValue(new ApiError(409, 'run-in-progress')) });
-    await openMenu();
-    await userEvent.click(screen.getByRole('menuitem', { name: /close vault/i }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/scrape is running/i);
+  it('saves, and closes itself', async () => {
+    const ctx = await openMenu();
+    await choose('Save to mine.vault');
+    expect(ctx.save).toHaveBeenCalledOnce();
+    expect(await screen.findByText('Saved to mine.vault')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   });
 
-  it('reports other close failures', async () => {
-    renderMenu({ close: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')) });
-    await openMenu();
-    await userEvent.click(screen.getByRole('menuitem', { name: /close vault/i }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/could not close/i);
+  it('reports a save that failed', async () => {
+    await openMenu({ save: vi.fn().mockRejectedValue(new Error('boom')) });
+    await choose('Save to mine.vault');
+    expect(await screen.findByText('Could not save the vault. Please try again.')).toBeTruthy();
   });
 
-  it('closes a clean vault without discarding anything', async () => {
-    const ctx = renderMenu();
-    await openMenu();
-    await userEvent.click(screen.getByRole('menuitem', { name: /close vault/i }));
-    expect(ctx.close).toHaveBeenCalledWith(false);
+  it('does not start a second save', async () => {
+    await openMenu({ saving: true });
+    const save = screen.getByRole('menuitem', { name: 'Save to mine.vault' });
+    expect(save.getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('asks before closing when the server reports changes this tab had not seen', async () => {
+  it('closes a saved vault straight away', async () => {
+    const ctx = await openMenu();
+    await choose('Close vault');
+    expect(ctx.close).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('asks before it closes a vault with unsaved changes', async () => {
+    const ctx = await openMenu(dirty(false));
+    await choose('Close vault');
+    expect(await screen.findByRole('alertdialog', { name: 'Close without saving?' })).toBeTruthy();
+    expect(ctx.close).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Discard and close' }));
+    expect(ctx.close).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('asks too when the server knows of changes this tab had not seen', async () => {
     const close = vi
       .fn()
       .mockRejectedValueOnce(new ApiError(409, 'unsaved-changes'))
       .mockResolvedValueOnce(undefined);
-    renderMenu({ close });
-    await openMenu();
-    await userEvent.click(screen.getByRole('menuitem', { name: /close vault/i }));
-    expect(await screen.findByText(/close without saving/i)).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: /close vault/i }));
+    await openMenu({ close });
+    await choose('Close vault');
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard and close' }));
     expect(close).toHaveBeenLastCalledWith(true);
   });
 
   it.each([
-    ['denied', /not allowed to write/i],
-    ['session-changed', /another tab/i],
-  ] as const)('keeps the menu open and explains a %s save', async (outcome, message) => {
-    renderMenu({ save: vi.fn().mockResolvedValue(outcome) });
-    await openMenu();
-    await userEvent.click(screen.getByRole('menuitem', { name: /^save$/i }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(message);
-  });
-
-  it('reports a save that throws', async () => {
-    renderMenu({ save: vi.fn().mockRejectedValue(new Error('boom')) });
-    await openMenu();
-    await userEvent.click(screen.getByRole('menuitem', { name: /^save$/i }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/could not save/i);
-  });
-
-  it('closes the menu after a successful save', async () => {
-    renderMenu();
-    await openMenu();
-    await userEvent.click(screen.getByRole('menuitem', { name: /^save$/i }));
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-  });
-
-  it('disables Save while a save is in progress', async () => {
-    renderMenu({ saving: true });
-    await openMenu();
-    expect(screen.getByRole('menuitem', { name: /^save$/i }).hasAttribute('disabled')).toBe(true);
+    [new ApiError(409, 'run-in-progress'), 'A run is going. Close the vault after it finishes.'],
+    [new ApiError(409, 'session-changed'), 'This vault was already closed in another tab.'],
+    [new TypeError('Failed to fetch'), 'Could not close the vault. Please try again.'],
+  ])('explains why it could not be closed: %s', async (error, message) => {
+    await openMenu({ close: vi.fn().mockRejectedValue(error) });
+    await choose('Close vault');
+    expect(await screen.findByText(message)).toBeTruthy();
   });
 });

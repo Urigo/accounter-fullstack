@@ -380,3 +380,18 @@ export async function setAdminEntity(client: PoolClient): Promise<string> {
 
   return ownerId;
 }
+
+/**
+ * A membership (`business_users`) belongs to an account (`user_accounts`): create the account for a
+ * fixture user id before inserting its memberships. Idempotent; an existing account stays as it is.
+ * Accounts outlive memberships, so a fixture that deletes its memberships can leave them.
+ */
+export async function ensureUserAccount(
+  client: Pick<PoolClient, 'query'>,
+  userId: string,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO ${qualifyTable('user_accounts')} (id) VALUES ($1) ON CONFLICT (id) DO NOTHING`,
+    [userId],
+  );
+}

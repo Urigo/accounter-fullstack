@@ -1,21 +1,21 @@
 import type { SourceType } from '../../shared/source-types.js';
 import type { VaultChangeItem, VaultChanges } from '../../shared/types.js';
-import { SOURCE_LABELS } from '../screens/config/source-types.js';
+import { SOURCE_LABELS } from './source-types.js';
 
 const SETTING_LABELS: Record<string, string> = {
   showBrowser: 'Show browser',
-  fetchBankOfIsraelRates: 'Bank of Israel rates',
-  concurrentScraping: 'Concurrent scraping',
-  defaultDateRangeMonths: 'Default date range',
-  persistHistory: 'Save run history',
-  historyFilePath: 'History file path',
-  serverUrl: 'Server URL',
-  apiKey: 'API key',
+  concurrentScraping: 'Read different banks at the same time',
+  defaultDateRangeMonths: 'Months to read',
+  persistHistory: 'Keep the history in a file',
+  historyFilePath: 'History file',
+  serverUrl: 'Accounter server address',
+  accounterWebUrl: 'Accounter web address',
 };
 
 export const SECTION_LABELS: Record<VaultChangeItem['section'], string> = {
-  sources: 'Credentials',
+  sources: 'Sources',
   accounts: 'Accounts',
+  businesses: 'Businesses',
   settings: 'Settings',
 };
 
@@ -42,14 +42,22 @@ export function describeKind(item: VaultChangeItem): string {
   return KIND_WORDS[item.kind];
 }
 
+/**
+ * The part of the app a change was made in: the server's address is a setting that is edited
+ * beside the businesses it serves.
+ */
+function placeOf({ section, id }: VaultChangeItem): VaultChangeItem['section'] {
+  return section === 'settings' && id === 'serverUrl' ? 'businesses' : section;
+}
+
 export function groupChanges(
   changes: VaultChanges | null,
 ): { section: VaultChangeItem['section']; items: VaultChangeItem[] }[] {
-  const order: VaultChangeItem['section'][] = ['sources', 'accounts', 'settings'];
+  const order: VaultChangeItem['section'][] = ['sources', 'accounts', 'businesses', 'settings'];
   return order
     .map(section => ({
       section,
-      items: changes?.items.filter(i => i.section === section) ?? [],
+      items: changes?.items.filter(i => placeOf(i) === section) ?? [],
     }))
     .filter(g => g.items.length > 0);
 }
@@ -67,5 +75,5 @@ export function hasSectionChanges(
   changes: VaultChanges | null,
   section: VaultChangeItem['section'],
 ): boolean {
-  return !!changes?.items.some(i => i.section === section);
+  return !!changes?.items.some(i => placeOf(i) === section);
 }

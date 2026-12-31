@@ -26,7 +26,7 @@ describe('getSecurityLocality', () => {
   });
 
   it('falls back to the ISIN prefix when the issuer country is not a country code', () => {
-    expect(getSecurityLocality({ issuer_country_code: 'ישראל', isin: 'IL0051295231' }, 'ISR')).toBe(
+    expect(getSecurityLocality({ issuer_country_code: 'ישראל', isin: 'IL0049000010' }, 'ISR')).toBe(
       'LOCAL',
     );
   });

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { DynamicReportQuery$data } from '../../../../relay/__generated__/DynamicReportQuery.graphql.js';
 import { buildReportTree, REPORT_ROOT } from '../utils/report-tree.js';
-import type { DynamicReportQuery } from '../../../../gql/graphql.js';
 
 // ── fixture helpers ───────────────────────────────────────────────────────────
 
 type TemplateNode = Parameters<typeof buildReportTree>[0][number];
 type BusinessSum = Extract<
-  NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
+  NonNullable<DynamicReportQuery$data['businessTransactionsSumFromLedgerRecords']>,
   { __typename?: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult' }
 >['businessTransactionsSum'][number];
 
@@ -34,6 +34,7 @@ function bizSum(id: string, name: string, totalRaw: number): BusinessSum {
       __typename: 'LtdFinancialEntity',
       id,
       name,
+      irsCode: null,
       sortCode: null,
     },
     credit: { __typename: 'FinancialAmount', formatted: '', raw: 0 },
@@ -185,5 +186,36 @@ describe('buildReportTree', () => {
       expect(reportTree.find(n => n.id === 'inner')!.parent).toBe('outer');
       expect(reportTree.find(n => n.id === 'e-1')!.parent).toBe('inner');
     });
+  });
+});
+
+describe('buildReportTree — a branch splitting its accounts by side', () => {
+  it('reads the rule of a branch, with its branch id as a string', () => {
+    const suppliers: TemplateNode = {
+      ...tmplBranch('suppliers', 0),
+      data: {
+        nodeType: 'synthetic-branch',
+        isOpen: false,
+        oppositeSide: { side: 'debit', branchId: '7' },
+      },
+    };
+    const { reportTree } = buildReportTree([tmplBranch(7, 0), suppliers], []);
+    expect(reportTree.find(n => n.id === 'suppliers')!.data.oppositeSide).toEqual({
+      side: 'debit',
+      branchId: '7',
+    });
+  });
+
+  it('ignores a rule with an unknown side', () => {
+    const suppliers: TemplateNode = {
+      ...tmplBranch('suppliers', 0),
+      data: {
+        nodeType: 'synthetic-branch',
+        isOpen: false,
+        oppositeSide: { side: 'both', branchId: 'x' },
+      },
+    };
+    const { reportTree } = buildReportTree([suppliers], []);
+    expect(reportTree[0].data.oppositeSide).toBeUndefined();
   });
 });

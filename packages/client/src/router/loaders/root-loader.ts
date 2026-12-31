@@ -1,0 +1,78 @@
+import type { ShouldRevalidateFunction } from 'react-router';
+import { REMEMBERED_USER_CONTEXT_KEY } from '../../helpers/remembered-user-context.js';
+import { canSendAuthenticatedRequests, getBusinessScopeIds } from '../../providers/urql.js';
+import { toUserInfoContext, type UserInfo } from '../../providers/user-context.js';
+
+/** The last user context read in this browser, with the business scope it was read in. */
+type RememberedUserContext = { scope: string; context: UserInfo['context'] };
+
+function rememberUserContext(context: UserInfo['context']): void {
+  try {
+    const entry: RememberedUserContext = { scope: getBusinessScopeIds().join(','), context };
+    localStorage.setItem(REMEMBERED_USER_CONTEXT_KEY, JSON.stringify(entry));
+  } catch {
+    // No storage: the next cold load waits for the user context instead.
+  }
+}
+
+/**
+ * The user context the last read in this browser returned, if it was read in the business scope
+ * that is active now. For a route loader that would otherwise wait a round trip for the user
+ * context only to build a prefetch's variables: a stale value costs a wasted prefetch, since the
+ * tab reads again with the variables of the user context it is given, and the server decides what
+ * any request may see. Null when there is none, or it belongs to another scope.
+ */
+export function rememberedUserContext(): UserInfo['context'] | null {
+  try {
+    const raw = localStorage.getItem(REMEMBERED_USER_CONTEXT_KEY);
+    if (!raw) {
+      return null;
+    }
+    const entry = JSON.parse(raw) as Partial<RememberedUserContext> | null;
+    if (!entry?.context || entry.scope !== getBusinessScopeIds().join(',')) {
+      return null;
+    }
+    return entry.context;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The user context, read the way the user provider reads it, so a read already answered or in
+ * flight is shared (`relay/lookup-query.ts`) instead of sent again. Null without a session or on a
+ * failure: the provider reads it too, and reports a failure itself.
+ *
+ * The provider's module is imported here, not at the top of the file: it brings Relay, and the
+ * router is in the first chunk of every page.
+ */
+export async function readLoaderUserContext(): Promise<UserInfo['context'] | null> {
+  if (!canSendAuthenticatedRequests()) {
+    return null;
+  }
+  try {
+    const { readUserContext } = await import('../../providers/signed-in-user-provider.js');
+    const { userContext } = await readUserContext();
+    const context = userContext ? toUserInfoContext(userContext) : null;
+    if (context) {
+      rememberUserContext(context);
+    }
+    return context;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The root route's loader: starts reading the user context at the same moment as the page's own
+ * loader, instead of after it. The layouts render only once every matched loader has finished, so
+ * the user provider inside them would otherwise send its read last. It returns at once: nothing
+ * waits for this read here.
+ */
+export function rootLoader(): null {
+  void readLoaderUserContext();
+  return null;
+}
+
+/** The root loader only starts a read: running it again on a navigation would gain nothing. */
+export const shouldRevalidateRoot: ShouldRevalidateFunction = () => false;

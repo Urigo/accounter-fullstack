@@ -6,6 +6,7 @@ import {
   setAuthContext,
   type McpAuthContext,
 } from '../auth/identity.js';
+import { localDevPrincipal } from '../auth/local-dev-auth.js';
 import {
   extractBearerToken,
   setAuthPrincipal,
@@ -16,6 +17,8 @@ import { verifyAccessToken } from '../auth/verifier.js';
 import { env } from '../config/env.js';
 import { generateId, getRequestContext } from '../context.js';
 import { createRequestLogger, log } from '../logger.js';
+import { buildInstructions } from '../native/instructions.js';
+import { nativeToolRegistry } from '../native/tools.js';
 import { sendUnauthorized } from '../oauth/challenge.js';
 import { protectedResourceMetadataUrl } from '../oauth/metadata.js';
 import { getMetrics } from '../observability/metrics.js';
@@ -23,8 +26,8 @@ import { withSpan } from '../observability/tracing.js';
 import { getRateLimiter } from '../rate-limit/default-limiter.js';
 import { isToolExposed } from '../tools/allowlist.js';
 import { executeRegisteredTool } from '../tools/execute.js';
-import { toolRegistry } from '../tools/registry-instance.js';
 import { getUpstreamClient } from '../upstream/default-client.js';
+import { UpstreamError } from '../upstream/graphql-client.js';
 import { createUpstreamMembershipSource } from '../upstream/memberships.js';
 import { getServiceVersion, SERVICE_NAME } from '../version.js';
 import {
@@ -49,8 +52,25 @@ import { listedTools, runSmokeTool, SMOKE_TOOL_NAME } from './tools.js';
  * server. Unknown methods get a deterministic JSON-RPC "method not found" error.
  */
 
-/** MCP protocol revision this server implements. */
-export const MCP_PROTOCOL_VERSION = '2025-06-18';
+/**
+ * The handshake-based revisions this server speaks, newest first.
+ *
+ * For a server that offers only tools and keeps no session, the three differ in what a result
+ * may carry, not in what a request needs, so one implementation serves all of them. A client is
+ * answered in the revision it asked for when it is one of these.
+ */
+export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'] as const;
+
+/** The newest handshake revision: what a client that asks for none, or for another, is answered with. */
+export const MCP_PROTOCOL_VERSION: string = SUPPORTED_PROTOCOL_VERSIONS[0];
+
+/** The revision a handshake is answered in, per the protocol's version negotiation. */
+export function negotiateProtocolVersion(requested: unknown): string {
+  return typeof requested === 'string' &&
+    (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
+    ? requested
+    : MCP_PROTOCOL_VERSION;
+}
 
 /**
  * `event` discriminator on the handshake log line, so `initialize` can be
@@ -198,15 +218,16 @@ export interface InitializeHandshake {
 export function describeInitializeParams(params: unknown): InitializeHandshake {
   const record = asRecord(params);
   const requestedProtocolVersion = clipClientLabel(record.protocolVersion);
+  const servedProtocolVersion = negotiateProtocolVersion(record.protocolVersion);
   const clientInfo = asRecord(record.clientInfo);
 
   return {
     clientName: clipClientLabel(clientInfo.name),
     clientVersion: clipClientLabel(clientInfo.version),
     requestedProtocolVersion,
-    servedProtocolVersion: MCP_PROTOCOL_VERSION,
+    servedProtocolVersion,
     protocolVersionMismatch:
-      requestedProtocolVersion !== null && requestedProtocolVersion !== MCP_PROTOCOL_VERSION,
+      requestedProtocolVersion !== null && requestedProtocolVersion !== servedProtocolVersion,
     clientCapabilities: capabilityNames(record.capabilities),
   };
 }
@@ -247,7 +268,7 @@ export function describeModernEraProbe(
   const headerDisagrees =
     typeof protocolVersionHeader === 'string' &&
     protocolVersionHeader.length > 0 &&
-    protocolVersionHeader !== MCP_PROTOCOL_VERSION;
+    !(SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(protocolVersionHeader);
 
   const probe: ModernEraProbe = {
     method,
@@ -274,7 +295,10 @@ export function describeModernEraProbe(
  * Dispatch a single JSON-RPC request to its MCP method handler. Returns the
  * response, or `null` for notifications (which must not be answered).
  */
-export function handleRpcRequest(request: JsonRpcRequest): JsonRpcResponse | null {
+export function handleRpcRequest(
+  request: JsonRpcRequest,
+  options: { instructions?: string } = {},
+): JsonRpcResponse | null {
   const { method } = request;
 
   // Notifications carry no id and expect no reply (e.g. notifications/initialized).
@@ -287,9 +311,10 @@ export function handleRpcRequest(request: JsonRpcRequest): JsonRpcResponse | nul
   switch (method) {
     case 'initialize':
       return success(id, {
-        protocolVersion: MCP_PROTOCOL_VERSION,
+        protocolVersion: negotiateProtocolVersion(asRecord(request.params).protocolVersion),
         capabilities: { tools: { listChanged: false } },
         serverInfo: MCP_SERVER_INFO,
+        ...(options.instructions ? { instructions: options.instructions } : {}),
       });
 
     case 'ping':
@@ -407,10 +432,22 @@ export interface McpDispatchContext {
   writeToolsEnabled: boolean;
 }
 
+/** The session-opening guidance for this caller: see `native/instructions.ts`. */
+function instructionsFor(context: McpDispatchContext): string {
+  return buildInstructions(context.auth, {
+    writeToolsEnabled:
+      context.writeToolsEnabled &&
+      isToolExposed(nativeToolRegistry.get('accounter_mutate')!, {
+        allowlist: context.allowlist,
+        writeToolsEnabled: context.writeToolsEnabled,
+      }),
+  });
+}
+
 /**
- * Async dispatch used by the HTTP handler. Handles `tools/list` (curated
- * registry + the smoke tool) and `tools/call` for registered tools (validation
- * → policy → execution), delegating everything else to {@link handleRpcRequest}.
+ * Async dispatch used by the HTTP handler. Handles `tools/list` (the tool
+ * registry) and `tools/call` for registered tools (validation → policy →
+ * execution), delegating everything else to {@link handleRpcRequest}.
  */
 export async function dispatchMcpRequest(
   request: JsonRpcRequest,
@@ -464,7 +501,7 @@ export async function dispatchMcpRequest(
       userId: context.auth.userId,
       correlationId: context.correlationId,
     });
-    return handleRpcRequest(request);
+    return handleRpcRequest(request, { instructions: instructionsFor(context) });
   }
 
   return dispatchToolMethods(request, context);
@@ -497,11 +534,11 @@ async function dispatchToolMethods(
     // `describe()` yields descriptors, which carry no policy — look the tool
     // back up so the write switch is evaluated against the real policy rather
     // than inferred from the name.
-    const registered = toolRegistry.describe().filter(descriptor => {
-      const tool = toolRegistry.get(descriptor.name);
+    const tools = nativeToolRegistry.describe().filter(descriptor => {
+      const tool = nativeToolRegistry.get(descriptor.name);
       return tool !== undefined && isToolExposed(tool, exposure);
     });
-    return success(id, { tools: [...listedTools, ...registered] });
+    return success(id, { tools: [...listedTools, ...tools] });
   }
 
   if (request.method === 'tools/call') {
@@ -513,7 +550,7 @@ async function dispatchToolMethods(
     // A tool that exists but is excluded by the allowlist or by the write switch
     // is reported as unknown — indistinguishable from a nonexistent one, so
     // neither control leaks which capabilities the server could otherwise offer.
-    const registered = toolRegistry.get(name);
+    const registered = nativeToolRegistry.get(name);
     const tool = registered && isToolExposed(registered, exposure) ? registered : undefined;
     if (!tool) {
       return failure(id, JsonRpcErrorCode.InvalidParams, `Unknown tool: ${name}`);
@@ -524,7 +561,6 @@ async function dispatchToolMethods(
       auth: context.auth,
       correlationId: context.correlationId,
       authorization: context.authorization,
-      client: getUpstreamClient(),
       limiter: getRateLimiter(),
       metrics: getMetrics(),
     });
@@ -558,7 +594,7 @@ export async function dispatchMcpBodyDualEra(
     return dispatchModernRequest(parsed.request, {
       headers: context.headers ?? {},
       serverInfo: MCP_SERVER_INFO,
-      instructions: MODERN_INSTRUCTIONS,
+      instructions: instructionsFor(context),
       correlationId: context.correlationId,
       userId: context.auth.userId,
       dispatch: request => dispatchToolMethods(request, context),
@@ -567,18 +603,6 @@ export async function dispatchMcpBodyDualEra(
 
   return { response: await dispatchMcpRequest(parsed.request, context), status: 200 };
 }
-
-/**
- * Guidance the modern `server/discover` result carries for the model.
- *
- * Same reasoning as the tool descriptions: prose is the channel that reaches a
- * model, so the one place a server gets to speak for itself is worth using.
- */
-const MODERN_INSTRUCTIONS =
-  'Read-only accounting data for the businesses you are a member of, plus eight opt-in write tools. ' +
-  'Call `accounter_list_business_memberships` first to discover the `memberBusinessId` values every ' +
-  'other tool takes as scope, and `accounter_explain_terminology` for what a charge, transaction, ' +
-  'document or ledger record means here — the distinctions are not inferable from the schema.';
 
 /** Parse + async-dispatch a raw body. Returns `null` for notifications. */
 export async function dispatchMcpBody(
@@ -663,6 +687,23 @@ async function authenticate(
   res: ServerResponse,
 ): Promise<AuthPrincipal | null> {
   const correlationId = getRequestContext(req)?.correlationId ?? '';
+
+  // Local dev-auth mode (off unless MCP_LOCAL_DEV_AUTH_USER_ID is set, and only accepted with a
+  // loopback upstream — see auth/local-dev-auth.ts): no token is asked for or verified. The
+  // request acts as the configured user, and its memberships come from the upstream exactly as
+  // for a verified token; the upstream client sends X-Dev-Auth instead of a bearer token. A
+  // failed lookup throws (5xx) rather than degrading into an empty scope.
+  if (env.localDevAuth) {
+    const principal = localDevPrincipal(env.localDevAuth.userId);
+    setAuthPrincipal(req, principal);
+    const membershipSource = createUpstreamMembershipSource({
+      client: getUpstreamClient(),
+      correlationId: correlationId || generateId(),
+    });
+    setAuthContext(req, await resolveAuthContext(principal, membershipSource));
+    return principal;
+  }
+
   const token = extractBearerToken(req);
   if (!token) {
     getMetrics().recordAuthFailure('missing_token');
@@ -695,8 +736,8 @@ async function authenticate(
     // Map the verified identity to internal user + business membership context.
     // Memberships are resolved from the Accounter server (not token claims) by
     // forwarding the caller's bearer token to `myMemberships`. An upstream/auth
-    // failure throws (surfaces as 401/5xx); only a genuinely empty membership
-    // set resolves to no access, and per-tool policy decides what that permits.
+    // failure throws (surfaces as 401/5xx); only a caller without a business
+    // resolves to no access, and per-tool policy decides what that permits.
     const membershipSource = createUpstreamMembershipSource({
       client: getUpstreamClient(),
       authorization: req.headers.authorization,
@@ -705,11 +746,16 @@ async function authenticate(
     setAuthContext(req, await resolveAuthContext(principal, membershipSource));
     return principal;
   } catch (error) {
-    // An invalid token, or a verified token that cannot be mapped to a usable
-    // identity (e.g. a missing subject claim), is a 401. Infrastructure failures
-    // (e.g. a JWKS outage) propagate so the request surfaces as a 5xx rather than
-    // a misleading auth error.
-    if (!(error instanceof TokenVerificationError) && !(error instanceof IdentityMappingError)) {
+    // An invalid token, a verified token that cannot be mapped to a usable
+    // identity (e.g. a missing subject claim), or one that the Accounter server
+    // no longer takes (the assistant was disconnected) is a 401. Infrastructure
+    // failures (e.g. a JWKS outage) propagate so the request surfaces as a 5xx
+    // rather than a misleading auth error.
+    const isRefused =
+      error instanceof TokenVerificationError ||
+      error instanceof IdentityMappingError ||
+      (error instanceof UpstreamError && error.answer.status === 401);
+    if (!isRefused) {
       throw error;
     }
     // Meter expiry separately from other invalid-token failures: an expired
@@ -795,8 +841,11 @@ export async function mcpHttpHandler(req: IncomingMessage, res: ServerResponse):
   const { response, status } = await dispatchMcpBodyDualEra(raw, {
     auth,
     correlationId: getRequestContext(req)?.correlationId ?? '',
+    // In local dev-auth mode nothing the caller sent is forwarded as a credential.
     authorization:
-      typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
+      !env.localDevAuth && typeof req.headers.authorization === 'string'
+        ? req.headers.authorization
+        : undefined,
     protocolVersionHeader:
       typeof req.headers[MCP_PROTOCOL_VERSION_HEADER] === 'string'
         ? (req.headers[MCP_PROTOCOL_VERSION_HEADER] as string)

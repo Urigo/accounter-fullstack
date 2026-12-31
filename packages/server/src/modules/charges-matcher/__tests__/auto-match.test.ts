@@ -70,8 +70,8 @@ describe('processChargeForAutoMatch', () => {
             total_amount: 100,
             currency_code: 'USD',
             date: '2024-01-15',
-            creditor_id: BUSINESS_A,
-            debtor_id: USER_ID,
+            creditor_id: USER_ID,
+            debtor_id: BUSINESS_A,
           }),
         ],
       });
@@ -245,15 +245,15 @@ describe('processChargeForAutoMatch', () => {
         documents: [],
       });
 
-      // Create a poor match - different amount and currency
+      // Create a fair match - worth suggesting, and not sure enough to merge
       const poorMatch = createCharge({
         chargeId: 'doc-charge-1',
         transactions: [],
         documents: [
           createMockDocument({
             charge_id: 'doc-charge-1',
-            total_amount: 500, // Very different amount
-            currency_code: 'EUR', // Different currency
+            total_amount: 110, // 10% off
+            currency_code: 'USD',
             date: '2024-01-15',
           }),
         ],

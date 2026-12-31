@@ -218,6 +218,110 @@ import migration_2026_10_19T12_00_00_security_businesses_is_foreign_by_issuer fr
 import migration_2026_10_21T12_00_00_price_indexes from './actions/2026-10-21T12-00-00.price-indexes.js';
 import migration_2026_10_21T14_00_00_charges_securities_executions from './actions/2026-10-21T14-00-00.charges-securities-executions.js';
 import migration_2026_10_25T12_00_00_provider_credentials_business_id from './actions/2026-10-25T12-00-00.provider-credentials-business-id.js';
+import migration_2026_11_14T12_00_00_rls_scope_otsar_hahayal_tables from './actions/2026-11-14T12-00-00.rls-scope-otsar-hahayal-tables.js';
+import migration_2026_11_18T12_00_00_poalim_swift_document_type_code from './actions/2026-11-18T12-00-00.poalim-swift-document-type-code.js';
+import migration_2026_11_22T12_00_00_add_poalim_deposit_tax_events_table from './actions/2026-11-22T12-00-00.add-poalim-deposit-tax-events-table.js';
+import migration_2026_11_22T13_00_00_bank_deposit_withholding_tax_category from './actions/2026-11-22T13-00-00.bank-deposit-withholding-tax-category.js';
+import migration_2026_11_22T14_00_00_depreciation_disposals from './actions/2026-11-22T14-00-00.depreciation-disposals.js';
+import migration_2026_11_22T14_30_00_rls_depreciation_disposals from './actions/2026-11-22T14-30-00.rls-depreciation-disposals.js';
+import migration_2026_11_24T10_00_00_depreciation_refund_mode_and_correction_category from './actions/2026-11-24T10-00-00.depreciation-refund-mode-and-correction-category.js';
+import migration_2026_11_24T10_30_00_depreciation_category_percentage_100 from './actions/2026-11-24T10-30-00.depreciation-category-percentage-100.js';
+import migration_2026_11_24T11_00_00_depreciation_local_amount from './actions/2026-11-24T11-00-00.depreciation-local-amount.js';
+import migration_2026_11_24T11_30_00_depreciation_disposal_original_amount from './actions/2026-11-24T11-30-00.depreciation-disposal-original-amount.js';
+import migration_2026_11_24T12_00_00_depreciation_asset_tax_category from './actions/2026-11-24T12-00-00.depreciation-asset-tax-category.js';
+import migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders from './actions/2026-11-25T12-00-00.report-1214-profile-and-shareholders.js';
+import migration_2026_11_26T12_00_00_add_leumi_tables from './actions/2026-11-26T12-00-00.add-leumi-tables.js';
+import migration_2026_11_29T12_00_00_admin_business_tax_representative from './actions/2026-11-29T12-00-00.admin-business-tax-representative.js';
+import migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable from './actions/2026-12-02T12-00-00.clients-green-invoice-id-nullable.js';
+import migration_2026_12_02T14_00_00_rls_scope_leumi_tables from './actions/2026-12-02T14-00-00.rls-scope-leumi-tables.js';
+import migration_2026_12_03T12_00_00_add_payoneer_transactions from './actions/2026-12-03T12-00-00.add-payoneer-transactions.js';
+import migration_2026_12_05T18_00_00_ledger_records_charge_id_index from './actions/2026-12-05T18-00-00.ledger-records-charge-id-index.js';
+import migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync from './actions/2026-12-06T12-00-00.otsar-hahayal-creditcard-restatement-sync.js';
+import migration_2026_12_07T12_00_00_tax_incentive_regimes from './actions/2026-12-07T12-00-00.tax-incentive-regimes.js';
+import migration_2026_12_07T18_00_00_tax_incentive_regimes_overlap_trigger from './actions/2026-12-07T18-00-00.tax-incentive-regimes-overlap-trigger.js';
+import migration_2026_12_07T21_00_00_provider_credentials_tax_categories from './actions/2026-12-07T21-00-00.provider-credentials-tax-categories.js';
+import migration_2026_12_07T22_00_00_admin_business_1214_company_details from './actions/2026-12-07T22-00-00.admin-business-1214-company-details.js';
+import migration_2026_12_08T09_00_00_agent_feedback from './actions/2026-12-08T09-00-00.agent-feedback.js';
+import migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders from './actions/2026-12-08T12-00-00.poalim-foreign-transfer-orders.js';
+import migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries from './actions/2026-12-09T12-00-00.poalim-foreign-transfer-beneficiaries.js';
+import migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address from './actions/2026-12-10T12-00-00.poalim-swift-latest-beneficiary-address.js';
+import migration_2026_12_10T18_00_00_securities_tradability from './actions/2026-12-10T18-00-00.securities-tradability.js';
+import migration_2026_12_11T12_00_00_charges_missing_info_function from './actions/2026-12-11T12-00-00.charges-missing-info-function.js';
+import migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules from './actions/2026-12-12T10-00-00.add-email-ingestion-sender-tag-rules.js';
+import migration_2026_12_12T12_00_00_one_business_start_date from './actions/2026-12-12T12-00-00.one-business-start-date.js';
+import migration_2026_12_12T18_00_00_business_address_suggestion_dismissals from './actions/2026-12-12T18-00-00.business-address-suggestion-dismissals.js';
+import migration_2026_12_13T12_00_00_documents_allocation_status_function from './actions/2026-12-13T12-00-00.documents-allocation-status-function.js';
+import migration_2026_12_14T12_00_00_admin_context_on_businesses_admin from './actions/2026-12-14T12-00-00.admin-context-on-businesses-admin.js';
+import migration_2026_12_15T10_00_00_add_poalim_security_prices_table from './actions/2026-12-15T10-00-00.add-poalim-security-prices-table.js';
+import migration_2026_12_15T11_00_00_add_poalim_security_balances_table from './actions/2026-12-15T11-00-00.add-poalim-security-balances-table.js';
+import migration_2026_12_15T12_00_00_drop_user_context from './actions/2026-12-15T12-00-00.drop-user-context.js';
+import migration_2026_12_15T14_00_00_add_email_ingestion_log from './actions/2026-12-15T14-00-00.add-email-ingestion-log.js';
+import migration_2026_12_16T09_00_00_index_scraped_row_lookups from './actions/2026-12-16T09-00-00.index-scraped-row-lookups.js';
+import migration_2026_12_16T11_00_00_add_bank_value_date_restatements from './actions/2026-12-16T11-00-00.add-bank-value-date-restatements.js';
+import migration_2026_12_16T12_00_00_index_scrape_trigger_lookups from './actions/2026-12-16T12-00-00.index-scrape-trigger-lookups.js';
+import migration_2026_12_17T09_59_00_employees_worker_kinds_under_force_rls from './actions/2026-12-17T09-59-00.employees-worker-kinds-under-force-rls.js';
+import migration_2026_12_17T10_00_00_employees_worker_kinds from './actions/2026-12-17T10-00-00.employees-worker-kinds.js';
+import migration_2026_12_17T11_00_00_payroll_tables from './actions/2026-12-17T11-00-00.payroll-tables.js';
+import migration_2026_12_17T12_00_00_payroll_employer_settings from './actions/2026-12-17T12-00-00.payroll-employer-settings.js';
+import migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973 from './actions/2026-12-18T10-00-00.tax-incentive-regimes-form-973.js';
+import migration_2026_12_18T11_00_00_report_973_profiles from './actions/2026-12-18T11-00-00.report-973-profiles.js';
+import migration_2026_12_18T12_00_00_security_prices from './actions/2026-12-18T12-00-00.security-prices.js';
+import migration_2026_12_18T13_00_00_benefited_intangible_assets from './actions/2026-12-18T13-00-00.benefited-intangible-assets.js';
+import migration_2026_12_18T14_00_00_form_973_part_b_inputs from './actions/2026-12-18T14-00-00.form-973-part-b-inputs.js';
+import migration_2026_12_18T15_00_00_form_973_part_d_classification from './actions/2026-12-18T15-00-00.form-973-part-d-classification.js';
+import migration_2026_12_18T16_00_00_salary_reimbursements from './actions/2026-12-18T16-00-00.salary-reimbursements.js';
+import migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions from './actions/2026-12-18T17-00-00.salary-reserve-duty-and-deductions.js';
+import migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end from './actions/2026-12-18T23-00-00.tax-category-revalue-at-year-end.js';
+import migration_2026_12_19T09_00_00_index_transactions_latest_import from './actions/2026-12-19T09-00-00.index-transactions-latest-import.js';
+import migration_2026_12_19T10_00_00_deferred_tax_tax_categories from './actions/2026-12-19T10-00-00.deferred-tax-tax-categories.js';
+import migration_2026_12_20T10_00_00_index_owner_id_on_discussed_items from './actions/2026-12-20T10-00-00.index-owner-id-on-discussed-items.js';
+import migration_2026_12_20T10_01_00_discussion_tables from './actions/2026-12-20T10-01-00.discussion-tables.js';
+import migration_2026_12_20T10_02_00_rls_discussion_tables from './actions/2026-12-20T10-02-00.rls-discussion-tables.js';
+import migration_2026_12_20T11_00_00_security_eod_prices from './actions/2026-12-20T11-00-00.security-eod-prices.js';
+import migration_2026_12_21T12_00_00_salaries_leave_days from './actions/2026-12-21T12-00-00.salaries-leave-days.js';
+import migration_2026_12_21T12_30_00_vacation_reserve_employer_costs_opt_in from './actions/2026-12-21T12-30-00.vacation-reserve-employer-costs-opt-in.js';
+import migration_2026_12_22T10_00_00_sort_code_tax_treatment from './actions/2026-12-22T10-00-00.sort-code-tax-treatment.js';
+import migration_2026_12_22T12_00_00_shaam_6111_settings from './actions/2026-12-22T12-00-00.shaam-6111-settings.js';
+import migration_2026_12_22T14_00_00_payroll_leave_days from './actions/2026-12-22T14-00-00.payroll-leave-days.js';
+import migration_2026_12_22T15_00_00_security_execution_event_date_overrides from './actions/2026-12-22T15-00-00.security-execution-event-date-overrides.js';
+import migration_2026_12_22T16_00_00_year_end_financial_charges from './actions/2026-12-22T16-00-00.year-end-financial-charges.js';
+import migration_2026_12_23T10_00_00_swift_fee_per_transfer from './actions/2026-12-23T10-00-00.swift-fee-per-transfer.js';
+import migration_2026_12_24T10_00_00_saved_report_views from './actions/2026-12-24T10-00-00.saved-report-views.js';
+import migration_2026_12_24T12_00_00_workspace_requests from './actions/2026-12-24T12-00-00.workspace-requests.js';
+import migration_2026_12_24T14_00_00_user_accounts_merge_split_identities from './actions/2026-12-24T14-00-00.user-accounts-merge-split-identities.js';
+import migration_2026_12_24T15_00_00_own_sign_in from './actions/2026-12-24T15-00-00.own-sign-in.js';
+import migration_2026_12_24T15_10_00_access_tokens from './actions/2026-12-24T15-10-00.access-tokens.js';
+import migration_2026_12_24T15_20_00_oauth_server from './actions/2026-12-24T15-20-00.oauth-server.js';
+import migration_2026_12_24T15_30_00_people_by_account from './actions/2026-12-24T15-30-00.people-by-account.js';
+import migration_2026_12_26T10_00_00_classification_history from './actions/2026-12-26T10-00-00.classification-history.js';
+import migration_2026_12_27T10_00_00_ledger_records_locked_trigger from './actions/2026-12-27T10-00-00.ledger-records-locked-trigger.js';
+import migration_2026_12_27T12_00_00_retained_earnings_tax_category from './actions/2026-12-27T12-00-00.retained-earnings-tax-category.js';
+import migration_2026_12_27T14_00_00_financial_statements from './actions/2026-12-27T14-00-00.financial-statements.js';
+import migration_2026_12_27T16_00_00_otsar_hahayal_conversions from './actions/2026-12-27T16-00-00.otsar-hahayal-conversions.js';
+import migration_2026_12_27T17_35_00_ledger_year_end_balances from './actions/2026-12-27T17-35-00.ledger-year-end-balances.js';
+import migration_2026_12_27T18_00_00_financial_statements_replaced_finals from './actions/2026-12-27T18-00-00.financial-statements-replaced-finals.js';
+import migration_2026_12_28T10_00_00_form_973_tools_in_israel from './actions/2026-12-28T10-00-00.form-973-tools-in-israel.js';
+import migration_2026_12_28T12_00_00_depreciation_category_accounts from './actions/2026-12-28T12-00-00.depreciation-category-accounts.js';
+import migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees from './actions/2026-12-28T14-00-00.poalim-securities-commissions-are-fees.js';
+import migration_2026_12_28T20_00_00_tax_adjustment_documents from './actions/2026-12-28T20-00-00.tax-adjustment-documents.js';
+import migration_2026_12_29T10_00_00_drop_business_users_auth0_user_id from './actions/2026-12-29T10-00-00.drop-business-users-auth0-user-id.js';
+import migration_2026_12_29T12_00_00_depreciation_categories_official_rates from './actions/2026-12-29T12-00-00.depreciation-categories-official-rates.js';
+import migration_2026_12_29T18_00_00_bank_fees_import_and_financial_charge_check from './actions/2026-12-29T18-00-00.bank-fees-import-and-financial-charge-check.js';
+import migration_2026_12_29T18_15_00_tax_profile_credit_point_facts from './actions/2026-12-29T18-15-00.tax-profile-credit-point-facts.js';
+import migration_2026_12_29T20_00_00_create_demo_viewer_role from './actions/2026-12-29T20-00-00.create-demo-viewer-role.js';
+import migration_2026_12_29T22_00_00_report_1344_profiles from './actions/2026-12-29T22-00-00.report-1344-profiles.js';
+import migration_2026_12_29T23_00_00_report_1322 from './actions/2026-12-29T23-00-00.report-1322.js';
+import migration_2026_12_31T09_00_00_fund_account_section_14_from from './actions/2026-12-31T09-00-00.fund-account-section-14-from.js';
+import migration_2026_12_31T10_30_00_report_1323 from './actions/2026-12-31T10-30-00.report-1323.js';
+import migration_2026_12_31T12_00_00_provider_key_netsuite from './actions/2026-12-31T12-00-00.provider-key-netsuite.js';
+import migration_2026_12_31T12_10_00_business_trip_names_per_owner from './actions/2026-12-31T12-10-00.business-trip-names-per-owner.js';
+import migration_2026_12_31T12_20_00_netsuite_bank_feed_role from './actions/2026-12-31T12-20-00.netsuite-bank-feed-role.js';
+import migration_2026_12_31T12_30_00_netsuite_links from './actions/2026-12-31T12-30-00.netsuite-links.js';
+import migration_2026_12_31T12_40_00_business_trip_travellers from './actions/2026-12-31T12-40-00.business-trip-travellers.js';
+import migration_2026_12_31T12_50_00_employee_expenses from './actions/2026-12-31T12-50-00.employee-expenses.js';
+import migration_2026_12_31T13_00_00_netsuite_two_way_sync from './actions/2026-12-31T13-00-00.netsuite-two-way-sync.js';
+import migration_2026_12_31T13_10_00_employee_expense_charges_complete from './actions/2026-12-31T13-10-00.employee-expense-charges-complete.js';
+import migration_2026_12_31T14_30_00_charge_prior_period_adjustments from './actions/2026-12-31T14-30-00.charge-prior-period-adjustments.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -440,6 +544,110 @@ export const MIGRATIONS = [
   migration_2026_10_21T12_00_00_price_indexes,
   migration_2026_10_21T14_00_00_charges_securities_executions,
   migration_2026_10_25T12_00_00_provider_credentials_business_id,
+  migration_2026_11_18T12_00_00_poalim_swift_document_type_code,
+  migration_2026_11_22T12_00_00_add_poalim_deposit_tax_events_table,
+  migration_2026_11_22T13_00_00_bank_deposit_withholding_tax_category,
+  migration_2026_11_22T14_00_00_depreciation_disposals,
+  migration_2026_11_22T14_30_00_rls_depreciation_disposals,
+  migration_2026_11_24T10_00_00_depreciation_refund_mode_and_correction_category,
+  migration_2026_11_24T10_30_00_depreciation_category_percentage_100,
+  migration_2026_11_24T11_00_00_depreciation_local_amount,
+  migration_2026_11_24T11_30_00_depreciation_disposal_original_amount,
+  migration_2026_11_24T12_00_00_depreciation_asset_tax_category,
+  migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders,
+  migration_2026_11_29T12_00_00_admin_business_tax_representative,
+  migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable,
+  migration_2026_11_26T12_00_00_add_leumi_tables,
+  migration_2026_11_14T12_00_00_rls_scope_otsar_hahayal_tables,
+  migration_2026_12_02T14_00_00_rls_scope_leumi_tables,
+  migration_2026_12_03T12_00_00_add_payoneer_transactions,
+  migration_2026_12_05T18_00_00_ledger_records_charge_id_index,
+  migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync,
+  migration_2026_12_07T12_00_00_tax_incentive_regimes,
+  migration_2026_12_07T18_00_00_tax_incentive_regimes_overlap_trigger,
+  migration_2026_12_07T21_00_00_provider_credentials_tax_categories,
+  migration_2026_12_08T09_00_00_agent_feedback,
+  migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders,
+  migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries,
+  migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address,
+  migration_2026_12_10T18_00_00_securities_tradability,
+  migration_2026_12_11T12_00_00_charges_missing_info_function,
+  migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules,
+  migration_2026_12_12T12_00_00_one_business_start_date,
+  migration_2026_12_12T18_00_00_business_address_suggestion_dismissals,
+  migration_2026_12_13T12_00_00_documents_allocation_status_function,
+  migration_2026_12_14T12_00_00_admin_context_on_businesses_admin,
+  migration_2026_12_15T10_00_00_add_poalim_security_prices_table,
+  migration_2026_12_15T11_00_00_add_poalim_security_balances_table,
+  migration_2026_12_15T14_00_00_add_email_ingestion_log,
+  migration_2026_12_16T09_00_00_index_scraped_row_lookups,
+  migration_2026_12_16T11_00_00_add_bank_value_date_restatements,
+  migration_2026_12_16T12_00_00_index_scrape_trigger_lookups,
+  migration_2026_12_17T09_59_00_employees_worker_kinds_under_force_rls,
+  migration_2026_12_17T10_00_00_employees_worker_kinds,
+  migration_2026_12_17T11_00_00_payroll_tables,
+  migration_2026_12_17T12_00_00_payroll_employer_settings,
+  migration_2026_12_15T12_00_00_drop_user_context,
+  migration_2026_12_18T12_00_00_security_prices,
+  migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973,
+  migration_2026_12_18T11_00_00_report_973_profiles,
+  migration_2026_12_18T13_00_00_benefited_intangible_assets,
+  migration_2026_12_18T14_00_00_form_973_part_b_inputs,
+  migration_2026_12_18T15_00_00_form_973_part_d_classification,
+  migration_2026_12_18T16_00_00_salary_reimbursements,
+  migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions,
+  migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end,
+  migration_2026_12_19T09_00_00_index_transactions_latest_import,
+  migration_2026_12_19T10_00_00_deferred_tax_tax_categories,
+  migration_2026_12_20T10_00_00_index_owner_id_on_discussed_items,
+  migration_2026_12_20T10_01_00_discussion_tables,
+  migration_2026_12_20T10_02_00_rls_discussion_tables,
+  migration_2026_12_20T11_00_00_security_eod_prices,
+  migration_2026_12_07T22_00_00_admin_business_1214_company_details,
+  migration_2026_12_21T12_00_00_salaries_leave_days,
+  migration_2026_12_21T12_30_00_vacation_reserve_employer_costs_opt_in,
+  migration_2026_12_22T10_00_00_sort_code_tax_treatment,
+  migration_2026_12_22T12_00_00_shaam_6111_settings,
+  migration_2026_12_22T14_00_00_payroll_leave_days,
+  migration_2026_12_22T15_00_00_security_execution_event_date_overrides,
+  migration_2026_12_22T16_00_00_year_end_financial_charges,
+  migration_2026_12_23T10_00_00_swift_fee_per_transfer,
+  migration_2026_12_24T10_00_00_saved_report_views,
+  migration_2026_12_24T12_00_00_workspace_requests,
+  migration_2026_12_26T10_00_00_classification_history,
+  migration_2026_12_27T10_00_00_ledger_records_locked_trigger,
+  migration_2026_12_27T12_00_00_retained_earnings_tax_category,
+  migration_2026_12_27T14_00_00_financial_statements,
+  migration_2026_12_27T16_00_00_otsar_hahayal_conversions,
+  migration_2026_12_27T17_35_00_ledger_year_end_balances,
+  migration_2026_12_27T18_00_00_financial_statements_replaced_finals,
+  migration_2026_12_28T10_00_00_form_973_tools_in_israel,
+  migration_2026_12_28T12_00_00_depreciation_category_accounts,
+  migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees,
+  migration_2026_12_24T14_00_00_user_accounts_merge_split_identities,
+  migration_2026_12_24T15_00_00_own_sign_in,
+  migration_2026_12_24T15_10_00_access_tokens,
+  migration_2026_12_24T15_20_00_oauth_server,
+  migration_2026_12_24T15_30_00_people_by_account,
+  migration_2026_12_28T20_00_00_tax_adjustment_documents,
+  migration_2026_12_29T10_00_00_drop_business_users_auth0_user_id,
+  migration_2026_12_29T12_00_00_depreciation_categories_official_rates,
+  migration_2026_12_29T18_00_00_bank_fees_import_and_financial_charge_check,
+  migration_2026_12_29T18_15_00_tax_profile_credit_point_facts,
+  migration_2026_12_29T20_00_00_create_demo_viewer_role,
+  migration_2026_12_29T22_00_00_report_1344_profiles,
+  migration_2026_12_29T23_00_00_report_1322,
+  migration_2026_12_31T09_00_00_fund_account_section_14_from,
+  migration_2026_12_31T10_30_00_report_1323,
+  migration_2026_12_31T12_00_00_provider_key_netsuite,
+  migration_2026_12_31T12_10_00_business_trip_names_per_owner,
+  migration_2026_12_31T12_20_00_netsuite_bank_feed_role,
+  migration_2026_12_31T12_30_00_netsuite_links,
+  migration_2026_12_31T12_40_00_business_trip_travellers,
+  migration_2026_12_31T12_50_00_employee_expenses,
+  migration_2026_12_31T13_00_00_netsuite_two_way_sync,
+  migration_2026_12_31T13_10_00_employee_expense_charges_complete,
+  migration_2026_12_31T14_30_00_charge_prior_period_adjustments,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

@@ -11,7 +11,6 @@ import {
 } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { FinancialBankAccountsProvider } from '../../financial-accounts/providers/financial-bank-accounts.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
@@ -22,17 +21,24 @@ import {
   type AccountTuple,
   type MatchableTransaction,
 } from '../helpers/match-security-executions.helper.js';
+import {
+  bankAccountTuple,
+  ownedAccountKey,
+  type OwnedAccountTuple,
+} from '../helpers/security-account.helper.js';
 import { tradeTypeToRaw } from '../helpers/security-execution-enums.helper.js';
 import { extractTransactionSecurityKeys } from '../helpers/security-key.helper.js';
 import type {
   ChargeSecurityProto,
   IGetFilteredSecurityExecutionsQuery,
+  IGetOwnerSecurityExecutionsByPostingDatesQuery,
   IGetOwnerSecurityExecutionsByTradeDatesQuery,
   IGetSecuritiesByKeysQuery,
   IGetSecurityExecutionsByBusinessIdsQuery,
   IGetSecurityExecutionsByChargeIdsQuery,
   IGetSecurityExecutionsQuery,
   PaginatedSecurityExecutionsProto,
+  SecurityBusinessRow,
   SecurityExecutionRow,
   SecurityExecutionsFilterInput,
   SecurityHistoryExecutionProto,
@@ -242,15 +248,15 @@ const getFilteredSecurityExecutions = sql<IGetFilteredSecurityExecutionsQuery>`
     t.trade_gross_value_nis,
     t.personal_currency_rate,
     si.business_id AS security_business_id,
-    COUNT(*) OVER () AS total_count
+    COUNT(*) OVER ()::int AS "total_count!"
   FROM accounter_schema.poalim_securities_transactions t
   INNER JOIN accounter_schema.security_identifiers si
     ON si.owner_id = t.owner_id
     AND si.identifier_type = 'POALIM_SECURITY_KEY'
     AND si.identifier_value = t.security
   WHERE si.business_id IN $$businessIds
-    AND ($isTradeTypes = 0 OR t.trade_type IN $$tradeTypes)
-    AND ($isTransactionTypes = 0 OR t.transaction_type IN $$transactionTypes)
+    AND ($tradeTypes::TEXT[] IS NULL OR t.trade_type = ANY($tradeTypes::TEXT[]))
+    AND ($transactionTypes::TEXT[] IS NULL OR t.transaction_type = ANY($transactionTypes::TEXT[]))
     AND ($fromTradeDate::DATE IS NULL OR t.trade_date >= $fromTradeDate)
     AND ($toTradeDate::DATE IS NULL OR t.trade_date <= $toTradeDate)
   ORDER BY t.trade_date DESC, t.id DESC
@@ -316,6 +322,63 @@ const getOwnerSecurityExecutionsByTradeDates = sql<IGetOwnerSecurityExecutionsBy
   WHERE t.owner_id = $ownerId!
     AND t.trade_date >= $fromDate!
     AND t.trade_date <= $toDate!
+    AND t.trade_type IN $$tradeTypes
+  ORDER BY t.trade_date, t.id;`;
+
+/**
+ * The same rows as `getOwnerSecurityExecutionsByTradeDates`, by the day the bank posted them: the
+ * settlement date, else the value date, else the trade date. A correction of a dividend's
+ * withholding keeps the original payment's trade date and is posted months later.
+ */
+const getOwnerSecurityExecutionsByPostingDates = sql<IGetOwnerSecurityExecutionsByPostingDatesQuery>`
+  SELECT
+    t.id,
+    t.owner_id,
+    t.security,
+    t.bank_number,
+    t.branch_number,
+    t.account_number,
+    t.trade_date,
+    t.value_date,
+    t.settlement_date,
+    t.payment_date,
+    t.trade_type,
+    t.transaction_type,
+    t.nv,
+    t.trade_price,
+    t.trade_gross_value_trade_currency,
+    t.net_value_trade_currency,
+    t.net_value_settlement_currency,
+    t.net_value_nis,
+    t.trade_currency,
+    t.settlement_currency,
+    t.trade_commission_value_trade_currency,
+    t.trade_commission_value_nis,
+    t.commissions_currency,
+    t.management_fees_value_trade_currency,
+    t.israe_tax_value,
+    t.nominal_profit_loss_nis,
+    t.nominal_profit_loss_linkage,
+    t.real_profit_loss_nis,
+    t.payment_type,
+    t.symbol,
+    t.isin,
+    t.issuer_country_code,
+    t.foreign_tax_value_settlement_currency,
+    t.israel_tax_value_by_payments_settlement_currency,
+    t.capital_tax_value_settlement_currency,
+    t.is_cancel_transaction,
+    t.trade_gross_value_nis,
+    t.personal_currency_rate,
+    si.business_id AS "security_business_id?"
+  FROM accounter_schema.poalim_securities_transactions t
+  LEFT JOIN accounter_schema.security_identifiers si
+    ON si.owner_id = t.owner_id
+    AND si.identifier_type = 'POALIM_SECURITY_KEY'
+    AND si.identifier_value = t.security
+  WHERE t.owner_id = $ownerId!
+    AND COALESCE(t.settlement_date, t.value_date, t.trade_date) >= $fromDate!
+    AND COALESCE(t.settlement_date, t.value_date, t.trade_date) <= $toDate!
     AND t.trade_type IN $$tradeTypes
   ORDER BY t.trade_date, t.id;`;
 
@@ -402,6 +465,25 @@ function ownedKey(ownerId: string, securityKey: string): string {
   return `${ownerId}:${securityKey}`;
 }
 
+/**
+ * The days an execution that could pair with one of the transactions can carry, or null when none
+ * of them has a date: a transaction with no date at all can never pair up.
+ *
+ * An execution's value date is at most the settlement window before the day its cash moves, and its
+ * trade is never after it — so those bound the days worth fetching.
+ */
+function candidateDates(transactions: readonly MatchableTransaction[]) {
+  const cashDates = transactions.flatMap(transaction => transactionCashDates(transaction));
+  const earliestCashDate = minTimelessDate(...cashDates);
+  const latestCashDate = maxTimelessDate(...cashDates);
+  return earliestCashDate && latestCashDate
+    ? {
+        fromDate: addDaysToTimelessDate(earliestCashDate, -CASH_SETTLEMENT_WINDOW_DAYS),
+        toDate: latestCashDate,
+      }
+    : null;
+}
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -410,7 +492,6 @@ export class ForeignSecuritiesProvider {
   constructor(
     private db: TenantAwareDBClient,
     private transactionsProvider: TransactionsProvider,
-    private financialAccountsProvider: FinancialAccountsProvider,
     private financialBankAccountsProvider: FinancialBankAccountsProvider,
     private securityBusinessesProvider: SecurityBusinessesProvider,
   ) {}
@@ -451,40 +532,53 @@ export class ForeignSecuritiesProvider {
   );
 
   /**
-   * The Poalim identity (bank/branch/account) of each account the given transactions touch.
+   * The Poalim identity (bank/branch/account) of each account the given transactions touch, with
+   * the owner it belongs to.
    * `financial_accounts.account_number` is text while the poalim_* tables store it as an
    * integer, so non-numeric account numbers (and non-bank accounts, which have no
    * financial_bank_accounts row) simply drop out — they can never match an execution.
    */
-  private async getAccountTuples(
+  public async getAccountTuples(
     accountIds: readonly string[],
-  ): Promise<Map<string, AccountTuple>> {
-    const tuples = new Map<string, AccountTuple>();
+  ): Promise<Map<string, OwnedAccountTuple>> {
+    const accounts =
+      await this.financialBankAccountsProvider.getOwnedBankAccountByIdLoader.loadMany(accountIds);
 
-    await Promise.all(
-      accountIds.map(async accountId => {
-        const [account, bankAccount] = await Promise.all([
-          this.financialAccountsProvider.getFinancialAccountByAccountIDLoader.load(accountId),
-          this.financialBankAccountsProvider.getFinancialBankAccountByIdLoader.load(accountId),
-        ]);
-        if (!account || !bankAccount) {
-          return;
-        }
-
-        const accountNumber = Number(account.account_number);
-        if (!Number.isInteger(accountNumber)) {
-          return;
-        }
-
-        tuples.set(accountId, {
-          bankNumber: bankAccount.bank_number,
-          branchNumber: bankAccount.branch_number,
-          accountNumber,
-        });
-      }),
-    );
-
+    const tuples = new Map<string, OwnedAccountTuple>();
+    for (const account of accounts) {
+      if (!account || account instanceof Error) {
+        continue;
+      }
+      const tuple = bankAccountTuple(account);
+      if (tuple) {
+        tuples.set(account.id, tuple);
+      }
+    }
     return tuples;
+  }
+
+  /**
+   * The reverse of {@link getAccountTuples}: which financial account each owner's Poalim
+   * bank/branch/account triple belongs to, keyed by `ownedAccountKey`. Built from every account
+   * the request can see, with the same rule — only bank accounts with a numeric account number can
+   * stand for an execution's account.
+   *
+   * Keyed by owner as well because a read scope can span several businesses (a user with access
+   * to more than one, or an "all businesses" read), and two of them can each have an account with
+   * the same bank, branch and number. Keyed by the triple alone, the later would overwrite the
+   * earlier, and a security's account could resolve to another business's account.
+   */
+  public async getFinancialAccountIdsByOwnedTuple(): Promise<Map<string, string>> {
+    const accounts = await this.financialBankAccountsProvider.getAllOwnedBankAccounts();
+
+    const accountIdByOwnedTuple = new Map<string, string>();
+    for (const account of accounts) {
+      const tuple = bankAccountTuple(account);
+      if (tuple) {
+        accountIdByOwnedTuple.set(ownedAccountKey(tuple.ownerId, tuple), account.id);
+      }
+    }
+    return accountIdByOwnedTuple;
   }
 
   /**
@@ -507,13 +601,8 @@ export class ForeignSecuritiesProvider {
       return null;
     }
 
-    // An execution's value date is at most the settlement window before the day its cash moves,
-    // and its trade is never after it — so those bound the days worth fetching. A transaction with
-    // no date at all can never pair up.
-    const cashDates = transactions.flatMap(transaction => transactionCashDates(transaction));
-    const earliestCashDate = minTimelessDate(...cashDates);
-    const latestCashDate = maxTimelessDate(...cashDates);
-    if (!earliestCashDate || !latestCashDate) {
+    const window = candidateDates(transactions);
+    if (!window) {
       return null;
     }
 
@@ -524,8 +613,7 @@ export class ForeignSecuritiesProvider {
         bankNumbers: [...new Set(tuples.map(tuple => tuple.bankNumber))],
         branchNumbers: [...new Set(tuples.map(tuple => tuple.branchNumber))],
         accountNumbers: [...new Set(tuples.map(tuple => tuple.accountNumber))],
-        fromDate: addDaysToTimelessDate(earliestCashDate, -CASH_SETTLEMENT_WINDOW_DAYS),
-        toDate: latestCashDate,
+        ...window,
       },
       this.db,
     );
@@ -597,9 +685,6 @@ export class ForeignSecuritiesProvider {
     this.batchExecutionsByChargeIds(chargeIds),
   );
 
-  /** Memo for {@link getChargeExecutionsByTransactionId}; the provider lives for one operation. */
-  private chargeExecutionsCache = new Map<string, Promise<Map<string, SecurityExecutionRow>>>();
-
   /**
    * The execution behind each of a charge's main (non-fee) transactions, keyed by transaction id —
    * what the ledger needs to tell a dividend from a redemption. A transaction without an entry has
@@ -609,57 +694,74 @@ export class ForeignSecuritiesProvider {
    * of an execution, so letting one compete could only take a match away from the real one.
    * Executions of other owners in the request's business scope are left out too — the bank's key
    * is only unique within one owner.
+   *
+   * Batched: the charges asked for together cost one query of executions.
    */
   public getChargeExecutionsByTransactionId(
     chargeId: string,
     ownerId: string,
   ): Promise<Map<string, SecurityExecutionRow>> {
-    const cacheKey = ownedKey(ownerId, chargeId);
-    let cached = this.chargeExecutionsCache.get(cacheKey);
-    if (!cached) {
-      cached = this.loadChargeExecutionsByTransactionId(chargeId, ownerId);
-      this.chargeExecutionsCache.set(cacheKey, cached);
-    }
-    return cached;
+    return this.chargeExecutionsLoader.load({ chargeId, ownerId });
   }
 
-  private async loadChargeExecutionsByTransactionId(
-    chargeId: string,
-    ownerId: string,
-  ): Promise<Map<string, SecurityExecutionRow>> {
-    const transactions = (
-      await this.transactionsProvider.transactionsByChargeIDLoader.load(chargeId)
-    ).filter(transaction => !transaction.is_fee);
+  private chargeExecutionsLoader = new DataLoader(
+    (keys: readonly { chargeId: string; ownerId: string }[]) =>
+      this.batchChargeExecutionsByTransactionId(keys),
+    { cacheKeyFn: ({ chargeId, ownerId }) => ownedKey(ownerId, chargeId) },
+  );
 
-    const securityKeys = [
-      ...new Set(transactions.flatMap(transaction => extractTransactionSecurityKeys(transaction))),
-    ];
-    if (securityKeys.length === 0) {
-      return new Map();
-    }
+  private async batchChargeExecutionsByTransactionId(
+    keys: readonly { chargeId: string; ownerId: string }[],
+  ): Promise<Map<string, SecurityExecutionRow>[]> {
+    const charges = await Promise.all(
+      keys.map(async ({ chargeId, ownerId }) => {
+        const transactions = (
+          await this.transactionsProvider.transactionsByChargeIDLoader.load(chargeId)
+        ).filter(transaction => !transaction.is_fee);
+        const securityKeys = new Set(
+          transactions.flatMap(transaction => extractTransactionSecurityKeys(transaction)),
+        );
+        // a charge that names no security has no execution to pair
+        return { ownerId, securityKeys, transactions: securityKeys.size > 0 ? transactions : [] };
+      }),
+    );
 
-    const candidateExecutions = await this.getCandidateExecutions(transactions, securityKeys);
+    const candidateExecutions = await this.getCandidateExecutions(
+      charges.flatMap(({ transactions }) => transactions),
+      [...new Set(charges.flatMap(({ securityKeys }) => [...securityKeys]))],
+    );
     if (!candidateExecutions) {
-      return new Map();
+      return keys.map(() => new Map());
     }
 
-    const transactionByExecutionId = matchExecutionsToTransactions(
-      transactions,
-      candidateExecutions.candidates.filter(execution => execution.owner_id === ownerId),
-      candidateExecutions.accountTuples,
-    );
-
-    const executionsById = new Map(
-      candidateExecutions.candidates.map(execution => [execution.id, execution]),
-    );
-    const executionByTransactionId = new Map<string, SecurityExecutionRow>();
-    for (const [executionId, transaction] of transactionByExecutionId) {
-      const execution = executionsById.get(executionId);
-      if (execution) {
-        executionByTransactionId.set(transaction.id, execution);
+    const { candidates, accountTuples } = candidateExecutions;
+    const candidatesBySecurity = Map.groupBy(candidates, execution => execution.security);
+    return charges.map(({ ownerId, securityKeys, transactions }) => {
+      const executionByTransactionId = new Map<string, SecurityExecutionRow>();
+      const window = candidateDates(transactions);
+      if (!window) {
+        return executionByTransactionId;
       }
-    }
-    return executionByTransactionId;
+      // the query spans all the charges: each is paired with the candidates it would get alone
+      const own = [...securityKeys]
+        .flatMap(key => candidatesBySecurity.get(key) ?? [])
+        .filter(
+          execution =>
+            execution.owner_id === ownerId &&
+            compareTimelessDates(execution.value_date ?? execution.trade_date, window.fromDate) >=
+              0 &&
+            compareTimelessDates(execution.trade_date, window.toDate) <= 0,
+        );
+      const executionsById = new Map(own.map(execution => [execution.id, execution]));
+      const matches = matchExecutionsToTransactions(transactions, own, accountTuples);
+      for (const [executionId, transaction] of matches) {
+        const execution = executionsById.get(executionId);
+        if (execution) {
+          executionByTransactionId.set(transaction.id, execution);
+        }
+      }
+      return executionByTransactionId;
+    });
   }
 
   /**
@@ -700,6 +802,32 @@ export class ForeignSecuritiesProvider {
     );
   }
 
+  private async batchExecutionsBySecurityBusinessIds(
+    businessIds: readonly string[],
+  ): Promise<SecurityExecutionRow[][]> {
+    const executionsByBusinessId = new Map<string, SecurityExecutionRow[]>(
+      businessIds.map(businessId => [businessId, []]),
+    );
+    // ORDER BY trade_date, id is global, so each business's slice stays chronological.
+    const executions = await getSecurityExecutionsByBusinessIds.run(
+      { businessIds: [...new Set(businessIds)] },
+      this.db,
+    );
+    for (const execution of executions) {
+      executionsByBusinessId.get(execution.security_business_id)?.push(execution);
+    }
+    return businessIds.map(businessId => executionsByBusinessId.get(businessId) ?? []);
+  }
+
+  /**
+   * Every ingested execution of a security business, of every Poalim key it is known by, oldest
+   * first. Batched: a list of securities costs one query. Reads follow the request's business
+   * scope, so narrow to an owner where it matters.
+   */
+  public executionsBySecurityBusinessIdLoader = new DataLoader((businessIds: readonly string[]) =>
+    this.batchExecutionsBySecurityBusinessIds(businessIds),
+  );
+
   /** Memo for {@link getSecurityOwnerHistory}; the provider lives for one operation. */
   private ownerHistoryCache = new Map<string, Promise<SecurityExecutionRow[]>>();
 
@@ -728,13 +856,11 @@ export class ForeignSecuritiesProvider {
     }
 
     const cacheKey = `${ownerId}:${securityBusiness.id}`;
-    let cached = this.ownerHistoryCache.get(cacheKey);
-    if (!cached) {
-      cached = getSecurityExecutionsByBusinessIds
+    const cached = this.ownerHistoryCache.getOrInsertComputed(cacheKey, () =>
+      getSecurityExecutionsByBusinessIds
         .run({ businessIds: [securityBusiness.id] }, this.db)
-        .then(executions => executions.filter(row => row.owner_id === ownerId));
-      this.ownerHistoryCache.set(cacheKey, cached);
-    }
+        .then(executions => executions.filter(row => row.owner_id === ownerId)),
+    );
     return cached;
   }
 
@@ -763,38 +889,28 @@ export class ForeignSecuritiesProvider {
     );
   }
 
-  /** Memo for {@link getSecurityOwnerTransactionsByExecutionId}; the provider lives for one operation. */
-  private ownerTransactionsCache = new Map<string, Promise<Map<string, MatchedTransaction>>>();
-
   /**
-   * The cash transaction each of the owner's executions of an execution's security was paired
-   * with, by execution id — the movement a purchase's cost was booked from, and so the rate it was
-   * booked at. Pairs the same way the security's own page does (see
-   * {@link getSecurityBusinessHistory}). Empty when the key belongs to no security business.
+   * The owner's executions of the given trade types posted between two dates (inclusive), by
+   * settlement date, else value date, else trade date. See `postingDate`.
    */
-  public async getSecurityOwnerTransactionsByExecutionId(
-    execution: Pick<SecurityExecutionRow, 'security'>,
-    ownerId: string,
-  ): Promise<Map<string, MatchedTransaction>> {
-    const securityBusiness =
-      await this.securityBusinessesProvider.getSecurityBusinessByIdentifierLoader.load({
-        ownerId,
-        type: 'POALIM_SECURITY_KEY',
-        value: execution.security,
-      });
-    if (!securityBusiness) {
-      return new Map();
+  public async getOwnerExecutionsByPostingDates(params: {
+    ownerId: string;
+    fromDate: TimelessDateString;
+    toDate: TimelessDateString;
+    tradeTypes: readonly SecurityTradeType[];
+  }): Promise<(SecurityExecutionRow & { security_business_id: string | null })[]> {
+    if (params.tradeTypes.length === 0) {
+      return [];
     }
-
-    const cacheKey = `${ownerId}:${securityBusiness.id}`;
-    let cached = this.ownerTransactionsCache.get(cacheKey);
-    if (!cached) {
-      cached = this.getSecurityBusinessHistory(securityBusiness.id, ownerId).then(
-        ({ transactionByExecutionId }) => transactionByExecutionId,
-      );
-      this.ownerTransactionsCache.set(cacheKey, cached);
-    }
-    return cached;
+    return getOwnerSecurityExecutionsByPostingDates.run(
+      {
+        ownerId: params.ownerId,
+        fromDate: params.fromDate,
+        toDate: params.toDate,
+        tradeTypes: [...new Set(params.tradeTypes.map(tradeType => tradeTypeToRaw[tradeType]))],
+      },
+      this.db,
+    );
   }
 
   /**
@@ -804,13 +920,20 @@ export class ForeignSecuritiesProvider {
    * The candidate transactions are the security business's own — which is what the counterparty
    * now is for a resolved trade — so this reads the same pairing the charge view shows, from
    * the other end. Fees are left out, as on the charge side.
+   *
+   * The transactions are read in the security's own owner's books, taken from the row rather than
+   * from the caller: in a read scope that spans several businesses, the request's write target is
+   * not necessarily the security's owner, and pairing with its transactions would leave the
+   * executions unpaired.
    */
-  public async getSecurityBusinessHistory(businessId: string, ownerId: string) {
+  public async getSecurityBusinessHistory(
+    securityBusiness: Pick<SecurityBusinessRow, 'id' | 'owner_id'>,
+  ) {
     const [executions, transactions] = await Promise.all([
-      getSecurityExecutionsByBusinessIds.run({ businessIds: [businessId] }, this.db),
+      getSecurityExecutionsByBusinessIds.run({ businessIds: [securityBusiness.id] }, this.db),
       this.transactionsProvider.getTransactionsByFilters({
-        businessIDs: [businessId],
-        ownerIDs: [ownerId],
+        businessIDs: [securityBusiness.id],
+        ownerIDs: [securityBusiness.owner_id],
       }),
     ]);
 
@@ -881,9 +1004,9 @@ export class ForeignSecuritiesProvider {
    * is not a security business of this tenant resolves to nothing instead of reaching the
    * executions feed.
    */
-  private async resolveFilterSecurityBusinessIds(
+  private async resolveFilterSecurityBusinesses(
     filters: SecurityExecutionsFilterInput,
-  ): Promise<string[]> {
+  ): Promise<SecurityBusinessRow[]> {
     const securityBusinesses = await this.securityBusinessesProvider.getAllSecurityBusinesses();
 
     const requestedIds = new Set(filters.securityBusinessIds?.filter(Boolean) ?? []);
@@ -894,18 +1017,16 @@ export class ForeignSecuritiesProvider {
     );
 
     if (requestedIds.size === 0 && requestedIsins.size === 0 && requestedSymbols.size === 0) {
-      return securityBusinesses.map(securityBusiness => securityBusiness.id);
+      return securityBusinesses;
     }
 
-    return securityBusinesses
-      .filter(
-        securityBusiness =>
-          requestedIds.has(securityBusiness.id) ||
-          requestedIsins.has(securityBusiness.isin) ||
-          (securityBusiness.symbol != null &&
-            requestedSymbols.has(securityBusiness.symbol.toLowerCase())),
-      )
-      .map(securityBusiness => securityBusiness.id);
+    return securityBusinesses.filter(
+      securityBusiness =>
+        requestedIds.has(securityBusiness.id) ||
+        requestedIsins.has(securityBusiness.isin) ||
+        (securityBusiness.symbol != null &&
+          requestedSymbols.has(securityBusiness.symbol.toLowerCase())),
+    );
   }
 
   /**
@@ -925,9 +1046,8 @@ export class ForeignSecuritiesProvider {
     page: number;
     limit: number;
     includeCharges: boolean;
-    ownerId: string;
   }): Promise<PaginatedSecurityExecutionsProto> {
-    const { filters, page, limit, includeCharges, ownerId } = params;
+    const { filters, page, limit, includeCharges } = params;
     const empty: PaginatedSecurityExecutionsProto = {
       nodes: [],
       totalRecords: 0,
@@ -935,18 +1055,18 @@ export class ForeignSecuritiesProvider {
       pageSize: limit,
     };
 
-    const businessIds = await this.resolveFilterSecurityBusinessIds(filters);
-    if (businessIds.length === 0) {
+    const securityBusinesses = await this.resolveFilterSecurityBusinesses(filters);
+    if (securityBusinesses.length === 0) {
       return empty;
     }
 
     if (includeCharges) {
-      if (businessIds.length > MAX_CHARGE_LINK_SECURITIES) {
+      if (securityBusinesses.length > MAX_CHARGE_LINK_SECURITIES) {
         throw new GraphQLError(
-          `includeCharges resolves to ${businessIds.length} securities, more than the ${MAX_CHARGE_LINK_SECURITIES} it can pair at once — narrow securityBusinessIds, isins or symbols, or drop includeCharges.`,
+          `includeCharges resolves to ${securityBusinesses.length} securities, more than the ${MAX_CHARGE_LINK_SECURITIES} it can pair at once — narrow securityBusinessIds, isins or symbols, or drop includeCharges.`,
         );
       }
-      return this.chargeLinkedExecutionsPage(businessIds, filters, page, limit, ownerId);
+      return this.chargeLinkedExecutionsPage(securityBusinesses, filters, page, limit);
     }
 
     const rawTradeTypes = filters.rawTradeTypes?.filter(Boolean) ?? [];
@@ -954,13 +1074,10 @@ export class ForeignSecuritiesProvider {
 
     const rows = await getFilteredSecurityExecutions.run(
       {
-        businessIds: [...businessIds],
-        isTradeTypes: rawTradeTypes.length ? 1 : 0,
-        isTransactionTypes: rawTransactionTypes.length ? 1 : 0,
-        // pgtyped requires a non-empty array for `IN $$list`; the matching `is*` flag
-        // short-circuits the predicate, so the placeholder is never compared.
-        tradeTypes: rawTradeTypes.length ? [...rawTradeTypes] : [null],
-        transactionTypes: rawTransactionTypes.length ? [...rawTransactionTypes] : [null],
+        businessIds: securityBusinesses.map(securityBusiness => securityBusiness.id),
+        // A NULL list means no filter.
+        tradeTypes: rawTradeTypes.length ? [...rawTradeTypes] : null,
+        transactionTypes: rawTransactionTypes.length ? [...rawTransactionTypes] : null,
         fromTradeDate: filters.fromTradeDate ?? null,
         toTradeDate: filters.toTradeDate ?? null,
         limit,
@@ -971,7 +1088,7 @@ export class ForeignSecuritiesProvider {
 
     return {
       // `COUNT(*) OVER ()` is identical on every row of the page.
-      totalRecords: rows.length ? Number(rows[0].total_count) : 0,
+      totalRecords: rows[0]?.total_count ?? 0,
       currentPage: page,
       pageSize: limit,
       // The security business comes off the join, so it is known for every row rather than
@@ -991,14 +1108,13 @@ export class ForeignSecuritiesProvider {
    * done in SQL.
    */
   private async chargeLinkedExecutionsPage(
-    businessIds: readonly string[],
+    securityBusinesses: readonly SecurityBusinessRow[],
     filters: SecurityExecutionsFilterInput,
     page: number,
     limit: number,
-    ownerId: string,
   ): Promise<PaginatedSecurityExecutionsProto> {
     const histories = await Promise.all(
-      businessIds.map(businessId => this.getSecurityBusinessHistory(businessId, ownerId)),
+      securityBusinesses.map(securityBusiness => this.getSecurityBusinessHistory(securityBusiness)),
     );
 
     const rawTradeTypes = new Set(filters.rawTradeTypes?.filter(Boolean) ?? []);
@@ -1006,7 +1122,7 @@ export class ForeignSecuritiesProvider {
 
     const matched: SecurityHistoryExecutionProto[] = [];
     for (const [index, { executions, transactionByExecutionId }] of histories.entries()) {
-      const securityBusinessId = businessIds[index]!;
+      const securityBusinessId = securityBusinesses[index]!.id;
       for (const execution of executions) {
         const tradeDate = execution.trade_date;
         if (filters.fromTradeDate && tradeDate < filters.fromTradeDate) {

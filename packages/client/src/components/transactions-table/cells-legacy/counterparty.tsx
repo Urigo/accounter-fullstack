@@ -1,22 +1,22 @@
 import { useState, type ReactElement } from 'react';
 import { CheckIcon } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { ROUTES } from '@/router/routes.js';
 import { TransactionsTableEntityFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useUpdateTransaction } from '../../../hooks/use-update-transaction.js';
-import { SelectWithSearch, Tooltip } from '../../common/index.js';
+import { t } from '../../../i18n/index.js';
+import { FinancialEntityLink, SelectWithSearch, Tooltip } from '../../common/index.js';
 import { InsertBusiness } from '../../common/modals/insert-business.js';
 import { SimilarTransactionsModal } from '../../common/modals/similar-transactions-modal.js';
 import { Button } from '../../ui/button.js';
 import { TableCell } from '../../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TransactionsTableEntityFields on Transaction {
     id
     counterparty {
+      __typename
       name
       id
     }
@@ -24,7 +24,6 @@ import { TableCell } from '../../ui/table.js';
     missingInfoSuggestions {
       business {
         id
-        name
       }
     }
   }
@@ -45,10 +44,7 @@ export function Counterparty({ data, onChange, enableEdit }: Props): ReactElemen
   } = getFragmentData(TransactionsTableEntityFieldsFragmentDoc, data);
 
   const hasSuggestion = !!missingInfoSuggestions?.business && enableEdit;
-  const suggestedName = hasSuggestion ? missingInfoSuggestions?.business?.name : 'Missing';
   const suggestedId = hasSuggestion ? missingInfoSuggestions?.business?.id : null;
-
-  const name = counterparty?.name ?? suggestedName;
 
   const [similarTransactionsOpen, setSimilarTransactionsOpen] = useState(false);
 
@@ -79,15 +75,7 @@ export function Counterparty({ data, onChange, enableEdit }: Props): ReactElemen
     <TableCell>
       <div className="flex flex-wrap gap-1 items-center justify-center">
         {counterparty?.id ? (
-          <Link
-            to={ROUTES.BUSINESSES.DETAIL(counterparty.id)}
-            target="_blank"
-            rel="noreferrer"
-            onClick={event => event.stopPropagation()}
-            className="inline-flex items-center font-semibold"
-          >
-            {name}
-          </Link>
+          <FinancialEntityLink entity={counterparty} />
         ) : (
           <>
             <SelectWithSearch
@@ -96,10 +84,10 @@ export function Counterparty({ data, onChange, enableEdit }: Props): ReactElemen
               onChange={setSelectedBusinessId}
               search={search}
               onSearchChange={setSearch}
-              placeholder="Choose or create a business"
+              placeholder={t('Choose or create a business')}
               empty={search ? <InsertBusiness description={search} onAdd={onAddBusiness} /> : null}
             />
-            <Tooltip content="Approve">
+            <Tooltip content={t('Approve')}>
               <Button
                 variant="outline"
                 size="icon"

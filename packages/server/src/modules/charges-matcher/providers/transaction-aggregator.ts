@@ -41,6 +41,10 @@ export interface Transaction {
  * 7. Date: earliest event_date
  * 8. Description: concatenate all source_description values with line breaks
  *
+ * Fee transactions stay out of all of the above, and feed two more fields:
+ * 9. Gross amount: what the payer sent, when fees were taken out of an incoming payment
+ * 10. Reference text: the descriptions of every transaction, fees included
+ *
  * @param transactions - Array of transactions from a charge
  * @returns Aggregated transaction data
  *
@@ -116,6 +120,22 @@ export function aggregateTransactions(transactions: Transaction[]): AggregatedTr
 
   const description = descriptions.length > 0 ? descriptions.join('\n') : '';
 
+  // Fees taken out of an incoming payment: the payer sent the document's amount and the account
+  // received less. A SWIFT transfer's fee transaction is exactly that difference (the instructed
+  // amount minus the amount credited), so adding it back gives the amount on the invoice.
+  const feeTotal = transactions
+    .filter(t => t.is_fee === true && t.currency === currency)
+    .reduce((sum, t) => sum + Number(t.amount), 0);
+  const grossAmount =
+    totalAmount > 0 && feeTotal < 0 ? Math.round((totalAmount - feeTotal) * 100) / 100 : null;
+
+  // Every description, fees included: a SWIFT transfer's fee transaction carries the transfer's
+  // remittance information, which is where a payer writes the invoice number.
+  const referenceText = transactions
+    .map(t => t.source_description)
+    .filter((desc): desc is string => desc != null && desc.trim() !== '')
+    .join('\n');
+
   return {
     amount: totalAmount,
     currency,
@@ -123,5 +143,7 @@ export function aggregateTransactions(transactions: Transaction[]): AggregatedTr
     date: earliestDate,
     description,
     debitDate: earliestDebitDate,
+    grossAmount,
+    referenceText,
   };
 }

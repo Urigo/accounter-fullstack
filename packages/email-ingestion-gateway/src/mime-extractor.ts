@@ -55,6 +55,20 @@ export interface SenderEvidence {
 export type ExtractionFailureReason =
   typeof IngestReasonCode.PARSE_ERROR | typeof IngestReasonCode.OVERSIZE_MESSAGE;
 
+/**
+ * Attachments that are not documents (not a PDF or an image: a spreadsheet, a Word file, a
+ * calendar invite), skipped here before treatment. Reported in the business's email log, so an
+ * email whose invoice came as a spreadsheet does not read as "no attachments".
+ */
+export interface SkippedAttachments {
+  count: number;
+  /** Distinct file types: the lower-cased extension, or the MIME type for a file without one. */
+  types: string[];
+}
+
+/** At most this many distinct skipped types are reported. */
+const MAX_SKIPPED_TYPES = 10;
+
 export type ExtractionResult =
   | {
       success: true;
@@ -64,6 +78,7 @@ export type ExtractionResult =
       /** Decoded email body (HTML preferred, else plain text), for downstream treatment. */
       body: string;
       documents: ExtractedDocument[];
+      skippedAttachments: SkippedAttachments;
     }
   | { success: false; reason: ExtractionFailureReason };
 
@@ -99,8 +114,17 @@ export async function extractFromMime(rawMime: Buffer): Promise<ExtractionResult
   }
 
   const documents: ExtractedDocument[] = [];
+  const skippedAttachments: SkippedAttachments = { count: 0, types: [] };
   for (const attachment of email.attachments ?? []) {
     if (!isDocumentAttachment(attachment.mimeType, attachment.filename)) {
+      skippedAttachments.count += 1;
+      const type = attachmentTypeLabel(attachment.mimeType, attachment.filename);
+      if (
+        !skippedAttachments.types.includes(type) &&
+        skippedAttachments.types.length < MAX_SKIPPED_TYPES
+      ) {
+        skippedAttachments.types.push(type);
+      }
       continue;
     }
     const content = toBuffer(attachment.content);
@@ -129,6 +153,7 @@ export async function extractFromMime(rawMime: Buffer): Promise<ExtractionResult
     success: true,
     subject: normalizeHeaderWhitespace(email.subject) || undefined,
     body,
+    skippedAttachments,
     senderEvidence: {
       from: formatAddress(email.from),
       fromDisplayName: normalizeHeaderWhitespace(email.from?.name) || undefined,
@@ -176,6 +201,12 @@ function isDocumentAttachment(mimeType: string, filename: string | null): boolea
     return true;
   }
   return false;
+}
+
+/** A short label for an attachment's type: its extension (`xlsx`), else its MIME type. */
+function attachmentTypeLabel(mimeType: string, filename: string | null): string {
+  const extension = filename?.toLowerCase().match(/\.([a-z0-9]{1,10})$/)?.[1];
+  return extension ?? (mimeType.toLowerCase() || 'unknown');
 }
 
 function resolvedMimeType(mimeType: string, filename: string | null): string {

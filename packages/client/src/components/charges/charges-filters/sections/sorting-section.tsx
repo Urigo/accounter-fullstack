@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { Control } from 'react-hook-form';
 import { ChargeSortByField } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { usePortalContainer } from '../../../../providers/portal-container.js';
 import { Button } from '../../../ui/button.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../../ui/form.js';
@@ -29,7 +30,7 @@ export function SortingSection({
         control={control}
         render={({ field }): ReactElement => (
           <FormItem className="h-min min-w-40 flex-1">
-            <FormLabel>Field to sort by</FormLabel>
+            <FormLabel>{t('Field to sort by')}</FormLabel>
             <Select
               value={field.value ?? ChargeSortByField.Date}
               onValueChange={(value): void => field.onChange(value as ChargeSortByField)}
@@ -57,7 +58,7 @@ export function SortingSection({
         control={control}
         render={({ field }): ReactElement => (
           <FormItem className="h-min">
-            <FormLabel>Direction</FormLabel>
+            <FormLabel>{t('Direction')}</FormLabel>
             <FormControl>
               <div className="flex gap-1">
                 <Button
@@ -68,7 +69,7 @@ export function SortingSection({
                   onClick={(): void => field.onChange(true)}
                 >
                   <ArrowUp className="size-3.5" />
-                  Asc
+                  {t('Asc')}
                 </Button>
                 <Button
                   type="button"
@@ -78,7 +79,7 @@ export function SortingSection({
                   onClick={(): void => field.onChange(false)}
                 >
                   <ArrowDown className="size-3.5" />
-                  Desc
+                  {t('Desc')}
                 </Button>
               </div>
             </FormControl>

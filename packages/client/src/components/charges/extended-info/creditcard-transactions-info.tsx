@@ -4,6 +4,7 @@ import {
   TransactionForTransactionsTableFieldsFragmentDoc,
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { ChargeNavigateButton } from '../../common/index.js';
 import {
   Account,
@@ -16,7 +17,7 @@ import {
 } from '../../transactions-table/cells/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment CreditcardBankChargeInfo on Charge {
     id
@@ -49,14 +50,14 @@ export const CreditcardTransactionsInfo = ({ chargeProps }: Props): ReactNode =>
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Event Date</TableHead>
-          <TableHead>Debit Date</TableHead>
-          <TableHead>Amount</TableHead>
-          <TableHead>Account</TableHead>
-          <TableHead>Description</TableHead>
-          <TableHead>Reference#</TableHead>
-          <TableHead>Counterparty</TableHead>
-          <TableHead>Charge</TableHead>
+          <TableHead>{t('Event Date')}</TableHead>
+          <TableHead>{t('Debit Date')}</TableHead>
+          <TableHead>{t('Amount')}</TableHead>
+          <TableHead>{t('Account')}</TableHead>
+          <TableHead>{t('Description')}</TableHead>
+          <TableHead>{t('Reference#')}</TableHead>
+          <TableHead>{t('Counterparty')}</TableHead>
+          <TableHead>{t('Charge')}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>

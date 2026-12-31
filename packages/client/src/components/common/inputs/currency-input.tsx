@@ -1,4 +1,4 @@
-import { forwardRef, useId, useState, type ComponentProps } from 'react';
+import { forwardRef, useId, useMemo, useState, type ComponentProps } from 'react';
 import { Check, ChevronDownIcon } from 'lucide-react';
 import { Currency } from '../../../gql/graphql.js';
 import {
@@ -6,6 +6,8 @@ import {
   currencyCodeToName,
   currencyCodeToSymbol,
 } from '../../../helpers/currency.js';
+import { t } from '../../../i18n/index.js';
+import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
 import {
@@ -18,44 +20,9 @@ import {
 } from '../../ui/command.js';
 import { Label } from '../../ui/label.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { NumberInput } from './number-input.js';
 
 const CURRENCIES = Object.values(Currency);
-
-type CurrencyCodeProps = {
-  label?: string;
-  error?: string;
-  value?: string;
-  onChange?: (value: string) => void;
-  disabled?: boolean;
-  name?: string;
-  form?: string;
-};
-
-export const CurrencyCodeInput = forwardRef<HTMLButtonElement, CurrencyCodeProps>(
-  function CurrencyCodeInput({ label, value, onChange, disabled, name, form }) {
-    // Portal into the surrounding modal layer when there is one — see `usePortalContainer`.
-    const portalContainer = usePortalContainer();
-    return (
-      <div className="bottom-0 mt-6">
-        {label && <Label className="sr-only">{label}</Label>}
-        <Select value={value} onValueChange={onChange} disabled={disabled} name={name} form={form}>
-          <SelectTrigger>
-            <SelectValue placeholder="Currency" />
-          </SelectTrigger>
-          <SelectContent container={portalContainer}>
-            {CURRENCIES.map(currency => (
-              <SelectItem key={currency} value={currency}>
-                {currency}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-    );
-  },
-);
 
 type CurrencyCodeFieldProps = {
   name?: string;
@@ -84,7 +51,7 @@ function CurrencySelect({
   onChange,
   onBlur,
   ref,
-  label = 'Currency',
+  label = t('Currency'),
   disabled,
   form,
   currencies = CURRENCIES,
@@ -102,7 +69,7 @@ function CurrencySelect({
   if (disabled) {
     return (
       <span
-        className="flex h-full shrink-0 items-center pl-1 pr-3 text-sm text-gray-500 dark:text-gray-400"
+        className="flex h-full shrink-0 items-center ps-1 pe-3 text-sm text-gray-500 "
         title={description}
         aria-label={description}
       >
@@ -120,53 +87,89 @@ function CurrencySelect({
           aria-label={description}
           title={description}
           className={cn(
-            'flex h-full shrink-0 items-center gap-1 rounded-r-md pl-1.5 pr-2.5 text-sm outline-none transition-colors',
-            'text-gray-600 hover:bg-gray-100 hover:text-gray-950 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-gray-50',
-            'focus-visible:bg-gray-100 dark:focus-visible:bg-gray-800',
+            'flex h-full shrink-0 items-center gap-1 rounded-e-md ps-1.5 pe-2.5 text-sm outline-none transition-colors',
+            'text-gray-600 hover:bg-gray-100 hover:text-gray-950 ',
+            'focus-visible:bg-gray-100 ',
           )}
           onBlur={onBlur}
           onClick={e => e.stopPropagation()}
         >
           <span className={cn('font-medium', !symbol && 'text-gray-500 font-normal')}>
-            {symbol ?? 'Currency'}
+            {symbol ?? t('Currency')}
           </span>
           <ChevronDownIcon
             strokeWidth={2}
-            className="size-3.5 shrink-0 text-gray-500/80 dark:text-gray-400/80"
+            className="size-3.5 shrink-0 text-gray-500/80 "
             aria-hidden="true"
           />
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-72 p-0" align="end" container={portalContainer}>
-        <Command>
-          <CommandInput placeholder="Search currency..." form={form} />
-          <CommandList>
-            <CommandEmpty>No currency found.</CommandEmpty>
-            <CommandGroup>
-              {currencies.map(currency => (
-                <CommandItem
-                  key={currency}
-                  value={currency}
-                  keywords={[currencyCodeToName(currency), currencyCodeToSymbol(currency)]}
-                  onSelect={() => {
-                    onChange?.(currency);
-                    setOpen(false);
-                  }}
-                >
-                  <span className="w-9 shrink-0 text-center font-medium text-gray-500 dark:text-gray-400">
-                    {currencyCodeToSymbol(currency)}
-                  </span>
-                  <span className="truncate">{currencyCodeToLabel(currency)}</span>
-                  <Check
-                    className={cn('ml-auto', value === currency ? 'opacity-100' : 'opacity-0')}
-                  />
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
+        <CurrencyOptionsList
+          currencies={currencies}
+          value={value}
+          form={form}
+          onSelect={currency => {
+            onChange?.(currency);
+            setOpen(false);
+          }}
+        />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * Split out of `CurrencySelect` so its search state lives inside the popover content, which
+ * unmounts on close: every open starts with an empty search and the list scrolled to the top.
+ */
+function CurrencyOptionsList({
+  currencies,
+  value,
+  form,
+  onSelect,
+}: {
+  currencies: Currency[];
+  value?: Currency | null;
+  form?: string;
+  onSelect: (currency: Currency) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const listRef = useCommandListScrollReset(search);
+  // The code, name and symbol are all searchable; the visible label is not what is searched.
+  const rankedCurrencies = useMemo(
+    () =>
+      rankOptions(currencies, search, currency => [
+        currency,
+        currencyCodeToName(currency),
+        currencyCodeToSymbol(currency),
+      ]),
+    [currencies, search],
+  );
+
+  return (
+    <Command shouldFilter={false}>
+      <CommandInput
+        placeholder={t('Search currency...')}
+        form={form}
+        value={search}
+        onValueChange={setSearch}
+      />
+      <CommandList ref={listRef}>
+        <CommandEmpty>{t('No currency found.')}</CommandEmpty>
+        <CommandGroup>
+          {rankedCurrencies.map(currency => (
+            <CommandItem key={currency} value={currency} onSelect={() => onSelect(currency)}>
+              <span className="w-9 shrink-0 text-center font-medium text-gray-500 ">
+                {currencyCodeToSymbol(currency)}
+              </span>
+              <span className="truncate">{currencyCodeToLabel(currency)}</span>
+              <Check className={cn('ms-auto', value === currency ? 'opacity-100' : 'opacity-0')} />
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
   );
 }
 
@@ -226,15 +229,15 @@ export const CurrencyInput = forwardRef<HTMLInputElement, Props>(function Curren
         data-slot="currency-input"
         data-invalid={invalid || undefined}
         className={cn(
-          'flex h-9 w-full min-w-[150px] items-stretch overflow-hidden rounded-md border border-gray-200 bg-transparent shadow-xs transition-[color,box-shadow] dark:border-gray-800 dark:bg-gray-800/30',
-          'focus-within:border-gray-950 focus-within:ring-[3px] focus-within:ring-gray-950/50 dark:focus-within:border-gray-300 dark:focus-within:ring-gray-300/50',
-          'data-invalid:border-red-500 data-invalid:ring-red-500/20 dark:data-invalid:border-red-900 dark:data-invalid:ring-red-900/40',
+          'flex h-9 w-full min-w-[150px] items-stretch overflow-hidden rounded-md border border-input bg-transparent shadow-xs transition-[color,box-shadow] ',
+          'focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 ',
+          'data-invalid:border-red-500 data-invalid:ring-red-500/20 ',
           'has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50',
         )}
       >
         <div className="min-w-0 flex-1 [&>div]:h-full">
           <NumberInput
-            className="h-full rounded-none border-0 pr-1 text-right tabular-nums bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 disabled:opacity-100 dark:bg-transparent dark:dark:bg-transparent"
+            className="h-full rounded-none border-0 pe-1 text-end tabular-nums bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 disabled:opacity-100"
             {...props}
             ref={ref}
             id={inputId}

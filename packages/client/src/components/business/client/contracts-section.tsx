@@ -1,27 +1,33 @@
-import { useMemo } from 'react';
-import { Calendar, ExternalLink, LinkIcon } from 'lucide-react';
-import { useQuery, type UseQueryExecute } from 'urql';
+import { useMemo, useState } from 'react';
+import { BookCopy, Calendar, Edit, ExternalLink, LinkIcon, Plus } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { ClientContractsSectionDocument, type ClientContractsSectionQuery } from '@/gql/graphql.js';
 import {
   formatAmountWithCurrency,
   getDocumentNameFromType,
   standardBillingCycle,
   standardPlan,
 } from '@/helpers/index.js';
-import {
-  ModifyContractDialog,
-  type ContractFormValues,
-} from '../../clients/contracts/modify-contract-dialog.js';
+import { formatCompactNumber } from '@/helpers/numbers.js';
+import { numericDateLocale, t } from '../../../i18n/index.js';
+import type { ContractsSectionQuery } from '../../../relay/__generated__/ContractsSectionQuery.graphql.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
+import { ContractFormPanel, type ContractFormTarget } from '../../contracts/contract-form-panel.js';
 import { IssueDocumentFromContractModal } from './issue-document-from-contract-button.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ClientContractsSection($clientId: UUID!) {
+const contractsSectionQuery = graphql`
+  query ContractsSectionQuery($clientId: UUID!) {
     contractsByClient(clientId: $clientId) {
       id
+      client {
+        id
+        originalBusiness {
+          id
+          name
+        }
+      }
       purchaseOrders
       startDate
       endDate
@@ -41,38 +47,24 @@ import { IssueDocumentFromContractModal } from './issue-document-from-contract-b
   }
 `;
 
-function convertContractDataToFormValues(
-  contract: ClientContractsSectionQuery['contractsByClient'][number],
-): ContractFormValues {
-  return {
-    id: contract.id,
-    pos: contract.purchaseOrders ?? undefined,
-    startDate: contract.startDate,
-    endDate: contract.endDate,
-    paymentAmount: contract.amount.raw,
-    paymentCurrency: contract.amount.currency,
-    productType: contract.product ?? undefined,
-    billingCycle: contract.billingCycle,
-    msCloudLink: contract.msCloud?.toString(),
-    isActive: contract.isActive,
-    subscriptionPlan: contract.plan ?? undefined,
-    defaultRemark: contract.remarks ?? undefined,
-    defaultDocumentType: contract.documentType ?? undefined,
-    operationsLimit: contract.operationsLimit,
-  };
-}
-
 interface Props {
   clientId: string;
 }
 
+/** Fetches the client's contracts before the tab opens (see `prefetchSectionQuery`). */
+export function prefetchContractsSection(clientId: string): Promise<void> | null {
+  return prefetchSectionQuery<ContractsSectionQuery>(contractsSectionQuery, { clientId });
+}
+
 export function ContractsSection({ clientId }: Props) {
-  const [{ data, fetching }, refetch] = useQuery({
-    query: ClientContractsSectionDocument,
-    variables: {
+  const [{ data, fetching }, refetch] = useSectionQuery<ContractsSectionQuery>(
+    contractsSectionQuery,
+    {
       clientId,
     },
-  });
+  );
+
+  const [form, setForm] = useState<ContractFormTarget | null>(null);
 
   const contracts = useMemo(() => {
     return [...(data?.contractsByClient ?? [])].sort(
@@ -81,7 +73,7 @@ export function ContractsSection({ clientId }: Props) {
   }, [data?.contractsByClient]);
 
   if (fetching) {
-    return <div>Loading contracts...</div>;
+    return <div>{t('Loading contracts...')}</div>;
   }
 
   return (
@@ -89,34 +81,39 @@ export function ContractsSection({ clientId }: Props) {
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
-            <CardTitle>Contracts</CardTitle>
-            <CardDescription>Current and past contracts sorted by start date</CardDescription>
+            <CardTitle>{t('Contracts')}</CardTitle>
+            <CardDescription>
+              {t('Current and past contracts sorted by start date')}
+            </CardDescription>
           </div>
-          <ModifyContractDialog clientId={clientId} onDone={refetch} />
+          <Button size="sm" onClick={() => setForm({ mode: 'new', client: { id: clientId } })}>
+            <Plus className="size-4" />
+            {t('New Contract')}
+          </Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {contracts.map(contract => (
-          <ContractCard
-            key={contract.id}
-            clientId={clientId}
-            contract={contract}
-            refetch={refetch}
-          />
+          <ContractCard key={contract.id} contract={contract} onOpenForm={setForm} />
         ))}
       </CardContent>
+      {form && (
+        <ContractFormPanel
+          target={form}
+          onClose={() => setForm(null)}
+          onSaved={() => void refetch()}
+        />
+      )}
     </Card>
   );
 }
 
 function ContractCard({
-  clientId,
   contract,
-  refetch,
+  onOpenForm,
 }: {
-  clientId: string;
-  contract: ClientContractsSectionQuery['contractsByClient'][number];
-  refetch: UseQueryExecute;
+  contract: ContractsSectionQuery['response']['contractsByClient'][number];
+  onOpenForm: (target: ContractFormTarget) => void;
 }) {
   const isActive = !!contract.isActive;
 
@@ -127,23 +124,35 @@ function ContractCard({
           <div className="flex items-center gap-2">
             <h4 className="font-semibold">{contract.product}</h4>
             <Badge variant={isActive ? 'default' : 'secondary'}>
-              {contract.isActive ? 'Active' : 'Inactive'}
+              {contract.isActive ? t('Active') : t('Inactive')}
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground font-mono">{contract.id}</p>
         </div>
         <div>
-          <ModifyContractDialog
-            clientId={clientId}
-            contract={convertContractDataToFormValues(contract)}
-            onDone={refetch}
-          />
-          <ModifyContractDialog
-            clientId={clientId}
-            contract={convertContractDataToFormValues(contract)}
-            onDone={refetch}
-            duplicate
-          />
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t('Edit Contract')}
+            onClick={() => onOpenForm({ mode: 'edit', contract })}
+          >
+            <Edit className="size-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t('Duplicate Contract')}
+            onClick={() => onOpenForm({ mode: 'duplicate', contract })}
+          >
+            <BookCopy className="size-5" />
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onOpenForm({ mode: 'renew', contract })}
+          >
+            {t('Renew')}
+          </Button>
           <IssueDocumentFromContractModal contractId={contract.id} />
         </div>
       </div>
@@ -152,16 +161,16 @@ function ContractCard({
         <div className="space-y-0">
           <p className="text-sm text-muted-foreground flex items-center gap-1">
             <Calendar className="h-3 w-3" />
-            Contract Period
+            {t('Contract Period')}
           </p>
           <p className="text-sm font-medium">
-            {new Date(contract.startDate).toLocaleDateString()} →{' '}
-            {new Date(contract.endDate).toLocaleDateString()}
+            {new Date(contract.startDate).toLocaleDateString(numericDateLocale)} →{' '}
+            {new Date(contract.endDate).toLocaleDateString(numericDateLocale)}
           </p>
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">PO Numbers</p>
+          <p className="text-sm text-muted-foreground">{t('PO Numbers')}</p>
           <p className="text-sm font-medium font-mono">
             {contract.purchaseOrders.toReversed()[0] ?? ''}
           </p>
@@ -180,38 +189,47 @@ function ContractCard({
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Payment</p>
+          <p className="text-sm text-muted-foreground">{t('Payment')}</p>
           <p className="text-sm font-medium">
-            {formatAmountWithCurrency(contract.amount.raw, contract.amount.currency)}
+            <bdi dir="ltr">
+              {formatAmountWithCurrency(contract.amount.raw, contract.amount.currency)}
+            </bdi>
           </p>
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Billing Cycle</p>
+          <p className="text-sm text-muted-foreground">{t('Billing Cycle')}</p>
           <p className="text-sm font-medium">{standardBillingCycle(contract.billingCycle)}</p>
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Subscription Plan</p>
+          <p className="text-sm text-muted-foreground">{t('Subscription Plan')}</p>
           <p className="text-sm font-medium">
-            {contract.plan ? standardPlan(contract.plan) : 'N/A'}
+            {contract.plan ? standardPlan(contract.plan) : t('N/A')}
           </p>
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Operations Limit</p>
-          <p className="text-sm font-medium">{contract.operationsLimit.toLocaleString()}</p>
+          <p className="text-sm text-muted-foreground">{t('Operations limit / month')}</p>
+          <p
+            className="text-sm font-medium"
+            title={t('{count} operations a month', {
+              count: contract.operationsLimit.toLocaleString(),
+            })}
+          >
+            {formatCompactNumber(contract.operationsLimit as unknown as bigint)}
+          </p>
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Document Type</p>
+          <p className="text-sm text-muted-foreground">{t('Document Type')}</p>
           <p className="text-sm font-medium">{getDocumentNameFromType(contract.documentType)}</p>
         </div>
       </div>
 
       {contract.remarks && (
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Remark</p>
+          <p className="text-sm text-muted-foreground">{t('Remark')}</p>
           <p className="text-sm">{contract.remarks}</p>
         </div>
       )}
@@ -220,9 +238,9 @@ function ContractCard({
         {contract.msCloud && (
           <Button variant="outline" size="sm" asChild>
             <a href={contract.msCloud.toString()} target="_blank" rel="noopener noreferrer">
-              <LinkIcon className="h-4 w-4 mr-2" />
+              <LinkIcon className="h-4 w-4 me-2" />
               MS Cloud
-              <ExternalLink className="h-3 w-3 ml-1" />
+              <ExternalLink className="h-3 w-3 ms-1" />
             </a>
           </Button>
         )}

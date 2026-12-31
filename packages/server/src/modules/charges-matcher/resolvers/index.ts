@@ -13,6 +13,7 @@ export const chargesMatcherResolvers: ChargesMatcherModule.Resolvers = {
     ...autoMatchChargesResolver.Mutation,
   },
   ChargeMatch: {
+    reasons: ({ reasons }) => reasons ?? [],
     charge: async ({ chargeId }, _args, { injector }) =>
       injector
         .get(ChargesProvider)

@@ -1,4 +1,5 @@
-import type { DynamicReportQuery } from '../../../../gql/graphql.js';
+import type { DynamicReportQuery$data } from '../../../../relay/__generated__/DynamicReportQuery.graphql.js';
+import type { FinancialEntityTypename } from '../../../../router/routes.js';
 import { REPORT_ROOT } from './report-tree.js';
 import type { CustomData, FlatNode } from './types.js';
 
@@ -18,17 +19,17 @@ export type LegacyTemplateNode = {
 };
 
 type BusinessSum = Extract<
-  NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
+  NonNullable<DynamicReportQuery$data['businessTransactionsSumFromLedgerRecords']>,
   { __typename?: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult' }
 >['businessTransactionsSum'][number];
 
-export function isLegacyTemplateNodes(nodes: LegacyTemplateNode[]): boolean {
+export function isLegacyTemplateNodes(nodes: readonly LegacyTemplateNode[]): boolean {
   return nodes.some(n => 'descendantSortCodes' in n.data);
 }
 
 export function migrateLegacyTemplateNodes(
-  nodes: LegacyTemplateNode[],
-  businessSums: BusinessSum[],
+  nodes: readonly LegacyTemplateNode[],
+  businessSums: readonly BusinessSum[],
 ): FlatNode<CustomData>[] {
   const sumById = new Map<string, BusinessSum>();
   for (const b of businessSums) {
@@ -87,7 +88,12 @@ export function migrateLegacyTemplateNodes(
             nodeType: 'financial-entity',
             value: bizSum ? bizSum.total.raw * -1 : 0,
             isOpen: false,
-            ...(bizSum ? { fingerprint: bizSum.ledgerFingerprint } : { isHidden: true }),
+            ...(bizSum
+              ? {
+                  fingerprint: bizSum.ledgerFingerprint,
+                  entityTypename: bizSum.business.__typename as FinancialEntityTypename,
+                }
+              : { isHidden: true }),
           },
         });
       }
@@ -104,7 +110,12 @@ export function migrateLegacyTemplateNodes(
           nodeType: 'financial-entity',
           value: bizSum ? bizSum.total.raw * -1 : 0,
           isOpen: node.data.isOpen,
-          ...(bizSum ? { fingerprint: bizSum.ledgerFingerprint } : { isHidden: true }),
+          ...(bizSum
+            ? {
+                fingerprint: bizSum.ledgerFingerprint,
+                entityTypename: bizSum.business.__typename as FinancialEntityTypename,
+              }
+            : { isHidden: true }),
           ...(node.data.hebrewText == null ? {} : { hebrewText: node.data.hebrewText }),
         },
       });

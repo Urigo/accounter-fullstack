@@ -1,8 +1,8 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VaultChanges } from '../../shared/types.js';
 import { decryptVault, defaultVault, encryptVault } from '../vault.js';
-import { closeVault, getSessionInfo, isLocked } from '../vault-store.js';
+import { closeVault, getSessionInfo, getVault, isLocked } from '../vault-store.js';
 import { registerVaultRoutes } from '../vault-routes.js';
 
 const runner = vi.hoisted(() => ({ running: false }));
@@ -10,6 +10,11 @@ vi.mock('../scrape-runner.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../scrape-runner.js')>()),
   isRunning: () => runner.running,
 }));
+
+const { checkApiKey } = vi.hoisted(() => ({
+  checkApiKey: vi.fn<typeof import('../graphql/check-api-key.js').checkApiKey>(),
+}));
+vi.mock('../graphql/check-api-key.js', () => ({ checkApiKey }));
 
 const PASSWORD = 'test-password-123';
 
@@ -60,6 +65,7 @@ async function getChanges(): Promise<VaultChanges> {
 
 describe('vault session routes', () => {
   beforeEach(async () => {
+    checkApiKey.mockReset();
     app = await buildApp();
   });
 
@@ -124,17 +130,45 @@ describe('vault session routes', () => {
   });
 
   describe('POST /api/vault/create', () => {
-    it('creates an in-memory vault that has never been saved', async () => {
-      const res = await app.inject({
+    const create = (payload: Record<string, string>) =>
+      app.inject({
         method: 'POST',
         url: '/api/vault/create',
-        payload: { password: PASSWORD, serverUrl: 'http://x/graphql', apiKey: 'k' },
+        payload: { password: PASSWORD, ...payload },
       });
+
+    it('creates an in-memory vault that has never been saved', async () => {
+      checkApiKey.mockResolvedValue({
+        ok: true,
+        latencyMs: 1,
+        business: { accounterId: 'a-1', name: 'Example Ltd' },
+      });
+      const res = await create({ serverUrl: ' http://x/graphql ', apiKey: ' k ' });
       expect(res.statusCode).toBe(201);
+      expect(checkApiKey).toHaveBeenCalledWith('http://x/graphql', 'k');
       const changes = await getChanges();
       expect(changes.dirty).toBe(true);
       expect(changes.neverSaved).toBe(true);
-      expect(changes.items.map(i => i.id)).toEqual(['apiKey', 'serverUrl']);
+      expect(changes.items.map(i => [i.section, i.label])).toEqual([
+        ['businesses', 'Example Ltd'],
+        ['settings', 'serverUrl'],
+      ]);
+    });
+
+    it('creates an empty vault without a server or a key, and checks nothing', async () => {
+      expect((await create({})).statusCode).toBe(201);
+      expect(checkApiKey).not.toHaveBeenCalled();
+      expect(getVault().businesses).toEqual([]);
+    });
+
+    it('creates nothing when the key is refused, or has no server to go with it', async () => {
+      checkApiKey.mockResolvedValue({ ok: false, latencyMs: 1, error: 'not this one' });
+      const refused = await create({ serverUrl: 'http://x/graphql', apiKey: 'wrong' });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toEqual({ error: 'not this one' });
+
+      expect((await create({ apiKey: 'k' })).statusCode).toBe(400);
+      expect(isLocked()).toBe(true);
     });
 
     it('returns 409 when a vault is already open', async () => {
@@ -183,9 +217,18 @@ describe('vault session routes', () => {
       await app.inject({
         method: 'PUT',
         url: '/api/vault/settings',
-        payload: { apiKey: 'super-secret' },
+        payload: { serverUrl: 'http://x/graphql' },
       });
-      expect(JSON.stringify(await getChanges())).not.toContain('super-secret');
+      checkApiKey.mockResolvedValue({ ok: true, latencyMs: 1 });
+      const added = await app.inject({
+        method: 'POST',
+        url: '/api/vault/businesses',
+        payload: { apiKey: 'super-secret', name: 'Example Ltd' },
+      });
+      expect(added.statusCode).toBe(201);
+      const changes = await getChanges();
+      expect(changes.items.map(i => i.section)).toEqual(['businesses', 'settings']);
+      expect(JSON.stringify(changes)).not.toContain('super-secret');
     });
 
     it('export returns an encrypted vault holding the current state', async () => {
@@ -295,113 +338,9 @@ describe('vault session routes', () => {
     ['GET', '/api/vault/download'],
     ['GET', '/api/vault/env-path'],
     ['GET', '/api/vault/path'],
+    ['GET', '/api/vault/test-connection'],
   ] as const)('no longer serves %s %s', async (method, url) => {
     const res = await app.inject({ method, url });
     expect(res.statusCode).toBe(404);
-  });
-});
-
-describe('GET /api/vault/test-connection', () => {
-  const SERVER_URL = 'http://localhost:4000/graphql';
-  const API_KEY = 'scraper-key-1';
-
-  let app: FastifyInstance;
-  let fetchSpy: MockInstance<typeof globalThis.fetch>;
-
-  function mockReply(body: string, init?: { status?: number; contentType?: string }) {
-    fetchSpy.mockResolvedValue(
-      new Response(body, {
-        status: init?.status ?? 200,
-        headers: { 'content-type': init?.contentType ?? 'application/json' },
-      }),
-    );
-  }
-
-  beforeEach(async () => {
-    app = await buildApp();
-    fetchSpy = vi.spyOn(globalThis, 'fetch');
-    await app.inject({
-      method: 'POST',
-      url: '/api/vault/create',
-      payload: { password: PASSWORD, serverUrl: SERVER_URL, apiKey: API_KEY },
-    });
-  });
-
-  afterEach(async () => {
-    fetchSpy.mockRestore();
-    closeVault();
-    await app.close();
-  });
-
-  it('probes with the same X-API-Key header the upload client sends', async () => {
-    mockReply(JSON.stringify({ data: { __typename: 'Query' } }));
-
-    await app.inject({ method: 'GET', url: '/api/vault/test-connection' });
-
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchSpy.mock.calls[0]!;
-    expect(url).toBe(SERVER_URL);
-    const headers = (init as RequestInit).headers as Record<string, string>;
-    expect(headers['X-API-Key']).toBe(API_KEY);
-    expect(headers['Authorization']).toBeUndefined();
-  });
-
-  it('reports ok for a real GraphQL result', async () => {
-    mockReply(JSON.stringify({ data: { __typename: 'Query' } }));
-
-    const res = await app.inject({ method: 'GET', url: '/api/vault/test-connection' });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ ok: true });
-    expect(res.json().latencyMs).toBeTypeOf('number');
-  });
-
-  it('fails on a 200 that is really a SPA index.html', async () => {
-    // The regression this route missed: a serverUrl pointing at a SPA (this very app)
-    // answers an unknown path with index.html and a 200, which used to read as healthy.
-    mockReply('<!doctype html>\n<html lang="en"><head><title>Scraper App</title></head></html>', {
-      contentType: 'text/html',
-    });
-
-    const res = await app.inject({ method: 'GET', url: '/api/vault/test-connection' });
-
-    expect(res.json().ok).toBe(false);
-    expect(res.json().error).toContain('did not return JSON');
-    expect(res.json().error).toContain('/graphql');
-  });
-
-  it('surfaces a GraphQL error message', async () => {
-    mockReply(JSON.stringify({ errors: [{ message: 'Unauthorized' }] }));
-
-    const res = await app.inject({ method: 'GET', url: '/api/vault/test-connection' });
-
-    expect(res.json()).toMatchObject({ ok: false, error: 'Unauthorized' });
-  });
-
-  it('fails on valid JSON that is not a GraphQL result', async () => {
-    mockReply(JSON.stringify({ hello: 'world' }));
-
-    const res = await app.inject({ method: 'GET', url: '/api/vault/test-connection' });
-
-    expect(res.json()).toMatchObject({ ok: false });
-    expect(res.json().error).toContain('did not return a GraphQL result');
-  });
-
-  it('reports the status and body of a non-2xx response', async () => {
-    mockReply('nope', { status: 502, contentType: 'text/plain' });
-
-    const res = await app.inject({ method: 'GET', url: '/api/vault/test-connection' });
-
-    expect(res.json()).toMatchObject({ ok: false, error: 'HTTP 502: nope' });
-  });
-
-  it('returns 401 when the vault is locked', async () => {
-    closeVault();
-
-    const res = await app.inject({ method: 'GET', url: '/api/vault/test-connection' });
-
-    expect(res.statusCode).toBe(401);
-    expect(res.json()).toEqual({ error: 'vault-locked' });
-    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

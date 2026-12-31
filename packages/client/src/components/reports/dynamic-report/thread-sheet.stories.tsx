@@ -62,6 +62,7 @@ const accepted = async (): Promise<boolean> => true;
 function Harness({ initial }: { initial: SheetState }): ReactElement {
   const [sheet, setSheet] = useState<SheetState | null>(initial);
   const [draft, setDraft] = useState('');
+  const [edits, setEdits] = useState<CommentsLayer['edits']>(new Map());
   const threads = [THREAD, OTHER];
   const nodeId = sheet?.mode === 'node' ? sheet.nodeId : null;
   const thread = threads.find(t => t.nodeId === nodeId) ?? null;
@@ -96,6 +97,13 @@ function Harness({ initial }: { initial: SheetState }): ReactElement {
     openDiscussions: () => setSheet({ mode: 'all' }),
     closeSheet: () => setSheet(null),
     selectThread: id => setSheet({ mode: 'node', nodeId: id }),
+    edits,
+    setEdit: (id, edit) =>
+      setEdits(
+        prev => new Map([...prev].filter(([key]) => key !== id).concat(edit ? [[id, edit]] : [])),
+      ),
+    renameUnsent: () => void 0,
+    dropUnsent: () => void 0,
     draft,
     setDraft,
     isSending: false,

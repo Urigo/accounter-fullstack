@@ -8,11 +8,11 @@ import type { ValidationError } from '../types/index.js';
  * Custom error class for SHAAM format generation errors
  */
 export class ShaamFormatError extends Error {
-  constructor(
-    message: string,
-    public readonly errors: ValidationError[] = [],
-  ) {
+  public readonly errors: ValidationError[];
+
+  constructor(message: string, errors: ValidationError[] = []) {
     super(message);
+    this.errors = errors;
     this.name = 'ShaamFormatError';
   }
 }

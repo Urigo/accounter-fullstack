@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CheckIcon, ChevronDownIcon } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -42,22 +43,24 @@ function SelectWithSearch({
         <PopoverTrigger asChild>
           <Button
             variant="outline"
+            // Radix's PopoverTrigger adds aria-controls (the popover's id) at runtime.
+            // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props
             role="combobox"
             aria-expanded={open}
-            className="w-full justify-between bg-white px-3 font-normal outline-offset-0 hover:bg-white focus-visible:border-gray-950 focus-visible:outline-[3px] focus-visible:outline-ring/20 dark:bg-gray-950 dark:hover:bg-gray-950 dark:focus-visible:border-gray-300"
+            className="w-full justify-between bg-white px-3 font-normal outline-offset-0 hover:bg-white focus-visible:border-gray-950 focus-visible:outline-[3px] focus-visible:outline-ring/20 "
           >
-            <span className={cn('truncate', !value && 'text-gray-500 dark:text-gray-400')}>
-              {value ? options.find(option => option.value === value)?.label : 'Select'}
+            <span className={cn('truncate', !value && 'text-gray-500 ')}>
+              {value ? options.find(option => option.value === value)?.label : t('Select')}
             </span>
             <ChevronDownIcon
               strokeWidth={2}
-              className="shrink-0 text-gray-500/80 dark:text-gray-400/80 size-4"
+              className="shrink-0 text-gray-500/80 size-4"
               aria-hidden="true"
             />
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          className="w-full min-w-[var(--radix-popper-anchor-width)] border-gray-200 p-0 dark:border-gray-800"
+          className="w-full min-w-[var(--radix-popper-anchor-width)] border-gray-200 p-0 "
           align="start"
         >
           <Command
@@ -68,7 +71,7 @@ function SelectWithSearch({
             }}
           >
             <CommandInput
-              placeholder={placeholder || 'Search...'}
+              placeholder={placeholder || t('Search...')}
               onValueChange={onSearchChange}
               value={search || ''}
             />
@@ -86,7 +89,7 @@ function SelectWithSearch({
                   >
                     {option.label}
                     {value === option.value && (
-                      <CheckIcon strokeWidth={2} className="ml-auto size-4" />
+                      <CheckIcon strokeWidth={2} className="ms-auto size-4" />
                     )}
                   </CommandItem>
                 ))}

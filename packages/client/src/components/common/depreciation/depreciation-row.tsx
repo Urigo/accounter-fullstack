@@ -1,37 +1,49 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Check, Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import { useQuery } from 'urql';
-import {
-  AllDepreciationCategoriesDocument,
-  DepreciationRecordRowFieldsFragmentDoc,
-  type UpdateDepreciationRecordInput,
-} from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import type { UpdateDepreciationRecordInput } from '../../../gql/schema-types.js';
 import {
   formatTimelessDate,
   relevantDataPicker,
   TIMELESS_DATE_REGEX,
   type MakeBoolean,
 } from '../../../helpers/index.js';
+import { useDepreciationCategories } from '../../../hooks/use-depreciation-categories.js';
 import { useUpdateDepreciationRecord } from '../../../hooks/use-update-depreciation-record.js';
+import { ltr, t } from '../../../i18n/index.js';
+import type { DepreciationRow_record$key } from '../../../relay/__generated__/DepreciationRow_record.graphql.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
+import { NumberInput } from '../../common/inputs/number-input.js';
 import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { TableCell, TableRow } from '../../ui/table.js';
 import { CurrencyInput, DatePickerInput, Tooltip } from '../index.js';
+import { AssetAccountInput } from './asset-account-input.js';
 import { DeleteDepreciationRecord } from './delete-depreciation-record.js';
+import { depreciationCategoryLabel } from './depreciation-category-label.js';
 import { depreciationTypes } from './index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment DepreciationRecordRowFields on DepreciationRecord {
+const recordFragment = graphql`
+  fragment DepreciationRow_record on DepreciationRecord {
     id
     amount {
       currency
       formatted
       raw
     }
+    localAmount {
+      currency
+      formatted
+      raw
+    }
+    localAmountOverride
+    assetTaxCategory {
+      id
+      name
+    }
+    exchangeRate
+    exchangeRateDate
     activationDate
     category {
       id
@@ -51,17 +63,16 @@ import { depreciationTypes } from './index.js';
 `;
 
 interface Props {
-  data: FragmentType<typeof DepreciationRecordRowFieldsFragmentDoc>;
+  data: DepreciationRow_record$key;
   onChange?: () => void;
 }
 
 export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
-  const depreciationRecord = getFragmentData(DepreciationRecordRowFieldsFragmentDoc, data);
+  const depreciationRecord = useFragment(recordFragment, data);
   const [isEditMode, setIsEditMode] = useState(false);
 
-  const [{ data: categoriesData, fetching: fetchingCategories }, fetchCategories] = useQuery({
-    query: AllDepreciationCategoriesDocument,
-    pause: true,
+  const { categories, fetching: fetchingCategories } = useDepreciationCategories({
+    pause: !isEditMode,
   });
 
   const form = useForm<UpdateDepreciationRecordInput>({
@@ -72,8 +83,18 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
   const {
     control,
     handleSubmit,
+    watch,
     formState: { dirtyFields },
   } = form;
+
+  const recordCurrency =
+    depreciationRecord.amount?.currency ?? depreciationRecord.charge.totalAmount?.currency;
+  const localCurrency = depreciationRecord.localAmount?.currency;
+  const currency = watch('currency') ?? recordCurrency;
+  // the local cost override applies to an asset paid for in a foreign currency
+  const showLocalAmountOverride =
+    depreciationRecord.localAmountOverride != null ||
+    (!!currency && !!localCurrency && currency !== localCurrency);
 
   const { updateDepreciationRecord, fetching: updatingInProcess } = useUpdateDepreciationRecord();
 
@@ -88,15 +109,6 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
       });
     }
   };
-
-  const categories = categoriesData?.depreciationCategories.map(category => ({
-    value: category.id,
-    label: category.name,
-  }));
-
-  useEffect(() => {
-    if (isEditMode && !categoriesData) fetchCategories();
-  }, [isEditMode, categoriesData, fetchCategories]);
 
   return (
     <Form {...form}>
@@ -125,10 +137,10 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
                         error={
                           amountFieldState.error?.message || currencyCodeFieldState.error?.message
                         }
-                        label="Amount"
+                        label={t('Amount')}
                         currencyCodeProps={{
                           ...currencyCodeField,
-                          label: 'Currency',
+                          label: t('Currency'),
                           defaultValue:
                             depreciationRecord.amount?.currency ??
                             depreciationRecord.charge.totalAmount?.currency,
@@ -140,9 +152,46 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
               />
             ) : (
               <div>
-                {depreciationRecord.amount?.formatted ??
-                  depreciationRecord.charge.totalAmount?.formatted}
+                <bdi dir="ltr">
+                  {depreciationRecord.amount?.formatted ??
+                    depreciationRecord.charge.totalAmount?.formatted}
+                </bdi>
               </div>
+            )}
+            {isEditMode && showLocalAmountOverride && (
+              <FormField
+                name="localAmount"
+                control={control}
+                defaultValue={depreciationRecord.localAmountOverride ?? undefined}
+                render={({ field, fieldState }): ReactElement => (
+                  <div className="mt-2">
+                    <NumberInput
+                      {...field}
+                      form={`form ${depreciationRecord.id}`}
+                      value={field.value ?? undefined}
+                      // an emptied field clears the override
+                      onChange={value => field.onChange(value ?? null)}
+                      label={t('{currency} cost (override)', {
+                        currency: localCurrency ?? t('Local'),
+                      })}
+                      placeholder={t('Converted automatically')}
+                      thousandSeparator=","
+                      decimalScale={2}
+                      min={0}
+                      hideControls
+                      error={fieldState.error?.message}
+                    />
+                  </div>
+                )}
+              />
+            )}
+            {!isEditMode && depreciationRecord.localAmount && (
+              <LocalCost
+                localAmount={ltr(depreciationRecord.localAmount.formatted)}
+                isOverride={depreciationRecord.localAmountOverride != null}
+                exchangeRate={depreciationRecord.exchangeRate}
+                exchangeRateDate={depreciationRecord.exchangeRateDate}
+              />
             )}
           </form>
         </TableCell>
@@ -156,13 +205,13 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
                 rules={{
                   pattern: {
                     value: TIMELESS_DATE_REGEX,
-                    message: 'Date must be in format yyyy-mm-dd',
+                    message: t('Date must be in format yyyy-mm-dd'),
                   },
                 }}
                 render={({ field, fieldState }): ReactElement => (
                   <FormItem>
                     <FormLabel htmlFor={`activation-date-${depreciationRecord.id}`}>
-                      Activation Date
+                      {t('Activation Date')}
                     </FormLabel>
                     <FormControl>
                       <DatePickerInput
@@ -191,14 +240,14 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
               control={control}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Category</FormLabel>
+                  <FormLabel>{t('Category')}</FormLabel>
                   <FormControl>
                     <ComboBox
                       {...field}
                       form={`form ${depreciationRecord.id}`}
                       disabled={fetchingCategories}
-                      data={categories ?? []}
-                      placeholder="Scroll to see all options"
+                      data={categories}
+                      placeholder={t('Scroll to see all options')}
                       formPart
                     />
                   </FormControl>
@@ -207,9 +256,30 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
               )}
             />
           ) : (
-            <div>
-              {depreciationRecord.category.name} ({depreciationRecord.category.percentage}%)
-            </div>
+            <div>{depreciationCategoryLabel(depreciationRecord.category)}</div>
+          )}
+          {isEditMode ? (
+            <FormField
+              name="assetTaxCategoryId"
+              control={control}
+              defaultValue={depreciationRecord.assetTaxCategory?.id ?? undefined}
+              render={({ field }): ReactElement => (
+                <div className="mt-2">
+                  <AssetAccountInput
+                    value={field.value}
+                    // the default option clears the record's own account
+                    onChange={field.onChange}
+                    form={`form ${depreciationRecord.id}`}
+                  />
+                </div>
+              )}
+            />
+          ) : (
+            depreciationRecord.assetTaxCategory && (
+              <div className="text-muted-foreground text-xs">
+                Asset account: {depreciationRecord.assetTaxCategory.name}
+              </div>
+            )
           )}
         </TableCell>
         <TableCell>
@@ -219,14 +289,14 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
               control={control}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Type</FormLabel>
+                  <FormLabel>{t('Type')}</FormLabel>
                   <FormControl>
                     <ComboBox
                       {...field}
                       form={`form ${depreciationRecord.id}`}
                       data={depreciationTypes}
                       value={field.value}
-                      placeholder="Scroll to see all options"
+                      placeholder={t('Scroll to see all options')}
                       formPart
                     />
                   </FormControl>
@@ -239,7 +309,7 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
           )}
         </TableCell>
         <TableCell>
-          <Tooltip content="Edit">
+          <Tooltip content={t('Edit')}>
             <Button
               disabled={updatingInProcess || fetchingCategories}
               variant={isEditMode ? 'default' : 'outline'}
@@ -254,7 +324,7 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
             </Button>
           </Tooltip>
           {isEditMode && (
-            <Tooltip content="Confirm Changes">
+            <Tooltip content={t('Confirm Changes')}>
               <Button
                 type="submit"
                 form={`form ${depreciationRecord.id}`}
@@ -276,3 +346,38 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
     </Form>
   );
 };
+
+/** The local cost of an asset paid for in a foreign currency, or overridden */
+function LocalCost({
+  localAmount,
+  isOverride,
+  exchangeRate,
+  exchangeRateDate,
+}: {
+  localAmount: string;
+  isOverride: boolean;
+  exchangeRate?: number | null;
+  exchangeRateDate?: Parameters<typeof formatTimelessDate>[0] | null;
+}): ReactElement | null {
+  if (isOverride) {
+    return (
+      <div className="text-muted-foreground text-xs">
+        {t('Cost: {amount} (override)', { amount: localAmount })}
+      </div>
+    );
+  }
+  if (exchangeRate == null) {
+    return null;
+  }
+  return (
+    <div className="text-muted-foreground text-xs">
+      {exchangeRateDate
+        ? t('Cost: {amount} (at {rate} on {date})', {
+            amount: localAmount,
+            rate: exchangeRate,
+            date: formatTimelessDate(exchangeRateDate),
+          })
+        : t('Cost: {amount} (at {rate})', { amount: localAmount, rate: exchangeRate })}
+    </div>
+  );
+}

@@ -5,6 +5,7 @@ import {
   useControlledFieldArray,
   type FieldArrayItem,
 } from '../../../../hooks/use-controlled-field-array.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { FormControl, FormField, FormItem, FormMessage } from '../../../ui/form';
 import { Input } from '../../../ui/input';
@@ -13,14 +14,11 @@ import { Label } from '../../../ui/label.js';
 type Props<T extends FieldValues> = {
   formManager: UseFormReturn<T, unknown>;
   flightPathPath: Path<T>;
-  flightPathData?: string[];
-  fetchingAttendees?: boolean;
 };
 
 export function FlightPathInput<T extends FieldValues>({
   formManager,
   flightPathPath,
-  flightPathData,
 }: Props<T>): ReactElement {
   const { control, trigger } = formManager;
   const { controlledFields, append, remove } = useControlledFieldArray(
@@ -28,16 +26,12 @@ export function FlightPathInput<T extends FieldValues>({
     flightPathPath as ArrayPath<T>,
   );
 
-  if (!flightPathData) {
-    return <div>Cannot edit flight path stay, lacking some mandatory information!</div>;
-  }
-
   return (
     <div>
       {/* Was styled by Mantine's own `mantine-InputWrapper-label` class, which stops
           existing once Mantine goes; this is the same look from `ui/label`. */}
       <Label asChild>
-        <span>Flight Path</span>
+        <span>{t('Flight Path')}</span>
       </Label>
       <div className="h-full flex flex-col overflow-hidden">
         {controlledFields?.map((record, index) => (
@@ -47,7 +41,7 @@ export function FlightPathInput<T extends FieldValues>({
                 name={`${flightPathPath}.${index}` as Path<T>}
                 control={control}
                 rules={{
-                  required: 'Required',
+                  required: t('Required'),
                 }}
                 render={({ field }) => (
                   <FormItem>
@@ -55,7 +49,7 @@ export function FlightPathInput<T extends FieldValues>({
                       <Input
                         {...field}
                         value={field.value ?? undefined}
-                        placeholder="Destination"
+                        placeholder={t('Destination')}
                       />
                     </FormControl>
                     <FormMessage />
@@ -64,6 +58,8 @@ export function FlightPathInput<T extends FieldValues>({
               />
             </div>
             <Button
+              aria-label={t('Remove the stop')}
+              type="button"
               variant="ghost"
               size="icon"
               className="mb-2 size-7.5"
@@ -77,6 +73,8 @@ export function FlightPathInput<T extends FieldValues>({
           </div>
         ))}
         <Button
+          aria-label={t('Add a stop')}
+          type="button"
           variant="ghost"
           size="icon"
           className="size-7.5"

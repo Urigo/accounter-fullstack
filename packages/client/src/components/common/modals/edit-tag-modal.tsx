@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { Edit } from 'lucide-react';
 import { EditTagFieldsFragmentDoc } from '../../../gql/graphql.js';
 import type { FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { EditTag, Tooltip } from '../index.js';
 import { PopUpModal } from './modal.js';
@@ -21,12 +22,12 @@ export const EditTagModal = ({ onDone, data }: Props): ReactElement => {
   }
   return (
     <>
-      <Tooltip content="Edit Tag">
+      <Tooltip content={t('Edit Tag')}>
         <Button variant="ghost" size="icon" className="size-7.5" onClick={() => setOpened(true)}>
           <Edit className="size-5" />
         </Button>
       </Tooltip>
-      <PopUpModal opened={opened} onClose={close} title="Edit Tag" withCloseButton>
+      <PopUpModal opened={opened} onClose={close} title={t('Edit Tag')} withCloseButton>
         <EditTag close={close} onDone={onEditDone} data={data} />
       </PopUpModal>
     </>

@@ -1,5 +1,11 @@
-import { createRequire } from 'node:module';
-import type { ExecutionResult, GraphQLScalarType, GraphQLSchema } from 'graphql';
+import {
+  buildASTSchema,
+  concatAST,
+  graphql,
+  parse,
+  type ExecutionResult,
+  type GraphQLSchema,
+} from 'graphql';
 import { DateTimeResolver, UUIDResolver } from 'graphql-scalars';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,11 +20,11 @@ import {
 import { testDbConfig } from '../../../../__tests__/helpers/test-db-config.js';
 import { pgTypeParsers } from '../../../../shared/helpers/pg-type-parsers.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { AnnualAuditProvider } from '../../../annual-audit/providers/annual-audit.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { authDirectiveTransformer } from '../../../auth/directives/auth-directives.js';
 import { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
-import type { Auth0ManagementProvider } from '../../../auth/providers/auth0-management.provider.js';
 import { BusinessUsersProvider } from '../../../auth/providers/business-users.provider.js';
 import { TimelessDateScalar } from '../../../common/resolvers/timeless-date.js';
 import { dynamicReportCommentsResolver } from '../../resolvers/dynamic-report-comments.resolver.js';
@@ -29,6 +35,7 @@ import {
   type AddCommentParams,
 } from '../dynamic-report-comments.provider.js';
 import { DynamicReportProvider } from '../dynamic-report.provider.js';
+import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
 
 let pool: Pool;
 /** Connections that run as a non-superuser role, so the tables' RLS policies actually apply. */
@@ -40,12 +47,11 @@ const TEST_OWNER_ID = '00000000-0000-0000-0000-0000000008c0';
 const OTHER_OWNER_ID = '00000000-0000-0000-0000-0000000008cf';
 const TEMPLATE_NAME = 'comments-integration-template';
 
-// Members of TEST_OWNER_ID. USER_1 has an Auth0 identity; USER_2 only the email they were invited
+// Members of TEST_OWNER_ID. USER_1's account has a name; USER_2 only the email they were invited
 // with; FORMER_USER has no membership at all (a user who has since left).
 const USER_1 = '00000000-0000-4000-8000-0000000008d1';
 const USER_2 = '00000000-0000-4000-8000-0000000008d2';
 const FORMER_USER = '00000000-0000-4000-8000-0000000008d3';
-const USER_1_AUTH0_ID = 'auth0|dynamic-report-comments-user-1';
 const USER_1_NAME = 'Grace Hopper';
 const USER_2_EMAIL = 'dynamic-report-comments-user-2@example.com';
 
@@ -81,7 +87,6 @@ function createTenantAuthContextProvider(businessId: string): AuthContextProvide
         tenant: { businessId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -128,18 +133,22 @@ const API_KEY_CALLER = 'api-key:test';
  * Fresh providers per call, as `Scope.Operation` gives a real request.
  */
 function createContext(userId: string, { ownerId = TEST_OWNER_ID, roleId = 'accountant' } = {}) {
-  const auth0 = {
-    getUserProfileById: (auth0UserId: string) =>
-      Promise.resolve(
-        auth0UserId === USER_1_AUTH0_ID ? { name: USER_1_NAME, email: 'grace@example.com' } : null,
-      ),
-  } as unknown as Auth0ManagementProvider;
+  // One operation-scoped DB client shared by the report providers, as in a real request, so a
+  // resolver's transaction() covers every provider call inside it
+  const db = createDbClient(ownerId);
+  const reportProvider = new DynamicReportProvider(db, createMockAdminContextProvider(ownerId));
   const services = new Map<unknown, unknown>([
+    [TenantAwareDBClient, db],
     [DynamicReportCommentsProvider, createCommentsProvider(ownerId)],
-    [DynamicReportProvider, createReportProvider(ownerId)],
+    [DynamicReportProvider, reportProvider],
+    // Template rename/delete keep annual audit working-template pointers in sync through it
+    [
+      AnnualAuditProvider,
+      new AnnualAuditProvider(createMockAdminContextProvider(ownerId), reportProvider, db),
+    ],
     [
       BusinessUsersProvider,
-      new BusinessUsersProvider(createDbClient(ownerId), {} as never, auth0, {} as never),
+      new BusinessUsersProvider(createDbClient(ownerId), {} as never, {} as never),
     ],
     [AdminContextProvider, createMockAdminContextProvider(ownerId)],
     [
@@ -147,7 +156,7 @@ function createContext(userId: string, { ownerId = TEST_OWNER_ID, roleId = 'acco
       {
         getAuthContext: () =>
           Promise.resolve({
-            authType: userId.startsWith('api-key:') ? 'apiKey' : 'jwt',
+            authType: userId.startsWith('api-key:') ? 'apiKey' : 'session',
             user: { userId, roleId },
             tenant: { businessId: ownerId },
           }),
@@ -161,37 +170,26 @@ type AnyResolver = (parent: unknown, args: unknown, context: unknown, info: unkn
 type ResolverMap = Partial<Record<string, Partial<Record<string, AnyResolver>>>>;
 
 /**
- * `graphql` as the packages in node_modules load it. Under vitest, source files resolve `graphql` to
- * its ESM build while `@graphql-tools/utils` (and graphql-modules) load the CommonJS one, and
- * graphql-js refuses to mix schema objects across the two. Building and executing the schema with
- * the CommonJS copy keeps everything in the realm `mapSchema` checks against.
- */
-const gql = createRequire(import.meta.url)('graphql') as typeof import('graphql');
-
-/**
  * The comments SDL and resolvers as an executable schema, with the server's real scalars and auth
  * directives: operations below run through parsing, validation, the directives, the resolvers and
  * serialization, exactly as the server would run them, minus the transport.
  */
 function buildCommentsSchema(): GraphQLSchema {
-  const base = gql.parse(`
+  const base = parse(`
     directive @requiresAuth on FIELD_DEFINITION
     directive @requiresAnyRole(roles: [String!]!) on FIELD_DEFINITION
+    directive @agent(destructive: Boolean! = false, external: Boolean! = false) on FIELD_DEFINITION
     scalar UUID
     scalar DateTime
     scalar TimelessDate
     type Query { ping: Boolean }
     type Mutation { pong: Boolean }
   `);
-  // Re-created in the CommonJS realm from their configs: same parsing and serialization.
   const scalars = Object.fromEntries(
-    [UUIDResolver, DateTimeResolver, TimelessDateScalar].map(scalar => [
-      scalar.name,
-      new gql.GraphQLScalarType((scalar as GraphQLScalarType).toConfig()),
-    ]),
+    [UUIDResolver, DateTimeResolver, TimelessDateScalar].map(scalar => [scalar.name, scalar]),
   );
   const resolvers = dynamicReportCommentsResolver as unknown as ResolverMap;
-  const schema = mapSchema(gql.buildASTSchema(gql.concatAST([base, commentsTypeDefs])), {
+  const schema = mapSchema(buildASTSchema(concatAST([base, commentsTypeDefs])), {
     [MapperKind.SCALAR_TYPE]: type => scalars[type.name] ?? type,
     [MapperKind.OBJECT_FIELD]: (fieldConfig, fieldName, typeName) => {
       const resolve = resolvers[typeName]?.[fieldName];
@@ -208,7 +206,7 @@ async function execute(
   variables: Record<string, unknown>,
   context: ReturnType<typeof createContext>,
 ): Promise<ExecutionResult> {
-  return gql.graphql({ schema, source, variableValues: variables, contextValue: context });
+  return graphql({ schema, source, variableValues: variables, contextValue: context });
 }
 
 /** Runs an operation that must succeed, and returns its data. */
@@ -380,6 +378,10 @@ async function cleanup() {
     'DELETE FROM accounter_schema.dynamic_report_templates WHERE owner_id = ANY($1)',
     [[TEST_OWNER_ID, OTHER_OWNER_ID]],
   );
+  await pool.query(
+    'DELETE FROM accounter_schema.annual_audit_step_status WHERE owner_id = ANY($1)',
+    [[TEST_OWNER_ID, OTHER_OWNER_ID]],
+  );
 }
 
 async function seedBusiness(id: string, name: string) {
@@ -409,11 +411,17 @@ beforeAll(async () => {
      ON CONFLICT (id) DO NOTHING`,
     [TEST_OWNER_ID],
   );
+  await ensureUserAccount(pool, USER_1);
+  await pool.query('UPDATE accounter_schema.user_accounts SET display_name = $2 WHERE id = $1', [
+    USER_1,
+    USER_1_NAME,
+  ]);
+  await ensureUserAccount(pool, USER_2);
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-     VALUES ($1, $2, $4, 'accountant'), ($3, NULL, $4, 'accountant')
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $3, 'accountant'), ($2, $3, 'accountant')
      ON CONFLICT (user_id, business_id) DO NOTHING`,
-    [USER_1, USER_1_AUTH0_ID, USER_2, TEST_OWNER_ID],
+    [USER_1, USER_2, TEST_OWNER_ID],
   );
   await pool.query(
     `INSERT INTO accounter_schema.invitations
@@ -474,7 +482,7 @@ describe('posting and listing', () => {
 
     expect(rest).toEqual([]);
     expect(thread.messages.map(message => message.content)).toEqual(['first', 'second', 'third']);
-    // An Auth0 name, then an invitation email for a member with no Auth0 identity.
+    // The name of an account, then an invitation email for a member whose account has none.
     expect(thread.messages.map(message => message.author)).toEqual([
       USER_1_NAME,
       USER_2_EMAIL,
@@ -862,6 +870,70 @@ describe('template lifecycle', () => {
     // A new template under the same name starts clean.
     await insertTemplate(TEST_OWNER_ID);
     expect(await listThreads(USER_1)).toEqual([]);
+  });
+
+  it('a template rename or delete updates annual audit working templates', async () => {
+    // Step 05 of an annual audit points its working Balance Sheet template here
+    await pool.query(
+      `INSERT INTO accounter_schema.annual_audit_step_status
+         (owner_id, year, step_id, status, evidence_json)
+       VALUES ($1, 2025, '5', 'PENDING', $2::jsonb)`,
+      [
+        TEST_OWNER_ID,
+        JSON.stringify({
+          balanceSheetTemplateName: TEMPLATE_NAME,
+          profitAndLossTemplateName: 'other-template',
+        }),
+      ],
+    );
+    const workingEvidence = async () => {
+      const { rows } = await pool.query<{ evidence_json: unknown }>(
+        `SELECT evidence_json FROM accounter_schema.annual_audit_step_status
+         WHERE owner_id = $1 AND year = 2025 AND step_id = '5'`,
+        [TEST_OWNER_ID],
+      );
+      return rows[0]?.evidence_json;
+    };
+
+    await reportMutations.updateDynamicReportTemplateName(
+      {},
+      { name: TEMPLATE_NAME, newName: 'renamed-working-template' },
+      createContext(USER_1),
+      {},
+    );
+    expect(await workingEvidence()).toEqual({
+      balanceSheetTemplateName: 'renamed-working-template',
+      profitAndLossTemplateName: 'other-template',
+    });
+
+    await reportMutations.deleteDynamicReportTemplate(
+      {},
+      { name: 'renamed-working-template' },
+      createContext(USER_1),
+      {},
+    );
+    expect(await workingEvidence()).toEqual({ profitAndLossTemplateName: 'other-template' });
+  });
+
+  it('a failed working-template sync rolls the template delete back', async () => {
+    vi.spyOn(AnnualAuditProvider.prototype, 'removeWorkingTemplate').mockRejectedValue(
+      new Error('sync failed'),
+    );
+
+    await expect(
+      reportMutations.deleteDynamicReportTemplate(
+        {},
+        { name: TEMPLATE_NAME },
+        createContext(USER_1),
+        {},
+      ),
+    ).rejects.toThrow();
+
+    const { rows } = await pool.query(
+      'SELECT name FROM accounter_schema.dynamic_report_templates WHERE owner_id = $1 AND name = $2',
+      [TEST_OWNER_ID, TEMPLATE_NAME],
+    );
+    expect(rows).toHaveLength(1);
   });
 
   it('Save as new (insertDynamicReportTemplate) starts with no threads', async () => {

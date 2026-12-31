@@ -10,10 +10,10 @@ import type {
 } from '../types.js';
 
 const getChargesApprovalStatus = sql<IGetChargesApprovalStatusQuery>`
-  SELECT COUNT(*) AS total_charges,
-         COUNT(*) FILTER (WHERE accountant_status = 'APPROVED') AS approved_charges,
-         COUNT(*) FILTER (WHERE accountant_status = 'PENDING') AS pending_charges,
-         COUNT(*) FILTER (WHERE accountant_status = 'UNAPPROVED') AS unapproved_charges
+  SELECT COUNT(*) AS "total_charges!",
+         COUNT(*) FILTER (WHERE accountant_status = 'APPROVED') AS "approved_charges!",
+         COUNT(*) FILTER (WHERE accountant_status = 'PENDING') AS "pending_charges!",
+         COUNT(*) FILTER (WHERE accountant_status = 'UNAPPROVED') AS "unapproved_charges!"
   FROM accounter_schema.extended_charges
   WHERE owner_id in $$ownerIds
   AND GREATEST(documents_max_date, transactions_max_event_date, transactions_max_debit_date, ledger_max_invoice_date, ledger_max_value_date) >= $fromDate ::DATE

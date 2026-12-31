@@ -1,0 +1,191 @@
+/*
+  Honeycomb (GraphQL Hive's Cnsl_26 design system) as Tailwind utilities.
+
+  `tokens.css` in this folder defines the `--hc-*` custom properties; this file only names them for
+  Tailwind, so a component writes `bg-hc-canvas` or `text-hc-fg-2` instead of `bg-(--hc-bg-canvas)`.
+  It is `@theme inline` on purpose: the utilities read the `--hc-*` property where they are used, so
+  they follow `.dark` and `data-theme`.
+
+  See README.md in this folder for where the tokens come from and how to update them.
+*/
+@theme inline {
+  /* Surfaces */
+  --color-hc-canvas: var(--hc-bg-canvas);
+  --color-hc-surface: var(--hc-bg-surface);
+  --color-hc-raised: var(--hc-bg-raised);
+  --color-hc-inset: var(--hc-bg-inset);
+  --color-hc-scrim: var(--hc-bg-scrim);
+  --color-hc-hover: var(--hc-bg-hover);
+  --color-hc-pressed: var(--hc-bg-pressed);
+  --color-hc-selected: var(--hc-bg-selected);
+
+  /* Text */
+  --color-hc-fg: var(--hc-text-primary);
+  --color-hc-fg-2: var(--hc-text-secondary);
+  --color-hc-fg-3: var(--hc-text-tertiary);
+
+  /* Rules and edges */
+  --color-hc-line: var(--hc-border-default);
+  --color-hc-line-subtle: var(--hc-border-subtle);
+  --color-hc-line-strong: var(--hc-border-strong);
+  --color-hc-line-emphasis: var(--hc-border-emphasis);
+
+  /* Fills */
+  --color-hc-primary: var(--hc-fill-primary);
+  --color-hc-primary-hover: var(--hc-fill-primary-hover);
+  --color-hc-primary-pressed: var(--hc-fill-primary-pressed);
+  --color-hc-primary-edge: var(--hc-fill-primary-edge);
+  --color-hc-on-primary: var(--hc-on-primary);
+  --color-hc-neutral: var(--hc-fill-neutral);
+  --color-hc-neutral-pressed: var(--hc-fill-neutral-pressed);
+  --color-hc-inverse: var(--hc-fill-inverse);
+  --color-hc-on-inverse: var(--hc-on-inverse);
+
+  /* Accent (pollen) */
+  --color-hc-accent-soft: var(--hc-fill-accent-soft);
+  --color-hc-accent-edge: var(--hc-accent-soft-edge);
+  --color-hc-on-accent: var(--hc-on-accent-soft);
+  --color-hc-accent-fg: var(--hc-accent-text);
+  --color-hc-accent-line: var(--hc-accent-line);
+  --color-hc-focus: var(--hc-focus-ring);
+
+  /* Status */
+  --color-hc-success: var(--hc-status-success);
+  --color-hc-success-bg: var(--hc-status-success-bg);
+  --color-hc-warning: var(--hc-status-warning);
+  --color-hc-warning-bg: var(--hc-status-warning-bg);
+  --color-hc-info: var(--hc-status-info);
+  --color-hc-info-bg: var(--hc-status-info-bg);
+  --color-hc-danger: var(--hc-status-danger);
+  --color-hc-danger-bg: var(--hc-status-danger-bg);
+
+  /* Meadow: the secondary hues, for tags and charts */
+  --color-hc-borage: var(--hc-meadow-borage-text);
+  --color-hc-borage-bg: var(--hc-meadow-borage-tint);
+  --color-hc-heather: var(--hc-meadow-heather-text);
+  --color-hc-heather-bg: var(--hc-meadow-heather-tint);
+
+  /*
+    Honeycomb's three families have no Hebrew glyphs, and a missing glyph falls through the stack in
+    order. The Hebrew companions therefore sit right after each family, ahead of the system fonts.
+  */
+  --font-hc-sans:
+    'Instrument Sans Variable', 'Instrument Sans', 'Noto Sans Hebrew Variable', ui-sans-serif,
+    system-ui, sans-serif;
+  --font-hc-serif: 'Redaction', 'Frank Ruhl Libre Variable', 'Georgia', serif;
+  --font-hc-mono:
+    'JetBrains Mono Variable', 'JetBrains Mono', 'Noto Sans Hebrew Variable', ui-monospace,
+    'SFMono-Regular', 'Menlo', monospace;
+
+  --radius-hc-xs: var(--hc-radius-xs);
+  --radius-hc-sm: var(--hc-radius-sm);
+  --radius-hc-md: var(--hc-radius-md);
+  --radius-hc-lg: var(--hc-radius-lg);
+  --radius-hc-xl: var(--hc-radius-xl);
+
+  --shadow-hc-card: var(--hc-shadow-card);
+  --shadow-hc-panel: var(--hc-shadow-panel);
+  --shadow-hc-lift: var(--hc-shadow-lift);
+  --shadow-hc-popover: var(--hc-shadow-popover);
+}
+
+/*
+  Honeycomb's text styles. Sans is the interface; the serif "voice" styles are for sentences, where
+  the product is talking to the reader. Sizes come from the tokens.
+*/
+@utility hc-overline {
+  font-family: var(--font-hc-sans);
+  font-size: var(--hc-type-overline-size);
+  font-weight: var(--hc-type-overline-weight);
+  line-height: var(--hc-type-overline-line-height);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+@utility hc-heading {
+  font-family: var(--font-hc-sans);
+  font-size: var(--hc-type-heading-size);
+  font-weight: var(--hc-type-heading-weight);
+  line-height: var(--hc-type-heading-line-height);
+  letter-spacing: -0.01em;
+}
+
+@utility hc-control {
+  font-family: var(--font-hc-sans);
+  font-size: var(--hc-type-control-size);
+  font-weight: var(--hc-type-control-weight);
+  line-height: var(--hc-type-control-line-height);
+}
+
+@utility hc-body-dense {
+  font-family: var(--font-hc-sans);
+  font-size: var(--hc-type-body-dense-size);
+  font-weight: var(--hc-type-body-dense-weight);
+  line-height: var(--hc-type-body-dense-line-height);
+}
+
+@utility hc-label {
+  font-family: var(--font-hc-sans);
+  font-size: var(--hc-type-label-size);
+  font-weight: var(--hc-type-label-weight);
+  line-height: var(--hc-type-label-line-height);
+}
+
+@utility hc-code {
+  font-family: var(--font-hc-mono);
+  font-size: var(--hc-type-code-size);
+  font-weight: var(--hc-type-code-weight);
+  line-height: var(--hc-type-code-line-height);
+}
+
+@utility hc-code-small {
+  font-family: var(--font-hc-mono);
+  font-size: var(--hc-type-code-small-size);
+  font-weight: var(--hc-type-code-small-weight);
+  line-height: var(--hc-type-code-small-line-height);
+}
+
+@utility hc-voice-display {
+  font-family: var(--font-hc-serif);
+  font-size: var(--hc-type-voice-display-size);
+  font-weight: var(--hc-type-voice-display-weight);
+  line-height: var(--hc-type-voice-display-line-height);
+  letter-spacing: -0.01em;
+}
+
+@utility hc-voice-title {
+  font-family: var(--font-hc-serif);
+  font-size: var(--hc-type-voice-title-size);
+  font-weight: var(--hc-type-voice-title-weight);
+  line-height: var(--hc-type-voice-title-line-height);
+}
+
+@utility hc-voice-lede {
+  font-family: var(--font-hc-serif);
+  font-size: var(--hc-type-voice-lede-size);
+  font-weight: var(--hc-type-voice-lede-weight);
+  line-height: var(--hc-type-voice-lede-line-height);
+}
+
+@utility hc-voice-body {
+  font-family: var(--font-hc-serif);
+  font-size: var(--hc-type-voice-body-size);
+  font-weight: var(--hc-type-voice-body-weight);
+  line-height: var(--hc-type-voice-body-line-height);
+}
+
+@utility hc-voice-metric {
+  font-family: var(--font-hc-serif);
+  font-size: var(--hc-type-voice-metric-size);
+  font-weight: var(--hc-type-voice-metric-weight);
+  line-height: var(--hc-type-voice-metric-line-height);
+}
+
+/* Honeycomb's focus ring: 2px, 2px away from the control. */
+@utility hc-focus {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  &:focus-visible {
+    outline-color: var(--hc-focus-ring);
+  }
+}

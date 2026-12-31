@@ -1,5 +1,10 @@
 import type { AccountRecord, Settings } from '../../server/vault.js';
-import type { RunRecord, VaultChanges, VaultStatusResponse } from '../../shared/types.js';
+import type {
+  BusinessSummary,
+  RunRecord,
+  VaultChanges,
+  VaultStatusResponse,
+} from '../../shared/types.js';
 
 export class ApiError extends Error {
   constructor(
@@ -9,6 +14,16 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+/**
+ * What to tell the user about a failed request: the server's own sentence when it sent one, else
+ * `fallback`. A code such as `vault-locked`, or a bare status, would say nothing to them.
+ */
+export function errorMessage(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) return fallback;
+  const isSentence = error.message.includes(' ') && !error.message.startsWith('HTTP ');
+  return isSentence ? error.message : fallback;
 }
 
 /**
@@ -47,8 +62,13 @@ function mutatesVault(url: string, init?: RequestInit): boolean {
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(res.status, body.error ?? `HTTP ${res.status}`);
+    const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+    // A refused field comes back as a reason string; a schema failure as a list of issues, which
+    // would read "[object Object]" as a message.
+    throw new ApiError(
+      res.status,
+      typeof body.error === 'string' ? body.error : `HTTP ${res.status}`,
+    );
   }
   const data = (await res.json()) as T;
   if (mutatesVault(url, init)) vaultEvents.dispatchEvent(new Event('vault-changed'));
@@ -157,11 +177,14 @@ export function fetchAccounts(): Promise<VaultAccount[]> {
   return apiFetch('/api/vault/accounts');
 }
 
-export function updateStatus(id: string, status: 'accepted' | 'ignored'): Promise<VaultAccount[]> {
+/** What the user decides about an account: the business it is uploaded to, or to ignore it. */
+export type AccountDecision = { status: 'accepted'; businessId: string } | { status: 'ignored' };
+
+export function decideAccount(id: string, decision: AccountDecision): Promise<VaultAccount[]> {
   return apiFetch(`/api/vault/accounts/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(decision),
   });
 }
 
@@ -169,10 +192,44 @@ export function deleteAccount(id: string): Promise<VaultAccount[]> {
   return apiFetch(`/api/vault/accounts/${id}`, { method: 'DELETE' });
 }
 
-// ── Connection test ───────────────────────────────────────────────────────────
+// ── Businesses ────────────────────────────────────────────────────────────────
 
-export function testConnection(): Promise<{ ok: boolean; latencyMs?: number; error?: string }> {
-  return apiFetch('/api/vault/test-connection');
+export function fetchBusinesses(): Promise<BusinessSummary[]> {
+  return apiFetch('/api/vault/businesses');
+}
+
+/** The error of a business that needs a name from the user: Accounter gave none for its key. */
+export const NAME_NEEDED = 'name-needed';
+
+/** Adds the business an API key belongs to. Accounter names it, so `name` is only a fallback. */
+export function addBusiness(business: {
+  apiKey: string;
+  name?: string;
+}): Promise<BusinessSummary[]> {
+  return postJson('/api/vault/businesses', business);
+}
+
+export function updateBusiness(
+  id: string,
+  patch: { apiKey?: string; name?: string },
+): Promise<BusinessSummary[]> {
+  return apiFetch(`/api/vault/businesses/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+}
+
+/** Removes a business. The accounts that went to it wait for another choice. */
+export function removeBusiness(id: string): Promise<BusinessSummary[]> {
+  return apiFetch(`/api/vault/businesses/${id}`, { method: 'DELETE' });
+}
+
+export type BusinessCheck = { ok: true; latencyMs: number } | { ok: false; error: string };
+
+/** Asks Accounter whether a business's key still works; the vault also learns its name. */
+export function checkBusiness(id: string): Promise<BusinessCheck> {
+  return postJson(`/api/vault/businesses/${id}/check`);
 }
 
 // ── History ───────────────────────────────────────────────────────────────────

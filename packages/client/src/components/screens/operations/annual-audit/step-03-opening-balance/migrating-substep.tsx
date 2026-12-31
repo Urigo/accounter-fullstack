@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ROUTES } from '@/router/routes.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
+import { t } from '../../../../../i18n/index.js';
 import { BalanceChargeModal } from '../../../../common/modals/balance-charge-modal.js';
 import { BaseStepCard, type StepStatus } from '../step-base.js';
 
@@ -25,22 +26,24 @@ export function MigratingSubsteps({
   return (
     <BaseStepCard
       id="3a"
-      title="Enter Opening Balances"
-      description="Create a balance charge and save the opening balance snapshot template to import prior-year balances"
+      title={t('Enter Opening Balances')}
+      description={t(
+        'Create a balance charge and save the opening balance snapshot template to import prior-year balances',
+      )}
       status={subStatus}
       level={1}
       actions={[
         balanceChargeId
           ? {
-              label: 'Balance Charge',
+              label: t('Balance Charge'),
               href: ROUTES.CHARGES.DETAIL(balanceChargeId),
             }
           : {
-              label: 'Create Balance Charge',
+              label: t('Create Balance Charge'),
               onClick: () => setBalanceChargeModalOpen(true),
             },
         {
-          label: 'Upload Dynamic Report',
+          label: t('Upload Dynamic Report'),
           href: dynamicReportHref,
           disabled: true,
         },

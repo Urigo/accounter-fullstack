@@ -3,6 +3,21 @@ import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
 import { Indicator } from '../../ui/indicator.js';
 
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  fragment ChargesTableAmountFields on Charge {
+    id
+    __typename
+    totalAmount {
+      raw
+      currency
+    }
+    ... on CreditcardBankCharge {
+      validCreditCardAmount
+    }
+  }
+`;
+
 export type AmountProps = {
   amount?: {
     value: number;
@@ -30,7 +45,7 @@ export const Amount = ({ amount }: AmountProps): ReactElement | null => {
           (value ?? 0) > 0 ? 'whitespace-nowrap text-green-700' : 'whitespace-nowrap text-red-500'
         }
       >
-        {formatAmountWithCurrency(value, currency)}
+        <bdi dir="ltr">{formatAmountWithCurrency(value, currency)}</bdi>
       </p>
     </Indicator>
   );

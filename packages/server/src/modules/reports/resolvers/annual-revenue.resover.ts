@@ -1,37 +1,22 @@
 import { GraphQLError } from 'graphql';
 import { Currency } from '../../../shared/enums.js';
-import {
-  endOfTimelessYear,
-  formatFinancialAmount,
-  startOfTimelessYear,
-} from '../../../shared/helpers/index.js';
-import { TimelessDateString } from '../../../shared/types/index.js';
+import { formatFinancialAmount } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { CountriesProvider } from '../../countries/providers/countries.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
-import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
-import { AnnualRevenueReportProvider } from '../providers/annual-revenue-report.provider.js';
+import {
+  getAnnualRevenueRecords,
+  withDefaultForeignAmounts,
+} from '../helpers/annual-revenue-data.helper.js';
+import {
+  groupRevenueByCountry,
+  partitionRevenueRecords,
+  sumRevenueDefaultForeign,
+  sumRevenueLocal,
+  type ConvertedRevenueRecord,
+} from '../helpers/annual-revenue.helper.js';
 import type { ReportsModule } from '../types.js';
-
-interface NormalizedRecord {
-  clientId: string;
-  countryCode: string;
-  amountIls: number;
-  amountUsd: number;
-  record: {
-    id: string;
-    chargeId: string;
-    businessId: string;
-    date: TimelessDateString;
-    description: string | null;
-    reference: string | null;
-    amountIls: number;
-    amountUsd: number;
-    amountOriginal: number;
-    currency: Currency;
-  };
-}
 
 export const annualRevenueResolvers: ReportsModule.Resolvers = {
   Query: {
@@ -55,172 +40,53 @@ export const annualRevenueResolvers: ReportsModule.Resolvers = {
         targetAdminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       }
       const ownerId = targetAdminContext.ownerId;
-      const incomeTaxCategories = await injector
-        .get(TaxCategoriesProvider)
-        .taxCategoriesBySortCodeLoader.load(810);
-      const records = await injector.get(AnnualRevenueReportProvider).getNormalizedRevenueRecords({
-        incomeTaxCategoriesIDs: incomeTaxCategories.map(tc => tc.id),
-        incomeToCollectId: targetAdminContext.crossYear.incomeToCollectTaxCategoryId,
-        ownerId,
-        fromDate: startOfTimelessYear(year),
-        toDate: endOfTimelessYear(year),
+
+      // Revenue is exactly the P&L "Revenue" line, in the local currency, converted to the
+      // default foreign currency (USD) as a separate step
+      const revenueRecords = await getAnnualRevenueRecords(injector, { ownerId, year });
+      const records = await withDefaultForeignAmounts(injector, revenueRecords, {
+        localCurrency: targetAdminContext.defaultLocalCurrency,
       });
 
-      // Normalize records (client, amount local currency, amount default foreign currency)
-      const businessesProvider = injector.get(BusinessesProvider);
-      const normalizedRecords: NormalizedRecord[] = [];
+      // Revenue with no customer attributed is reported separately, not dropped
+      const { attributed, unattributed } = partitionRevenueRecords(records);
+      const countryGroups = groupRevenueByCountry(attributed);
 
-      const businesses = await Promise.all(
-        records.map(r =>
-          r.business_id ? businessesProvider.getBusinessByIdLoader.load(r.business_id) : null,
-        ),
-      );
-
-      records.map((record, index) => {
-        if (!record.business_id) return;
-
-        const business = businesses[index];
-        if (!business) return;
-
-        const amountIls = record.amount_local ? parseFloat(record.amount_local) : 0;
-        const amountUsd = record.amount_usd ? parseFloat(record.amount_usd) : 0;
-
-        normalizedRecords.push({
-          clientId: record.business_id,
-          countryCode: business.country,
-          amountIls,
-          amountUsd,
-          record: {
-            id: record.id ?? '',
-            chargeId: record.charge_id!,
-            businessId: record.business_id!,
-            date: record.date!,
-            description: record.description ?? null,
-            reference: record.reference ?? null,
-            amountIls,
-            amountUsd,
-            amountOriginal: record.amount_foreign ? parseFloat(record.amount_foreign) : 0,
-            currency: record.currency as Currency,
-          },
-        });
+      const toGraphqlRecord = (idPrefix: string, record: ConvertedRevenueRecord) => ({
+        id: `${idPrefix}-record-${record.id}`,
+        chargeId: record.chargeId,
+        date: record.date,
+        description: record.description,
+        reference: record.reference,
+        revenueLocal: formatFinancialAmount(record.amountLocal, Currency.Ils),
+        revenueDefaultForeign: formatFinancialAmount(record.amountDefaultForeign, Currency.Usd),
+        revenueOriginal: formatFinancialAmount(record.amountOriginal, record.currency),
       });
-
-      // Group and sum by client
-      const clientSums = new Map<
-        string,
-        {
-          countryCode: string;
-          amountIls: number;
-          amountUsd: number;
-          records: {
-            id: string;
-            chargeId: string;
-            businessId: string;
-            date: TimelessDateString;
-            description: string | null;
-            reference: string | null;
-            amountIls: number;
-            amountUsd: number;
-            amountOriginal: number;
-            currency: Currency;
-          }[];
-        }
-      >();
-
-      for (const normalized of normalizedRecords) {
-        const existing = clientSums.get(normalized.clientId);
-        if (existing) {
-          existing.amountIls += normalized.amountIls;
-          existing.amountUsd += normalized.amountUsd;
-          existing.records.push(normalized.record);
-        } else {
-          clientSums.set(normalized.clientId, {
-            countryCode: normalized.countryCode,
-            amountIls: normalized.amountIls,
-            amountUsd: normalized.amountUsd,
-            records: [normalized.record],
-          });
-        }
-      }
-
-      // Group by country
-      const countrySums = new Map<
-        string,
-        {
-          amountIls: number;
-          amountUsd: number;
-          clients: Array<{
-            id: string;
-            amountIls: number;
-            amountUsd: number;
-            records: {
-              id: string;
-              chargeId: string;
-              businessId: string;
-              date: TimelessDateString;
-              description: string | null;
-              reference: string | null;
-              amountIls: number;
-              amountUsd: number;
-              amountOriginal: number;
-              currency: Currency;
-            }[];
-          }>;
-        }
-      >();
-
-      for (const [clientId, data] of clientSums.entries()) {
-        const existing = countrySums.get(data.countryCode);
-        if (existing) {
-          existing.amountIls += data.amountIls;
-          existing.amountUsd += data.amountUsd;
-          existing.clients.push({
-            id: clientId,
-            amountIls: data.amountIls,
-            amountUsd: data.amountUsd,
-            records: data.records,
-          });
-        } else {
-          countrySums.set(data.countryCode, {
-            amountIls: data.amountIls,
-            amountUsd: data.amountUsd,
-            clients: [
-              {
-                id: clientId,
-                amountIls: data.amountIls,
-                amountUsd: data.amountUsd,
-                records: data.records,
-              },
-            ],
-          });
-        }
-      }
 
       // Build the response
+      const businessesProvider = injector.get(BusinessesProvider);
       const countriesProvider = injector.get(CountriesProvider);
       const countries = await Promise.all(
-        Array.from(countrySums.entries()).map(async ([countryCode, data]) => {
+        countryGroups.map(async group => {
+          const countryCode = group.country;
           const country = await countriesProvider.getCountryByCodeLoader.load(countryCode);
 
           const clients = await Promise.all(
-            data.clients.map(async client => {
-              const business = await businessesProvider.getBusinessByIdLoader.load(client.id);
+            group.clients.map(async client => {
+              const business = await businessesProvider.getBusinessByIdLoader.load(
+                client.businessId,
+              );
+              const clientIdPrefix = `annual-revenue-report-${year}-${countryCode}-${client.businessId}`;
 
               return {
-                id: `annual-revenue-report-${year}-${countryCode}-${client.id}`,
+                id: clientIdPrefix,
                 name: business?.name ?? '',
-                revenueLocal: formatFinancialAmount(client.amountIls, Currency.Ils),
-                revenueDefaultForeign: formatFinancialAmount(client.amountUsd, Currency.Usd),
-                records: client.records.map(record => ({
-                  id: `annual-revenue-report-${year}-${countryCode}-${client.id}-record-${record.id}`,
-                  chargeId: record.chargeId,
-                  date: record.date,
-                  description: record.description,
-                  reference: record.reference,
-                  revenueLocal: formatFinancialAmount(record.amountIls, Currency.Ils),
-                  revenueDefaultForeign: formatFinancialAmount(record.amountUsd, Currency.Usd),
-                  revenueOriginal: formatFinancialAmount(record.amountOriginal, record.currency),
-                })),
+                revenueLocal: formatFinancialAmount(client.amountLocal, Currency.Ils),
+                revenueDefaultForeign: formatFinancialAmount(
+                  sumRevenueDefaultForeign(client.records),
+                  Currency.Usd,
+                ),
+                records: client.records.map(record => toGraphqlRecord(clientIdPrefix, record)),
               };
             }),
           );
@@ -229,8 +95,11 @@ export const annualRevenueResolvers: ReportsModule.Resolvers = {
             id: `annual-revenue-report-${year}-${countryCode}`,
             code: countryCode,
             name: country?.name ?? countryCode,
-            revenueLocal: formatFinancialAmount(data.amountIls, Currency.Ils),
-            revenueDefaultForeign: formatFinancialAmount(data.amountUsd, Currency.Usd),
+            revenueLocal: formatFinancialAmount(group.amountLocal, Currency.Ils),
+            revenueDefaultForeign: formatFinancialAmount(
+              sumRevenueDefaultForeign(group.clients.flatMap(client => client.records)),
+              Currency.Usd,
+            ),
             clients,
           };
         }),
@@ -240,6 +109,17 @@ export const annualRevenueResolvers: ReportsModule.Resolvers = {
         id: year.toString(),
         year,
         countries,
+        unattributedRecords: unattributed.map(record =>
+          toGraphqlRecord(`annual-revenue-report-${year}-unattributed`, record),
+        ),
+        unattributedRevenueLocal: formatFinancialAmount(
+          sumRevenueLocal(unattributed),
+          Currency.Ils,
+        ),
+        unattributedRevenueDefaultForeign: formatFinancialAmount(
+          sumRevenueDefaultForeign(unattributed),
+          Currency.Usd,
+        ),
       };
     },
   },

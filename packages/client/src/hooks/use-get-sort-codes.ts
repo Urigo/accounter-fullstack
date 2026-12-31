@@ -1,11 +1,15 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllSortCodesDocument, type AllSortCodesQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type {
+  UseGetSortCodesQuery,
+  UseGetSortCodesQuery$data,
+} from '../relay/__generated__/UseGetSortCodesQuery.graphql.js';
+import { prefetchLookup, useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllSortCodes($ownerId: String!) {
+const query = graphql`
+  query UseGetSortCodesQuery($ownerId: String!) {
     allSortCodesByBusiness(ownerId: $ownerId) {
       id
       key
@@ -15,7 +19,7 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
   }
 `;
 
-type SortCodes = Array<NonNullable<AllSortCodesQuery['allSortCodesByBusiness']>[number]>;
+export type SortCodes = Array<UseGetSortCodesQuery$data['allSortCodesByBusiness'][number]>;
 
 type UseGetSortCodes = {
   fetching: boolean;
@@ -25,17 +29,19 @@ type UseGetSortCodes = {
 };
 
 export const useGetSortCodes = ({ ownerId }: { ownerId?: string | null }): UseGetSortCodes => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllSortCodesDocument,
-    variables: { ownerId: ownerId! },
-    pause: !ownerId,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetSortCodesQuery>(
+    query,
+    { ownerId: ownerId ?? '' },
+    { pause: !ownerId },
+  );
 
-  useQueryErrorToast(error, 'sort codes');
+  useQueryErrorToast(error, t('sort codes'));
 
   const sortCodes = useMemo(() => {
     return (
-      data?.allSortCodesByBusiness?.sort((a, b) => ((a.name ?? '') > (b.name ?? '') ? 1 : -1)) ?? []
+      data?.allSortCodesByBusiness
+        ?.slice()
+        .sort((a, b) => ((a.name ?? '') > (b.name ?? '') ? 1 : -1)) ?? []
     );
   }, [data]);
 
@@ -48,8 +54,16 @@ export const useGetSortCodes = ({ ownerId }: { ownerId?: string | null }): UseGe
 
   return {
     fetching,
-    refresh: () => fetch(),
+    refresh,
     sortCodes,
     selectableSortCodes,
   };
 };
+
+/**
+ * Starts reading the sort codes of a business's owner before a tab that shows them renders, for a route loader. The
+ * hook above shares the answer.
+ */
+export function prefetchSortCodes(ownerId: string): Promise<void> {
+  return prefetchLookup<UseGetSortCodesQuery>(query, { ownerId });
+}

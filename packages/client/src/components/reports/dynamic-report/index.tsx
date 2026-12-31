@@ -7,26 +7,29 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
+import { useSearchParams } from 'react-router';
 import { extractInstruction } from '@atlaskit/pragmatic-drag-and-drop-hitbox/tree-item';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { FiltersContext } from '@/providers/index.js';
-import {
-  AllDynamicReportsDocument,
-  DynamicReportDocument,
-  DynamicReportTemplateDocument,
-  type AccountantStatus,
-  type AllDynamicReportsQuery,
-  type DynamicReportTemplateQuery,
-} from '../../../gql/graphql.js';
+import { type AccountantStatus } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/dates.js';
 import { useCaptureDynamicReportBaseline } from '../../../hooks/use-capture-dynamic-report-baseline.js';
 import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
+import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { useUpdateDynamicReportTemplateName } from '../../../hooks/use-update-dynamic-report-template-name.js';
 import { useUpdateDynamicReportTemplate } from '../../../hooks/use-update-dynamic-report-template.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { t } from '../../../i18n/index.js';
+import { UserContext } from '../../../providers/user-context.js';
+import type { DynamicReportQuery } from '../../../relay/__generated__/DynamicReportQuery.graphql.js';
+import type { DynamicReportTemplateQuery } from '../../../relay/__generated__/DynamicReportTemplateQuery.graphql.js';
+import type {
+  DynamicReportTemplatesQuery,
+  DynamicReportTemplatesQuery$data,
+} from '../../../relay/__generated__/DynamicReportTemplatesQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
+import { DynamicReportXlsxButton } from '../shared/report-xlsx-button.js';
 import { ChangePeriodDialog, type ChangePeriodDialogRef } from './dialogs/change-period-dialog.js';
 import {
   DeleteBranchConfirmation,
@@ -39,6 +42,7 @@ import {
 import { DirtyTemplateSwitchConfirmation } from './dialogs/dirty-template-switch-confirmation.js';
 import { DiscardApprovalsConfirmation } from './dialogs/discard-approvals-confirmation.js';
 import { NewBranchDialog, type NewBranchDialogRef } from './dialogs/new-branch-dialog.js';
+import { OppositeSideDialog, type OppositeSideDialogRef } from './dialogs/opposite-side-dialog.js';
 import { RenameBranchDialog, type RenameBranchDialogRef } from './dialogs/rename-branch-dialog.js';
 import {
   RenameTemplateDialog,
@@ -52,6 +56,7 @@ import { TemplateManager } from './dialogs/template-manager.js';
 import { useApprovalLayer } from './hooks/use-approval-layer.js';
 import { useBaselineDiff } from './hooks/use-baseline-diff.js';
 import { useCommentsLayer } from './hooks/use-comments-layer.js';
+import { useIrsCodesLayer, useSortCodesLayer } from './hooks/use-entity-code-layers.js';
 import { LegacyBanner } from './legacy-banner.js';
 import { ThreadSheet } from './thread-sheet.js';
 import { Toolbar } from './toolbar.js';
@@ -69,6 +74,7 @@ import {
   setPeriodParams,
   writeParam,
 } from './utils/search-params.js';
+import { splitBySign } from './utils/sign-split.js';
 import { buildSnapshotInput } from './utils/snapshot.js';
 import { serializeReportTree } from './utils/template-serialization.js';
 import { isBuiltFrom, patchLeafValues, type TreeBuildInputs } from './utils/tree-sync.js';
@@ -80,9 +86,8 @@ import {
   type Template,
 } from './utils/types.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllDynamicReports {
+const dynamicReportTemplatesQuery = graphql`
+  query DynamicReportTemplatesQuery {
     allDynamicReports {
       id
       name
@@ -94,16 +99,17 @@ import {
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DynamicReport($filters: BusinessTransactionsFilter) {
+const dynamicReportQuery = graphql`
+  query DynamicReportQuery($filters: BusinessTransactionsFilter) {
     businessTransactionsSumFromLedgerRecords(filters: $filters) {
       __typename
       ... on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
         businessTransactionsSum {
           business {
             id
+            __typename
             name
+            irsCode
             sortCode {
               id
               key
@@ -132,9 +138,8 @@ import {
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DynamicReportTemplate($name: String!) {
+const dynamicReportTemplateQuery = graphql`
+  query DynamicReportTemplateQuery($name: String!) {
     dynamicReport(name: $name) {
       id
       name
@@ -159,79 +164,17 @@ import {
           isOpen
           hebrewText
           sortCode
+          oppositeSide {
+            side
+            branchId
+          }
         }
       }
     }
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DynamicReportSnapshot($id: UUID!) {
-    dynamicReportSnapshot(id: $id) {
-      id
-      createdAt
-      fromDate
-      toDate
-      scopeOwnerId
-      tree {
-        id
-        parent
-        text
-        droppable
-        data {
-          nodeType
-          isOpen
-          hebrewText
-          sortCode
-        }
-      }
-      values {
-        entityId
-        value
-        fingerprint
-      }
-      approvals {
-        entityId
-        status
-        setAt
-        setBy
-        isSystem
-      }
-    }
-  }
-`;
-
-// Comment threads come through their own query, never as a field of DynamicReportTemplate:
-// refetching that one rebuilds both trees (Effect 1) and would wipe unsaved drags and renames.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DynamicReportThreads($templateName: String!) {
-    dynamicReportThreads(templateName: $templateName) {
-      id
-      nodeId
-      nodeKind
-      nodeLabel
-      createdAt
-      resolvedAt
-      resolvedBy
-      messages {
-        id
-        content
-        createdAt
-        editedAt
-        deletedAt
-        author
-        isMine
-        fromDate
-        toDate
-        scopeOwnerId
-      }
-    }
-  }
-`;
-
-type AllDynamicReportsTemplate = AllDynamicReportsQuery['allDynamicReports'][number];
+type AllDynamicReportsTemplate = DynamicReportTemplatesQuery$data['allDynamicReports'][number];
 
 export type DynamicReportFiltersType = {
   fromDate?: TimelessDateString | null;
@@ -269,6 +212,8 @@ export function DynamicReport() {
   const selectedOwner = searchParams.get('owner') ?? adminBusinessId;
   const showZeroed = searchParams.get('zeroed') === '1';
   const reviewOnly = searchParams.get('review') === '1';
+  const showSortCodes = searchParams.get('sortcodes') === '1';
+  const showIrsCodes = searchParams.get('irs') === '1';
   const selectedTemplateName = searchParams.get('template');
   const selectedBaselineId = searchParams.get('baseline');
 
@@ -304,6 +249,14 @@ export function DynamicReport() {
     (v: boolean) => updateSearchParams(p => p.set('zeroed', v ? '1' : '0')),
     [updateSearchParams],
   );
+  const setShowSortCodes = useCallback(
+    (v: boolean) => updateSearchParams(p => writeParam(p, 'sortcodes', v ? '1' : null)),
+    [updateSearchParams],
+  );
+  const setShowIrsCodes = useCallback(
+    (v: boolean) => updateSearchParams(p => writeParam(p, 'irs', v ? '1' : null)),
+    [updateSearchParams],
+  );
   const setReviewOnly = useCallback(
     (v: boolean) => updateSearchParams(p => writeParam(p, 'review', v ? '1' : null)),
     [updateSearchParams],
@@ -328,6 +281,12 @@ export function DynamicReport() {
   );
   const hasStagedApprovals = approvalOverrides.size > 0;
   const hasUnsavedChanges = isDirty || hasStagedApprovals;
+  // Leaving the page, reloading it or closing the tab would drop them: ask first. Period, owner and
+  // baseline changes stay on the page and ask through guardScopeChange below
+  useUnsavedChangesGuard(
+    hasUnsavedChanges,
+    t('You have unsaved changes in the dynamic report. Discard them and leave?'),
+  );
   // A period, owner or baseline change waiting on the discard prompt. Wrapped in an object because
   // useState would call a bare function as an updater.
   const [pendingScopeChange, setPendingScopeChange] = useState<{ apply: () => void } | null>(null);
@@ -384,11 +343,16 @@ export function DynamicReport() {
   // Tree state
   const [bankTree, setBankTree] = useState<FlatNode<CustomData>[]>([]);
   const [reportTree, setReportTree] = useState<FlatNode<CustomData>[]>([]);
+  // The report as it is presented: accounts whose balance is on the other side of their branch's
+  // rule are shown and summed under that rule's branch (see splitBySign). Every layer reads this
+  // one; saves, drags and edits work on `reportTree`, where each account stays where it was placed.
+  const shownReportTree = useMemo(() => splitBySign(reportTree), [reportTree]);
 
   // Dialogs
   const renameBranchDialogRef = useRef<RenameBranchDialogRef>(null);
   const deleteBranchConfirmationRef = useRef<DeleteBranchConfirmationRef>(null);
   const newBranchDialogRef = useRef<NewBranchDialogRef>(null);
+  const oppositeSideDialogRef = useRef<OppositeSideDialogRef>(null);
 
   const saveAsNewTemplateDialogRef = useRef<SaveAsNewTemplateDialogRef>(null);
   const renameTemplateDialogRef = useRef<RenameTemplateDialogRef>(null);
@@ -416,17 +380,17 @@ export function DynamicReport() {
     [adminBusinesses],
   );
 
-  const [{ data: allTemplatesData }, refetchAllTemplates] = useQuery({
-    query: AllDynamicReportsDocument,
-  });
+  const [{ data: allTemplatesData }, refetchAllTemplates] =
+    useSectionQuery<DynamicReportTemplatesQuery>(dynamicReportTemplatesQuery, {});
 
-  // Template nodes query — paused until a template is selected
+  // Template nodes query — paused until a template is selected. The trees are a draft built from
+  // this answer (Effect 1), so it must change only when it is asked for again: `asAnswered`.
   const [{ data: templateNodesData, fetching: templateNodesFetching }, refetchTemplateNodes] =
-    useQuery<DynamicReportTemplateQuery>({
-      query: DynamicReportTemplateDocument,
-      variables: { name: selectedTemplateName ?? '' },
-      pause: !selectedTemplateName,
-    });
+    useSectionQuery<DynamicReportTemplateQuery>(
+      dynamicReportTemplateQuery,
+      { name: selectedTemplateName ?? '' },
+      { pause: !selectedTemplateName, keepPreviousData: true, asAnswered: true },
+    );
 
   // ── Period ────────────────────────────────────────────────────────────────
   // A draft owns the period it was built for, so the pickers are read-only while one is loaded.
@@ -459,16 +423,24 @@ export function DynamicReport() {
     [guardScopeChange, updateSearchParams],
   );
 
-  const [{ data: businessSumsData, fetching: businessSumsFetching }] = useQuery({
-    query: DynamicReportDocument,
-    variables: {
-      filters: {
-        fromDate: fromDate as TimelessDateString,
-        toDate: toDate as TimelessDateString,
-        ownerIds: [scopeOwnerId],
-      },
-    },
-  });
+  // The scope every figure on screen is computed over. An expanded leaf's ledger records use it too,
+  // so they add up to the leaf's figure.
+  const ledgerFilter = useMemo(
+    () => ({
+      fromDate: fromDate as TimelessDateString,
+      toDate: toDate as TimelessDateString,
+      ownerIds: [scopeOwnerId],
+    }),
+    [fromDate, toDate, scopeOwnerId],
+  );
+
+  const [{ data: businessSumsData, fetching: businessSumsFetching }, refetchBusinessSums] =
+    useSectionQuery<DynamicReportQuery>(
+      dynamicReportQuery,
+      { filters: ledgerFilter },
+      // The bank tree, with the branches added to it, is rebuilt from these (Effect 2).
+      { keepPreviousData: true, asAnswered: true },
+    );
 
   // Derive business sums array
   const businessSums = useMemo(() => {
@@ -496,7 +468,7 @@ export function DynamicReport() {
     toDate,
     scopeOwnerId,
     selectedBaselineId,
-    reportTree,
+    reportTree: shownReportTree,
     businessSums,
   });
 
@@ -524,7 +496,7 @@ export function DynamicReport() {
     handleBranchApprovalChange,
     resolveSaveApprovals,
   } = useApprovalLayer({
-    reportTree,
+    reportTree: shownReportTree,
     approvalOverrides,
     setApprovalOverrides,
     baseline,
@@ -549,13 +521,32 @@ export function DynamicReport() {
   // guard, and not gated by the Edit switch, the lock or a pinned baseline.
   const comments = useCommentsLayer({
     templateName: currentTemplate?.name ?? null,
-    reportTree,
+    reportTree: shownReportTree,
     ghosts: reportDiff?.ghosts,
     fromDate,
     toDate,
     scopeOwnerId,
     owners,
     reviewVisibility,
+  });
+  const { renameUnsent, dropUnsent } = comments;
+
+  // ── Sort codes and IRS codes ──────────────────────────────────────────────
+  // Hidden by default. A changed code is written to the entity straight away, like a comment: it is
+  // not part of the template, so it never makes the draft dirty. A sort code change fetches the
+  // figures again, since the bank tree is grouped by sort code.
+  const refreshFigures = useCallback(() => void refetchBusinessSums(), [refetchBusinessSums]);
+  const sortCodesLayer = useSortCodesLayer({
+    enabled: showSortCodes,
+    businessSums,
+    ownerId: scopeOwnerId,
+    sortCodes,
+    onSaved: refreshFigures,
+  });
+  const irsCodes = useIrsCodesLayer({
+    enabled: showIrsCodes,
+    businessSums,
+    ownerId: scopeOwnerId,
   });
 
   // Derive template list for TemplateManager
@@ -679,7 +670,7 @@ export function DynamicReport() {
       onDrop({ source, location }) {
         const payload = source.data as DragPayload;
         const target = location.current.dropTargets[0];
-        if (!target) return;
+        if (!target || target.data.ignoreDrop) return;
         const targetNodeId = target.data.nodeId as string;
         const targetTreeId = target.data.treeId as 'bank' | 'report';
         const instruction = extractInstruction(target.data);
@@ -722,6 +713,10 @@ export function DynamicReport() {
 
   const handleRenameBranch = useCallback((nodeId: string, currentName: string) => {
     renameBranchDialogRef.current?.renameBranch(nodeId, currentName);
+  }, []);
+
+  const handleEditOppositeSide = useCallback((nodeId: string) => {
+    oppositeSideDialogRef.current?.editOppositeSide(nodeId);
   }, []);
 
   const handleDeleteBranch = useCallback((nodeId: string) => {
@@ -834,9 +829,8 @@ export function DynamicReport() {
       // against what they just saved rather than against something older with nothing on screen
       // saying so.
       setSelectedBaselineId(null);
-      // The client installs no urql cache, so a mutation invalidates nothing — without this the
-      // baseline just written stays invisible until a reload.
-      refetchTemplateNodes({ requestPolicy: 'network-only' });
+      // The saved layout and the new baseline are read again: nothing else tells this draft of them.
+      refetchTemplateNodes();
     }
   }, [
     currentTemplate,
@@ -875,7 +869,7 @@ export function DynamicReport() {
       if (result) {
         setApprovalOverrides(current => dropSavedOverrides(current, savedOverrides));
         setSelectedBaselineId(null);
-        refetchTemplateNodes({ requestPolicy: 'network-only' });
+        refetchTemplateNodes();
       }
     } finally {
       saveReviewInFlight.current = false;
@@ -939,12 +933,13 @@ export function DynamicReport() {
         name: template.name,
         newName,
       });
+      if (result) renameUnsent(template.name, result.name);
       if (result && template.id === currentTemplate?.id) {
         setCurrentTemplate(prev => (prev ? { ...prev, id: result.id, name: result.name } : null));
         setSelectedTemplateName(result.name);
       }
       if (result) {
-        refetchAllTemplates({ requestPolicy: 'network-only' });
+        refetchAllTemplates();
       }
     },
     [
@@ -952,25 +947,27 @@ export function DynamicReport() {
       updateDynamicReportTemplateName,
       setSelectedTemplateName,
       refetchAllTemplates,
+      renameUnsent,
     ],
   );
 
   const handleDownloadCSV = useCallback(() => {
-    // The export walks the full reportTree, so the Needs review filter doesn't narrow it.
+    // The export walks the whole report as shown, so the Needs review filter doesn't narrow it.
     const csv = buildReportCsv(
-      reportTree,
-      buildNodeStats(reportTree),
+      shownReportTree,
+      buildNodeStats(shownReportTree),
       nodeId => effectiveStatuses.get(nodeId)?.status,
       branchId => branchStatus(approvalStats.get(branchId)),
     );
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    // the byte order mark tells Excel the file is UTF-8; without it Hebrew names come out garbled
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = `dynamic-report-${fromDate}-${toDate}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-  }, [reportTree, effectiveStatuses, approvalStats, fromDate, toDate]);
+  }, [shownReportTree, effectiveStatuses, approvalStats, fromDate, toDate]);
 
   useEffect(() => {
     setFiltersContext(null);
@@ -979,7 +976,7 @@ export function DynamicReport() {
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-col h-screen bg-background">
+    <div className="flex flex-col flex-1 min-h-96 bg-background">
       <Toolbar
         fromDate={fromDate}
         toDate={toDate}
@@ -992,6 +989,10 @@ export function DynamicReport() {
         ownerDisabled={!!soleAdminBusinessId}
         showZeroed={showZeroed}
         onShowZeroedChange={setShowZeroed}
+        showSortCodes={showSortCodes}
+        onShowSortCodesChange={setShowSortCodes}
+        showIrsCodes={showIrsCodes}
+        onShowIrsCodesChange={setShowIrsCodes}
         reviewOnly={reviewOnly}
         onReviewOnlyChange={setReviewOnly}
         editMode={editMode}
@@ -1008,6 +1009,15 @@ export function DynamicReport() {
         onDuplicate={() => currentTemplate && handleDuplicateTemplate(currentTemplate)}
         onDelete={() => currentTemplate && handleDeleteTemplate(currentTemplate)}
         onDownloadCSV={handleDownloadCSV}
+        xlsxButton={
+          <DynamicReportXlsxButton
+            name={currentTemplate?.name ?? null}
+            fromDate={ledgerFilter.fromDate}
+            toDate={ledgerFilter.toDate}
+            ownerId={scopeOwnerId}
+            isDirty={isDirty}
+          />
+        }
         isLocked={currentTemplate?.isLocked ?? false}
         datesDisabled={hasDraftPeriod}
         onChangePeriod={handleChangePeriod}
@@ -1029,9 +1039,12 @@ export function DynamicReport() {
         }}
         diffSuspendedReason={
           snapshots.length === 0
-            ? 'No baseline yet — save this draft to start tracking changes'
+            ? t('No baseline yet — save this draft to start tracking changes')
             : baselineSnapshot && !isBaselineComparable
-              ? `Baseline covers ${baselineSnapshot.fromDate} to ${baselineSnapshot.toDate} — changes are hidden`
+              ? t('Baseline covers {from} to {to} — changes are hidden', {
+                  from: baselineSnapshot.fromDate,
+                  to: baselineSnapshot.toDate,
+                })
               : null
         }
       />
@@ -1044,10 +1057,10 @@ export function DynamicReport() {
         <div className="flex gap-4 h-full">
           <TreePanel
             treeId="bank"
-            title="Bank"
+            title={t('Bank')}
             nodes={bankTree}
             editMode={editMode}
-            emptyMessage="No entities remaining"
+            emptyMessage={t('No entities remaining')}
             isCollapsed={collapsedPanel === 'bank'}
             onToggleCollapse={() => handleToggleCollapse('bank')}
             onAddBranch={() => handleAddBranch('bank')}
@@ -1055,20 +1068,24 @@ export function DynamicReport() {
             onRename={handleRenameBranch}
             onDelete={handleDeleteBranch}
             newEntityIds={newEntityIds}
+            ledgerFilter={ledgerFilter}
+            sortCodes={sortCodesLayer}
+            irsCodes={irsCodes}
           />
 
           <TreePanel
             treeId="report"
-            title="Report"
-            nodes={reportTree}
+            title={t('Report')}
+            nodes={shownReportTree}
             editMode={editMode}
-            emptyMessage="Drop entities here to build your report"
+            emptyMessage={t('Drop entities here to build your report')}
             isCollapsed={collapsedPanel === 'report'}
             onToggleCollapse={() => handleToggleCollapse('report')}
             onAddBranch={() => handleAddBranch('report')}
             onToggleExpand={handleToggleRevealedExpand}
             onRename={handleRenameBranch}
             onDelete={handleDeleteBranch}
+            onEditOppositeSide={handleEditOppositeSide}
             diff={reportDiff}
             leafStatuses={effectiveStatuses}
             approvalStats={approvalStats}
@@ -1078,6 +1095,9 @@ export function DynamicReport() {
             rowComments={comments.rowComments}
             reviewVisibility={comments.visibility}
             lockedOpenIds={comments.lockedOpenIds}
+            ledgerFilter={ledgerFilter}
+            sortCodes={sortCodesLayer}
+            irsCodes={irsCodes}
           />
         </div>
       </div>
@@ -1111,6 +1131,13 @@ export function DynamicReport() {
         setBankTree={setBankTree}
         reportTree={reportTree}
         setReportTree={setReportTree}
+      />
+
+      <OppositeSideDialog
+        ref={oppositeSideDialogRef}
+        reportTree={reportTree}
+        setReportTree={setReportTree}
+        setIsDirty={setIsDirty}
       />
 
       <NewBranchDialog
@@ -1150,6 +1177,7 @@ export function DynamicReport() {
         refetchAllTemplates={refetchAllTemplates}
         currentTemplate={currentTemplate}
         setCurrentTemplate={setCurrentTemplate}
+        onRenamed={renameUnsent}
       />
 
       <DeleteTemplateConfirmation
@@ -1158,6 +1186,7 @@ export function DynamicReport() {
         refetchAllTemplates={refetchAllTemplates}
         currentTemplate={currentTemplate}
         setCurrentTemplate={setCurrentTemplateAfterDelete}
+        onDeleted={dropUnsent}
       />
     </div>
   );

@@ -1,5 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { Filter } from 'lucide-react';
+import { useReportYearBounds } from '../../../hooks/use-report-year-bounds.js';
+import { t } from '../../../i18n/index.js';
 import { PopUpModal } from '../../common/index.js';
 import { YearPickerInput } from '../../common/inputs/year-picker-input.js';
 import { Button } from '../../ui/button.js';
@@ -14,17 +16,18 @@ export function CorporateTaxRulingComplianceReportFilter({
   setYears,
 }: CorporateTaxRulingComplianceReportFilterProps): ReactElement {
   const [opened, setOpened] = useState(false);
+  const { minDate, maxDate } = useReportYearBounds({ keepYears: years });
 
   return (
     <>
       <PopUpModal opened={opened} onClose={(): void => setOpened(false)} withCloseButton>
         <YearPickerInput
           type="multiple"
-          label="Pick years"
+          label={t('Pick years')}
           value={years?.map(year => new Date(year, 0, 1))}
           onChange={date => setYears(date.map(date => date.getFullYear()))}
-          minDate={new Date(2010, 0, 1)}
-          maxDate={new Date()}
+          minDate={minDate}
+          maxDate={maxDate}
         />
       </PopUpModal>
       <Button

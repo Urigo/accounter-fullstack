@@ -1,4 +1,7 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports -- type-only, for the transaction client
+import type { PoolClient } from 'pg';
 import type { Resolvers } from '../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import { DocumentType } from '../../../shared/enums.js';
@@ -6,16 +9,48 @@ import { timelessDateToTenantInstant } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
 import { GoogleDriveProvider } from '../../app-providers/google-drive/google-drive.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
-import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import {
+  deleteChargesIfEmpty,
+  refuseAgentMoveThatEmptiesCharge,
+} from '../../charges/helpers/delete-empty-charges.helper.js';
+import { discussionsToDeleteMismatch } from '../../charges/helpers/discussions-to-delete.helper.js';
+import { ChargeDiscussionsProvider } from '../../charges/providers/charge-discussions.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
+import {
+  assertKeepsExpense,
+  assertNotInvoiceOfExpense,
+  followMovedInvoice,
+} from '../../employee-expenses/helpers/book-expense.helper.js';
+import { EmployeeExpensesProvider } from '../../employee-expenses/providers/employee-expenses.provider.js';
+import {
+  AgentUploadError,
+  buildAgentUploadTarget,
+  checkAgentUploadUrl,
+} from '../helpers/agent-upload.helper.js';
+import {
+  DEFAULT_FILE_PAGES,
+  DocumentFileError,
+  readDocumentFilePages,
+  storedFileOf,
+} from '../helpers/document-file-pages.helper.js';
 import {
   fetchRemoteDocument,
   RemoteDocumentError,
 } from '../helpers/fetch-remote-document.helper.js';
+import { primeGreenInvoiceDocumentsOfBusiness } from '../helpers/prime-green-invoice-documents.helper.js';
+import { documentRemovedItemLabel } from '../helpers/removed-item-label.helper.js';
 import { MAX_REPROCESS_OCR_BATCH, reprocessDocumentsOcr } from '../helpers/reprocess-ocr.helper.js';
+import {
+  describeUploadError,
+  uploadDocumentsToCharge,
+  validateUploadTarget,
+  type DocumentSource,
+} from '../helpers/upload-to-charge.helper.js';
 import {
   getDocumentFromFile,
   releaseDbConnectionForExternalWork,
@@ -23,12 +58,7 @@ import {
 import { basicDocumentValidation } from '../helpers/validate-document.helper.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
 import { IssuedDocumentsProvider } from '../providers/issued-documents.provider.js';
-import type {
-  DocumentsModule,
-  IGetAllDocumentsResult,
-  IInsertDocumentsParams,
-  IUpdateDocumentParams,
-} from '../types.js';
+import type { DocumentsModule, IInsertDocumentsParams, IUpdateDocumentParams } from '../types.js';
 import {
   commonChargeFields,
   commonDocumentsFields,
@@ -46,12 +76,48 @@ function recencyTime(document: { date: TimelessDateString | null; created_at: Da
   ).getTime();
 }
 
+/**
+ * Changes a document that was already loaded, as `DocumentsProvider.updateDocument` asks for. One
+ * that moves away from `formerChargeId` and is the invoice of an employee's expense takes the
+ * expense along, both or neither.
+ */
+async function changeDocument(
+  injector: Injector,
+  params: IUpdateDocumentParams & { documentId: string },
+  formerChargeId: string | undefined,
+) {
+  const { documentId, chargeId } = params;
+  return injector.get(TenantAwareDBClient).transaction(async client => {
+    const updated = await injector.get(DocumentsProvider).updateDocument(params, client);
+    if (chargeId && chargeId !== formerChargeId) {
+      await followMovedInvoice(injector, { documentId, chargeId }, client);
+    }
+    return updated;
+  });
+}
+
+/** Makes the charge of its own that a document moves to, in the transaction that moves it. */
+async function generateChargeForDocument(
+  injector: Injector,
+  { documentId, ownerId }: { documentId: string; ownerId: string },
+  client: PoolClient,
+): Promise<string> {
+  const newCharge = await injector
+    .get(ChargesProvider)
+    .generateCharge({ ownerId, userDescription: 'Document unlinked from charge' }, client);
+  if (!newCharge) {
+    throw new GraphQLError(`Failed to generate new charge for document ID="${documentId}"`);
+  }
+  return newCharge.id;
+}
+
 export const documentsResolvers: DocumentsModule.Resolvers &
   Pick<
     Resolvers,
     | 'UpdateDocumentResult'
     | 'InsertDocumentResult'
     | 'UploadDocumentResult'
+    | 'CreateDocumentUploadTargetResult'
     | 'ReprocessDocumentOcrResult'
     | 'Document'
     | 'FinancialDocument'
@@ -88,6 +154,38 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           doc != null && !(doc instanceof Error),
       );
     },
+    documentFilePages: async (_, { documentId, fromPage, count }, { injector }) => {
+      const document = await injector
+        .get(DocumentsProvider)
+        .getDocumentsByIdLoader.load(documentId);
+      if (!document) {
+        return null;
+      }
+      if (!document.file_url && !document.image_url) {
+        throw new GraphQLError('This document has no file.');
+      }
+      const storage = injector.get(CloudinaryProvider);
+      // An issued document's file is at the invoicing provider; its image is the stored copy of it.
+      const stored = storedFileOf([document.file_url, document.image_url], storage.cloudName);
+      if (!stored) {
+        throw new GraphQLError(
+          "This document's file is not in Accounter's file storage, so its pages cannot be shown. Its address is in the document's file field.",
+        );
+      }
+      await releaseDbConnectionForExternalWork(injector);
+      try {
+        return await readDocumentFilePages({
+          fromPage: fromPage ?? 1,
+          count: count ?? DEFAULT_FILE_PAGES,
+          pageUrl: page => storage.pageImageUrl(stored, page),
+        });
+      } catch (error) {
+        if (error instanceof DocumentFileError) {
+          throw new GraphQLError(error.message);
+        }
+        throw error;
+      }
+    },
     recentDocumentsByBusiness: async (_, { businessId, limit }, { injector }) => {
       const businessDocs = await injector
         .get(DocumentsProvider)
@@ -96,7 +194,15 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         return [];
       }
       const sortedDocs = [...businessDocs].sort((a, b) => recencyTime(b) - recencyTime(a));
-      return sortedDocs.slice(0, limit ?? 7);
+      const recentDocs = sortedDocs.slice(0, limit ?? 7);
+      // Issued documents read their Green Invoice original for the description: fetch those in a
+      // few searches now rather than one request per document later.
+      await primeGreenInvoiceDocumentsOfBusiness(
+        injector,
+        businessId,
+        recentDocs.map(doc => doc.id),
+      );
+      return recentDocs;
     },
     recentDocumentsByClient: async (_, { clientId, limit }, { injector }) => {
       const clientDocs = await injector
@@ -136,137 +242,94 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         };
       }
     },
-    batchUploadDocuments: async (_, { documents, isSensitive, chargeId }, { injector }) => {
-      if (!chargeId) {
-        const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-
-        // generate new charge
-        const newCharge = await injector.get(ChargesProvider).generateCharge({
-          ownerId,
-          userDescription: 'New uploaded documents',
-        });
-        if (!newCharge) {
-          throw new GraphQLError(`Failed to generate new charge for new document`);
-        }
-        chargeId = newCharge.id;
-      }
-
-      const newDocuments: Array<IInsertDocumentsParams['documents'][number]> = [];
-      await Promise.all(
-        documents.map(async document => {
-          // get new document data
-          const newDocument = await getDocumentFromFile(injector, document, chargeId, isSensitive);
-          newDocuments.push(newDocument);
-        }),
-      );
-
-      const res = await injector
-        .get(DocumentsProvider)
-        .insertDocuments({ documents: newDocuments });
-
-      await degradeChargesAccountantApproval(injector, [chargeId]);
-
-      return res.map(document => ({ document: document as IGetAllDocumentsResult }));
+    batchUploadDocuments: async (
+      _,
+      { documents, isSensitive, chargeId, newCharge },
+      { injector },
+    ) => {
+      return uploadDocumentsToCharge(injector, {
+        sources: documents.map((document, index) => ({
+          label: ('name' in document && document.name) || `document #${index + 1}`,
+          load: async () => document,
+        })),
+        chargeId,
+        newCharge,
+        isSensitive,
+      });
     },
-    batchUploadDocumentsFromUrls: async (_, { urls, isSensitive, chargeId }, { injector }) => {
-      if (!chargeId) {
-        const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-
-        // generate new charge
-        const newCharge = await injector.get(ChargesProvider).generateCharge({
-          ownerId,
-          userDescription: 'New uploaded documents',
-        });
-        if (!newCharge) {
-          throw new GraphQLError(`Failed to generate new charge for new document`);
-        }
-        chargeId = newCharge.id;
+    createDocumentUploadTarget: async (_, { contentType, filePath }, { injector }) => {
+      const account = injector.get(CloudinaryProvider).getSignedUploadAccount();
+      if (!account) {
+        return {
+          __typename: 'CommonError',
+          message: 'File storage is not configured on this server, so files cannot be uploaded',
+        };
       }
+      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      try {
+        return buildAgentUploadTarget({ account, businessId: ownerId, contentType, filePath });
+      } catch (error) {
+        if (error instanceof AgentUploadError) {
+          return { __typename: 'CommonError', message: error.message };
+        }
+        throw error;
+      }
+    },
+    batchUploadDocumentsFromUrls: async (
+      _,
+      { urls, isSensitive, chargeId, newCharge },
+      { injector },
+    ) => {
+      // A file the caller uploaded directly (createDocumentUploadTarget) is already in file
+      // storage: it is reused, and only when it was uploaded for this business.
+      const cloudName = injector.get(CloudinaryProvider).cloudName;
+      const businessId = cloudName
+        ? (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId
+        : undefined;
 
-      // The fetch + OCR that follows is minutes of external I/O; the charge is
-      // already committed, so nothing needs the connection until the INSERT.
-      await releaseDbConnectionForExternalWork(injector);
-
-      // Results are positional and one URL's failure must not sink the batch, so
-      // each fetch is settled independently and its outcome is carried alongside
-      // the index it came from.
-      const settled = await Promise.all(
-        urls.map(async (url, index) => {
-          try {
-            // A Drive share link is not a download link — `/file/d/<id>/view`
-            // answers with an HTML page — so those go through the Drive API,
-            // which also reads files shared to the account rather than public.
-            const file = GoogleDriveProvider.isFileUrl(url)
-              ? await injector.get(GoogleDriveProvider).fetchFileFromUrl(url)
-              : await fetchRemoteDocument(url);
-            const document = await getDocumentFromFile(injector, file, chargeId, isSensitive);
-            return { index, document };
-          } catch (error) {
-            const message =
-              error instanceof RemoteDocumentError
-                ? error.message
-                : `Failed ingesting document from URL: ${error instanceof Error ? error.message : String(error)}`;
-            console.error(`Failed ingesting document from URL="${url}": ${error}`);
-            return { index, message };
+      return uploadDocumentsToCharge(injector, {
+        sources: urls.map((url): DocumentSource => {
+          const upload = businessId
+            ? checkAgentUploadUrl(url, { cloudName, businessId })
+            : { kind: 'other' as const };
+          if (upload.kind === 'refused') {
+            return {
+              label: url,
+              isUrl: true,
+              load: () => Promise.reject(new RemoteDocumentError(upload.reason)),
+            };
           }
+          if (upload.kind === 'own') {
+            return {
+              label: url,
+              isUrl: true,
+              load: () => fetchRemoteDocument(upload.fileUrl),
+              storedFileUrl: upload.fileUrl,
+            };
+          }
+          return {
+            label: url,
+            isUrl: true,
+            // A Drive share link is not a download link — `/file/d/<id>/view`
+            // answers with an HTML page — so those go through the Drive API.
+            load: () =>
+              GoogleDriveProvider.isFileUrl(url)
+                ? injector.get(GoogleDriveProvider).fetchFileFromUrl(url)
+                : fetchRemoteDocument(url),
+          };
         }),
-      );
-
-      const fetched = settled.filter(
-        (
-          entry,
-        ): entry is { index: number; document: IInsertDocumentsParams['documents'][number] } =>
-          'document' in entry,
-      );
-
-      // The insert is the last step of a job that has already cost a download,
-      // a Cloudinary upload and an OCR pass per URL. Letting it throw turns all
-      // of that into one opaque top-level GraphQL error with no indication of
-      // which documents were lost or why, so it is reported the same positional
-      // way every other failure in this resolver is.
-      let inserted: Awaited<ReturnType<DocumentsProvider['insertDocuments']>> = [];
-      let insertError: string | undefined;
-      if (fetched.length) {
-        try {
-          inserted = await injector
-            .get(DocumentsProvider)
-            .insertDocuments({ documents: fetched.map(entry => entry.document) });
-        } catch (error) {
-          insertError = `failed storing the fetched document: ${
-            error instanceof Error ? error.message : String(error)
-          }`;
-          // Passed as a separate argument rather than interpolated, so the log
-          // keeps the stack and any nested `cause`.
-          console.error('Failed inserting documents fetched from URLs:', error);
-        }
-      }
-
-      if (inserted.length) {
-        await degradeChargesAccountantApproval(injector, [chargeId]);
-      }
-
-      // `insertDocuments` returns rows in the order it was given them, so the
-      // Nth inserted row belongs to the Nth successfully fetched URL.
-      const documentByIndex = new Map(
-        fetched.map((entry, position) => [entry.index, inserted[position]]),
-      );
-
-      return urls.map((url, index) => {
-        const document = documentByIndex.get(index);
-        if (document) {
-          return { document: document as IGetAllDocumentsResult };
-        }
-        const failure = settled.find(entry => entry.index === index);
-        const reason =
-          failure && 'message' in failure
-            ? failure.message
-            : (insertError ?? 'document was fetched but could not be stored');
-        return { __typename: 'CommonError' as const, message: `${url}: ${reason}` };
+        chargeId,
+        newCharge,
+        isSensitive,
+        describeFailure: error =>
+          error instanceof RemoteDocumentError
+            ? error.message
+            : `Failed ingesting document from URL: ${describeUploadError(error)}`,
       });
     },
     batchUploadDocumentsFromGoogleDrive: async (
       _,
-      { sharedFolderUrl, chargeId, isSensitive },
+      { sharedFolderUrl, chargeId, isSensitive, newCharge },
       { injector },
     ) => {
       const isValidGoogleDriveUrl = (url: string): boolean => {
@@ -284,6 +347,9 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         throw new GraphQLError('Invalid Google Drive folder URL');
       }
 
+      // Refuse a bad target before downloading the whole folder.
+      await validateUploadTarget(injector, { chargeId, newCharge });
+
       // Downloading a whole shared folder is external I/O — release the pooled
       // connection for its duration (see the helper).
       await releaseDbConnectionForExternalWork(injector);
@@ -292,57 +358,40 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         .get(GoogleDriveProvider)
         .fetchFilesFromSharedFolder(sharedFolderUrl);
 
-      if (!chargeId) {
-        const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-
-        // generate new charge
-        const newCharge = await injector.get(ChargesProvider).generateCharge({
-          ownerId,
-          userDescription: 'New uploaded documents',
-        });
-        if (!newCharge) {
-          throw new GraphQLError(`Failed to generate new charge for new document`);
-        }
-        chargeId = newCharge.id;
-      }
-
-      const newDocuments: Array<IInsertDocumentsParams['documents'][number]> = [];
-      await Promise.all(
-        files.map(async file => {
-          // get new document data
-          try {
-            const newDocument = await getDocumentFromFile(injector, file, chargeId, isSensitive);
-            newDocuments.push(newDocument);
-          } catch (error) {
-            // Skip this file and continue with other files
-            console.error(error);
-          }
-        }),
-      );
-
-      const res = await injector
-        .get(DocumentsProvider)
-        .insertDocuments({ documents: newDocuments });
-
-      await degradeChargesAccountantApproval(injector, [chargeId]);
-
-      return res.map(document => ({ document: document as IGetAllDocumentsResult }));
+      return uploadDocumentsToCharge(injector, {
+        sources: files.map((file, index) => ({
+          label: file.name || `file #${index + 1}`,
+          load: async () => file,
+        })),
+        chargeId,
+        newCharge,
+        isSensitive,
+      });
     },
-    updateDocument: async (_, { fields, documentId }, { injector }) => {
+    updateDocument: async (_, { fields, documentId }, context) => {
+      const { injector } = context;
       try {
         let chargeId: string | undefined = undefined;
+        let ownerOfNewCharge: string | undefined = undefined;
+        const [document, expense] = await Promise.all([
+          injector.get(DocumentsProvider).getDocumentsByIdLoader.load(documentId),
+          injector.get(EmployeeExpensesProvider).getExpenseOfInvoice(documentId),
+        ]);
         // capture the document's current charge so it too gets re-flagged when
         // the document moves to (or is unlinked to) a different charge
-        const formerChargeId = await injector
-          .get(DocumentsProvider)
-          .getDocumentsByIdLoader.load(documentId)
-          .then(document => document?.charge_id ?? undefined);
+        const formerChargeId = document?.charge_id ?? undefined;
+
+        if (fields.chargeId) {
+          await refuseAgentMoveThatEmptiesCharge(
+            context,
+            [formerChargeId],
+            { documentIds: [documentId], employeePaymentIds: [expense?.trip_expense_id] },
+            [fields.chargeId],
+          );
+        }
 
         if (fields.chargeId === EMPTY_UUID) {
           // case unlinked from charge
-          const document = await injector
-            .get(DocumentsProvider)
-            .getDocumentsByIdLoader.load(documentId);
           if (!document) {
             throw new GraphQLError(`Document ID="${documentId}" not valid`);
           }
@@ -355,18 +404,7 @@ export const documentsResolvers: DocumentsModule.Resolvers &
                 `Former document's charge ID ("${fields.chargeId}") not valid`,
               );
             }
-
-            // generate new charge
-            const newCharge = await injector.get(ChargesProvider).generateCharge({
-              ownerId: charge.owner_id,
-              userDescription: 'Document unlinked from charge',
-            });
-            if (!newCharge) {
-              throw new GraphQLError(
-                `Failed to generate new charge for document ID="${documentId}"`,
-              );
-            }
-            chargeId = newCharge.id;
+            ownerOfNewCharge = charge.owner_id;
           }
         } else if (fields.chargeId) {
           // case new charge ID
@@ -379,9 +417,8 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           chargeId = charge.id;
         }
 
-        const adjustedFields: IUpdateDocumentParams = {
+        const adjustedFields = {
           documentId,
-          chargeId: chargeId ?? null,
           currencyCode: fields.amount?.currency ?? null,
           creditorId: fields.creditorId ?? null,
           debtorId: fields.debtorId ?? null,
@@ -399,8 +436,24 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           exchangeRateOverride: fields.exchangeRateOverride ?? null,
           description: fields.description ?? null,
           remarks: fields.remarks ?? null,
-        };
-        const res = await injector.get(DocumentsProvider).updateDocument({ ...adjustedFields });
+        } satisfies Omit<IUpdateDocumentParams, 'chargeId'>;
+        if (document && expense) {
+          assertKeepsExpense(document, adjustedFields);
+        }
+        const res = await injector.get(TenantAwareDBClient).transaction(async client => {
+          if (ownerOfNewCharge) {
+            chargeId = await generateChargeForDocument(
+              injector,
+              { documentId, ownerId: ownerOfNewCharge },
+              client,
+            );
+          }
+          return changeDocument(
+            injector,
+            { ...adjustedFields, chargeId: chargeId ?? null },
+            formerChargeId,
+          );
+        });
         if (!res || res.length === 0) {
           throw new Error(`Document ID="${documentId}" not found`);
         }
@@ -428,7 +481,7 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         };
       }
     },
-    deleteDocument: async (_, { documentId }, { injector }) => {
+    deleteDocument: async (_, { documentId, discussionsToDelete }, { injector }) => {
       try {
         const document = await injector
           .get(DocumentsProvider)
@@ -436,24 +489,48 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         if (!document) {
           throw new GraphQLError(`Document ID="${documentId}" not found`);
         }
-        const res = await injector.get(DocumentsProvider).deleteDocument({ documentId });
-        if (res.length === 1) {
-          await degradeChargesAccountantApproval(injector, [document.charge_id]);
-          const [deletedChargeId = null] = await deleteChargesIfEmpty(
-            [document.charge_id],
-            injector,
-          );
-          return {
-            success: true,
-            chargeId: document.charge_id ?? null,
-            deletedChargeId,
-          };
-        }
-        throw new GraphQLError(
-          res.length === 0
-            ? 'Document not found'
-            : `More than one document found and deleted: ${res}`,
-        );
+        await assertNotInvoiceOfExpense(injector, documentId);
+        const chargeId = document.charge_id ?? null;
+
+        // One transaction: the document's discussions move up to its charge, or, for a document
+        // with no charge, are deleted, and then the document goes. The count is the number the
+        // delete actually removed, so a discussion added since the caller looked cannot slip
+        // through: a mismatch rolls the whole delete back.
+        await injector.get(TenantAwareDBClient).transaction(async client => {
+          const discussions = injector.get(ChargeDiscussionsProvider);
+          if (chargeId) {
+            await discussions.moveDocumentDiscussionsToCharge(
+              { documentId, chargeId, removedItemLabel: documentRemovedItemLabel(document) },
+              client,
+            );
+          } else {
+            const deleted = await discussions.deleteDocumentDiscussions(documentId, client);
+            if (deleted !== (discussionsToDelete ?? 0)) {
+              throw discussionsToDeleteMismatch(
+                `document "${documentId}", which has no charge,`,
+                deleted,
+                discussionsToDelete,
+              );
+            }
+          }
+          const res = await injector.get(DocumentsProvider).deleteDocument({ documentId }, client);
+          if (res.length !== 1) {
+            throw new GraphQLError(
+              res.length === 0
+                ? 'Document not found'
+                : `More than one document found and deleted: ${res}`,
+            );
+          }
+        });
+
+        await degradeChargesAccountantApproval(injector, [chargeId]);
+        // a charge that now holds the document's discussions is not empty, so it is kept
+        const [deletedChargeId = null] = await deleteChargesIfEmpty([chargeId], injector);
+        return {
+          success: true,
+          chargeId,
+          deletedChargeId,
+        };
       } catch (e) {
         if (e instanceof GraphQLError) {
           throw e;
@@ -591,32 +668,26 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           return [];
         }
 
-        // for each of the remaining docs, create new charge and migrate the doc to the new charge in parallel
-        const spreadPromises = documentsToSpread.map(async document => {
-          const newCharge = await injector.get(ChargesProvider).generateCharge({
-            ownerId: document.owner_id ?? charge.owner_id,
-            userDescription: 'Document unlinked from charge',
-          });
-          if (!newCharge) {
-            throw new GraphQLError(
-              `Failed to generate new charge for document ID="${document.id}"`,
+        // for each of the remaining docs, create a new charge and move the doc there: all of them
+        // or, when one of them cannot move, none
+        await injector.get(TenantAwareDBClient).transaction(async client => {
+          for (const document of documentsToSpread) {
+            const newChargeId = await generateChargeForDocument(
+              injector,
+              { documentId: document.id, ownerId: document.owner_id ?? charge.owner_id },
+              client,
             );
+            const res = await changeDocument(
+              injector,
+              { documentId: document.id, chargeId: newChargeId },
+              chargeId,
+            );
+            if (!res || res.length === 0) {
+              throw new Error(`Document ID="${document.id}" not found`);
+            }
+            chargeIds.push(newChargeId);
           }
-
-          const adjustedFields: IUpdateDocumentParams = {
-            documentId: document.id,
-            chargeId: newCharge.id,
-          };
-          const res = await injector.get(DocumentsProvider).updateDocument({ ...adjustedFields });
-          if (!res || res.length === 0) {
-            throw new Error(`Document ID="${document.id}" not found`);
-          }
-
-          return newCharge.id;
         });
-
-        const newChargeIds = await Promise.all(spreadPromises);
-        chargeIds.push(...newChargeIds);
 
         // the original charge may be left empty once all its documents are spread - delete it to
         // avoid a ghost charge
@@ -629,6 +700,9 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         await degradeChargesAccountantApproval(injector, [chargeId]);
       } catch (e) {
         console.error(`Failed to spread documents for charge ID="${chargeId}":`, e);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
         throw new GraphQLError(`Failed to spread documents for charge ID="${chargeId}"`);
       }
 
@@ -705,6 +779,12 @@ export const documentsResolvers: DocumentsModule.Resolvers &
     __resolveType: (obj, _context, _info) => {
       if ('__typename' in obj && obj.__typename === 'CommonError') return 'CommonError';
       return 'UploadDocumentSuccessfulResult';
+    },
+  },
+  CreateDocumentUploadTargetResult: {
+    __resolveType: (obj, _context, _info) => {
+      if ('__typename' in obj && obj.__typename === 'CommonError') return 'CommonError';
+      return 'DocumentUploadTarget';
     },
   },
   ReprocessDocumentOcrResult: {

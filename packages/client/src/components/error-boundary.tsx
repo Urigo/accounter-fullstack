@@ -1,16 +1,59 @@
-import { type ReactElement } from 'react';
+import { useEffect, type ReactElement } from 'react';
 import { AlertCircle, Home, RefreshCw } from 'lucide-react';
-import { isRouteErrorResponse, Link, useRouteError } from 'react-router-dom';
+import { isRouteErrorResponse, Link, useRouteError } from 'react-router';
+import { t } from '../i18n/index.js';
+import {
+  isChunkLoadError,
+  reloadForNewVersion,
+  reloadWithFreshFiles,
+} from '../lib/stale-chunk-reload.js';
 import { ROUTES } from '../router/routes.js';
 import { Button } from './ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card.js';
 
+type ErrorBoundaryVariant = 'page' | 'content';
+
+interface ErrorBoundaryProps {
+  /**
+   * `page` (default) fills the screen, for errors that took the whole layout down.
+   * `content` fits the dashboard's content area, for page errors shown inside the shell.
+   */
+  variant?: ErrorBoundaryVariant;
+}
+
 /**
- * Global error boundary for router errors
+ * Error boundary for router errors
  * Handles different error types and provides appropriate UI
  */
-export function ErrorBoundary(): ReactElement {
+export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): ReactElement {
   const error = useRouteError();
+  const isStaleChunk = isChunkLoadError(error);
+
+  // A screen's chunk failed to load: almost always a tab opened before a deploy, asking for chunks
+  // the new build renamed. Loading the page again picks up the new build (once; see the helper).
+  useEffect(() => {
+    if (isStaleChunk) {
+      reloadForNewVersion();
+    }
+  }, [isStaleChunk, error]);
+
+  if (isStaleChunk) {
+    return (
+      <ErrorLayout
+        variant={variant}
+        icon={<RefreshCw className="h-16 w-16 text-blue-500" />}
+        title={t('New Version Available')}
+        description={t(
+          'Accounter was updated since this page was opened. Reload to get the latest version.',
+        )}
+      >
+        <Button variant="default" onClick={() => void reloadWithFreshFiles()}>
+          <RefreshCw className="me-2 h-4 w-4" />
+          {t('Reload Page')}
+        </Button>
+      </ErrorLayout>
+    );
+  }
 
   // Handle route errors (404, 401, 500, etc.)
   if (isRouteErrorResponse(error)) {
@@ -18,20 +61,21 @@ export function ErrorBoundary(): ReactElement {
       case 404:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-yellow-500" />}
-            title="Page Not Found"
-            description="The page you're looking for doesn't exist."
+            title={t('Page Not Found')}
+            description={t("The page you're looking for doesn't exist.")}
             statusCode={404}
           >
             <div className="flex gap-4">
               <Link to={ROUTES.HOME}>
                 <Button variant="default">
-                  <Home className="mr-2 h-4 w-4" />
-                  Go Home
+                  <Home className="me-2 h-4 w-4" />
+                  {t('Go Home')}
                 </Button>
               </Link>
               <Button variant="outline" onClick={() => window.history.back()}>
-                Go Back
+                {t('Go Back')}
               </Button>
             </div>
           </ErrorLayout>
@@ -40,13 +84,14 @@ export function ErrorBoundary(): ReactElement {
       case 401:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-red-500" />}
-            title="Unauthorized"
-            description="You need to be logged in to access this page."
+            title={t('Unauthorized')}
+            description={t('You need to be logged in to access this page.')}
             statusCode={401}
           >
             <Link to={ROUTES.LOGIN}>
-              <Button variant="default">Go to Login</Button>
+              <Button variant="default">{t('Go to Login')}</Button>
             </Link>
           </ErrorLayout>
         );
@@ -54,15 +99,16 @@ export function ErrorBoundary(): ReactElement {
       case 403:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-red-500" />}
-            title="Forbidden"
-            description="You don't have permission to access this resource."
+            title={t('Forbidden')}
+            description={t("You don't have permission to access this resource.")}
             statusCode={403}
           >
             <Link to={ROUTES.HOME}>
               <Button variant="default">
-                <Home className="mr-2 h-4 w-4" />
-                Go Home
+                <Home className="me-2 h-4 w-4" />
+                {t('Go Home')}
               </Button>
             </Link>
           </ErrorLayout>
@@ -71,20 +117,21 @@ export function ErrorBoundary(): ReactElement {
       case 500:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-red-500" />}
-            title="Server Error"
-            description="Something went wrong on our end. We're working to fix it."
+            title={t('Server Error')}
+            description={t("Something went wrong on our end. We're working to fix it.")}
             statusCode={500}
           >
             <div className="flex gap-4">
               <Button variant="default" onClick={() => window.location.reload()}>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Reload Page
+                <RefreshCw className="me-2 h-4 w-4" />
+                {t('Reload Page')}
               </Button>
               <Link to={ROUTES.HOME}>
                 <Button variant="outline">
-                  <Home className="mr-2 h-4 w-4" />
-                  Go Home
+                  <Home className="me-2 h-4 w-4" />
+                  {t('Go Home')}
                 </Button>
               </Link>
             </div>
@@ -94,15 +141,16 @@ export function ErrorBoundary(): ReactElement {
       default:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-orange-500" />}
-            title={`Error ${error.status}`}
-            description={error.statusText || 'An unexpected error occurred'}
+            title={t('Error {status}', { status: error.status })}
+            description={error.statusText || t('An unexpected error occurred')}
             statusCode={error.status}
           >
             <Link to={ROUTES.HOME}>
               <Button variant="default">
-                <Home className="mr-2 h-4 w-4" />
-                Go Home
+                <Home className="me-2 h-4 w-4" />
+                {t('Go Home')}
               </Button>
             </Link>
           </ErrorLayout>
@@ -116,9 +164,10 @@ export function ErrorBoundary(): ReactElement {
 
   return (
     <ErrorLayout
+      variant={variant}
       icon={<AlertCircle className="h-16 w-16 text-red-500" />}
-      title="Unexpected Error"
-      description="An unexpected error occurred. Please try again."
+      title={t('Unexpected Error')}
+      description={t('An unexpected error occurred. Please try again.')}
     >
       {isDevelopment && genericError.message && (
         <Card className="max-w-2xl mt-4 bg-red-50 border-red-200">
@@ -135,13 +184,13 @@ export function ErrorBoundary(): ReactElement {
       )}
       <div className="flex gap-4 mt-4">
         <Button variant="default" onClick={() => window.location.reload()}>
-          <RefreshCw className="mr-2 h-4 w-4" />
-          Reload Page
+          <RefreshCw className="me-2 h-4 w-4" />
+          {t('Reload Page')}
         </Button>
         <Link to={ROUTES.HOME}>
           <Button variant="outline">
-            <Home className="mr-2 h-4 w-4" />
-            Go Home
+            <Home className="me-2 h-4 w-4" />
+            {t('Go Home')}
           </Button>
         </Link>
       </div>
@@ -153,6 +202,7 @@ export function ErrorBoundary(): ReactElement {
  * Reusable error layout component
  */
 interface ErrorLayoutProps {
+  variant: ErrorBoundaryVariant;
   icon: ReactElement;
   title: string;
   description: string;
@@ -161,6 +211,7 @@ interface ErrorLayoutProps {
 }
 
 function ErrorLayout({
+  variant,
   icon,
   title,
   description,
@@ -168,7 +219,13 @@ function ErrorLayout({
   children,
 }: ErrorLayoutProps): ReactElement {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
+    <div
+      className={
+        variant === 'content'
+          ? 'flex items-center justify-center py-16'
+          : 'min-h-screen flex items-center justify-center bg-gray-50 p-4'
+      }
+    >
       <Card className="max-w-md w-full">
         <CardHeader className="text-center space-y-4">
           <div className="flex justify-center">{icon}</div>
@@ -176,7 +233,7 @@ function ErrorLayout({
             <CardTitle className="text-2xl font-bold">
               {title}
               {statusCode && (
-                <span className="ml-2 text-sm text-muted-foreground">({statusCode})</span>
+                <span className="ms-2 text-sm text-muted-foreground">({statusCode})</span>
               )}
             </CardTitle>
             <CardDescription className="mt-2">{description}</CardDescription>

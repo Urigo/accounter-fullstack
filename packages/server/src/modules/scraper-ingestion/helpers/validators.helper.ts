@@ -1,3 +1,4 @@
+import { GraphQLError } from 'graphql';
 import {
   AmexTransactionInput,
   CalTransactionInput,
@@ -5,12 +6,17 @@ import {
   DiscountTransactionInput,
   IsracardTransactionInput,
   MaxTransactionInput,
+  PoalimDepositTaxEventInput,
   PoalimForeignTransactionInput,
+  PoalimForeignTransferBeneficiaryInput,
+  PoalimForeignTransferOrderInput,
   PoalimIlsTransactionInput,
   PoalimSecurityInput,
   PoalimSecurityTransactionInput,
   PoalimSwiftTransactionInput,
 } from '../../../__generated__/types.js';
+import { TIMELESS_DATE_REGEX } from '../../../shared/constants.js';
+import type { BitString, TimelessDateString } from '../../../shared/types/index.js';
 import {
   IUploadAmexTransactionsParams,
   IUploadCalTransactionsParams,
@@ -18,22 +24,40 @@ import {
   IUploadDiscountTransactionsParams,
   IUploadIsracardTransactionsParams,
   IUploadMaxTransactionsParams,
+  IUploadPoalimDepositTaxEventsParams,
   IUploadPoalimForeignTransactionsParams,
   IUploadPoalimIlsTransactionsParams,
   IUploadPoalimSecuritiesParams,
   IUploadPoalimSecuritiesTransactionsParams,
   IUploadPoalimSwiftTransactionsParams,
+  IUpsertPoalimForeignTransferBeneficiariesParams,
+  IUpsertPoalimForeignTransferOrdersParams,
 } from '../types.js';
 import { toCalendarDate, toOptionalCalendarDate } from './utils.helper.js';
 
+/**
+ * A GraphQL boolean as the value of a Postgres `bit(1)` column. node-pg sends a JS `true` as `t`,
+ * which `bit` rejects, so the column takes `'1'` or `'0'` (see `BitString`).
+ */
 export function convertBooleanToBit<T extends boolean>(
   value: boolean | null | undefined,
   optional: T,
-): 1 | 0 | (T extends false ? never : null) {
+): BitString | (T extends false ? never : null) {
   if (value === null || value === undefined) {
-    return optional ? (null as T extends false ? never : null) : 0;
+    return optional ? (null as T extends false ? never : null) : '0';
   }
-  return value ? 1 : 0;
+  return value ? '1' : '0';
+}
+
+/**
+ * A field the scraper input marks optional but whose column is NOT NULL. Rejecting the batch here
+ * names the field; without it the insert fails in the database with no hint of which row or field.
+ */
+function requireScrapedField<T>(value: T | null | undefined, field: string, kind: string): T {
+  if (value == null) {
+    throw new GraphQLError(`A ${kind} is missing ${field}`);
+  }
+  return value;
 }
 
 export function validatePoalimIlsTransactions(
@@ -49,7 +73,11 @@ export function validatePoalimIlsTransactions(
     referenceNumber: t.referenceNumber,
     referenceCatenatedNumber: t.referenceCatenatedNumber,
     valueDate: toCalendarDate(t.valueDate),
-    formattedValueDate: t.formattedValueDate,
+    formattedValueDate: requireScrapedField(
+      t.formattedValueDate,
+      'formattedValueDate',
+      'Poalim ILS transaction',
+    ),
     eventAmount: t.eventAmount,
     eventActivityTypeCode: t.eventActivityTypeCode,
     currentBalance: t.currentBalance,
@@ -72,10 +100,10 @@ export function validatePoalimIlsTransactions(
     contraBranchNumber: t.contraBranchNumber,
     contraAccountNumber: t.contraAccountNumber,
     contraAccountTypeCode: t.contraAccountTypeCode,
-    marketingOfferContext: (t.marketingOfferContext ? '1' : '0') as unknown as boolean,
-    commentExistenceSwitch: (t.commentExistenceSwitch ? '1' : '0') as unknown as boolean,
+    marketingOfferContext: convertBooleanToBit(t.marketingOfferContext, false),
+    commentExistenceSwitch: convertBooleanToBit(t.commentExistenceSwitch, false),
     englishActionDesc: t.englishActionDesc,
-    fieldDescDisplaySwitch: (t.fieldDescDisplaySwitch ? '1' : '0') as unknown as boolean,
+    fieldDescDisplaySwitch: convertBooleanToBit(t.fieldDescDisplaySwitch, false),
     urlAddressNiar: t.urlAddressNiar,
     offerActivityContext: t.offerActivityContext,
     comment: t.comment,
@@ -108,7 +136,11 @@ export function validatePoalimForeignTransactions(
     executingDate: toCalendarDate(t.executingDate),
     formattedExecutingDate: t.formattedExecutingDate,
     valueDate: toCalendarDate(t.valueDate),
-    formattedValueDate: t.formattedValueDate,
+    formattedValueDate: requireScrapedField(
+      t.formattedValueDate,
+      'formattedValueDate',
+      'Poalim foreign-currency transaction',
+    ),
     originalSystemId: t.originalSystemId,
     activityDescription: t.activityDescription,
     eventAmount: t.eventAmount,
@@ -128,14 +160,14 @@ export function validatePoalimForeignTransactions(
     eventNumber: t.eventNumber,
     validityDate: toCalendarDate(t.validityDate),
     comments: t.comments,
-    commentExistenceSwitch: (t.commentExistenceSwitch ? '1' : '0') as unknown as boolean,
+    commentExistenceSwitch: convertBooleanToBit(t.commentExistenceSwitch, false),
     accountName: t.accountName,
     contraBankNumber: t.contraBankNumber,
     contraBranchNumber: t.contraBranchNumber,
     contraAccountNumber: t.contraAccountNumber,
-    originalEventKey: (t.originalEventKey ? '1' : '0') as unknown as boolean,
+    originalEventKey: convertBooleanToBit(t.originalEventKey, false),
     contraAccountFieldNameLable: t.contraAccountFieldNameLable,
-    dataGroupCode: (t.dataGroupCode ? '1' : '0') as unknown as boolean,
+    dataGroupCode: convertBooleanToBit(t.dataGroupCode, false),
     rateFixingDescription: t.rateFixingDescription,
     urlAddressNiar: t.urlAddressNiar,
     currencySwiftCode: t.currencySwiftCode,
@@ -164,6 +196,7 @@ export function validatePoalimSwiftTransactions(
     referenceNumber: t.referenceNumber,
     transferCatenatedId: t.transferCatenatedId,
     dataOriginCode: t.dataOriginCode,
+    documentTypeCode: t.documentTypeCode,
     swiftIsnSerialNumber: t.swiftIsnSerialNumber,
     swiftBankCode: t.swiftBankCode,
     orderCustomerName: t.orderCustomerName,
@@ -318,6 +351,54 @@ export function validatePoalimSecuritiesTransactions(
   }));
 }
 
+/**
+ * ownerId is not derivable from the input — the provider stamps it from the auth context.
+ * Rejects rows the table could not hold meaningfully: an executing date that is not exactly a
+ * real `YYYY-MM-DD` calendar date (checked on the whole string, so trailing garbage or an
+ * impossible day such as 2025-02-30 is refused here rather than truncated or left to Postgres),
+ * a non-finite amount (the ledger sums these, so NaN/Infinity must never land), or a blank
+ * action type.
+ */
+export function validatePoalimDepositTaxEvents(
+  events: readonly PoalimDepositTaxEventInput[],
+): Omit<IUploadPoalimDepositTaxEventsParams['events'][number], 'ownerId'>[] {
+  return events.map((e, index) => {
+    const where = `deposit tax event #${index} (account ${e.branchNumber}-${e.accountNumber}, ${e.executingDate}, serial ${e.eventSerialNumber})`;
+    if (!TIMELESS_DATE_REGEX.test(e.executingDate)) {
+      throw new GraphQLError(`Invalid executingDate on ${where}`);
+    }
+    const executingDate = e.executingDate as TimelessDateString;
+    for (const [field, value] of [
+      ['taxEventAmount', e.taxEventAmount],
+      ['debitAmount', e.debitAmount],
+      ['crditAmount', e.crditAmount],
+    ] as const) {
+      if (!Number.isFinite(value)) {
+        throw new GraphQLError(`Invalid ${field} on ${where}`);
+      }
+    }
+    if (!e.actionTypeDescription?.trim()) {
+      throw new GraphQLError(`Missing actionTypeDescription on ${where}`);
+    }
+    return {
+      bankNumber: e.bankNumber,
+      branchNumber: e.branchNumber,
+      accountNumber: e.accountNumber,
+      eventSerialNumber: e.eventSerialNumber,
+      executingDate,
+      formattedExecutingDate: e.formattedExecutingDate ?? null,
+      actionTypeDescription: e.actionTypeDescription,
+      shortProductName: e.shortProductName ?? null,
+      taxActionTypeDescription: e.taxActionTypeDescription ?? null,
+      taxEventAmount: e.taxEventAmount,
+      debitCurrencyShortedDescription: e.debitCurrencyShortedDescription ?? null,
+      debitAmount: e.debitAmount,
+      crditAmount: e.crditAmount,
+      additionalInformationExistenceSwitch: e.additionalInformationExistenceSwitch ?? null,
+    };
+  });
+}
+
 export function validateCalTransactions(
   transactions: readonly CalTransactionInput[],
 ): IUploadCalTransactionsParams['transactions'] {
@@ -403,82 +484,131 @@ export function validateMaxTransactions(
   transactions: readonly MaxTransactionInput[],
 ): IUploadMaxTransactionsParams['transactions'] {
   return transactions.map(t => ({
-    actualPaymentAmount: t.actualPaymentAmount,
-    arn: t.arn,
+    actualPaymentAmount: requireScrapedField(
+      t.actualPaymentAmount,
+      'actualPaymentAmount',
+      'Max transaction',
+    ),
+    arn: requireScrapedField(t.arn, 'arn', 'Max transaction'),
     cardIndex: t.cardIndex,
     categoryId: t.categoryId,
     comments: t.comments,
-    dealDataAcq: t.dealDataAcq,
+    dealDataAcq: requireScrapedField(t.dealDataAcq, 'dealDataAcq', 'Max transaction'),
     dealDataAdjustmentAmount: t.dealDataAdjustmentAmount,
-    dealDataAdjustmentType: t.dealDataAdjustmentType,
-    dealDataAmount: t.dealDataAmount,
-    dealDataAmountIls: t.dealDataAmountIls,
-    dealDataAmountLeft: t.dealDataAmountLeft,
-    dealDataArn: t.dealDataArn,
-    dealDataAuthorizationNumber: t.dealDataAuthorizationNumber,
+    dealDataAdjustmentType: requireScrapedField(
+      t.dealDataAdjustmentType,
+      'dealDataAdjustmentType',
+      'Max transaction',
+    ),
+    dealDataAmount: requireScrapedField(t.dealDataAmount, 'dealDataAmount', 'Max transaction'),
+    dealDataAmountIls: requireScrapedField(
+      t.dealDataAmountIls,
+      'dealDataAmountIls',
+      'Max transaction',
+    ),
+    dealDataAmountLeft: requireScrapedField(
+      t.dealDataAmountLeft,
+      'dealDataAmountLeft',
+      'Max transaction',
+    ),
+    dealDataArn: requireScrapedField(t.dealDataArn, 'dealDataArn', 'Max transaction'),
+    dealDataAuthorizationNumber: requireScrapedField(
+      t.dealDataAuthorizationNumber,
+      'dealDataAuthorizationNumber',
+      'Max transaction',
+    ),
     dealDataCardName: t.dealDataCardName,
     dealDataCardToken: t.dealDataCardToken,
-    dealDataCommissionVat: t.dealDataCommissionVat,
+    dealDataCommissionVat: requireScrapedField(
+      t.dealDataCommissionVat,
+      'dealDataCommissionVat',
+      'Max transaction',
+    ),
     dealDataDirectExchange: t.dealDataDirectExchange,
     dealDataExchangeCommissionAmount: t.dealDataExchangeCommissionAmount,
     dealDataExchangeCommissionMaam: t.dealDataExchangeCommissionMaam,
     dealDataExchangeCommissionType: t.dealDataExchangeCommissionType,
-    dealDataExchangeDirect: t.dealDataExchangeDirect,
-    dealDataExchangeRate: t.dealDataExchangeRate,
+    dealDataExchangeDirect: requireScrapedField(
+      t.dealDataExchangeDirect,
+      'dealDataExchangeDirect',
+      'Max transaction',
+    ),
+    dealDataExchangeRate: requireScrapedField(
+      t.dealDataExchangeRate,
+      'dealDataExchangeRate',
+      'Max transaction',
+    ),
     dealDataIndexRateBase: t.dealDataIndexRateBase,
     dealDataIndexRatePmt: t.dealDataIndexRatePmt,
-    dealDataInterestAmount: t.dealDataInterestAmount,
+    dealDataInterestAmount: requireScrapedField(
+      t.dealDataInterestAmount,
+      'dealDataInterestAmount',
+      'Max transaction',
+    ),
     dealDataIsAllowedSpreadWithBenefit: convertBooleanToBit(
       t.dealDataIsAllowedSpreadWithBenefit,
       false,
-    ) as unknown as boolean,
-    dealDataIssuerCurrency: t.dealDataIssuerCurrency,
+    ),
+    dealDataIssuerCurrency: requireScrapedField(
+      t.dealDataIssuerCurrency,
+      'dealDataIssuerCurrency',
+      'Max transaction',
+    ),
     dealDataIssuerExchangeRate: t.dealDataIssuerExchangeRate,
     dealDataOriginalTerm: t.dealDataOriginalTerm,
     dealDataPercentMaam: t.dealDataPercentMaam,
-    dealDataPlan: t.dealDataPlan,
-    dealDataPosEntryEmv: t.dealDataPosEntryEmv,
-    dealDataProcessingDate: toOptionalCalendarDate(t.dealDataProcessingDate),
+    dealDataPlan: requireScrapedField(t.dealDataPlan, 'dealDataPlan', 'Max transaction'),
+    dealDataPosEntryEmv: requireScrapedField(
+      t.dealDataPosEntryEmv,
+      'dealDataPosEntryEmv',
+      'Max transaction',
+    ),
+    dealDataProcessingDate: requireScrapedField(
+      toOptionalCalendarDate(t.dealDataProcessingDate),
+      'dealDataProcessingDate',
+      'Max transaction',
+    ),
     dealDataPurchaseAmount: t.dealDataPurchaseAmount,
     dealDataPurchaseTime: t.dealDataPurchaseTime,
-    dealDataRefNbr: t.dealDataRefNbr,
-    dealDataShowCancelDebit: convertBooleanToBit(
-      t.dealDataShowCancelDebit,
-      false,
-    ) as unknown as boolean,
-    dealDataShowSpread: convertBooleanToBit(t.dealDataShowSpread, false) as unknown as boolean,
-    dealDataShowSpreadBenefitButton: convertBooleanToBit(
-      t.dealDataShowSpreadBenefitButton,
-      false,
-    ) as unknown as boolean,
-    dealDataShowSpreadButton: convertBooleanToBit(
-      t.dealDataShowSpreadButton,
-      false,
-    ) as unknown as boolean,
-    dealDataShowSpreadForLeumi: convertBooleanToBit(
-      t.dealDataShowSpreadForLeumi,
-      false,
-    ) as unknown as boolean,
-    dealDataTdmCardToken: t.dealDataTdmCardToken,
-    dealDataTdmTransactionType: t.dealDataTdmTransactionType,
-    dealDataTransactionType: t.dealDataTransactionType,
-    dealDataTxnCode: t.dealDataTxnCode,
-    dealDataUserName: t.dealDataUserName,
+    dealDataRefNbr: requireScrapedField(t.dealDataRefNbr, 'dealDataRefNbr', 'Max transaction'),
+    dealDataShowCancelDebit: convertBooleanToBit(t.dealDataShowCancelDebit, false),
+    dealDataShowSpread: convertBooleanToBit(t.dealDataShowSpread, false),
+    dealDataShowSpreadBenefitButton: convertBooleanToBit(t.dealDataShowSpreadBenefitButton, false),
+    dealDataShowSpreadButton: convertBooleanToBit(t.dealDataShowSpreadButton, false),
+    dealDataShowSpreadForLeumi: convertBooleanToBit(t.dealDataShowSpreadForLeumi, false),
+    dealDataTdmCardToken: requireScrapedField(
+      t.dealDataTdmCardToken,
+      'dealDataTdmCardToken',
+      'Max transaction',
+    ),
+    dealDataTdmTransactionType: requireScrapedField(
+      t.dealDataTdmTransactionType,
+      'dealDataTdmTransactionType',
+      'Max transaction',
+    ),
+    dealDataTransactionType: requireScrapedField(
+      t.dealDataTransactionType,
+      'dealDataTransactionType',
+      'Max transaction',
+    ),
+    dealDataTxnCode: requireScrapedField(t.dealDataTxnCode, 'dealDataTxnCode', 'Max transaction'),
+    dealDataUserName: requireScrapedField(
+      t.dealDataUserName,
+      'dealDataUserName',
+      'Max transaction',
+    ),
     dealDataWithdrawalCommissionAmount: t.dealDataWithdrawalCommissionAmount,
     discountKeyAmount: t.discountKeyAmount,
     discountKeyRecType: t.discountKeyRecType,
-    ethocaInd: convertBooleanToBit(t.ethocaInd, false) as unknown as boolean,
+    ethocaInd: convertBooleanToBit(t.ethocaInd, false),
     fundsTransferComment: t.fundsTransferComment,
     fundsTransferReceiverOrTransfer: t.fundsTransferReceiverOrTransfer,
-    isRegisterCh: convertBooleanToBit(t.isRegisterCh, false) as unknown as boolean,
-    isSpreadingAutorizationAllowed: convertBooleanToBit(
-      t.isSpreadingAutorizationAllowed,
-      false,
-    ) as unknown as boolean,
+    isRegisterCh: convertBooleanToBit(t.isRegisterCh, false),
+    isSpreadingAutorizationAllowed: convertBooleanToBit(t.isSpreadingAutorizationAllowed, false),
     issuerId: t.issuerId,
     merchantAddress: t.merchantAddress,
     merchantCoordinates: t.merchantCoordinates,
-    merchantMaxPhone: convertBooleanToBit(t.merchantMaxPhone, true) as unknown as boolean,
+    merchantMaxPhone: convertBooleanToBit(t.merchantMaxPhone, false),
     merchant: t.merchant,
     merchantCommercialName: t.merchantCommercialName,
     merchantNumber: t.merchantNumber,
@@ -488,11 +618,15 @@ export function validateMaxTransactions(
     originalAmount: t.originalAmount,
     originalCurrency: t.originalCurrency,
     paymentCurrency: t.paymentCurrency,
-    paymentDate: toOptionalCalendarDate(t.paymentDate),
+    paymentDate: requireScrapedField(
+      toOptionalCalendarDate(t.paymentDate),
+      'paymentDate',
+      'Max transaction',
+    ),
     planName: t.planName,
     planTypeId: t.planTypeId,
     promotionAmount: t.promotionAmount,
-    promotionClub: t.promotionClub,
+    promotionClub: requireScrapedField(t.promotionClub, 'promotionClub', 'Max transaction'),
     promotionType: t.promotionType,
     purchaseDate: toCalendarDate(t.purchaseDate),
     receiptPDF: t.receiptPDF,
@@ -501,10 +635,7 @@ export function validateMaxTransactions(
     runtimeReferenceType: t.runtimeReferenceType,
     runtimeReferenceId: t.runtimeReferenceId,
     shortCardNumber: t.shortCardNumber,
-    spreadTransactionByCampainInd: convertBooleanToBit(
-      t.spreadTransactionByCampainInd,
-      false,
-    ) as unknown as boolean,
+    spreadTransactionByCampainInd: convertBooleanToBit(t.spreadTransactionByCampainInd, false),
     spreadTransactionByCampainNumber: t.spreadTransactionByCampainNumber,
     tableType: t.tableType,
     tag: t.tag,
@@ -565,7 +696,7 @@ export function validateIsracardAmexTransactions<
       message: t.message,
       returnMessage: t.returnMessage,
       displayProperties: t.displayProperties,
-      tablePageNum: (t.tablePageNum ? '1' : '0') as unknown as boolean,
+      tablePageNum: convertBooleanToBit(t.tablePageNum, false),
       isError: t.isError,
       isCaptcha: t.isCaptcha,
       isButton: t.isButton,
@@ -592,4 +723,138 @@ export function validateRates(
     aud: r.aud,
     sek: r.sek,
   }));
+}
+
+/** A JSON text from the scraper, checked to parse; null stays null. */
+function jsonText(value: string | null | undefined, field: string, optional: true): string | null;
+function jsonText(value: string, field: string, optional: false): string;
+function jsonText(value: string | null | undefined, field: string, optional: boolean) {
+  if (value == null || value === '') {
+    if (optional) {
+      return null;
+    }
+    throw new GraphQLError(`${field} is required`, { extensions: { code: 'BAD_USER_INPUT' } });
+  }
+  try {
+    JSON.parse(value);
+  } catch {
+    throw new GraphQLError(`${field} is not valid JSON`, {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+  return value;
+}
+
+/** Blank strings from the bank become null, so they never overwrite a stored value. */
+function optionalText(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed || null;
+}
+
+export function validatePoalimForeignTransferBeneficiaries(
+  beneficiaries: readonly PoalimForeignTransferBeneficiaryInput[],
+  ownerId: string,
+): IUpsertPoalimForeignTransferBeneficiariesParams['beneficiaries'] {
+  return beneficiaries.map(b => {
+    const beneficiaryId = b.beneficiaryId.trim();
+    const name = b.name.trim();
+    if (!beneficiaryId || !name) {
+      throw new GraphQLError('A saved beneficiary needs an id and a name', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+    return {
+      ownerId,
+      bankNumber: b.bankNumber,
+      branchNumber: b.branchNumber,
+      accountNumber: b.accountNumber,
+      beneficiaryId,
+      beneficiaryExtensionId: optionalText(b.beneficiaryExtensionId) ?? '',
+      name,
+      typeCode: b.typeCode ?? null,
+      typeDescription: optionalText(b.typeDescription),
+      relationshipCode: b.relationshipCode ?? null,
+      relationshipDescription: optionalText(b.relationshipDescription),
+      country: optionalText(b.country),
+      beneficiaryAccount: optionalText(b.beneficiaryAccount),
+      bankName: optionalText(b.bankName),
+      bankId: optionalText(b.bankId),
+      bankCountry: optionalText(b.bankCountry),
+      lastTransferDate: toOptionalCalendarDate(b.lastTransferDate),
+      raw: jsonText(b.raw, `raw of saved beneficiary ${beneficiaryId}`, false),
+    };
+  });
+}
+
+export function validatePoalimForeignTransferOrders(
+  orders: readonly PoalimForeignTransferOrderInput[],
+  ownerId: string,
+): IUpsertPoalimForeignTransferOrdersParams['orders'] {
+  return orders.map(o => {
+    const currency = o.currency.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      throw new GraphQLError(
+        `Invalid currency "${o.currency}" on transfer order ${o.orderNumber}`,
+        {
+          extensions: { code: 'BAD_USER_INPUT' },
+        },
+      );
+    }
+    const beneficiaryName = o.beneficiaryName.trim();
+    if (!beneficiaryName) {
+      throw new GraphQLError(`Transfer order ${o.orderNumber} has no beneficiary name`, {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+    const lastUpdatedAt = optionalText(o.lastUpdatedAt);
+    if (lastUpdatedAt && Number.isNaN(Date.parse(lastUpdatedAt))) {
+      throw new GraphQLError(
+        `Invalid last update time "${lastUpdatedAt}" on transfer order ${o.orderNumber}`,
+        { extensions: { code: 'BAD_USER_INPUT' } },
+      );
+    }
+    return {
+      ownerId,
+      bankNumber: o.bankNumber,
+      branchNumber: o.branchNumber,
+      accountNumber: o.accountNumber,
+      orderNumber: o.orderNumber,
+      statusCode: o.statusCode.trim(),
+      statusDescription: optionalText(o.statusDescription),
+      beneficiaryName,
+      reference: optionalText(o.reference),
+      amount: o.amount,
+      currency,
+      transferPurpose: optionalText(o.transferPurpose),
+      beneficiaryBankId: optionalText(o.beneficiaryBankId),
+      lastUpdatedAt,
+      eventSerialId: optionalText(o.eventSerialId),
+      eventId: optionalText(o.eventId),
+      debitDate: toOptionalCalendarDate(o.debitDate),
+      debitCurrency: optionalText(o.debitCurrency),
+      debitAccountType: optionalText(o.debitAccountType),
+      transferPurposeCode: optionalText(o.transferPurposeCode),
+      transferMethod: optionalText(o.transferMethod),
+      bankFeeTerms: optionalText(o.bankFeeTerms),
+      foreignFeeTerms: optionalText(o.foreignFeeTerms),
+      foreignFeeTermsCode: optionalText(o.foreignFeeTermsCode),
+      taxAmount: o.taxAmount ?? null,
+      paymentDetails: optionalText(o.paymentDetails),
+      beneficiaryId: optionalText(o.beneficiaryId),
+      beneficiaryType: optionalText(o.beneficiaryType),
+      beneficiaryStreet: optionalText(o.beneficiaryStreet),
+      beneficiaryBuildingNumber: optionalText(o.beneficiaryBuildingNumber),
+      beneficiaryCity: optionalText(o.beneficiaryCity),
+      beneficiaryZipCode: optionalText(o.beneficiaryZipCode),
+      beneficiaryCountry: optionalText(o.beneficiaryCountry),
+      beneficiaryAccount: optionalText(o.beneficiaryAccount),
+      beneficiaryBankName: optionalText(o.beneficiaryBankName),
+      beneficiaryBankSwift: optionalText(o.beneficiaryBankSwift),
+      beneficiaryBankAddress: optionalText(o.beneficiaryBankAddress),
+      beneficiaryBankCountry: optionalText(o.beneficiaryBankCountry),
+      beneficiaryBankClearingId: optionalText(o.beneficiaryBankClearingId),
+      rawSummary: jsonText(o.rawSummary, 'rawSummary', false),
+      rawDetails: jsonText(o.rawDetails, 'rawDetails', true),
+    };
+  });
 }

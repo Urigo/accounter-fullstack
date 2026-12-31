@@ -18,7 +18,10 @@ export type BusinessRow = {
   // categorization
   sortCodeKey: number | null;
   sortCodeName: string | null;
+  /** The sort code's default IRS code, which the business follows when it has none of its own */
+  sortCodeDefaultIrsCode: number | null;
   taxCategoryName: string | null;
+  /** The business's own IRS code, overriding its sort code's default */
   irsCode: number | null;
   pcn874RecordType: string | null;
   // extension tags
@@ -71,7 +74,7 @@ type RawBusinessNode = {
   // codegen types them as Date; accept both and parse below.
   createdAt?: string | Date | null;
   updatedAt?: string | Date | null;
-  sortCode?: { key?: number | null; name?: string | null } | null;
+  sortCode?: { key?: number | null; name?: string | null; defaultIrsCode?: number | null } | null;
   taxCategory?: { name?: string | null } | null;
   irsCode?: number | null;
   pcn874RecordType?: string | null;
@@ -109,6 +112,7 @@ export function businessNodesToRows(nodes: readonly RawBusinessNode[]): Business
       updatedAt: parseValidDate(node.updatedAt),
       sortCodeKey: node.sortCode?.key ?? null,
       sortCodeName: node.sortCode?.name ?? null,
+      sortCodeDefaultIrsCode: node.sortCode?.defaultIrsCode ?? null,
       taxCategoryName: node.taxCategory?.name ?? null,
       irsCode: node.irsCode ?? null,
       pcn874RecordType: node.pcn874RecordType ?? null,

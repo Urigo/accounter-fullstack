@@ -2,6 +2,11 @@ import { GraphQLError } from 'graphql';
 import type { FinancialAmount, FinancialIntAmount } from '../../__generated__/types.js';
 import { Currency } from '../enums.js';
 
+/** Rounds a local-currency amount to agorot (2 decimal places) */
+export function roundToAgorot(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
 export const addCommasToStringifiedInt = (rawAmount: string | number): string => {
   // add commas
   const formattedAmount = rawAmount.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -126,11 +131,8 @@ export const formatFinancialIntAmount = (
   rawAmount?: number | string | null,
   rawCurrency?: string | null,
 ): FinancialIntAmount => {
-  let amount = formatAmount(rawAmount);
-  if (!Number.isInteger(amount)) {
-    console.warn(`formatStringifyIntAmount got a non-integer amount${amount}. Rounding it.`);
-    amount = Math.round(formatAmount(amount));
-  }
+  // Rounds silently: a warning here fired on nearly every VAT-report row and printed amounts
+  const amount = Math.round(formatAmount(rawAmount));
   const currency = formatCurrency(rawCurrency);
   return {
     raw: amount,

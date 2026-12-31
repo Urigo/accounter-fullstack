@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useState, type ReactElement } from 'rea
 import { Plus, Search } from 'lucide-react';
 import { useQuery } from 'urql';
 import { AllTagsScreenDocument } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { AccounterSpinner } from '../ui/accounter-spinner.js';
@@ -10,7 +11,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group.
 import { AddTag } from './add-tag.js';
 import { TagsList } from './tags-list.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllTagsScreen {
     allTags {
@@ -43,7 +44,7 @@ export const TagsManager = (): ReactElement => {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <AccounterSpinner />
-          <p className="text-muted-foreground text-sm">Loading tags...</p>
+          <p className="text-muted-foreground text-sm">{t('Loading tags...')}</p>
         </div>
       </div>
     );
@@ -51,13 +52,13 @@ export const TagsManager = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Tags"
-      description="Manage your charges tags."
+      title={t('Tags')}
+      description={t('Manage your charges tags.')}
       headerActions={
         <div className="flex items-center gap-2">
           <InputGroup className="max-w-xs">
             <InputGroupInput
-              placeholder="Search tags..."
+              placeholder={t('Search tags...')}
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="ps-10"
@@ -73,7 +74,7 @@ export const TagsManager = (): ReactElement => {
           >
             <Button className="w-full sm:w-auto">
               <Plus className="size-4 me-2" />
-              Create Tag
+              {t('Create Tag')}
             </Button>
           </AddTag>
         </div>

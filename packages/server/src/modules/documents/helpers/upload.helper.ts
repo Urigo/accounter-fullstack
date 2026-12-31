@@ -20,19 +20,29 @@ const toBase64 = async (file: File | Blob): Promise<string> => {
   return 'data:' + file.type + ';base64,' + base64string;
 };
 
-export const uploadToCloudinary = async (injector: Injector, file: File | Blob) => {
+/** Upload a document's file to Cloudinary, under the folder of its owner */
+export const uploadToCloudinary = async (
+  injector: Injector,
+  file: File | Blob,
+  ownerId: string,
+) => {
   const base64string = await toBase64(file).catch(err => {
     throw new Error(`Failed to convert file to base64: ${err.message}`);
   });
 
   try {
-    return injector.get(CloudinaryProvider).uploadInvoiceToCloudinary(base64string);
+    return injector.get(CloudinaryProvider).uploadInvoiceToCloudinary(base64string, ownerId);
   } catch (e) {
     const message = 'Error on uploading file to cloudinary';
     console.error(`${message}: ${e}`);
     throw new Error(message, { cause: e });
   }
 };
+
+/** The JPEG rendition of a stored file (its first page, for a PDF): the same URL, `.jpg` ending. */
+export function imageUrlOf(fileUrl: string): string {
+  return fileUrl.split('.').slice(0, -1).join('.') + '.jpg';
+}
 
 /**
  * Give the pooled Postgres connection back before a long stretch of external
@@ -341,6 +351,11 @@ export async function getDocumentFromFile(
   isSensitive?: boolean | null,
   counterPartyId?: string,
   hash?: number,
+  /**
+   * The file is already in file storage at this URL (a direct upload the caller made, see
+   * `agent-upload.helper.ts`): it is read and recorded, not stored a second time.
+   */
+  storedFileUrl?: string,
 ): Promise<IInsertDocumentsParams['documents'][number]> {
   try {
     const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
@@ -355,7 +370,9 @@ export async function getDocumentFromFile(
     await releaseDbConnectionForExternalWork(injector);
 
     const [{ fileUrl, imageUrl }, ocrData, fileHash] = await Promise.all([
-      uploadToCloudinary(injector, multiReadableFile),
+      storedFileUrl
+        ? { fileUrl: storedFileUrl, imageUrl: imageUrlOf(storedFileUrl) }
+        : uploadToCloudinary(injector, multiReadableFile, ownerId),
       getOcrData(injector, multiReadableFile, isSensitive),
       hash ? Promise.resolve(hash) : getHashFromFile(multiReadableFile),
     ]);

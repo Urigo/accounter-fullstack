@@ -1,4 +1,6 @@
 import { GraphQLError } from 'graphql';
+import { isProfitLossSortCode } from '../../financial-entities/helpers/business-transactions.helper.js';
+import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { TagsProvider } from '../../tags/providers/tags.provider.js';
@@ -7,6 +9,7 @@ import {
   fetchTaxCategory,
   validateSecuritiesContextPatch,
 } from '../helpers/admin-context.helper.js';
+import { changeAdminContextSettings } from '../helpers/locked-year-settings.helper.js';
 import {
   parseSecuritiesContextPatch,
   SECURITIES_TAX_CATEGORY_KEYS,
@@ -47,7 +50,33 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
         }),
   },
   Mutation: {
-    updateAdminContext: async (_, { context }, { injector }) => {
+    updateAdminContext: async (_, { context }, graphqlContext) => {
+      const { injector } = graphqlContext;
+      // the lock date moves only through lockLedgerRecords / unlockLedger, which log the change
+      if (context.ledgerLock != null) {
+        throw new GraphQLError(
+          'ledgerLock cannot be set here; use lockLedgerRecords or unlockLedger',
+        );
+      }
+      for (const [field, value, min, max] of [
+        ['vacationReserveDivisorFiveDayWeek', context.vacationReserveDivisorFiveDayWeek, 1, 31],
+        ['vacationReserveDivisorSixDayWeek', context.vacationReserveDivisorSixDayWeek, 1, 31],
+        ['vacationReserveEmployerCostRate', context.vacationReserveEmployerCostRate, 0, 100],
+      ] as const) {
+        if (value != null && !(value >= min && value <= max)) {
+          throw new GraphQLError(`${field} must be between ${min} and ${max}`);
+        }
+      }
+      if (context.retainedEarningsTaxCategoryId) {
+        const taxCategory = await injector
+          .get(FinancialEntitiesProvider)
+          .getFinancialEntityByIdLoader.load(context.retainedEarningsTaxCategoryId);
+        if (isProfitLossSortCode(taxCategory?.sort_code)) {
+          throw new GraphQLError(
+            'The retained earnings account must be a balance sheet tax category, not one with a profit and loss sort code (800 to 999)',
+          );
+        }
+      }
       // the foreign-securities inputs are stored in securities_context, which has no foreign keys:
       // validate them the way updateSecuritiesContext does
       await validateSecuritiesContextPatch(injector, {
@@ -62,11 +91,25 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
           : undefined,
       });
 
-      return injector
-        .get(AdminContextProvider)
-        .updateAdminContext({
-          ...context,
-        })
+      // checked against the locked years, written and logged in one transaction
+      return changeAdminContextSettings(
+        graphqlContext,
+        {
+          mutation: 'updateAdminContext',
+          context,
+          securities: context.foreignSecuritiesFeesCategoryId
+            ? {
+                taxCategories: [
+                  {
+                    key: 'FOREIGN_SECURITIES_FEES',
+                    taxCategoryId: context.foreignSecuritiesFeesCategoryId,
+                  },
+                ],
+              }
+            : undefined,
+        },
+        () => injector.get(AdminContextProvider).updateAdminContext({ ...context }),
+      )
         .then(res => {
           if (!res) {
             throw new GraphQLError(`Error updating admin context`);
@@ -81,7 +124,8 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
           throw new GraphQLError(`Error updating admin context`);
         });
     },
-    updateSecuritiesContext: async (_, { input }, { injector }) => {
+    updateSecuritiesContext: async (_, { input }, graphqlContext) => {
+      const { injector } = graphqlContext;
       let patch: SecuritiesContextPatch;
       try {
         patch = parseSecuritiesContextPatch(input);
@@ -92,7 +136,11 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
       await validateSecuritiesContextPatch(injector, patch);
 
       try {
-        const context = await injector.get(AdminContextProvider).updateSecuritiesContext(patch);
+        const context = await changeAdminContextSettings(
+          graphqlContext,
+          { mutation: 'updateSecuritiesContext', securities: patch },
+          () => injector.get(AdminContextProvider).updateSecuritiesContext(patch),
+        );
         return toSecuritiesContextProto(context);
       } catch (e) {
         if (e instanceof GraphQLError) {
@@ -170,6 +218,22 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
         'taxExpensesTaxCategory',
         dbAdminContext.authorities.taxExpensesTaxCategoryId,
       ),
+    deferredTaxAssetTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.authorities.deferredTaxAssetTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'deferredTaxAssetTaxCategory',
+            dbAdminContext.authorities.deferredTaxAssetTaxCategoryId,
+          )
+        : null,
+    deferredTaxExpensesTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.authorities.deferredTaxExpensesTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'deferredTaxExpensesTaxCategory',
+            dbAdminContext.authorities.deferredTaxExpensesTaxCategoryId,
+          )
+        : null,
     socialSecurityBusiness: async (dbAdminContext, _, { injector }) =>
       fetchBusiness(
         injector,
@@ -268,12 +332,44 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
             dbAdminContext.depreciation.marketingDepreciationExpensesTaxCategoryId,
           )
         : null,
+    depreciationDisposalGainTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.depreciation.disposalGainTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'depreciationDisposalGainTaxCategory',
+            dbAdminContext.depreciation.disposalGainTaxCategoryId,
+          )
+        : null,
+    depreciationDisposalLossTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.depreciation.disposalLossTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'depreciationDisposalLossTaxCategory',
+            dbAdminContext.depreciation.disposalLossTaxCategoryId,
+          )
+        : null,
+    depreciationCorrectionTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.depreciation.correctionTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'depreciationCorrectionTaxCategory',
+            dbAdminContext.depreciation.correctionTaxCategoryId,
+          )
+        : null,
     bankDepositInterestIncomeTaxCategory: async (dbAdminContext, _, { injector }) =>
       dbAdminContext.bankDeposits.bankDepositInterestIncomeTaxCategoryId
         ? fetchTaxCategory(
             injector,
             'bankDepositInterestIncomeTaxCategory',
             dbAdminContext.bankDeposits.bankDepositInterestIncomeTaxCategoryId,
+          )
+        : null,
+    bankDepositWithholdingTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.bankDeposits.bankDepositWithholdingTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'bankDepositWithholdingTaxCategory',
+            dbAdminContext.bankDeposits.bankDepositWithholdingTaxCategoryId,
           )
         : null,
     businessTripTaxCategory: async (dbAdminContext, _, { injector }) =>
@@ -445,6 +541,14 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
             dbAdminContext.salaries.vacationReserveTaxCategoryId,
           )
         : null,
+    vacationReserveDivisorFiveDayWeek: dbAdminContext =>
+      dbAdminContext.salaries.vacationReserveDivisorFiveDayWeek,
+    vacationReserveDivisorSixDayWeek: dbAdminContext =>
+      dbAdminContext.salaries.vacationReserveDivisorSixDayWeek,
+    vacationReserveEmployerCostRate: dbAdminContext =>
+      dbAdminContext.salaries.vacationReserveEmployerCostRate,
+    vacationReserveIncludeEmployerCosts: dbAdminContext =>
+      dbAdminContext.salaries.vacationReserveIncludeEmployerCosts,
     poalimBusiness: async (dbAdminContext, _, { injector }) =>
       dbAdminContext.financialAccounts.poalimBusinessId
         ? fetchBusiness(
@@ -497,6 +601,14 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
       dbAdminContext.financialAccounts.etanaBusinessId
         ? fetchBusiness(injector, 'etanaBusiness', dbAdminContext.financialAccounts.etanaBusinessId)
         : null,
+    payoneerBusiness: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.financialAccounts.payoneerBusinessId
+        ? fetchBusiness(
+            injector,
+            'payoneerBusiness',
+            dbAdminContext.financialAccounts.payoneerBusinessId,
+          )
+        : null,
     krakenBusiness: async (dbAdminContext, _, { injector }) =>
       dbAdminContext.financialAccounts.krakenBusinessId
         ? fetchBusiness(
@@ -547,6 +659,22 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
         'salaryExcessExpensesTaxCategory',
         dbAdminContext.general.taxCategories.salaryExcessExpensesTaxCategoryId,
       ),
+    donationsTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.general.taxCategories.donationsTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'donationsTaxCategory',
+            dbAdminContext.general.taxCategories.donationsTaxCategoryId,
+          )
+        : null,
+    retainedEarningsTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.general.taxCategories.retainedEarningsTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'retainedEarningsTaxCategory',
+            dbAdminContext.general.taxCategories.retainedEarningsTaxCategoryId,
+          )
+        : null,
     ledgerLock: dbAdminContext => dbAdminContext.ledgerLock ?? null,
     dateEstablished: dbAdminContext => dbAdminContext.dateEstablished ?? null,
     initialAccounterYear: dbAdminContext => dbAdminContext.initialAccounterYear ?? null,

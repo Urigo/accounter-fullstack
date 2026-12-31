@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { flexRender, type RowData, type Table as TableType } from '@tanstack/react-table';
 import type { AnyTable, TableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 
 type Props<TData extends RowData> = {
@@ -55,7 +56,7 @@ export function DocumentsDataTable<TData extends RowData>({
         ) : (
           <TableRow>
             <TableCell colSpan={columnCount} className="h-24 text-center">
-              No results.
+              {t('No results.')}
             </TableCell>
           </TableRow>
         )}

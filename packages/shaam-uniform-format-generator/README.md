@@ -22,7 +22,7 @@ uniform format files. It allows you to:
 - **Developer Experience**: Excellent autocompletion and helpful error messages
 - **File System Agnostic**: Returns content in memory without writing to disk
 - **Comprehensive Testing**: Full test coverage with Vitest including integration tests
-- **Dual Module Support**: Ships with both CommonJS and ESM builds
+- **ES Modules**: Ships as ESM. From CommonJS, `require()` loads it on Node.js 22.12 and later
 - **Round-trip Fidelity**: Preserves original data through parse-generate cycles
 
 ## 📁 Supported Record Types
@@ -583,7 +583,7 @@ This project uses:
 - **TypeScript** in strict mode for type safety
 - **Zod** for runtime validation and schema definitions
 - **Vitest** for testing with comprehensive integration tests
-- **Bob the Bundler** for building dual CJS/ESM packages
+- **`tsc`** for building the ESM package
 - **ESLint** for code linting and formatting
 
 ### Commands

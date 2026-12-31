@@ -22,11 +22,11 @@ const TransactionMetadataSchema = z
         contraAccountNumber: AttributesToggleSchema.optional(),
         contraBankNumber: AttributesToggleSchema.optional(),
         contraBranchNumber: AttributesToggleSchema.optional(),
-        contraCurrencyCode: AttributesToggleSchema.optional(),
-        currencyRate: AttributesToggleSchema.optional(),
+        contraCurrencyCode: AttributesToggleSchema.partial().optional(),
+        currencyRate: AttributesToggleSchema.partial().optional(),
         dataGroupCode: AttributesToggleSchema.optional(),
         originalEventKey: AttributesToggleSchema.optional(),
-        rateFixingCode: AttributesToggleSchema.optional(),
+        rateFixingCode: AttributesToggleSchema.partial().optional(),
       })
       .strict(),
     links: z.object({}).strict(),
@@ -137,7 +137,8 @@ const MetadataSchema = z
   })
   .strict();
 
-export const HapoalimForeignTransactionsPersonalSchema = z
+/** The personal view of the `foreign-currency/transactions` response: the strict schema (see `two-tier.ts`). */
+export const HapoalimForeignTransactionsPersonalStrictSchema = z
   .object({
     balancesAndLimitsDataList: z.array(PersonalBalancesAndLimitsItemSchema),
     currencyCode: z.null(),
@@ -154,5 +155,5 @@ export const HapoalimForeignTransactionsPersonalSchema = z
   .strict();
 
 export type HapoalimForeignTransactionsPersonal = z.infer<
-  typeof HapoalimForeignTransactionsPersonalSchema
+  typeof HapoalimForeignTransactionsPersonalStrictSchema
 >;

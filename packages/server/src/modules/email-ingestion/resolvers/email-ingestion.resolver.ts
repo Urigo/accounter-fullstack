@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { BusinessEmailConfig } from '../../../__generated__/types.js';
+import { getLogger } from '../../../observability/log.js';
 import { hashStringToInt } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -11,6 +12,8 @@ import { suggestionDataSchema } from '../../financial-entities/helpers/business-
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { EmailListenerConfig } from '../../financial-entities/types.js';
 import type { EmailIngestionModule } from '../types.js';
+
+const { log } = getLogger(import.meta.url);
 
 /**
  * @deprecated Legacy gmail-listener path. The v2 email-ingestion flow recognizes the business
@@ -78,9 +81,7 @@ const insertEmailDocuments: EmailIngestionModule.MutationResolvers['insertEmailD
 
         const existingDocument = await injector.get(DocumentsProvider).getDocumentByHash.load(hash);
         if (existingDocument) {
-          console.log(
-            `Document ${'name' in doc ? doc.name : 'unknown'} already exists in the database with id=${existingDocument.id}, skipping upload.`,
-          );
+          log('info', 'duplicate-document-skipped', { documentId: existingDocument.id });
           return;
         }
 

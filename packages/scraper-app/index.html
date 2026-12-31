@@ -2,8 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" href="/icons/accounter-logo.svg" />
+    <!--
+      The theme, before the first paint, as in the web client's `index.html`: the app sets it too
+      (`ThemeProvider`), but only once its code has loaded.
+    -->
+    <script>
+      try {
+        const theme = localStorage.getItem('accounter-theme');
+        if (
+          theme === 'dark' ||
+          (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+        ) {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+        }
+      } catch {
+        // Storage is blocked: the page stays light, as the app does.
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Scraper App</title>
+    <title>Accounter Scraper</title>
   </head>
   <body>
     <div id="root"></div>

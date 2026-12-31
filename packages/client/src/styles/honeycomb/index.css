@@ -1,0 +1,5 @@
+/* The Honeycomb tokens and fonts, for a screen that uses the `hc-` utilities. See README.md. */
+@import './tokens.css';
+@import './fonts/fonts.css';
+@import '@fontsource-variable/noto-sans-hebrew/wght.css';
+@import '@fontsource-variable/frank-ruhl-libre/wght.css';

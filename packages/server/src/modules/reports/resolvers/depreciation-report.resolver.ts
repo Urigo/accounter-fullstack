@@ -1,237 +1,70 @@
-// import { GraphQLError } from 'graphql';
-import { GraphQLError } from 'graphql';
+import { buildForm1342ForReport } from '../helpers/depreciation-form-1342-business.helper.js';
 import {
-  currentTenantYear,
-  endOfTimelessYear,
-  getTimelessDateYear,
-  startOfTimelessYear,
-} from '../../../shared/helpers/index.js';
-import { TimelessDateString } from '../../../shared/types/index.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { getChargeTransactionsMeta } from '../../charges/helpers/common.helper.js';
-import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { DepreciationCategoriesProvider } from '../../depreciation/providers/depreciation-categories.provider.js';
-import { DepreciationProvider } from '../../depreciation/providers/depreciation.provider.js';
-import { IGetAllDepreciationCategoriesResult } from '../../depreciation/types.js';
-import { calculateDepreciation } from '../helpers/depreciation-report.helper.js';
+  buildForm1342Xlsx,
+  FORM_1342_XLSX_MIME_TYPE,
+  form1342XlsxFileName,
+} from '../helpers/depreciation-form-1342-xlsx.helper.js';
+import {
+  DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS,
+  DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS,
+  getDepreciationReport,
+  getRoundedDepreciationReport,
+  roundDepreciationReport,
+  roundOptionalReportAmount,
+  roundReportAmount,
+  type DepreciationReportOptionalAmountKey,
+  type DepreciationReportRequiredAmountKey,
+} from '../helpers/depreciation-report-data.helper.js';
 import type { ReportsModule } from '../types.js';
 
-type AssetRecord = {
-  id: string;
-  chargeId: string;
-  description?: string;
-  purchaseDate: TimelessDateString;
-  activationDate: TimelessDateString;
-  originalCost: number;
-  reportYearDelta: number;
-  totalDepreciableCosts: number;
-  statutoryDepreciationRate: number;
-  claimedDepreciationRate: number;
-  reportYearClaimedDepreciation: number;
-  pastYearsAccumulatedDepreciation: number;
-  totalDepreciation: number;
-  netValue: number;
+/** The amounts of a report row or total, as the field resolvers receive them */
+type CoreRecordAmounts = Partial<Record<DepreciationReportOptionalAmountKey, number | null>> &
+  Record<DepreciationReportRequiredAmountKey, number>;
+
+/** One field resolver per key, each rounding that key's amount */
+function amountResolvers<Key extends keyof CoreRecordAmounts, Result>(
+  keys: readonly Key[],
+  round: (value: CoreRecordAmounts[Key]) => Result,
+): Record<Key, (record: CoreRecordAmounts) => Result> {
+  // a Record<Key, …> by construction: one entry per key in `keys`
+  return Object.fromEntries(
+    keys.map(key => [key, (record: CoreRecordAmounts) => round(record[key])]),
+  ) as Record<Key, (record: CoreRecordAmounts) => Result>;
+}
+
+/**
+ * Rounds the amounts shared by `DepreciationReportRecord` and `DepreciationReportSummaryRecord`,
+ * with the same helpers `roundDepreciationReport` uses, so every output matches the screen.
+ * A nullable schema field in the required list, or a non-null one in the optional list, fails to
+ * typecheck against `ReportsModule.Resolvers`.
+ */
+const coreRecordAmountResolvers = {
+  ...amountResolvers(DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS, roundOptionalReportAmount),
+  ...amountResolvers(DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS, roundReportAmount),
 };
 
 export const depreciationReportResolvers: ReportsModule.Resolvers = {
   Query: {
-    depreciationReport: async (_, { filters }, { injector }) => {
-      if (!filters) {
-        throw new GraphQLError('No filters provided');
-      }
-      const { year, financialEntityId: rawFinancialEntityId } = filters;
-      if (!year) {
-        throw new GraphQLError('Year filter is required');
-      }
-      if (typeof year !== 'number' || year < 2000 || year > currentTenantYear() + 5) {
-        throw new GraphQLError('Invalid year provided');
-      }
-
-      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-      const financialEntityId = rawFinancialEntityId ?? ownerId;
-      if (!financialEntityId) {
-        throw new GraphQLError('Unable to resolve financial entity ID');
-      }
-
-      const depreciationRecordsPromise = injector
-        .get(DepreciationProvider)
-        .getDepreciationRecordsByDates({
-          fromDate: startOfTimelessYear(year),
-          toDate: endOfTimelessYear(year),
-        });
-      const depreciationCategoriesPromise = injector
-        .get(DepreciationCategoriesProvider)
-        .getAllDepreciationCategories();
-
-      const [depreciationRecords, depreciationCategories] = await Promise.all([
-        depreciationRecordsPromise,
-        depreciationCategoriesPromise,
-      ]);
-
-      const categoryMap = new Map<
-        string,
-        {
-          category: IGetAllDepreciationCategoriesResult;
-          assets: AssetRecord[];
-          originalCost: number;
-          reportYearDelta: number;
-          totalDepreciableCosts: number;
-          reportYearClaimedDepreciation: number;
-          pastYearsAccumulatedDepreciation: number;
-          totalDepreciation: number;
-          netValue: number;
-        }
-      >(
-        depreciationCategories.map(category => [
-          category.id,
-          {
-            category,
-            assets: [],
-            originalCost: 0,
-            reportYearDelta: 0,
-            totalDepreciableCosts: 0,
-            reportYearClaimedDepreciation: 0,
-            pastYearsAccumulatedDepreciation: 0,
-            totalDepreciation: 0,
-            netValue: 0,
-          },
-        ]),
+    depreciationReport: async (_, { filters }, { injector }) =>
+      getDepreciationReport(injector, filters),
+    depreciationReportXlsx: async (_, { filters }, { injector }) => {
+      const report = await getRoundedDepreciationReport(injector, filters);
+      const xlsx = await buildForm1342Xlsx(
+        await buildForm1342ForReport(injector, report, new Date()),
       );
-
-      await Promise.all(
-        depreciationRecords.map(async record => {
-          const depreciationCategory = categoryMap.get(record.category);
-          if (!depreciationCategory) {
-            console.error('No depreciation category for depreciation record', record);
-            return;
-          }
-
-          const [charge, { transactionsMinDebitDate }] = await Promise.all([
-            injector.get(ChargesProvider).getChargeByIdLoader.load(record.charge_id),
-            getChargeTransactionsMeta(record.charge_id, injector),
-          ]);
-          if (!charge || charge instanceof Error) {
-            console.error('No charge for depreciation record', record);
-            return;
-          }
-
-          const amount = Math.round(Number(record.amount));
-
-          const { yearlyDepreciationAmount, yearlyDepreciationRate, pastDepreciationAmount } =
-            calculateDepreciation(
-              Number(depreciationCategory.category.percentage),
-              amount,
-              record.activation_date,
-              year,
-              record.expiration_date ?? undefined,
-            );
-
-          const activationYear = getTimelessDateYear(record.activation_date);
-
-          const originalCost = activationYear === year ? 0 : amount;
-          const reportYearDelta = activationYear === year ? amount : 0;
-          const totalDepreciableCosts = originalCost + reportYearDelta;
-          const totalDepreciation = yearlyDepreciationAmount + pastDepreciationAmount;
-
-          const assetRecord: AssetRecord = {
-            id: record.id,
-            chargeId: record.charge_id,
-            description: charge.user_description ?? undefined,
-            purchaseDate: transactionsMinDebitDate ?? record.activation_date,
-            activationDate: record.activation_date,
-            originalCost,
-            reportYearDelta,
-            totalDepreciableCosts,
-            statutoryDepreciationRate: Number(depreciationCategory.category.percentage),
-            claimedDepreciationRate: yearlyDepreciationRate,
-            reportYearClaimedDepreciation: yearlyDepreciationAmount,
-            pastYearsAccumulatedDepreciation: pastDepreciationAmount,
-            totalDepreciation,
-            netValue: totalDepreciableCosts - totalDepreciation,
-          };
-
-          depreciationCategory.assets.push(assetRecord);
-          depreciationCategory.originalCost += assetRecord.originalCost;
-          depreciationCategory.reportYearDelta += assetRecord.reportYearDelta;
-          depreciationCategory.totalDepreciableCosts += assetRecord.totalDepreciableCosts;
-          depreciationCategory.reportYearClaimedDepreciation +=
-            assetRecord.reportYearClaimedDepreciation;
-          depreciationCategory.pastYearsAccumulatedDepreciation +=
-            assetRecord.pastYearsAccumulatedDepreciation;
-          depreciationCategory.totalDepreciation += assetRecord.totalDepreciation;
-          depreciationCategory.netValue += assetRecord.netValue;
-        }),
-      );
-
-      const summary = {
-        originalCost: 0,
-        reportYearDelta: 0,
-        totalDepreciableCosts: 0,
-        reportYearClaimedDepreciation: 0,
-        pastYearsAccumulatedDepreciation: 0,
-        totalDepreciation: 0,
-        netValue: 0,
-      };
-
-      const categories = Array.from(categoryMap.values()).map(category => {
-        const categorySummary = {
-          id: `${financialEntityId}-${category.category.id}-${year}`,
-          category: category.category,
-          records: category.assets,
-          summary: {
-            id: `${financialEntityId}-${category.category.id}-${year}`,
-            originalCost: category.originalCost,
-            reportYearDelta: category.reportYearDelta,
-            totalDepreciableCosts: category.totalDepreciableCosts,
-            reportYearClaimedDepreciation: category.reportYearClaimedDepreciation,
-            pastYearsAccumulatedDepreciation: category.pastYearsAccumulatedDepreciation,
-            totalDepreciation: category.totalDepreciation,
-            netValue: category.netValue,
-          },
-        };
-        summary.originalCost += category.originalCost;
-        summary.reportYearDelta += category.reportYearDelta;
-        summary.totalDepreciableCosts += category.totalDepreciableCosts;
-        summary.reportYearClaimedDepreciation += category.reportYearClaimedDepreciation;
-        summary.pastYearsAccumulatedDepreciation += category.pastYearsAccumulatedDepreciation;
-        summary.totalDepreciation += category.totalDepreciation;
-        summary.netValue += category.netValue;
-        return categorySummary;
-      });
-
       return {
-        id: `${financialEntityId}-${year}`,
-        categories,
-        summary: {
-          id: `${financialEntityId}-${year}`,
-          originalCost: summary.originalCost,
-          reportYearDelta: summary.reportYearDelta,
-          totalDepreciableCosts: summary.totalDepreciableCosts,
-          reportYearClaimedDepreciation: summary.reportYearClaimedDepreciation,
-          pastYearsAccumulatedDepreciation: summary.pastYearsAccumulatedDepreciation,
-          totalDepreciation: summary.totalDepreciation,
-          netValue: summary.netValue,
-        },
-        year,
+        id: `${report.id}-form-1342-xlsx`,
+        fileName: form1342XlsxFileName(report.year),
+        mimeType: FORM_1342_XLSX_MIME_TYPE,
+        encodedContent: xlsx.toString('base64'),
       };
     },
   },
-  DepreciationReportSummaryRecord: {
-    originalCost: record => (record.originalCost ? Math.round(record.originalCost) : null),
-    reportYearDelta: record => (record.reportYearDelta ? Math.round(record.reportYearDelta) : null),
-    totalDepreciableCosts: record => Math.round(record.totalDepreciableCosts),
-    reportYearClaimedDepreciation: record => Math.round(record.reportYearClaimedDepreciation),
-    pastYearsAccumulatedDepreciation: record => Math.round(record.pastYearsAccumulatedDepreciation),
-    totalDepreciation: record => Math.round(record.totalDepreciation),
-    netValue: record => Math.round(record.netValue),
+  DepreciationReportResult: {
+    // Rounds the report the query already computed (as the screen shows it); does not recompute it
+    form1342: async (report, _, { injector }) =>
+      buildForm1342ForReport(injector, roundDepreciationReport(report), new Date()),
   },
-  DepreciationReportRecord: {
-    originalCost: record => (record.originalCost ? Math.round(record.originalCost) : null),
-    reportYearDelta: record => (record.reportYearDelta ? Math.round(record.reportYearDelta) : null),
-    totalDepreciableCosts: record => Math.round(record.totalDepreciableCosts),
-    reportYearClaimedDepreciation: record => Math.round(record.reportYearClaimedDepreciation),
-    pastYearsAccumulatedDepreciation: record => Math.round(record.pastYearsAccumulatedDepreciation),
-    totalDepreciation: record => Math.round(record.totalDepreciation),
-    netValue: record => Math.round(record.netValue),
-  },
+  DepreciationReportSummaryRecord: coreRecordAmountResolvers,
+  DepreciationReportRecord: coreRecordAmountResolvers,
 };

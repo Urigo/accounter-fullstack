@@ -1,8 +1,9 @@
 import { Injector } from 'graphql-modules';
 import type { BusinessTripAttendeeStayInput } from '../../../__generated__/types.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { DefaultCurrencies } from '../../exchange-rates/providers/exchange.provider.js';
 import { BusinessTripAttendeesProvider } from '../providers/business-trips-attendees.provider.js';
+import { BusinessTripExpenseSharesProvider } from '../providers/business-trips-expense-shares.provider.js';
 import { BusinessTripAccommodationsExpensesProvider } from '../providers/business-trips-expenses-accommodations.provider.js';
 import type {
   IGetAllTaxVariablesResult,
@@ -12,11 +13,15 @@ import type {
 import {
   AttendeeInfo,
   BusinessTripError,
+  emptySummaryCategory,
   getExpenseAmountsData,
-  isIncreasedLimitDestination,
+  isRefund,
+  refundsLast,
+  ReportMetaData,
   SummaryCategoryData,
   SummaryData,
 } from './business-trip-report.helper.js';
+import { splitExpense } from './trip-expense-shares.helper.js';
 
 type AccommodationTaxVariables = {
   upToSevenNights: number;
@@ -27,66 +32,70 @@ export async function accommodationExpenseDataCollector(
   injector: Injector,
   businessTripExpenses: IGetBusinessTripsAccommodationsExpensesByBusinessTripIdsResult[],
   partialSummaryData: Partial<SummaryData>,
-  destinationCode: string | null,
+  limitFactor: number,
   taxVariables: IGetAllTaxVariablesResult,
-  attendeesMap: Map<string, AttendeeInfo>,
+  {
+    attendees: attendeesMap,
+    usdRate,
+    currencies,
+  }: Pick<ReportMetaData, 'attendees' | 'usdRate' | 'currencies'>,
 ): Promise<number> {
-  const { defaultLocalCurrency, defaultCryptoConversionFiatCurrency } = await injector
-    .get(AdminContextProvider)
-    .getVerifiedAdminContext();
   // populate category
-  partialSummaryData['ACCOMMODATION'] ??= {};
-  const category = partialSummaryData['ACCOMMODATION'] as SummaryCategoryData;
-
-  category[defaultLocalCurrency] ||= { total: 0, taxable: 0, maxTaxable: 0 };
-  category[defaultCryptoConversionFiatCurrency] ||= { total: 0, taxable: 0, maxTaxable: 0 };
+  const category = (partialSummaryData['ACCOMMODATION'] ??= emptySummaryCategory());
 
   // set actual expense amounts and collect attendee accommodation data
   const attendeesAccommodationMap = new Map<
     string,
-    { localAmount: number; foreignAmount: number; nights: number }
+    { localAmount: number; usdAmount: number; nights: number }
   >();
 
   // update total amounts and fill attendees accommodation map by expenses
-  await Promise.all(
-    businessTripExpenses.map(async businessTripExpense =>
-      expenseAccommodationTaxableAmounts(
-        injector,
-        businessTripExpense,
-        attendeesAccommodationMap,
-      ).then(({ localAmount, foreignAmount }) => {
-        category[defaultLocalCurrency]!.total += localAmount;
-        category[defaultCryptoConversionFiatCurrency]!.total += foreignAmount;
-      }),
-    ),
-  );
+  await refundsLast(businessTripExpenses, async businessTripExpense => {
+    const { localAmount, usdAmount } = await (isRefundOfNoNight(businessTripExpense)
+      ? lowerAccommodation(
+          injector,
+          businessTripExpense,
+          [...attendeesMap.keys()],
+          attendeesAccommodationMap,
+          category,
+          currencies,
+        )
+      : expenseAccommodationTaxableAmounts(
+          injector,
+          businessTripExpense,
+          attendeesAccommodationMap,
+          currencies,
+        ));
+    category.local.total += localAmount;
+    category.usd.total += usdAmount;
+  });
 
   // get tax variables
-  const accommodationTaxVariables = getAccommodationTaxVariablesUSD(destinationCode, taxVariables);
+  const accommodationTaxVariables = getAccommodationTaxVariablesUSD(limitFactor, taxVariables);
+
+  category.quantity = [...attendeesAccommodationMap.values()].reduce(
+    (sum, { nights }) => sum + nights,
+    0,
+  );
 
   let unAccommodatedDays = 0;
 
   // update taxable amounts and max taxable amounts by attendees
   await Promise.all(
     Array.from(attendeesMap.entries()).map(async ([attendeeId, attendeeInfo]) => {
-      const {
-        taxableLocal,
-        taxableForeign,
-        maxTaxableLocal,
-        maxTaxableForeign,
-        unAccommodatedAttendeeDays,
-      } = await attendeeAccommodationTaxableAmounts(
-        injector,
-        attendeeId,
-        attendeeInfo,
-        accommodationTaxVariables,
-        attendeesAccommodationMap.get(attendeeId),
-      );
+      const { taxableLocal, taxableUsd, maxTaxableUsd, unAccommodatedAttendeeDays } =
+        await attendeeAccommodationTaxableAmounts(
+          injector,
+          attendeeId,
+          attendeeInfo,
+          accommodationTaxVariables,
+          attendeesAccommodationMap.get(attendeeId),
+        );
 
-      category[defaultLocalCurrency]!.maxTaxable += maxTaxableLocal;
-      category[defaultCryptoConversionFiatCurrency]!.maxTaxable += maxTaxableForeign;
-      category[defaultLocalCurrency]!.taxable += taxableLocal;
-      category[defaultCryptoConversionFiatCurrency]!.taxable += taxableForeign;
+      category.local.maxTaxable += maxTaxableUsd * usdRate;
+      category.usd.maxTaxable += maxTaxableUsd;
+      category.local.taxable += taxableLocal;
+      category.usd.taxable += taxableUsd;
 
       unAccommodatedDays += unAccommodatedAttendeeDays;
     }),
@@ -95,18 +104,14 @@ export async function accommodationExpenseDataCollector(
   return unAccommodatedDays;
 }
 
-function getAccommodationTaxVariablesUSD(
-  destinationCode: string | null,
+export function getAccommodationTaxVariablesUSD(
+  limitFactor: number,
   taxVariables: IGetAllTaxVariablesResult,
 ): AccommodationTaxVariables {
   const { max_accommodation_per_night_first_7_nights, max_accommodation_per_night_nights_8_to_90 } =
     taxVariables;
-  const increasedLimitDestination = isIncreasedLimitDestination(destinationCode) ? 1.25 : 1;
-
-  const upToSevenNights =
-    Number(max_accommodation_per_night_first_7_nights) * increasedLimitDestination;
-  const eightOrMoreNights =
-    Number(max_accommodation_per_night_nights_8_to_90) * increasedLimitDestination;
+  const upToSevenNights = Number(max_accommodation_per_night_first_7_nights) * limitFactor;
+  const eightOrMoreNights = Number(max_accommodation_per_night_nights_8_to_90) * limitFactor;
 
   if (Number.isNaN(upToSevenNights) || Number.isNaN(eightOrMoreNights)) {
     throw new BusinessTripError('Tax variables are not set');
@@ -118,44 +123,102 @@ function getAccommodationTaxVariablesUSD(
   };
 }
 
+/** What came back for lodging needs no nights: it lowers what the nights cost that were paid for */
+export function isRefundOfNoNight(
+  expense: Pick<
+    IGetBusinessTripsAccommodationsExpensesByBusinessTripIdsResult,
+    'amount' | 'nights_count'
+  >,
+): boolean {
+  return !expense.nights_count && isRefund(expense);
+}
+
+/** The nights a lodging expense paid for: without them it cannot be measured against a ceiling */
+export function requireNightsCount({
+  id,
+  nights_count,
+}: Pick<
+  IGetBusinessTripsAccommodationsExpensesByBusinessTripIdsResult,
+  'id' | 'nights_count'
+>): number {
+  if (!nights_count) {
+    throw new BusinessTripError(
+      `Accommodation expenses: expense ID ${id} is missing its nights count`,
+    );
+  }
+
+  if (!Number.isInteger(nights_count)) {
+    throw new BusinessTripError(
+      `Accommodation expenses: the nights count of expense ID ${id} must be an integer`,
+    );
+  }
+
+  return nights_count;
+}
+
+/** Takes what came back off what the lodging of each traveller cost, by their parts of it */
+async function lowerAccommodation(
+  injector: Injector,
+  refund: IGetBusinessTripsAccommodationsExpensesByBusinessTripIdsResult,
+  attendeeIds: readonly string[],
+  attendeesAccommodationMap: Map<
+    string,
+    { localAmount: number; usdAmount: number; nights: number }
+  >,
+  { local, usd }: SummaryCategoryData,
+  currencies: DefaultCurrencies,
+) {
+  const [{ localAmount, usdAmount }, shares] = await Promise.all([
+    getExpenseAmountsData(injector, refund, currencies),
+    injector.get(BusinessTripExpenseSharesProvider).getSharesByExpenseIdLoader.load(refund.id),
+  ]);
+  for (const [attendeeId, portion] of splitExpense(refund, attendeeIds, shares)) {
+    const accommodation = attendeesAccommodationMap.get(attendeeId);
+    if (accommodation?.nights) {
+      accommodation.localAmount += localAmount * portion;
+      accommodation.usdAmount += usdAmount * portion;
+    } else {
+      // no night of theirs was paid for, so there is no excess that it could lower
+      local.taxable += localAmount * portion;
+      usd.taxable += usdAmount * portion;
+    }
+  }
+  return { localAmount, usdAmount };
+}
+
 async function expenseAccommodationTaxableAmounts(
   injector: Injector,
   businessTripExpense: IGetBusinessTripsAccommodationsExpensesByBusinessTripIdsResult,
   attendeesAccommodationMap: Map<
     string,
-    { localAmount: number; foreignAmount: number; nights: number }
+    { localAmount: number; usdAmount: number; nights: number }
   >,
+  currencies: DefaultCurrencies,
 ) {
-  const { localAmount, foreignAmount } = await getExpenseAmountsData(injector, businessTripExpense);
+  const { localAmount, usdAmount } = await getExpenseAmountsData(
+    injector,
+    businessTripExpense,
+    currencies,
+  );
 
-  if (!businessTripExpense.nights_count) {
-    console.error(
-      `Nights count not found for accommodation trip expense ID ${businessTripExpense.id}`,
-    );
-    throw new BusinessTripError('Accommodation expenses: some expenses are missing nights count');
-  }
+  const nightsCount = requireNightsCount(businessTripExpense);
 
-  if (!Number.isInteger(businessTripExpense.nights_count)) {
-    console.error(`Nights count must be an integer`);
-    throw new BusinessTripError('Accommodation expenses: nights count must be an integer');
-  }
-
-  const localAmountPerNight = localAmount / businessTripExpense.nights_count;
-  const foreignAmountPerNight = foreignAmount / businessTripExpense.nights_count;
+  const localAmountPerNight = localAmount / nightsCount;
+  const usdAmountPerNight = usdAmount / nightsCount;
 
   const attendeesStay = businessTripExpense.attendees_stay.filter(
     Boolean,
   ) as BusinessTripAttendeeStayInput[];
   let cumulativeExpenseAccommodationNights = 0;
 
-  attendeesStay.map(async ({ attendeeId, nightsCount = 0 }) => {
+  attendeesStay.map(({ attendeeId, nightsCount = 0 }) => {
     cumulativeExpenseAccommodationNights += nightsCount;
 
     if (!attendeesAccommodationMap.has(attendeeId)) {
       attendeesAccommodationMap.set(attendeeId, {
         nights: nightsCount,
         localAmount: localAmountPerNight * nightsCount,
-        foreignAmount: foreignAmountPerNight * nightsCount,
+        usdAmount: usdAmountPerNight * nightsCount,
       });
       return;
     }
@@ -164,7 +227,7 @@ async function expenseAccommodationTaxableAmounts(
     attendeesAccommodationMap.set(attendeeId, {
       nights: attendeeAccommodationData.nights + nightsCount,
       localAmount: attendeeAccommodationData.localAmount + localAmountPerNight * nightsCount,
-      foreignAmount: attendeeAccommodationData.foreignAmount + foreignAmountPerNight * nightsCount,
+      usdAmount: attendeeAccommodationData.usdAmount + usdAmountPerNight * nightsCount,
     });
   });
 
@@ -175,15 +238,15 @@ async function expenseAccommodationTaxableAmounts(
     throw new BusinessTripError('Accommodation expenses: attendees nights count mismatch');
   }
 
-  return { localAmount, foreignAmount };
+  return { localAmount, usdAmount };
 }
 
-async function attendeeAccommodationTaxableAmounts(
+export async function attendeeAccommodationTaxableAmounts(
   injector: Injector,
   attendeeId: string,
   attendeeInfo: Pick<AttendeeInfo, 'nightsCount' | 'arrival'>,
   accommodationTaxVariables: AccommodationTaxVariables,
-  attendeeAccommodationData?: { nights: number; localAmount: number; foreignAmount: number },
+  attendeeAccommodationData?: { nights: number; localAmount: number; usdAmount: number },
 ) {
   const { nightsCount: totalNights, arrival } = attendeeInfo;
 
@@ -191,9 +254,8 @@ async function attendeeAccommodationTaxableAmounts(
     // no nights, no accommodation
     return {
       taxableLocal: 0,
-      taxableForeign: 0,
-      maxTaxableLocal: 0,
-      maxTaxableForeign: 0,
+      taxableUsd: 0,
+      maxTaxableUsd: 0,
       unAccommodatedAttendeeDays: 0,
     };
   }
@@ -202,9 +264,8 @@ async function attendeeAccommodationTaxableAmounts(
     // no accommodation data, no accommodation
     return {
       taxableLocal: 0,
-      taxableForeign: 0,
-      maxTaxableLocal: 0,
-      maxTaxableForeign: 0,
+      taxableUsd: 0,
+      maxTaxableUsd: 0,
       unAccommodatedAttendeeDays: totalNights + 1,
     };
   }
@@ -221,7 +282,7 @@ async function attendeeAccommodationTaxableAmounts(
   );
 
   // validate attendee accommodation data
-  const { nights: accommodationNights, localAmount, foreignAmount } = attendeeAccommodationData!;
+  const { nights: accommodationNights, localAmount, usdAmount } = attendeeAccommodationData!;
 
   if (accommodationNights > totalNights) {
     console.error(
@@ -239,30 +300,19 @@ async function attendeeAccommodationTaxableAmounts(
     accommodationTaxVariables,
   );
 
-  const maxTaxableLocal = 0; // TODO: calculate
-  const maxTaxableForeign = maxTaxableUsd;
   const unAccommodatedAttendeeDays =
     totalNights > accommodationNights ? totalNights - accommodationNights : 0;
 
-  const effectiveTaxableForeignAmount = calculateEffectiveTaxableAmountOverWeek(
-    foreignAmount,
+  const effectiveTaxableUsd = calculateEffectiveTaxableAmountOverWeek(
+    usdAmount,
     accommodationNights,
     prevAccommodatedNights,
     accommodationTaxVariables,
   );
-  const taxableAmount = Math.max(effectiveTaxableForeignAmount, maxTaxableUsd); // amounts are negative, so we take the max (abs min)
-  const taxablePortion = taxableAmount / foreignAmount;
+  const taxableUsd = Math.max(effectiveTaxableUsd, maxTaxableUsd); // amounts are negative, so we take the max (abs min)
+  const taxableLocal = usdAmount === 0 ? localAmount : localAmount * (taxableUsd / usdAmount);
 
-  const taxableLocal = localAmount * taxablePortion;
-  const taxableForeign = taxableAmount;
-
-  return {
-    taxableLocal,
-    taxableForeign,
-    maxTaxableLocal,
-    maxTaxableForeign,
-    unAccommodatedAttendeeDays,
-  };
+  return { taxableLocal, taxableUsd, maxTaxableUsd, unAccommodatedAttendeeDays };
 }
 
 function calculateEffectiveTaxableAmountOverWeek(

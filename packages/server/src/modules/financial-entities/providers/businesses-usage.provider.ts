@@ -32,7 +32,7 @@ const SOURCE_TO_KEY: Record<string, keyof BusinessUsageCounts> = {
 // matters because TenantAwareDBClient serializes queries on a single mutex-guarded
 // connection, so four separate queries would be four sequential transactions.
 const getUsageCountsByBusinessIds = sql<IGetUsageCountsByBusinessIdsQuery>`
-  SELECT business_id, source, COUNT(*) AS count
+  SELECT business_id, source AS "source!", COUNT(*) AS "count!"
   FROM (
     SELECT business_id, 'transactions' AS source
     FROM accounter_schema.transactions

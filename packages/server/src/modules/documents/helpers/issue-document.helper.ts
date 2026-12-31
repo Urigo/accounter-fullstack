@@ -13,6 +13,7 @@ import type {
 } from '../../../__generated__/types.js';
 import { Currency, DocumentType } from '../../../shared/enums.js';
 import {
+  addDaysToTimelessDate,
   addMonthsToTimelessDate,
   endOfTimelessMonth,
   maxTimelessDate,
@@ -132,7 +133,8 @@ export async function getPaymentsFromTransactions(
       const payment: DocumentPaymentRecord = {
         currency: transaction.currency as Currency,
         currencyRate: undefined,
-        date: transaction.debit_date ?? transaction.event_date,
+        // The day the money arrived, as the document is dated (getDocumentDateOutOfTransactions)
+        date: transaction.debit_date_override ?? transaction.debit_date ?? transaction.event_date,
         price: Number(transaction.amount),
         type,
         transactionId: transaction.id,
@@ -278,19 +280,124 @@ export function filterAndHandleSwiftTransactions(
     return incomeTransactions;
   }
 
-  if (swiftTransactions.length === 1 && incomeTransactions.length === 1) {
-    const incomeTransaction = incomeTransactions[0];
-    return [
-      {
-        ...incomeTransaction,
-        amount: (Number(incomeTransaction.amount) - Number(swiftTransactions[0].amount)).toFixed(2),
-      },
-    ];
+  if (swiftTransactions.length !== incomeTransactions.length) {
+    throw new GraphQLError(
+      `Unable to process transactions. Found ${incomeTransactions.length} income transactions but ${swiftTransactions.length} swift fee transactions`,
+    );
   }
 
-  throw new GraphQLError(
-    "Unable to process transactions. Couldn't match swift fees to transactions",
+  // All fees are the same: no need to know which fee belongs to which income
+  const swiftAmount = Number(swiftTransactions[0].amount);
+  if (swiftTransactions.every(swift => Number(swift.amount) === swiftAmount)) {
+    return incomeTransactions.map(income => applySwiftFee(income, swiftTransactions[0]));
+  }
+
+  const matches = matchSwiftFeesByDate(incomeTransactions, swiftTransactions);
+  return incomeTransactions.map((income, index) =>
+    applySwiftFee(income, swiftTransactions[matches[index]]),
   );
+}
+
+function applySwiftFee(
+  income: IGetTransactionsByChargeIdsResult,
+  swift: IGetTransactionsByChargeIdsResult,
+): IGetTransactionsByChargeIdsResult {
+  return {
+    ...income,
+    amount: (Number(income.amount) - Number(swift.amount)).toFixed(2),
+  };
+}
+
+/** The date a transaction hit the account: its debit date, falling back to its event date. */
+function getTransactionDebitDate(
+  transaction: IGetTransactionsByChargeIdsResult,
+): TimelessDateString {
+  return transaction.debit_date_override ?? transaction.debit_date ?? transaction.event_date;
+}
+
+/**
+ * Pairs each income transaction with a swift fee debited the same day as the income or a day before
+ * it, and returns, per income index, the index of its matched swift transaction. Fees with the same
+ * amount are interchangeable, so the pairing only has to be unique up to fee amount. Throws if no
+ * full pairing exists, or if valid pairings disagree on the fee amount of any income.
+ */
+function matchSwiftFeesByDate(
+  incomeTransactions: IGetTransactionsByChargeIdsResult[],
+  swiftTransactions: IGetTransactionsByChargeIdsResult[],
+): number[] {
+  const matchError = new GraphQLError(
+    "Unable to process transactions. Couldn't match swift fees to income transactions by date",
+  );
+
+  // candidates[i] = indexes of the swift transactions that may belong to income i
+  const candidates = incomeTransactions.map(income => {
+    const incomeDate = getTransactionDebitDate(income);
+    const validDates = new Set([incomeDate, addDaysToTimelessDate(incomeDate, -1)]);
+    return swiftTransactions.flatMap((swift, swiftIndex) =>
+      validDates.has(getTransactionDebitDate(swift)) ? [swiftIndex] : [],
+    );
+  });
+
+  const pairing = findFullPairing(candidates, swiftTransactions.length);
+  if (!pairing) {
+    throw matchError;
+  }
+
+  // The pairing is ambiguous if some income could take a fee of a different amount, while the rest
+  // of the incomes still get paired
+  const feeAmount = (swiftIndex: number) => Number(swiftTransactions[swiftIndex].amount);
+  for (const [incomeIndex, swiftIndexes] of candidates.entries()) {
+    const pairedAmount = feeAmount(pairing[incomeIndex]);
+    for (const swiftIndex of swiftIndexes) {
+      if (feeAmount(swiftIndex) === pairedAmount) continue;
+      const forcedCandidates = candidates.map((otherSwiftIndexes, otherIncomeIndex) =>
+        otherIncomeIndex === incomeIndex
+          ? [swiftIndex]
+          : otherSwiftIndexes.filter(otherSwiftIndex => otherSwiftIndex !== swiftIndex),
+      );
+      if (findFullPairing(forcedCandidates, swiftTransactions.length)) {
+        throw matchError;
+      }
+    }
+  }
+
+  return pairing;
+}
+
+/**
+ * Finds a one-to-one pairing of every income with one of its candidate swift transactions
+ * (bipartite matching by augmenting paths). Returns, per income index, the paired swift index, or
+ * `null` if no such pairing exists.
+ */
+function findFullPairing(candidates: number[][], swiftCount: number): number[] | null {
+  const incomeOfSwift = new Array<number | undefined>(swiftCount).fill(undefined);
+
+  const assign = (incomeIndex: number, visited: Set<number>): boolean => {
+    for (const swiftIndex of candidates[incomeIndex]) {
+      if (visited.has(swiftIndex)) continue;
+      visited.add(swiftIndex);
+      const currentIncome = incomeOfSwift[swiftIndex];
+      if (currentIncome === undefined || assign(currentIncome, visited)) {
+        incomeOfSwift[swiftIndex] = incomeIndex;
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (let incomeIndex = 0; incomeIndex < candidates.length; incomeIndex++) {
+    if (!assign(incomeIndex, new Set())) {
+      return null;
+    }
+  }
+
+  const swiftOfIncome = new Array<number>(candidates.length);
+  for (const [swiftIndex, incomeIndex] of incomeOfSwift.entries()) {
+    if (incomeIndex !== undefined) {
+      swiftOfIncome[incomeIndex] = swiftIndex;
+    }
+  }
+  return swiftOfIncome;
 }
 
 export function getLinkedDocumentsAttributes(
@@ -312,11 +419,158 @@ export function getLinkedDocumentsAttributes(
   };
 }
 
+/** A receipt-type document of a charge, as far as receipt coverage needs it. */
+export type ChargeReceipt = {
+  type: string;
+  total_amount: number | null;
+  currency_code: string | null;
+  creditor_id: string | null;
+};
+
+const RECEIPT_TYPES = new Set<string>([DocumentType.Receipt, DocumentType.InvoiceReceipt]);
+
+/** Amounts closer than this are the same amount: document totals are floats. */
+const AMOUNT_TOLERANCE = 0.005;
+
+/**
+ * The income payments of a charge that no receipt covers yet, oldest first. A charge paid in parts
+ * gets a receipt per payment, issued as each arrives (receipts are numbered in issue order and
+ * dated by the payment), so a charge can have a receipt and still be waiting for another.
+ *
+ * `payments` are the charge's income lines with any SWIFT fee added back
+ * ({@link filterAndHandleSwiftTransactions}), the amount the client paid and a receipt is drafted
+ * for. `bankTransactions` are the charge's lines as the bank booked them, for the amount that
+ * reached the account. A receipt may carry either, so the owner's receipts are matched to payments
+ * in their currency in two steps:
+ *
+ * 1. A receipt for exactly one payment's amount (either of the two) covers that payment.
+ * 2. The other receipts are added up and cover the oldest remaining payments their total reaches,
+ *    as receipts are issued in payment order, each payment by the smaller of its two amounts; a
+ *    total that reaches part of a payment leaves the rest of it waiting.
+ *
+ * A receipt in a currency none of the payments is in, or one with no amount or currency, cannot be
+ * matched, so the charge is treated as covered: as it was before receipts were counted per payment.
+ */
+export function getPaymentsAwaitingReceipt(
+  payments: IGetTransactionsByChargeIdsResult[],
+  bankTransactions: IGetTransactionsByChargeIdsResult[],
+  documents: ChargeReceipt[],
+  ownerId: string,
+): IGetTransactionsByChargeIdsResult[] {
+  const receipts = documents.filter(
+    doc => RECEIPT_TYPES.has(doc.type) && doc.creditor_id === ownerId,
+  );
+  const paymentCurrencies = new Set<string>(payments.map(payment => payment.currency));
+  if (
+    receipts.some(
+      receipt =>
+        receipt.total_amount == null ||
+        !receipt.currency_code ||
+        !paymentCurrencies.has(receipt.currency_code),
+    )
+  ) {
+    return [];
+  }
+
+  const bankAmounts = new Map(bankTransactions.map(tx => [tx.id, Number(tx.amount)]));
+  const remaining = [...payments]
+    .sort(
+      (a, b) =>
+        getTransactionDebitDate(a).localeCompare(getTransactionDebitDate(b)) ||
+        a.id.localeCompare(b.id),
+    )
+    .map(payment => {
+      const paid = Number(payment.amount);
+      return { payment, paid, booked: bankAmounts.get(payment.id) ?? paid, covered: false };
+    });
+  const sameAmount = (a: number, b: number) => Math.abs(a - b) < AMOUNT_TOLERANCE;
+
+  // 1. Receipts for exactly one payment
+  const pooled = new Map<string, number>();
+  for (const receipt of receipts) {
+    const amount = Math.abs(receipt.total_amount!);
+    const match = remaining.find(
+      item =>
+        !item.covered &&
+        item.payment.currency === receipt.currency_code &&
+        (sameAmount(amount, item.paid) || sameAmount(amount, item.booked)),
+    );
+    if (match) {
+      match.covered = true;
+    } else {
+      pooled.set(receipt.currency_code!, (pooled.get(receipt.currency_code!) ?? 0) + amount);
+    }
+  }
+
+  // 2. The rest, oldest payment first
+  const awaiting: IGetTransactionsByChargeIdsResult[] = [];
+  for (const item of remaining) {
+    if (item.covered) {
+      continue;
+    }
+    // A payment counts by the smaller of its two amounts here, so this step agrees with comparing
+    // totals, as the charges filter does (withPaymentsAwaitingReceipt)
+    const pool = pooled.get(item.payment.currency) ?? 0;
+    const least = Math.min(item.paid, item.booked);
+    if (pool > least - AMOUNT_TOLERANCE) {
+      pooled.set(item.payment.currency, pool - least);
+      continue;
+    }
+    pooled.set(item.payment.currency, 0);
+    awaiting.push(
+      pool > AMOUNT_TOLERANCE
+        ? { ...item.payment, amount: (item.paid - pool).toFixed(2) }
+        : item.payment,
+    );
+  }
+  return awaiting;
+}
+
+/** True when the charge has an invoice that the owner issued: what is left to issue is a receipt. */
+export function hasOwnInvoice(documents: ChargeReceipt[], ownerId: string): boolean {
+  return documents.some(doc => doc.type === DocumentType.Invoice && doc.creditor_id === ownerId);
+}
+
+/**
+ * The owner's invoices of a charge that a receipt for its remaining payments settles: every one
+ * with a serial number that no other document cancelled (a credit note that replaced it, say). An
+ * invoice issued through Green Invoice comes with its issued record, for the link.
+ */
+export function getSettledOwnInvoices<
+  T extends Pick<ChargeReceipt, 'type' | 'creditor_id'> & {
+    id: string;
+    serial_number: string | null;
+  },
+>(
+  documents: T[],
+  issuedDocuments: IGetIssuedDocumentsByIdsResult[],
+  ownerId: string,
+): { document: T; issued?: IGetIssuedDocumentsByIdsResult }[] {
+  return documents.flatMap(document => {
+    if (
+      document.type !== DocumentType.Invoice ||
+      document.creditor_id !== ownerId ||
+      !document.serial_number
+    ) {
+      return [];
+    }
+    const issued = issuedDocuments.find(doc => doc.id === document.id);
+    if (issued?.status === 'CANCELLED' || issued?.status === 'CANCELLED_BY_OTHER_DOC') {
+      return [];
+    }
+    return [{ document, issued }];
+  });
+}
+
 export function getDocumentDateOutOfTransactions(
   transactions: IGetTransactionsByChargeIdsResult[],
 ): TimelessDateString | undefined {
-  // the latest debit date; if there are none, use the current date
-  return maxTimelessDate(...transactions.map(tx => tx.debit_date)) ?? todayTimelessDate();
+  // the latest debit date, overridden where it was, as the charges list sorts by it; if there are
+  // none, use the current date
+  return (
+    maxTimelessDate(...transactions.map(tx => tx.debit_date_override ?? tx.debit_date)) ??
+    todayTimelessDate()
+  );
 }
 
 export async function deduceVatTypeFromBusiness(
@@ -403,7 +657,8 @@ export const convertContractToDraft = async (
         quantity: 1,
         price: contract.amount,
         currency: contract.currency as Currency,
-        vatType: 'EXEMPT',
+        // The line is taxed as the document is: local VAT for a local client only
+        vatType,
       },
     ],
   };

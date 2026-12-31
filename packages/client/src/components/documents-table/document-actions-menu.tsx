@@ -8,15 +8,17 @@ import {
   Image,
   Link as LinkIcon,
   ListPlus,
+  MessageSquarePlus,
   MoreVertical,
   ScanText,
   Trash,
   Unlink,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ROUTES } from '@/router/routes.js';
 import { DocumentType } from '../../gql/graphql.js';
 import { writeToClipboard } from '../../helpers/index.js';
+import { t } from '../../i18n/index.js';
 import {
   CloseDocumentButton,
   DeleteDocumentButton,
@@ -94,7 +96,7 @@ export function DocumentActionsMenu({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Document actions"
+            aria-label={t('Document actions')}
             onClick={event => event.stopPropagation()}
           >
             <MoreVertical className="size-4" />
@@ -106,14 +108,14 @@ export function DocumentActionsMenu({
           className="w-56"
           onClick={event => event.stopPropagation()}
         >
-          <DropdownMenuLabel variant="section">Document</DropdownMenuLabel>
+          <DropdownMenuLabel variant="section">{t('Document')}</DropdownMenuLabel>
           <DropdownMenuItem onSelect={document.editDocument}>
             <Edit className="size-4" />
-            Edit Document
+            {t('Edit Document')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onCopyDocumentId}>
             <Copy className="size-4" />
-            Copy Document ID
+            {t('Copy Document ID')}
           </DropdownMenuItem>
           {/* Nothing records whether OCR ever ran, so the only precondition that can be checked
               here is that there is still a file to read back. */}
@@ -122,27 +124,35 @@ export function DocumentActionsMenu({
             onSelect={() => setReprocessOcrOpen(true)}
           >
             <ScanText className="size-4" />
-            Re-run OCR
+            {t('Re-run OCR')}
           </DropdownMenuItem>
+          {/* Only where the table shows discussions: it opens the document's discussions, with a
+              composer to start one. */}
+          {document.discussions && (
+            <DropdownMenuItem onSelect={document.discussions.onOpen}>
+              <MessageSquarePlus className="size-4" />
+              {t('Start Discussion')}
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuSeparator />
 
-          <DropdownMenuLabel variant="section">Files</DropdownMenuLabel>
+          <DropdownMenuLabel variant="section">{t('Files')}</DropdownMenuLabel>
           <DropdownMenuItem disabled={!document.image} onSelect={() => setImageOpen(true)}>
             <Image className="size-4" />
-            View Image
+            {t('View Image')}
           </DropdownMenuItem>
           {fileHref ? (
             <DropdownMenuItem asChild>
               <a href={fileHref} target="_blank" rel="noreferrer">
                 <File className="size-4" />
-                Open File
+                {t('Open File')}
               </a>
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem disabled>
               <File className="size-4" />
-              Open File
+              {t('Open File')}
             </DropdownMenuItem>
           )}
 
@@ -150,16 +160,16 @@ export function DocumentActionsMenu({
             <>
               <DropdownMenuSeparator />
 
-              <DropdownMenuLabel variant="section">Charge</DropdownMenuLabel>
+              <DropdownMenuLabel variant="section">{t('Charge')}</DropdownMenuLabel>
               <DropdownMenuItem asChild>
                 <Link to={ROUTES.CHARGES.DETAIL(chargeId)} target="_blank" rel="noreferrer">
                   <ExternalLink className="size-4" />
-                  Open Charge
+                  {t('Open Charge')}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={onCopyChargeLink}>
                 <LinkIcon className="size-4" />
-                Copy Charge Link
+                {t('Copy Charge Link')}
               </DropdownMenuItem>
             </>
           )}
@@ -168,16 +178,16 @@ export function DocumentActionsMenu({
             <>
               <DropdownMenuSeparator />
 
-              <DropdownMenuLabel variant="section">Issued Document</DropdownMenuLabel>
+              <DropdownMenuLabel variant="section">{t('Issued Document')}</DropdownMenuLabel>
               {isOpenIssuedDocument && (
                 <DropdownMenuItem onSelect={() => setCloseDocumentOpen(true)}>
                   <CircleX className="size-4" />
-                  Close Document
+                  {t('Close Document')}
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem onSelect={() => setIssueDocumentOpen(true)}>
                 <ListPlus className="size-4" />
-                Issue Document out of This Document
+                {t('Issue Document out of This Document')}
               </DropdownMenuItem>
             </>
           )}
@@ -186,11 +196,11 @@ export function DocumentActionsMenu({
 
           <DropdownMenuItem disabled={!chargeId} onSelect={() => setUnlinkOpen(true)}>
             <Unlink className="size-4" />
-            Unlink Document
+            {t('Unlink Document')}
           </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
             <Trash className="size-4" />
-            Delete Document
+            {t('Delete Document')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

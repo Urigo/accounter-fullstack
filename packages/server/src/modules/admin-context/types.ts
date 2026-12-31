@@ -22,6 +22,10 @@ export type AdminContext = {
     propertyOutputVatTaxCategoryId: string | null;
     taxBusinessId: string;
     taxExpensesTaxCategoryId: string;
+    /** deferred taxes receivable: the balance sheet side of the deferred tax asset of a tax loss */
+    deferredTaxAssetTaxCategoryId: string | null;
+    /** deferred tax expenses: the profit and loss side, on the sort code of the tax expenses */
+    deferredTaxExpensesTaxCategoryId: string | null;
     socialSecurityBusinessId: string;
     vatReportExcludedBusinessNames: string[];
   };
@@ -38,6 +42,13 @@ export type AdminContext = {
       developmentForeignTaxCategoryId: string;
       developmentLocalTaxCategoryId: string;
       salaryExcessExpensesTaxCategoryId: string;
+      /** Donations (SHAAM 6111 tax-adjustment line 183); not deductible as an expense */
+      donationsTaxCategoryId: string | null;
+      /**
+       * Retained earnings (יתרת עודפים), a balance sheet account in equity: reports that open profit
+       * and loss accounts at zero put the result of the earlier years on it
+       */
+      retainedEarningsTaxCategoryId: string | null;
     };
   };
   crossYear: {
@@ -56,6 +67,7 @@ export type AdminContext = {
     calBusinessId: string | null;
     otsarHahayalCreditCardBusinessId: string | null;
     etanaBusinessId: string | null;
+    payoneerBusinessId: string | null;
     krakenBusinessId: string | null;
     etherScanBusinessId: string | null;
     foreignSecuritiesBusinessId: string | null;
@@ -66,6 +78,8 @@ export type AdminContext = {
   bankDeposits: {
     bankDepositBusinessId: string | null;
     bankDepositInterestIncomeTaxCategoryId: string | null;
+    /** Withholding tax receivable (ניכוי במקור) for tax the bank withholds on deposit interest */
+    bankDepositWithholdingTaxCategoryId: string | null;
   };
 
   foreignSecurities: {
@@ -97,6 +111,14 @@ export type AdminContext = {
     recoveryReserveTaxCategoryId: string | null;
     vacationReserveExpensesTaxCategoryId: string | null;
     vacationReserveTaxCategoryId: string | null;
+    /** Working days in a month for the reserve's daily wage, 5-day week; null: 21.67. */
+    vacationReserveDivisorFiveDayWeek: number | null;
+    /** Working days in a month for the reserve's daily wage, 6-day week; null: 25. */
+    vacationReserveDivisorSixDayWeek: number | null;
+    /** Flat employer cost rate on the reserve, in percent; null or 0: derived per employee. */
+    vacationReserveEmployerCostRate: number | null;
+    /** Add employer costs to the reserve; false: vacation pay only. */
+    vacationReserveIncludeEmployerCosts: boolean;
   };
   businessTrips: {
     businessTripTaxCategoryId: string | null;
@@ -113,6 +135,15 @@ export type AdminContext = {
     rndDepreciationExpensesTaxCategoryId: string | null;
     gnmDepreciationExpensesTaxCategoryId: string | null;
     marketingDepreciationExpensesTaxCategoryId: string | null;
+    /** Gain on disposal of fixed assets (map to sort code 991 / IRS code 5210) */
+    disposalGainTaxCategoryId: string | null;
+    /** Loss on disposal of fixed assets (IRS code 5310) */
+    disposalLossTaxCategoryId: string | null;
+    /**
+     * Depreciation correction: ordinary income from cost refunds (the recapture, or the excess of a
+     * refund over book value). Sort and IRS codes to be confirmed with the accountant.
+     */
+    correctionTaxCategoryId: string | null;
   };
 };
 

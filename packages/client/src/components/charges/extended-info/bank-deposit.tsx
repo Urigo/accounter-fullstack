@@ -1,5 +1,5 @@
-import { useCallback, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { DepositsTransactionsTable } from '@/components/bank-deposits/index.js';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
@@ -19,15 +19,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select.js';
-import { BankDepositInfoDocument } from '../../../gql/graphql.js';
 import { useAssignChargeToDeposit } from '../../../hooks/use-assign-charge-to-deposit.js';
 import { useCreateDepositFromCharge } from '../../../hooks/use-create-deposit-from-charge.js';
 import { useRelevantDepositsForCharge } from '../../../hooks/use-relevant-deposits-for-charge.js';
+import { ltr, t } from '../../../i18n/index.js';
+import type { BankDepositNameSuggestionQuery } from '../../../relay/__generated__/BankDepositNameSuggestionQuery.graphql.js';
+import type { BankDepositQuery } from '../../../relay/__generated__/BankDepositQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
+import { suggestDepositName } from './bank-deposit-name.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BankDepositInfo($chargeId: UUID!) {
+const bankDepositQuery = graphql`
+  query BankDepositQuery($chargeId: UUID!) {
     depositByCharge(chargeId: $chargeId) {
       id
       name
@@ -39,10 +42,30 @@ import { AccounterSpinner } from '../../ui/accounter-spinner.js';
         transactions {
           id
           chargeId
-          ...TransactionForTransactionsTableFields
+          ...sharedFragments_TransactionForTransactionsTableFields @relay(mask: false)
         }
       }
       isOpen
+    }
+  }
+`;
+
+const bankDepositNameSuggestionQuery = graphql`
+  query BankDepositNameSuggestionQuery($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      id
+      transactions {
+        id
+        eventDate
+        effectiveDate
+        amount {
+          currency
+        }
+        account {
+          id
+          number
+        }
+      }
     }
   }
 `;
@@ -54,15 +77,16 @@ type Props = {
 
 export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement => {
   // Existing deposit info for this charge
-  const [{ data: depositData, fetching: fetchingDeposit }] = useQuery({
-    query: BankDepositInfoDocument,
-    variables: { chargeId },
-  });
+  const [{ data: depositData, fetching: fetchingDeposit }] = useSectionQuery<BankDepositQuery>(
+    bankDepositQuery,
+    { chargeId },
+  );
 
   const {
     fetching: fetchingRelevant,
     deposits: relevantDeposits,
     conflictError,
+    suggestedOpenDate,
   } = useRelevantDepositsForCharge(chargeId);
 
   const { creating: creatingDeposit, createDepositFromCharge } = useCreateDepositFromCharge();
@@ -71,6 +95,21 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
   const [selectedDepositId, setSelectedDepositId] = useState<string | undefined>(undefined);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newDepositName, setNewDepositName] = useState('');
+
+  // Transactions of the charge, used to suggest a name for a new deposit
+  const [{ data: nameSuggestionData }] = useSectionQuery<BankDepositNameSuggestionQuery>(
+    bankDepositNameSuggestionQuery,
+    { chargeId },
+  );
+  const suggestedDepositName = useMemo(
+    () => suggestDepositName(nameSuggestionData?.charge?.transactions ?? [], suggestedOpenDate),
+    [nameSuggestionData, suggestedOpenDate],
+  );
+
+  const openCreateDialog = useCallback(() => {
+    setNewDepositName(current => current || suggestedDepositName);
+    setCreateDialogOpen(true);
+  }, [suggestedDepositName]);
 
   const onCreateDeposit = useCallback(async () => {
     const depositId = await createDepositFromCharge({ chargeId, name: newDepositName });
@@ -101,16 +140,16 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
     <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create Bank Deposit</DialogTitle>
+          <DialogTitle>{t('Create Bank Deposit')}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="deposit-name-input">Deposit Name</Label>
+            <Label htmlFor="deposit-name-input">{t('Deposit Name')}</Label>
             <Input
               id="deposit-name-input"
               value={newDepositName}
               onChange={e => setNewDepositName(e.target.value)}
-              placeholder="e.g. Savings Deposit 2026"
+              placeholder={suggestedDepositName || t('e.g. ILS-2026-01-01 (123456)')}
             />
           </div>
         </div>
@@ -120,7 +159,7 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
             disabled={creatingDeposit || !newDepositName.trim()}
             onClick={onCreateDeposit}
           >
-            {creatingDeposit ? 'Creating…' : 'Create'}
+            {creatingDeposit ? t('Creating…') : t('Create')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -136,11 +175,14 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
     return (
       <div>
         <div className="text-lg font-semibold mb-4">
-          Bank Deposit &quot;{dep.name}&quot; Balance: {dep.metadata.currentBalance.formatted}
+          {t('Bank Deposit "{name}" Balance: {balance}', {
+            name: dep.name,
+            balance: ltr(dep.metadata.currentBalance.formatted),
+          })}
         </div>
         <div className="mb-4">
           <span className="text-sm text-gray-500">
-            {dep.isOpen ? 'Deposit is open' : 'Deposit is closed'}
+            {dep.isOpen ? t('Deposit is open') : t('Deposit is closed')}
           </span>
         </div>
         <DepositsTransactionsTable depositId={dep.id} />
@@ -162,7 +204,7 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
     const suggested = relevantDeposits[0];
     return (
       <div className="space-y-4">
-        <div className="text-sm text-gray-500">Suggested deposit:</div>
+        <div className="text-sm text-gray-500">{t('Suggested deposit:')}</div>
         <div className="flex items-center gap-3">
           <span className="font-medium">
             {suggested.name} ({suggested.currency})
@@ -172,11 +214,11 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
             disabled={assigningDeposit}
             onClick={() => onAssign(suggested.id)}
           >
-            {assigningDeposit ? 'Assigning…' : 'Assign'}
+            {assigningDeposit ? t('Assigning…') : t('Assign')}
           </Button>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setCreateDialogOpen(true)}>
-          Create New Deposit Instead
+        <Button variant="outline" size="sm" onClick={openCreateDialog}>
+          {t('Create New Deposit Instead')}
         </Button>
         {createDialogNode}
       </div>
@@ -187,14 +229,14 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
     <div className="space-y-4">
       <div className="text-sm text-gray-500">
         {relevantDeposits.length === 0
-          ? 'No matching open deposits found.'
-          : 'Select an open deposit to assign this charge to:'}
+          ? t('No matching open deposits found.')
+          : t('Select an open deposit to assign this charge to:')}
       </div>
       {relevantDeposits.length > 1 && (
         <div className="flex items-center gap-2">
           <Select value={selectedDepositId} onValueChange={setSelectedDepositId}>
             <SelectTrigger className="min-w-[220px]">
-              <SelectValue placeholder="Select deposit" />
+              <SelectValue placeholder={t('Select deposit')} />
             </SelectTrigger>
             <SelectContent>
               {relevantDeposits.map(d => (
@@ -209,12 +251,12 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
             disabled={!selectedDepositId || assigningDeposit}
             onClick={() => selectedDepositId && onAssign(selectedDepositId)}
           >
-            {assigningDeposit ? 'Assigning…' : 'Assign'}
+            {assigningDeposit ? t('Assigning…') : t('Assign')}
           </Button>
         </div>
       )}
-      <Button variant="outline" onClick={() => setCreateDialogOpen(true)}>
-        Create New Deposit
+      <Button variant="outline" onClick={openCreateDialog}>
+        {t('Create New Deposit')}
       </Button>
       {createDialogNode}
     </div>

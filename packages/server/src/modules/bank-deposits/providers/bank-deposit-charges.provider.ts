@@ -1,19 +1,24 @@
 import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { identifyInterestTransactionIds } from '../../ledger/helpers/bank-deposit-ledger-generation.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
+import { identifyInterestTransactionIds } from '../helpers/bank-deposit-interest.helper.js';
 import type {
   BankDepositMetadataProto,
+  currency,
   IGetAllDepositsWithTransactionsQuery,
   IGetBankDepositsByChargeIdsQuery,
   IGetBankDepositsByChargeIdsResult,
   IGetDepositTransactionsByChargeIdQuery,
+  IGetEarliestUnassignedDepositTransactionQuery,
   IGetTransactionsByBankDepositsQuery,
   IUnlinkChargesFromBankDepositsByChargeIdsQuery,
   IUpsertBankDepositChargeParams,
@@ -31,7 +36,7 @@ const getTransactionsByBankDeposits = sql<IGetTransactionsByBankDepositsQuery>`
     WHERE new_deposit_id IN $$depositIds;`;
 
 const getBankDepositsByChargeIds = sql<IGetBankDepositsByChargeIdsQuery>`
-  SELECT bd.id, bd.name, bd.currency, bd.account_id, bd.open_date, bd.close_date, cbd.id as charge_id
+  SELECT bd.id, bd.name, bd.currency, bd.account_id, bd.open_date, bd.close_date, bd.owner_id, cbd.id as charge_id
   FROM accounter_schema.charges_bank_deposits cbd
   INNER JOIN accounter_schema.bank_deposits bd
     ON cbd.new_deposit_id = bd.id
@@ -51,9 +56,26 @@ const getDepositTransactionsByChargeId = sql<IGetDepositTransactionsByChargeIdQu
     )
     AND ($includeCharge OR t.charge_id <> $chargeId);`;
 
+// The earliest transaction that put money into a deposit (a negative amount on the bank account)
+// in a deposit charge not yet assigned to any deposit, on the given account and currency.
+const getEarliestUnassignedDepositTransaction = sql<IGetEarliestUnassignedDepositTransactionQuery>`
+    SELECT t.id, t.charge_id, COALESCE(t.debit_date, t.event_date) AS date
+    FROM accounter_schema.transactions t
+    INNER JOIN accounter_schema.charges c
+      ON c.id = t.charge_id
+    LEFT JOIN accounter_schema.charges_bank_deposits cbd
+      ON cbd.id = t.charge_id
+    WHERE cbd.id IS NULL
+      AND t.account_id = $accountId
+      AND t.currency = $currency
+      AND t.amount < 0
+      AND (c.type = 'BANK_DEPOSIT' OR t.business_id = $bankDepositBusinessId)
+    ORDER BY COALESCE(t.debit_date, t.event_date), t.id
+    LIMIT 1;`;
+
 const upsertBankDepositCharge = sql<IUpsertBankDepositChargeQuery>`
   INSERT INTO accounter_schema.charges_bank_deposits (id, new_deposit_id, owner_id, account_id)
-  VALUES ($chargeId, $depositId, $ownerId, $accountId)
+  VALUES ($chargeId!, $depositId, $ownerId!, $accountId!)
   ON CONFLICT (id) DO UPDATE SET new_deposit_id = EXCLUDED.new_deposit_id, owner_id = EXCLUDED.owner_id, account_id = EXCLUDED.account_id;
 `;
 
@@ -96,7 +118,7 @@ export class BankDepositChargesProvider {
       },
       this.db,
     );
-    return depositIds.map(id => transactions.filter(t => t.new_deposit_id === id));
+    return filterByKeys(depositIds, transactions, t => t.new_deposit_id);
   }
 
   public getTransactionsByBankDepositLoader = new DataLoader((keys: readonly string[]) =>
@@ -125,7 +147,25 @@ export class BankDepositChargesProvider {
     return getDepositTransactionsByChargeId.run({ chargeId, includeCharge }, this.db);
   }
 
-  public async upsertBankDepositCharge(params: IUpsertBankDepositChargeParams) {
+  /**
+   * Date of the earliest transaction that put money into a deposit and whose charge is not
+   * assigned to any deposit, on the given account and currency; null when there is none.
+   */
+  public async getEarliestUnassignedDepositDate(
+    accountId: string,
+    currency: currency,
+  ): Promise<TimelessDateString | null> {
+    const {
+      bankDeposits: { bankDepositBusinessId },
+    } = await this.adminContextProvider.getVerifiedAdminContext();
+    const [row] = await getEarliestUnassignedDepositTransaction.run(
+      { accountId, currency, bankDepositBusinessId },
+      this.db,
+    );
+    return row?.date ?? null;
+  }
+
+  public async upsertBankDepositCharge(params: OptionalOwnerId<IUpsertBankDepositChargeParams>) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const result = await upsertBankDepositCharge.run(
       reassureOwnerIdExists(params, ownerId),
@@ -270,8 +310,8 @@ export class BankDepositChargesProvider {
     }));
   }
 
-  public async unlinkChargesFromBankDepositsByChargeIds(chargeIds: string[]) {
-    return unlinkChargesFromBankDepositsByChargeIds.run({ chargeIds }, this.db);
+  public async unlinkChargesFromBankDepositsByChargeIds(chargeIds: string[], client?: PoolClient) {
+    return unlinkChargesFromBankDepositsByChargeIds.run({ chargeIds }, client ?? this.db);
   }
 
   public async assignChargeToDeposit(chargeId: string, depositId: string) {
@@ -314,6 +354,9 @@ export class BankDepositChargesProvider {
       }
     }
 
+    if (!accountId) {
+      throw new GraphQLError(`No account found for charge ID="${chargeId}"`);
+    }
     await this.upsertBankDepositCharge({ chargeId, depositId, accountId });
   }
 
@@ -363,7 +406,7 @@ export class BankDepositChargesProvider {
       throw new GraphQLError('Failed to create bank deposit');
     }
 
-    await this.upsertBankDepositCharge({ chargeId, depositId: deposit.id });
+    await this.upsertBankDepositCharge({ chargeId, depositId: deposit.id, accountId });
     this.getBankDepositByChargeIdLoader.clear(chargeId);
 
     return deposit;

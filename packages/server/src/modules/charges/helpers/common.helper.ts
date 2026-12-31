@@ -96,11 +96,6 @@ type MainBusinesses = {
   mainBusinessIds: string[];
   /** Securities dropped from the candidates because their trades cancel out within the charge */
   offsettingBusinessIds: string[];
-  /**
-   * More than one candidate is left, and every one of them is a traded security: the charge spans
-   * several securities and validly has no single counterparty.
-   */
-  spansSeveralSecurities: boolean;
 };
 
 /**
@@ -123,7 +118,6 @@ async function narrowMainBusinessIds(
   const unchanged = {
     mainBusinessIds: candidateIds,
     offsettingBusinessIds: [],
-    spansSeveralSecurities: false,
   };
   if (candidateIds.length <= 1) {
     return unchanged;
@@ -145,9 +139,6 @@ async function narrowMainBusinessIds(
   return {
     mainBusinessIds,
     offsettingBusinessIds: candidateIds.filter(businessId => !mainBusinessIds.includes(businessId)),
-    spansSeveralSecurities:
-      mainBusinessIds.length > 1 &&
-      mainBusinessIds.every(businessId => securityBusinessIds.has(businessId)),
   };
 }
 
@@ -347,8 +338,8 @@ export async function getChargeDocumentsMeta(
       documentsCount: Number(charge.documents_count ?? 0),
       documentsCurrency: currencies.length === 1 ? currencies[0] : null,
       // SQL semantics differ slightly from basicDocumentValidation (VAT required
-      // for receipts, proforma not validated); validateCharge derives its own
-      // value from the loaded documents where exactness matters.
+      // for receipts, proforma not validated); missing info comes from
+      // accounter_schema.charges_missing_info, which applies the exact rule.
       invalidDocuments: charge.invalid_documents ?? false,
       documentsMinDate: charge.documents_min_date,
       documentsMaxDate: charge.documents_max_date,

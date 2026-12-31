@@ -1,13 +1,12 @@
-import {
-  UpdateChargeAccountantApprovalDocument,
-  type AccountantStatus,
-  type UpdateChargeAccountantApprovalMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { type AccountantStatus } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
+import type { UseUpdateChargeAccountantApprovalMutation } from '../relay/__generated__/UseUpdateChargeAccountantApprovalMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateChargeAccountantApproval($chargeId: UUID!, $status: AccountantStatus!) {
+const mutation: MutationNode<UseUpdateChargeAccountantApprovalMutation> = graphql`
+  mutation UseUpdateChargeAccountantApprovalMutation($chargeId: UUID!, $status: AccountantStatus!) {
     updateChargeAccountantApproval(chargeId: $chargeId, approvalStatus: $status)
   }
 `;
@@ -15,7 +14,7 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateChargeAccountantApproval = {
   fetching: boolean;
   updateChargeAccountantApproval: (
-    variables: UpdateChargeAccountantApprovalMutationVariables,
+    variables: UseUpdateChargeAccountantApprovalMutation['variables'],
   ) => Promise<AccountantStatus | void>;
 };
 
@@ -26,14 +25,23 @@ export const useUpdateChargeAccountantApproval = (): UseUpdateChargeAccountantAp
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateChargeAccountantApprovalDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Updating approval status',
+    loadingMessage: t('Updating approval status'),
     errorMessage: variables =>
-      `Error toggling accountant approval to ledger record ID [${variables.chargeId}]`,
+      t('Error toggling accountant approval to ledger record ID [{chargeId}]', {
+        chargeId: variables.chargeId,
+      }),
     commonErrorPath: 'updateChargeAccountantApproval',
     select: data => data.updateChargeAccountantApproval,
-    successToast: { description: 'Accountant approval was updated' },
+    // A scalar, which the store cannot file by itself: set on the charge, every row of it shows it.
+    updater: variables => (store, data) => {
+      const status = data?.updateChargeAccountantApproval;
+      if (status) {
+        store.get(variables.chargeId)?.setValue(status, 'accountantApproval');
+      }
+    },
+    successToast: { description: t('Accountant approval was updated') },
   });
 
   return {

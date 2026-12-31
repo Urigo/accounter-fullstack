@@ -9,6 +9,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group.js';
+import { t } from '../../../i18n/index.js';
 import { Calendar } from '../../ui/calendar.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
 
@@ -78,9 +79,13 @@ export function DateTimePickerInput({ value: valueProp, onChange, disabled, id, 
         <InputGroupAddon align="inline-end">
           <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
-              <InputGroupButton variant="ghost" size="icon-xs" aria-label="Select date and time">
+              <InputGroupButton
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t('Select date and time')}
+              >
                 <CalendarIcon />
-                <span className="sr-only">Select date and time</span>
+                <span className="sr-only">{t('Select date and time')}</span>
               </InputGroupButton>
             </PopoverTrigger>
             <PopoverContent
@@ -117,7 +122,7 @@ export function DateTimePickerInput({ value: valueProp, onChange, disabled, id, 
               />
               <div className="flex gap-2 border-t p-2">
                 <TimeSpinner
-                  label="Hours"
+                  label={t('Hours')}
                   value={valueProp ? valueProp.getHours() : 0}
                   max={23}
                   onChange={h => {
@@ -135,7 +140,7 @@ export function DateTimePickerInput({ value: valueProp, onChange, disabled, id, 
                   }}
                 />
                 <TimeSpinner
-                  label="Minutes"
+                  label={t('Minutes')}
                   value={valueProp ? valueProp.getMinutes() : 0}
                   max={59}
                   onChange={m => {
@@ -153,7 +158,7 @@ export function DateTimePickerInput({ value: valueProp, onChange, disabled, id, 
                   }}
                 />
                 <TimeSpinner
-                  label="Seconds"
+                  label={t('Seconds')}
                   value={valueProp ? valueProp.getSeconds() : 0}
                   max={59}
                   onChange={s => {
@@ -177,7 +182,7 @@ export function DateTimePickerInput({ value: valueProp, onChange, disabled, id, 
       </InputGroup>
       {invalidStructure ? (
         <p id={invalidMessageId} className="text-destructive text-xs">
-          Date must use YYYY-MM-DD HH:mm:ss format.
+          {t('Date must use YYYY-MM-DD HH:mm:ss format.')}
         </p>
       ) : null}
     </div>

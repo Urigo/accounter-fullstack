@@ -1,143 +1,143 @@
-import type { ReactElement } from 'react';
-import { ArrowRight, Check, ChevronRight } from 'lucide-react';
-import { Button } from '../ui/button.js';
-import { REQUEST_ACCESS_URL, type MockRowTone } from './landing-content.js';
+import type { ReactElement, ReactNode } from 'react';
+import { ArrowRight, Check } from 'lucide-react';
+import { useLogin } from '../../hooks/use-login.js';
 import { useLandingContent } from './landing-i18n.js';
+import { LandingScreen } from './landing-screen.js';
+import { ButtonLink, Ltr, Tag } from './landing-ui.js';
 
 export function LandingHero(): ReactElement {
+  const login = useLogin();
   const { content } = useLandingContent();
   const { hero } = content;
 
   return (
-    <section id="top" className="border-b border-gray-200 bg-gray-50">
-      <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
-        <div className="grid items-center gap-12 lg:grid-cols-2">
-          <div>
-            <p className="text-sm font-medium tracking-wide text-gray-500 uppercase">
-              {hero.kicker}
-            </p>
-            <h1 className="mt-4 text-4xl font-bold tracking-tight text-balance text-gray-950 sm:text-5xl">
-              {hero.titleLines[0]}
-              <br />
-              {hero.titleLines[1]}
+    <section id="top" className="relative border-b border-hc-line bg-hc-canvas text-hc-fg">
+      <div aria-hidden="true" className="hc-ruled absolute inset-0" />
+      <div className="relative mx-auto w-full max-w-6xl px-4 pt-14 pb-16 sm:px-6 lg:pt-20 lg:pb-24">
+        <div className="grid items-center gap-x-10 gap-y-12 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <h1 className="font-hc-serif text-4xl leading-tight font-normal text-balance text-hc-fg sm:text-5xl lg:text-6xl rtl:font-medium rtl:lg:text-5xl">
+              {hero.title}
             </h1>
-            <p className="mt-6 text-lg text-pretty text-gray-600 sm:text-xl">{hero.subtitle}</p>
+            <p className="mt-6 max-w-xl font-hc-serif text-xl text-pretty text-hc-fg-2">
+              {hero.subtitle}
+            </p>
 
-            <div className="mt-8 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-              <Button asChild size="lg">
-                <a href={REQUEST_ACCESS_URL}>
-                  {hero.requestAccess}
-                  <ArrowRight className="rtl:rotate-180" />
-                </a>
-              </Button>
-              <Button asChild variant="ghost" size="lg">
-                <a href="#how-it-works">
-                  {hero.seeHow}
-                  <ChevronRight className="rtl:rotate-180" />
-                </a>
-              </Button>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <ButtonLink href="#get-started" size="lg">
+                {hero.requestAccess}
+                <ArrowRight className="rtl:rotate-180" aria-hidden="true" />
+              </ButtonLink>
+              <ButtonLink href="#how-it-works" variant="secondary" size="lg">
+                {hero.seeHow}
+              </ButtonLink>
             </div>
 
-            {hero.trust.length > 0 && (
-              <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2">
-                {hero.trust.map(item => (
-                  <li key={item} className="flex items-center gap-1.5 text-sm text-gray-500">
-                    <Check className="h-4 w-4 text-gray-400" aria-hidden="true" />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            )}
+            {/* Who can sign in today, said where the visitor decides which button is theirs. */}
+            <p className="hc-body-dense mt-5 text-hc-fg-2">
+              {hero.accessNote}{' '}
+              <button
+                type="button"
+                onClick={() => void login()}
+                className="hc-focus cursor-pointer rounded-hc-xs font-medium text-hc-fg underline decoration-hc-accent-edge decoration-2 underline-offset-4"
+              >
+                {hero.login}
+              </button>
+            </p>
           </div>
 
-          <SystemExample />
+          <div className="lg:col-span-5">
+            <ExampleCharge />
+          </div>
         </div>
 
-        <dl className="mt-14 grid gap-8 sm:grid-cols-3">
-          {content.pillars.map(pillar => (
-            <div key={pillar.title}>
-              <dt className="flex items-center gap-2 text-base font-semibold text-gray-950">
-                <pillar.icon className="h-5 w-5 text-gray-500" aria-hidden="true" />
-                {pillar.title}
-              </dt>
-              <dd className="mt-2 text-sm text-gray-600">{pillar.description}</dd>
-            </div>
-          ))}
-        </dl>
+        {/* The drawing above explains a charge; this is the same charge on the real screen. */}
+        <LandingScreen name="charges" className="mt-14 lg:mt-20" />
       </div>
     </section>
   );
 }
 
-const TAG_TONE_CLASSES: Record<MockRowTone, string> = {
-  ok: 'bg-emerald-50 text-emerald-700',
-  ai: 'bg-violet-50 text-violet-700',
-  warn: 'bg-amber-50 text-amber-700',
-};
-
 /**
- * A static sketch of the daily dashboard: what the system already did overnight
- * and the short list it wants a human for. Decorative — screen readers get the
- * real story from the hero copy.
+ * The product in one picture: a charge is a bank transaction, the document that explains it and
+ * the ledger records written from the two. It is drawn, not a screenshot, and says so; the figures
+ * add up the way the ledger does (400 + 18% VAT).
  */
-function SystemExample(): ReactElement {
+function ExampleCharge(): ReactElement {
   const { content } = useLandingContent();
-  const { mock } = content;
+  const { example } = content;
 
   return (
-    <div
-      aria-hidden="true"
-      className="rounded-xl border border-gray-200 bg-white p-5 text-sm shadow-lg"
-    >
-      <div className="flex items-center justify-between">
-        <span className="font-semibold text-gray-950">{mock.title}</span>
-        <span className="flex items-center gap-1.5 text-xs text-emerald-600">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          {mock.sync}
-        </span>
-      </div>
-
-      <div className="mt-4 grid grid-cols-3 gap-2">
-        {mock.stats.map(stat => (
-          <div key={stat.label} className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-            {/* LTR so "+₪…" renders correctly, but aligned to the reading side. */}
-            <div className="font-bold text-gray-950 tabular-nums rtl:text-right" dir="ltr">
-              {stat.value}
-            </div>
-            <div className="mt-0.5 text-xs text-gray-500">{stat.label}</div>
+    <figure>
+      <div className="rounded-hc-lg bg-hc-raised shadow-hc-panel">
+        <div className="flex items-start justify-between gap-3 border-b border-hc-line px-5 py-4">
+          <div>
+            <p className="hc-heading text-hc-fg">{example.counterparty}</p>
+            <p className="hc-body-dense mt-0.5 text-hc-fg-3">{example.date}</p>
           </div>
-        ))}
-      </div>
-
-      <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-        <p className="text-xs font-medium tracking-wide text-gray-400 uppercase">
-          {mock.pipeTitle}
-        </p>
-        <ul className="mt-2 space-y-1.5">
-          {mock.rows.map(row => (
-            <li key={row.text} className="flex items-center gap-2 text-gray-600">
-              <span
-                className={`rounded px-1.5 py-0.5 text-xs font-semibold ${TAG_TONE_CLASSES[row.tone]}`}
-              >
-                {row.tag}
-              </span>
-              {row.text}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      {mock.queue.map(item => (
-        <div
-          key={item.text}
-          className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-gray-200 p-3 text-gray-600"
-        >
-          <span>{item.text}</span>
-          <span className="shrink-0 rounded-md border border-gray-300 px-2.5 py-0.5 text-xs font-semibold text-gray-950">
-            {item.action}
-          </span>
+          <Tag tone="success">
+            <Check className="size-3" aria-hidden="true" />
+            {example.status}
+          </Tag>
         </div>
-      ))}
+
+        <dl>
+          <Part label={example.transaction.label}>
+            <Line text={example.transaction.source} amount={example.transaction.amount} />
+          </Part>
+          <Part label={example.document.label}>
+            <Line text={example.document.source} amount={example.document.amount} />
+          </Part>
+          <Part label={example.ledger.label}>
+            {example.ledger.rows.map(row => (
+              <Line
+                key={row.account}
+                side={example.ledger[row.side]}
+                text={row.account}
+                amount={row.amount}
+              />
+            ))}
+          </Part>
+        </dl>
+
+        <p className="hc-body-dense flex items-center gap-2 px-5 py-3 text-hc-fg-2">
+          <Check className="size-4 shrink-0 text-hc-success" aria-hidden="true" />
+          {example.vat}
+        </p>
+      </div>
+
+      <figcaption className="hc-body-dense mt-3 text-hc-fg-3">
+        {example.caption}. {content.exampleNote}
+      </figcaption>
+    </figure>
+  );
+}
+
+function Part({ label, children }: { label: string; children: ReactNode }): ReactElement {
+  return (
+    <div className="flex gap-4 border-b border-hc-line-subtle px-5 py-3.5">
+      <dt className="hc-overline w-16 shrink-0 pt-0.5 text-hc-fg-3">{label}</dt>
+      <dd className="flex min-w-0 flex-1 flex-col gap-1.5">{children}</dd>
     </div>
+  );
+}
+
+function Line({
+  side,
+  text,
+  amount,
+}: {
+  side?: string;
+  text: string;
+  amount: string;
+}): ReactElement {
+  return (
+    <span className="flex items-baseline justify-between gap-4">
+      <span className="hc-body-dense min-w-0 text-hc-fg">
+        {side ? <span className="inline-block w-12 text-hc-fg-3">{side}</span> : null}
+        {text}
+      </span>
+      <Ltr className="hc-code shrink-0 text-hc-fg tabular-nums">{amount}</Ltr>
+    </span>
   );
 }

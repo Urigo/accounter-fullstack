@@ -1,6 +1,5 @@
 import { generateText, ModelMessage, Output } from 'ai';
 import { Injectable, Scope } from 'graphql-modules';
-import stripIndent from 'strip-indent';
 import { z } from 'zod';
 import { anthropic, type AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
 import { Currency, DocumentType } from '../../shared/enums.js';
@@ -10,6 +9,21 @@ import {
   applyForeignCounterpartyVatDefault,
   matchBusiness,
 } from './helpers/business-matcher.helper.js';
+
+/** What the model is asked to extract. Plain lines: no indentation reaches the model. */
+export const OCR_PROMPT = [
+  'Please analyze the provided document and extract:',
+  '- Document type',
+  '- Issuer and recipient details (names and VAT/registration numbers)',
+  '- Monetary amounts (total and VAT)',
+  '- Date and reference numbers',
+  '- Allocation number (if VAT exists and applicable): copy the full code verbatim, never shorten it',
+  '- Description or remarks',
+  '',
+  'Note that some receipts (e.g. by Stripe) carry the invoice details; pay extra attention not to misclassify them as INVOICE_RECEIPT.',
+  '',
+  'Return only a JSON object without any explanation. Omit any field whose value is missing or not present on the document; allocation number is optional.',
+].join('\n');
 
 // NOTE: schema is kept as simple as possible to stay under Anthropic's constrained-decoding
 // grammar complexity budget. Two rules:
@@ -169,17 +183,7 @@ export class AnthropicProvider {
         content: [
           {
             type: 'text' as const,
-            text: stripIndent(`Please analyze the provided document and extract:
-                        - Document type
-                        - Issuer and recipient details (names and VAT/registration numbers)
-                        - Monetary amounts (total and VAT)
-                        - Date and reference numbers
-                        - Allocation number (if VAT exists and applicable): copy the full code verbatim, never shorten it
-                        - Description or remarks
-
-                        Note that some receipts (e.g. by Stripe) carry the invoice details; pay extra attention not to misclassify them as INVOICE_RECEIPT.
-
-                        Return only a JSON object without any explanation. Omit any field whose value is missing or not present on the document; allocation number is optional.`),
+            text: OCR_PROMPT,
           },
           { type: 'file', data: fileData, mediaType: fileType },
         ],
@@ -242,7 +246,7 @@ export class AnthropicProvider {
             output: Output.object({ schema: businessMatchSchema }),
             messages: [
               ...inputMessages,
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              // oxlint-disable-next-line @typescript-eslint/no-explicit-any
               ...(response.messages as any[]),
               { role: 'user' as const, content: followUpText },
             ],

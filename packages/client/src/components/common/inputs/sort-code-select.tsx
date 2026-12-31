@@ -1,9 +1,9 @@
 import { useEffect, useMemo, type ReactElement } from 'react';
-import type { AllSortCodesQuery } from '../../../gql/graphql.js';
-import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
+import { useGetSortCodes, type SortCodes } from '../../../hooks/use-get-sort-codes.js';
+import { t } from '../../../i18n/index.js';
 import { ComboBox } from './combo-box.js';
 
-export type SortCode = NonNullable<AllSortCodesQuery['allSortCodesByBusiness']>[number];
+export type SortCode = SortCodes[number];
 
 type SortCodeSelectProps = {
   /** Business owner id used to fetch the relevant sort codes. */
@@ -37,7 +37,7 @@ export function SortCodeSelect({
   value,
   onChange,
   disabled,
-  placeholder = 'Scroll to see all options',
+  placeholder = t('Scroll to see all options'),
   formPart,
   error,
   triggerClassName,

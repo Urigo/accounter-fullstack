@@ -1,5 +1,11 @@
 # MCP Connector — Known Gaps & Open Decisions
 
+> **History.** Written for this server's first design, one MCP tool per capability
+> (`accounter_search_charges` and 43 more). Those tools were removed: the server now offers four
+> tools over the GraphQL schema, described in [`README.md`](../README.md) and
+> [`docs/agent-api`](../../../docs/agent-api/README.md). This document is kept as the record of how
+> the transport, the sign-in and the tenant scoping came to be; do not follow it for new work.
+
 Findings from the first end-to-end Claude Desktop ↔ `@accounter/mcp-server` connection
 (2026-07-30/31). The connector works locally; this records what stands between that and a
 production/published connector, and what still needs a decision.
@@ -20,6 +26,11 @@ document and the review into one place. This document keeps the analysis behind 
 
 **Still open: 1, 3, 4, 6. Closed: 2, 5, 7, 8** — kept below in condensed form, with the resolution,
 so they are not re-discovered as bugs. Gap numbers are stable; other docs reference them.
+
+> Update (2026-12-24): 1 and 3 are about Auth0, and end with it. Accounter now has an authorization
+> server of its own, which clients register with by themselves and which issues tokens for the MCP
+> server alone. Since then support for Auth0 was removed, and with it both gaps:
+> [moving off Auth0](../../../docs/operations/moving-off-auth0.md).
 
 ### 1. Auth0 DCR is rejected by Claude — **critical, blocks production**
 
@@ -49,10 +60,9 @@ Reproduction data is in the Auth0 tenant logs (type `sapi`, "Dynamic client regi
 > - Even if it did, self-registered clients now get no API access: the Accounter API uses per-app
 >   authorization, so they fail with 'not authorized'.
 > - The 'confidential client secret' argument no longer holds: the Claude and Cursor connector apps
->   are public clients (PKCE, no secret), and pre-registered public client IDs can be published (see
->   the Cursor setup in [`connecting-clients.md`](./connecting-clients.md)). Whether a
->   directory-published Claude connector can use a pre-registered client ID instead of DCR is an
->   open question, tracked in #4616.
+>   are public clients (PKCE, no secret), and pre-registered public client IDs can be published.
+>   Whether a directory-published Claude connector can use a pre-registered client ID instead of DCR
+>   is an open question, tracked in #4616.
 
 ### 3. No resource binding: MCP and GraphQL share one audience — **medium**
 
@@ -66,6 +76,11 @@ possible: Claude only sends `resource`, and Auth0 will keep substituting the ten
 also that Default Audience is tenant-wide and affects every application in the tenant.
 
 This is a design decision to make consciously, not a bug to fix.
+
+> Update (2026-12-19). The RFC 9728 resource/metadata mismatch is fixed: the document now names
+> `<origin>/mcp`, is served at `/.well-known/oauth-protected-resource/mcp` (the root path stays as
+> an alias), and the 401 pointer uses the path-suffixed URL. The shared-audience behavior described
+> above is unchanged and still open.
 
 ### 4. Ephemeral tunnel hostname — **medium (dev friction)**
 
@@ -90,8 +105,8 @@ dashboard's Test tab. The plan was to replace it with a Regular Web Application.
 **Native, public** client, "Accounter MCP server" (`YHHwkpmelOQBnQw4WLctlIBcBsWrcuis`: PKCE, no
 secret, callback `https://claude.ai/api/mcp/auth_callback`), with its own user-access grant on
 `https://api.accounter.com`. Cursor has its own app on the same pattern. The Regular Web App plan is
-dropped. The configuration is recorded in
-[`connecting-clients.md`](./connecting-clients.md#tenant-configuration-record).
+dropped. (The configuration of these apps was recorded in `connecting-clients.md` until support for
+Auth0 was removed; the history of that file has it.)
 
 ## Recorded findings (not gaps)
 
@@ -281,3 +296,8 @@ reasoning had turned up.
    match it exactly.
 4. **Third-party posture.** If a published connector is the goal, the tenant changes above become
    permanent production requirements, not debugging artifacts. Decide deliberately.
+
+> Update (2026-12-24): 1, 2 and 4 are decided. Accounter runs its own authorization server
+> ([design](../../../docs/architecture/authentication.md#ai-assistants-and-programs)), in place of
+> Auth0 and not in front of it. Its tokens are for the MCP server alone, any client registers with
+> it by itself, and it needs nothing from the Auth0 tenant. 3 stays open.

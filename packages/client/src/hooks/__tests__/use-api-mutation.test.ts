@@ -2,8 +2,12 @@
 
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TypedDocumentNode } from 'urql';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GraphQLError } from 'graphql';
+import { CombinedError } from 'urql';
+import type { MutationParameters } from 'relay-runtime';
+import type { ResponseError } from '../../helpers/response-error.js';
+import type { MutationNode } from '../../relay/use-mutation.js';
 import {
   useApiMutation,
   type UseApiMutation,
@@ -24,7 +28,10 @@ const { toastMock, useMutationMock } = vi.hoisted(() => {
 });
 
 vi.mock('sonner', () => ({ toast: toastMock }));
-vi.mock('urql', () => ({ useMutation: useMutationMock }));
+vi.mock('../../relay/use-mutation.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useMutation: useMutationMock,
+}));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -33,18 +40,22 @@ type Data = { addTag: boolean };
 type Variables = { tagName: string };
 
 /** Only its identity matters here: `useMutation` is mocked, so it is never parsed. */
-const DOCUMENT = {} as TypedDocumentNode<Data, Variables>;
+const MUTATION = {} as MutationNode<{ response: Data; variables: Variables }>;
 
-/** Resolves the mutation with `data`, as a successful urql `OperationResult` would. */
+/** Resolves the mutation with `data`, as Relay's `useMutation` does. */
 const resolveWith = (data: Data) => vi.fn().mockResolvedValue({ data });
 
-async function renderHook<TKey extends keyof Data | undefined, TResult>(
-  options: UseApiMutationOptions<Data, Variables, TKey, TResult>,
+async function renderHook<
+  TKey extends keyof Data | undefined,
+  TResult,
+  TVariables extends MutationParameters['variables'] = Variables,
+>(
+  options: UseApiMutationOptions<{ response: Data; variables: TVariables }, TKey, TResult>,
 ) {
   const container = document.createElement('div');
   document.body.append(container);
 
-  const renders: UseApiMutation<Variables, TResult>[] = [];
+  const renders: UseApiMutation<TVariables, TResult>[] = [];
 
   function Harness(): null {
     renders.push(useApiMutation(options));
@@ -69,11 +80,15 @@ async function renderHook<TKey extends keyof Data | undefined, TResult>(
 }
 
 const baseOptions = {
-  document: DOCUMENT,
+  mutation: MUTATION,
   notificationId: 'addTag',
   loadingMessage: 'Adding tag',
   errorMessage: 'Error adding tag',
-} satisfies Partial<UseApiMutationOptions<Data, Variables, undefined, unknown>>;
+} satisfies Partial<UseApiMutationOptions<
+  { response: Data; variables: Variables },
+  undefined,
+  unknown
+>>;
 
 describe('useApiMutation', () => {
   beforeEach(() => {
@@ -337,6 +352,308 @@ describe('useApiMutation', () => {
     });
   });
 
+  describe('refusal', () => {
+    const refusalOptions = {
+      ...baseOptions,
+      select: (data: Data): boolean | { refused: string } => data.addTag,
+      refusal: (error: ResponseError) =>
+        error.graphQLErrors[0]?.extensions?.code === 'TAKEN' ? { refused: 'taken' } : undefined,
+    };
+
+    it('resolves to what `refusal` makes of the error, and reports nothing', async () => {
+      useMutationMock.mockReturnValue([
+        { fetching: false },
+        vi.fn().mockResolvedValue({
+          error: new CombinedError({
+            graphQLErrors: [new GraphQLError('Taken', { extensions: { code: 'TAKEN' } })],
+          }),
+        }),
+      ]);
+
+      const { current } = await renderHook(refusalOptions);
+
+      let result: boolean | { refused: string } | void = undefined;
+      await act(async () => {
+        result = await current().execute({ tagName: 'travel' });
+      });
+
+      expect(result).toEqual({ refused: 'taken' });
+      expect(toastMock.dismiss).toHaveBeenCalledWith('addTag');
+      expect(toastMock.error).not.toHaveBeenCalled();
+      expect(toastMock.success).not.toHaveBeenCalled();
+    });
+
+    it('reports an error `refusal` does not take', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      useMutationMock.mockReturnValue([
+        { fetching: false },
+        vi.fn().mockResolvedValue({
+          error: new CombinedError({ graphQLErrors: [new GraphQLError('Something else')] }),
+        }),
+      ]);
+
+      const { current } = await renderHook(refusalOptions);
+
+      let result: boolean | { refused: string } | void = true;
+      await act(async () => {
+        result = await current().execute({ tagName: 'travel' });
+      });
+
+      expect(result).toBeUndefined();
+      expect(toastMock.error).toHaveBeenCalledTimes(1);
+      consoleError.mockRestore();
+    });
+  });
+
+  describe('dedupe', () => {
+    const WINDOW = 20_000;
+
+    /** A fresh mutation per test, so the module-level guard never leaks between tests. */
+    const dedupeOptions = () => ({
+      ...baseOptions,
+      mutation: {} as MutationNode<{ response: Data; variables: Variables }>,
+      dedupe: { windowMs: WINDOW },
+    });
+
+    type FileVariables = { file: File; chargeId: string };
+
+    /** Like `dedupeOptions`, for an upload-shaped mutation whose variables carry a `File`. */
+    const fileOptions = () => ({
+      ...baseOptions,
+      mutation: {} as MutationNode<{ response: Data; variables: FileVariables }>,
+      dedupe: { windowMs: WINDOW },
+    });
+
+    /** A mutation that stays in flight until `settle` is called. */
+    function deferredMutate() {
+      let settle: (value: unknown) => void = () => undefined;
+      const mutate = vi.fn(
+        () =>
+          new Promise(resolve => {
+            settle = resolve;
+          }),
+      );
+      return { mutate, settle: (value: unknown) => settle(value) };
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('sends a single request for concurrent calls with the same variables', async () => {
+      const { mutate, settle } = deferredMutate();
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook(dedupeOptions());
+
+      let second: unknown = 'unset';
+      await act(async () => {
+        const first = current().execute({ tagName: 'travel' });
+        second = await current().execute({ tagName: 'travel' });
+        settle({ data: { addTag: true } });
+        await first;
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(second).toBeUndefined();
+      expect(toastMock.warning).toHaveBeenCalledWith(
+        'Duplicate request blocked',
+        expect.objectContaining({ id: 'addTag-duplicate' }),
+      );
+    });
+
+    it('blocks a repeat within the window and allows it once the window passes', async () => {
+      vi.useFakeTimers();
+      const mutate = resolveWith({ addTag: true });
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook(dedupeOptions());
+
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+      });
+      vi.advanceTimersByTime(WINDOW - 1);
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+      });
+      expect(mutate).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(2);
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+      });
+      expect(mutate).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not block calls with different variables', async () => {
+      const mutate = resolveWith({ addTag: true });
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook(dedupeOptions());
+
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+        await current().execute({ tagName: 'food' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(2);
+    });
+
+    /** A mutation whose resolver reports a `CommonError` under `addTag`. */
+    const commonErrorMutate = () =>
+      vi.fn().mockResolvedValue({
+        data: { addTag: { __typename: 'CommonError', message: 'Tag already exists' } },
+      });
+
+    it('keeps the guard after a `CommonError` by default, since the resolver may have half-run', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const mutate = commonErrorMutate();
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook({
+        ...dedupeOptions(),
+        commonErrorPath: 'addTag' as const,
+      });
+
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+        await current().execute({ tagName: 'travel' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      consoleError.mockRestore();
+    });
+
+    it('lifts the guard at once on a `CommonError` with `liftOnCommonError`', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const mutate = commonErrorMutate();
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook({
+        ...dedupeOptions(),
+        dedupe: { windowMs: WINDOW, liftOnCommonError: true },
+        commonErrorPath: 'addTag' as const,
+      });
+
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+        await current().execute({ tagName: 'travel' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(2);
+      consoleError.mockRestore();
+    });
+
+    it('keeps the guard when `select` rejects the result, which may describe a partial batch', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const mutate = resolveWith({ addTag: false });
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook({
+        ...dedupeOptions(),
+        select: (data: Data) => {
+          if (!data.addTag) {
+            throw new Error('Tag was not added');
+          }
+          return data.addTag;
+        },
+      });
+
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+        await current().execute({ tagName: 'travel' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      consoleError.mockRestore();
+    });
+
+    it('keeps the guard after a response with neither data nor error', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const mutate = vi.fn().mockResolvedValue({});
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook({
+        ...dedupeOptions(),
+        commonErrorPath: 'addTag' as const,
+      });
+
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+        await current().execute({ tagName: 'travel' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      consoleError.mockRestore();
+    });
+
+    it('keeps the guard after a network error, since the request may have run', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const mutate = vi.fn().mockResolvedValue({
+        error: { graphQLErrors: [], networkError: new Error('offline') },
+      });
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook(dedupeOptions());
+
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+        await current().execute({ tagName: 'travel' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      consoleError.mockRestore();
+    });
+
+    it('is shared between instances of the hook', async () => {
+      const mutate = resolveWith({ addTag: true });
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const options = dedupeOptions();
+      const first = await renderHook(options);
+      const second = await renderHook(options);
+
+      await act(async () => {
+        await first.current().execute({ tagName: 'travel' });
+        await second.current().execute({ tagName: 'travel' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+    });
+
+    it('blocks a re-submit of the same `File` object', async () => {
+      const mutate = vi.fn().mockResolvedValue({ data: { addTag: true } });
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook<undefined, unknown, FileVariables>(fileOptions());
+      const file = new File(['a'], 'invoice.pdf');
+
+      await act(async () => {
+        await current().execute({ file, chargeId: 'charge-1' });
+        await current().execute({ file, chargeId: 'charge-1' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not block a different `File` with otherwise identical variables', async () => {
+      // Without `includeFiles`, urql serializes every file as `null`, so these two would collide.
+      const mutate = vi.fn().mockResolvedValue({ data: { addTag: true } });
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook<undefined, unknown, FileVariables>(fileOptions());
+
+      await act(async () => {
+        await current().execute({ file: new File(['a'], 'a.pdf'), chargeId: 'charge-1' });
+        await current().execute({ file: new File(['b'], 'b.pdf'), chargeId: 'charge-1' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(2);
+    });
+
+    it('does nothing unless enabled', async () => {
+      const mutate = resolveWith({ addTag: true });
+      useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
+      const { current } = await renderHook(baseOptions);
+
+      await act(async () => {
+        await current().execute({ tagName: 'travel' });
+        await current().execute({ tagName: 'travel' });
+      });
+
+      expect(mutate).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('keeps `execute` referentially stable across renders', async () => {
     const mutate = resolveWith({ addTag: true });
     useMutationMock.mockReturnValue([{ fetching: false }, mutate]);
@@ -357,7 +674,11 @@ describe('useApiMutation', () => {
     useMutationMock.mockReturnValue([{ fetching: false }, resolveWith({ addTag: true })]);
     const first = vi.fn().mockReturnValue({ description: 'first' });
 
-    const options: UseApiMutationOptions<Data, Variables, undefined, unknown> = {
+    const options: UseApiMutationOptions<
+  { response: Data; variables: Variables },
+  undefined,
+  unknown
+> = {
       ...baseOptions,
       successToast: first,
     };
@@ -369,7 +690,11 @@ describe('useApiMutation', () => {
     function Harness({
       hookOptions,
     }: {
-      hookOptions: UseApiMutationOptions<Data, Variables, undefined, unknown>;
+      hookOptions: UseApiMutationOptions<
+  { response: Data; variables: Variables },
+  undefined,
+  unknown
+>;
     }): null {
       latest = useApiMutation(hookOptions);
       return null;

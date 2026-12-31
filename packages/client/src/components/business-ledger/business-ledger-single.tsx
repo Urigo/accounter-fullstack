@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { useQuery } from 'urql';
 import {
   BusinessLedgerRecordsSummeryDocument,
@@ -8,6 +8,7 @@ import {
   type BusinessTransactionsFilter,
 } from '../../gql/graphql.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { AccounterLoader, AccounterTable } from '../common/index.js';
 import { BusinessExtendedInfo } from './business-extended-info.js';
@@ -65,28 +66,28 @@ export const BusinessLedgerRecordsSingle = ({ businessId }: Props): ReactElement
       items={businessLedgerRecordsSum}
       columns={[
         {
-          title: 'Business Name',
+          title: t('Business Name'),
           value: data => data.business.name,
         },
         {
-          title: 'Debit',
-          value: data => data.debit.formatted,
+          title: t('Debit'),
+          value: data => <bdi dir="ltr">{data.debit.formatted}</bdi>,
           style: { whiteSpace: 'nowrap' },
         },
         {
-          title: 'Credit',
-          value: data => data.credit.formatted,
+          title: t('Credit'),
+          value: data => <bdi dir="ltr">{data.credit.formatted}</bdi>,
           style: { whiteSpace: 'nowrap' },
         },
         {
-          title: 'Total',
+          title: t('Total'),
           value: data =>
             data.total.raw && (data.total.raw < -0.0001 || data.total.raw > 0.0001) ? (
               <mark className={data.total.raw > 0 ? 'bg-green-200' : 'bg-red-200'}>
-                {data.total.formatted}
+                <bdi dir="ltr">{data.total.formatted}</bdi>
               </mark>
             ) : (
-              data.total.formatted
+              <bdi dir="ltr">{data.total.formatted}</bdi>
             ),
           style: { whiteSpace: 'nowrap' },
         },
@@ -116,27 +117,34 @@ type CellInfo = {
 function getCurrencyCells(currency: Currency): CellInfo[] {
   return [
     {
-      title: `${currency} Debit`,
-      value: data => data.foreignCurrenciesSum.find(c => c.currency === currency)?.debit?.formatted,
+      title: t('{currency} Debit', { currency }),
+      value: data => (
+        <bdi dir="ltr">
+          {data.foreignCurrenciesSum.find(c => c.currency === currency)?.debit?.formatted}
+        </bdi>
+      ),
       style: { whiteSpace: 'nowrap' },
     },
     {
-      title: `${currency} Credit`,
-      value: data =>
-        data.foreignCurrenciesSum.find(c => c.currency === currency)?.credit?.formatted,
+      title: t('{currency} Credit', { currency }),
+      value: data => (
+        <bdi dir="ltr">
+          {data.foreignCurrenciesSum.find(c => c.currency === currency)?.credit?.formatted}
+        </bdi>
+      ),
       style: { whiteSpace: 'nowrap' },
     },
     {
-      title: `${currency} Total`,
+      title: t('{currency} Total', { currency }),
       value: (data): ReactNode => {
         const currencyData = data.foreignCurrenciesSum.find(c => c.currency === currency);
         return currencyData?.total?.raw &&
           (currencyData.total.raw < -0.0001 || currencyData.total.raw > 0.0001) ? (
           <mark className={currencyData.total.raw > 0 ? 'bg-green-200' : 'bg-red-200'}>
-            {currencyData.total.formatted}
+            <bdi dir="ltr">{currencyData.total.formatted}</bdi>
           </mark>
         ) : (
-          currencyData?.total?.formatted
+          <bdi dir="ltr">{currencyData?.total?.formatted}</bdi>
         );
       },
       style: { whiteSpace: 'nowrap' },

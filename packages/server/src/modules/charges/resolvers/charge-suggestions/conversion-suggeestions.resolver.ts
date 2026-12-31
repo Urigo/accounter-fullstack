@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Maybe, ResolverFn, ResolversParentTypes } from '../../../../__generated__/types.js';
 import { formatAmount } from '../../../../shared/helpers/index.js';
+import { TagsProvider } from '../../../tags/providers/tags.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { Suggestion } from './charge-suggestions.resolver.js';
 
@@ -10,9 +11,11 @@ export const missingConversionInfoSuggestions: ResolverFn<
   GraphQLModules.Context,
   object
 > = async (DbCharge, _, { injector }) => {
-  const transactions = await injector
-    .get(TransactionsProvider)
-    .transactionsByChargeIDLoader.load(DbCharge.id);
+  const [transactions, conversionTag] = await Promise.all([
+    injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(DbCharge.id),
+    injector.get(TagsProvider).getTagByNameLoader.load('conversion'),
+  ]);
+  const tags = conversionTag ? [conversionTag] : [];
 
   let fromCurrency: string | undefined;
   let toCurrency: string | undefined;
@@ -35,10 +38,11 @@ export const missingConversionInfoSuggestions: ResolverFn<
     if (fromCurrency && toCurrency) {
       return {
         description: `${fromCurrency} to ${toCurrency} conversion`,
-        tags: [],
+        tags,
       };
     }
   }
 
-  return null;
+  // No description to suggest without both currencies, but the tag still holds
+  return tags.length > 0 ? { tags } : null;
 };

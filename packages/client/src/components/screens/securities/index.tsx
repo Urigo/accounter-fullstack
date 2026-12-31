@@ -3,10 +3,12 @@ import { CandlestickChart, Search } from 'lucide-react';
 import { useQuery } from 'urql';
 import { flexRender, useTable } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
-import { SecurityHoldingsScreenDocument } from '../../../gql/graphql.js';
+import { SecurityAccountsDocument, SecurityHoldingsScreenDocument } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { DataTablePagination, TableSkeleton } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
+import { SecurityAccountSelect } from '../../securities/security-account-select.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '../../ui/empty.js';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../../ui/input-group.js';
@@ -16,10 +18,10 @@ import { Switch } from '../../ui/switch.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { columns, holdingSearchFields } from './columns.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  query SecurityHoldingsScreen($includeClosed: Boolean!) {
-    securityHoldings(includeClosed: $includeClosed) {
+  query SecurityHoldingsScreen($includeClosed: Boolean!, $financialAccountId: UUID) {
+    securityHoldings(includeClosed: $includeClosed, financialAccountId: $financialAccountId) {
       id
       security {
         id
@@ -51,6 +53,15 @@ import { columns, holdingSearchFields } from './columns.js';
           raw
           formatted
         }
+        costBasis {
+          id
+          amount {
+            raw
+            formatted
+          }
+          coveredQuantity
+          unknownCostQuantity
+        }
         historyStartDate
         lastExecutionDate
       }
@@ -58,13 +69,64 @@ import { columns, holdingSearchFields } from './columns.js';
   }
 `;
 
+// A query of its own so the account picker stays put while the holdings refetch for a new
+// selection.
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query SecurityAccounts {
+    securityAccounts {
+      id
+      name
+    }
+  }
+`;
+
+/** What an empty list says, which depends on what narrowed it. */
+function describeEmpty(
+  includeClosed: boolean,
+  accountName: string | undefined,
+): { title: string; description: string } {
+  if (accountName) {
+    return includeClosed
+      ? {
+          title: t('No securities in {name}', { name: accountName }),
+          description: t(
+            'No trades in this account have been ingested. Choose "All accounts" to see the others.',
+          ),
+        }
+      : {
+          title: t('No open positions'),
+          description: t(
+            '{name} holds nothing right now. Turn on "Show closed positions" to see what it sold out of, or choose "All accounts".',
+            { name: accountName },
+          ),
+        };
+  }
+  return includeClosed
+    ? {
+        title: t('No securities yet'),
+        description: t('Securities appear here once trades naming them have been ingested.'),
+      }
+    : {
+        title: t('No open positions'),
+        description: t(
+          'Nothing is currently held. Turn on "Show closed positions" to see securities that were sold out.',
+        ),
+      };
+}
+
 export const Securities = (): ReactElement => {
   const [includeClosed, setIncludeClosed] = useState(false);
   const [search, setSearch] = useState('');
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [{ data: accountsData }] = useQuery({ query: SecurityAccountsDocument });
   const [{ data, fetching, error }] = useQuery({
     query: SecurityHoldingsScreenDocument,
-    variables: { includeClosed },
+    variables: { includeClosed, financialAccountId: accountId },
   });
+  const accounts = useMemo(() => accountsData?.securityAccounts ?? [], [accountsData]);
+  const accountName = accounts.find(account => account.id === accountId)?.name;
+  const emptyState = describeEmpty(includeClosed, accountName);
   const { setFiltersContext } = useContext(FiltersContext);
 
   const holdings = useMemo(() => data?.securityHoldings ?? [], [data?.securityHoldings]);
@@ -104,18 +166,23 @@ export const Securities = (): ReactElement => {
         <DataTablePagination table={table} />
       </div>,
     );
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `table` is a fresh object on every render (see above)
   }, [setFiltersContext, pageIndex, pageSize, pageCount]);
 
   return (
     <PageLayout
-      title={`Securities (${filtered.length})`}
-      description="What you hold, added up from the scraped executions"
+      title={t('Securities ({count})', { count: filtered.length })}
+      description={
+        accountName
+          ? t('What {name} holds, added up from its scraped executions', { name: accountName })
+          : t('What you hold, added up from the scraped executions')
+      }
       headerActions={
         <div className="flex flex-row flex-wrap items-center gap-4">
           {fetching && <Spinner />}
           <InputGroup className="max-w-xs">
             <InputGroupInput
-              placeholder="Search name, symbol, ISIN..."
+              placeholder={t('Search name, symbol, ISIN…')}
               value={search}
               onChange={e => {
                 setSearch(e.target.value);
@@ -129,6 +196,14 @@ export const Securities = (): ReactElement => {
               <Search />
             </InputGroupAddon>
           </InputGroup>
+          <SecurityAccountSelect
+            accounts={accounts}
+            value={accountId}
+            onChange={selected => {
+              setAccountId(selected);
+              table.setPageIndex(0);
+            }}
+          />
           <div className="flex flex-row items-center gap-2">
             <Switch
               id="include-closed"
@@ -139,7 +214,7 @@ export const Securities = (): ReactElement => {
               }}
             />
             <Label htmlFor="include-closed" className="whitespace-nowrap">
-              Show closed positions
+              {t('Show closed positions')}
             </Label>
           </div>
         </div>
@@ -147,7 +222,7 @@ export const Securities = (): ReactElement => {
     >
       {error ? (
         <Alert variant="destructive">
-          <AlertTitle>Could not load securities</AlertTitle>
+          <AlertTitle>{t('Could not load securities')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       ) : fetching ? (
@@ -159,12 +234,8 @@ export const Securities = (): ReactElement => {
           <EmptyMedia>
             <CandlestickChart className="size-8 sm:size-10 text-muted-foreground" />
           </EmptyMedia>
-          <EmptyTitle>{includeClosed ? 'No securities yet' : 'No open positions'}</EmptyTitle>
-          <EmptyDescription>
-            {includeClosed
-              ? 'Securities appear here once trades naming them have been ingested.'
-              : 'Nothing is currently held. Turn on "Show closed positions" to see securities that were sold out.'}
-          </EmptyDescription>
+          <EmptyTitle>{emptyState.title}</EmptyTitle>
+          <EmptyDescription>{emptyState.description}</EmptyDescription>
         </Empty>
       ) : (
         <div className="flex flex-col gap-4">
@@ -187,7 +258,7 @@ export const Securities = (): ReactElement => {
                 {table.getRowModel().rows.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="text-center py-8">
-                      No securities match this search
+                      {t('No securities match this search')}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -206,11 +277,9 @@ export const Securities = (): ReactElement => {
           </div>
           {/* The same caveat the security page states per security, said once for the screen. */}
           <p className="text-xs text-gray-400">
-            Holdings are added up from the scraped executions, not read from a balance the bank
-            reports. Anything held before a security&apos;s first scraped trade is therefore not
-            counted, and a change in units with no execution behind it — a split, say — is
-            invisible. Amounts are in each security&apos;s own trade currency and are never
-            converted, so they do not compare across currencies.
+            {t(
+              "Holdings are added up from the scraped executions, not read from a balance the bank reports. Anything held before a security's first scraped trade is therefore not counted, and a change in units with no execution behind it — a split, say — is invisible. Amounts are in each security's own trade currency and are never converted, so they do not compare across currencies.",
+            )}
           </p>
         </div>
       )}

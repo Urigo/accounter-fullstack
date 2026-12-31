@@ -8,9 +8,12 @@ import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
+import { LockedPeriodUseProvider } from '../../../financial-entities/providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SecurityBusinessesProvider } from '../security-businesses.provider.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 let pool: Pool;
 
@@ -29,7 +32,6 @@ function createMockAuthContextProvider(businessId: string): AuthContextProvider 
         tenant: { businessId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -65,13 +67,23 @@ function createProvider(ownerId = TEST_OWNER_ID) {
   );
   const adminContextProvider = createMockAdminContextProvider(ownerId);
   const businessesProvider = new BusinessesProvider(dbClient, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(dbClient, adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+dbClient,
+adminContextProvider,
+new AuditLogsProvider(dbClient),
+new LockedPeriodUseProvider(adminContextProvider),
+new ClassificationHistoryProvider(dbClient),
+);
   const financialEntitiesProvider = new FinancialEntitiesProvider(
     dbClient,
     businessesProvider,
     // BusinessesOperationProvider is only used by delete/replace paths this suite never takes.
     {} as never,
     taxCategoriesProvider,
+    adminContextProvider,
+    new AuditLogsProvider(dbClient),
+    new LockedPeriodUseProvider(adminContextProvider),
+    new ClassificationHistoryProvider(dbClient),
   );
 
   return new SecurityBusinessesProvider(
@@ -131,6 +143,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await dropRlsRole(pool);
+  // whatever the last test created, or the owners below cannot be deleted
+  await removeSecurityBusinesses();
   // businesses_securities and security_identifiers cascade with the owning business.
   for (const id of [GENERAL_SECURITIES_BUSINESS_ID, TEST_OWNER_ID, OTHER_OWNER_ID]) {
     await pool.query('DELETE FROM accounter_schema.businesses WHERE owner_id = $1', [id]);
@@ -143,7 +157,7 @@ afterAll(async () => {
 
 // DELETE rather than TRUNCATE CASCADE: TRUNCATE takes ACCESS EXCLUSIVE locks that deadlock
 // against concurrently-running integration suites. Scoped to this suite's owners.
-beforeEach(async () => {
+async function removeSecurityBusinesses() {
   const owners = [TEST_OWNER_ID, OTHER_OWNER_ID];
   await pool.query(
     `DELETE FROM accounter_schema.businesses
@@ -157,7 +171,9 @@ beforeEach(async () => {
        AND id NOT IN ($2, $3, $4)`,
     [owners, TEST_OWNER_ID, OTHER_OWNER_ID, GENERAL_SECURITIES_BUSINESS_ID],
   );
-});
+}
+
+beforeEach(removeSecurityBusinesses);
 
 describe('ensureSecurityBusiness', () => {
   it('creates a business named after the security and marks it as one', async () => {
@@ -285,7 +301,7 @@ describe('ensureSecurityBusiness', () => {
     await createProvider(TEST_OWNER_ID).linkIdentifier(
       security.id,
       'POALIM_SECURITY_KEY',
-      '5129523',
+      '4900001',
     );
 
     const client = await pool.connect();
@@ -319,12 +335,12 @@ describe('linkIdentifier', () => {
     const provider = createProvider();
     const security = await provider.ensureSecurityBusiness(APPLE);
 
-    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '5129523');
+    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '4900001');
 
     const found = await provider.getSecurityBusinessByIdentifierLoader.load({
       ownerId: TEST_OWNER_ID,
       type: 'POALIM_SECURITY_KEY',
-      value: '5129523',
+      value: '4900001',
     });
     expect(found?.id).toBe(security.id);
   });
@@ -333,13 +349,13 @@ describe('linkIdentifier', () => {
     const provider = createProvider();
     const security = await provider.ensureSecurityBusiness(APPLE);
 
-    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '5129523');
-    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '5129523');
+    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '4900001');
+    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '4900001');
     await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '7654321');
 
     const identifiers = await provider.getIdentifiersByBusinessIdLoader.load(security.id);
     expect(identifiers.map(identifier => identifier.identifier_value)).toEqual([
-      '5129523',
+      '4900001',
       '7654321',
     ]);
   });
@@ -354,5 +370,46 @@ describe('linkIdentifier', () => {
     });
 
     expect(found).toBeNull();
+  });
+});
+
+describe('tradability', () => {
+  it('starts a security as tradable, and marks it non-tradable and back', async () => {
+    const provider = createProvider();
+    const security = await provider.ensureSecurityBusiness(APPLE);
+    expect(security.is_tradable).toBe(true);
+
+    const nonTradable = await provider.updateIsTradable(security.id, false);
+    expect(nonTradable?.is_tradable).toBe(false);
+    expect((await provider.getSecurityBusinessByIdLoader.load(security.id))?.is_tradable).toBe(
+      false,
+    );
+
+    const tradable = await provider.updateIsTradable(security.id, true);
+    expect(tradable?.is_tradable).toBe(true);
+  });
+
+  it('finds the security of an execution by its Poalim key, then by its ISIN', async () => {
+    const provider = createProvider();
+    const security = await provider.ensureSecurityBusiness(APPLE);
+    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '4900001');
+    await provider.linkIdentifier(security.id, 'ISIN', APPLE.isin);
+
+    const byKey = await provider.getSecurityBusinessOfExecution(TEST_OWNER_ID, {
+      security: '4900001',
+      isin: null,
+    });
+    const byIsin = await provider.getSecurityBusinessOfExecution(TEST_OWNER_ID, {
+      security: '0000001',
+      isin: APPLE.isin,
+    });
+    const unknown = await provider.getSecurityBusinessOfExecution(TEST_OWNER_ID, {
+      security: '0000001',
+      isin: null,
+    });
+
+    expect(byKey?.id).toBe(security.id);
+    expect(byIsin?.id).toBe(security.id);
+    expect(unknown).toBeNull();
   });
 });

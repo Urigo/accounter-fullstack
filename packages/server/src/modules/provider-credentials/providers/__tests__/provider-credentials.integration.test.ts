@@ -1,6 +1,8 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it, vi, type Mocked } from 'vitest';
 import { encryptCredential } from '../../helpers/encryption.js';
 import { ProviderCredentialsProvider } from '../provider-credentials.provider.js';
+import { GreenInvoiceTokenCacheProvider } from '../../../app-providers/green-invoice-token-cache.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { Environment } from '../../../../shared/types/index.js';
 
@@ -13,7 +15,7 @@ function createProvider(_options: { businessId: string | null }) {
   const db = { query } as unknown as Mocked<TenantAwareDBClient>;
 
   return {
-    provider: new ProviderCredentialsProvider(db, env),
+    provider: new ProviderCredentialsProvider(db, env, new GreenInvoiceTokenCacheProvider()),
     query,
   };
 }
@@ -37,6 +39,36 @@ describe('ProviderCredentialsProvider integration', () => {
     const result = await provider.getGreenInvoiceCredentials();
 
     expect(result).toEqual(original);
+  });
+
+  it('NetSuite round-trip keeps the private key, normalized, and never stores it in clear', async () => {
+    const { provider, query } = createProvider({ businessId: 'tenant-a' });
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await provider.setCredentials('netsuite', {
+      accountId: '1234567_sb1',
+      clientId: 'client-id',
+      certificateId: 'certificate-id',
+      privateKey,
+    });
+
+    const [, params] = query.mock.calls[0] as [string, unknown[]];
+    expect(params[0]).toBe('netsuite');
+    const encryptedBlob = params[1] as string;
+    expect(encryptedBlob).not.toContain('PRIVATE KEY');
+
+    query.mockResolvedValueOnce({ rows: [{ payload: encryptedBlob }], rowCount: 1 });
+    expect(await provider.getNetSuiteCredentials()).toEqual({
+      accountId: '1234567_SB1',
+      clientId: 'client-id',
+      certificateId: 'certificate-id',
+      privateKey: privateKey.trim(),
+    });
   });
 
   it('tenant isolation: concurrent providers return only their own data', async () => {

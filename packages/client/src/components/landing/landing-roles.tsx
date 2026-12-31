@@ -1,31 +1,24 @@
 import type { ReactElement } from 'react';
 import { useLandingContent } from './landing-i18n.js';
-import { LandingSectionHeading } from './landing-section-heading.js';
+import { SplitSection } from './landing-ui.js';
 
 export function LandingRoles(): ReactElement {
   const { content } = useLandingContent();
   const { roles } = content;
 
   return (
-    <section id="roles" className="border-b border-gray-200 bg-white">
-      <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6">
-        <LandingSectionHeading {...roles.heading} />
-
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {roles.items.map(role => (
-            <article key={role.title} className="rounded-xl border border-gray-200 p-6">
-              <div className="text-2xl" aria-hidden="true">
-                {role.emoji}
-              </div>
-              <h3 className="mt-3 text-base font-semibold text-gray-950">{role.title}</h3>
-              <p className="mt-2 text-sm text-gray-600">{role.description}</p>
-              <p className="mt-4 border-t border-dashed border-gray-200 pt-3 text-xs text-gray-400">
-                {role.replaces}
-              </p>
-            </article>
-          ))}
-        </div>
-      </div>
-    </section>
+    <SplitSection tone="surface" heading={roles.heading}>
+      <dl className="border-b border-hc-line">
+        {roles.items.map(role => (
+          <div
+            key={role.title}
+            className="flex flex-col gap-1 border-t border-hc-line py-4 sm:flex-row sm:gap-6"
+          >
+            <dt className="font-hc-serif text-xl text-hc-fg sm:w-44 sm:shrink-0">{role.title}</dt>
+            <dd className="hc-voice-body text-hc-fg-2">{role.description}</dd>
+          </div>
+        ))}
+      </dl>
+    </SplitSection>
   );
 }

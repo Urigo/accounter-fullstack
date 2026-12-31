@@ -1,5 +1,5 @@
 import { createSchema, createYoga } from 'graphql-yoga';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { authPlugin, type RawAuth } from '../auth-plugin.js';
 import { handleDevBypassAuth } from '../../modules/auth/providers/auth-context.provider.js';
 
@@ -8,28 +8,17 @@ vi.mock('../../modules/auth/providers/auth-context.provider.js', () => ({
 }));
 
 describe('authPlugin', () => {
-  const originalAllowDevAuth = process.env.ALLOW_DEV_AUTH;
-
   beforeEach(() => {
     vi.clearAllMocks();
-    delete process.env.ALLOW_DEV_AUTH;
   });
 
-  afterEach(() => {
-    if (originalAllowDevAuth === undefined) {
-      delete process.env.ALLOW_DEV_AUTH;
-    } else {
-      process.env.ALLOW_DEV_AUTH = originalAllowDevAuth;
-    }
-  });
-
-  const createTestYoga = () => {
+  const createTestYoga = (options?: Parameters<typeof authPlugin>[0]) => {
     const mockPool = {
       query: vi.fn(),
     };
 
     return createYoga({
-      plugins: [authPlugin()],
+      plugins: [authPlugin(options)],
       schema: createSchema({
         typeDefs: `type Query { test: String }`,
         resolvers: {
@@ -48,9 +37,9 @@ describe('authPlugin', () => {
     });
   };
 
-  it('should extract JWT token from Authorization header', async () => {
+  it('should extract an access token from the Authorization header', async () => {
     const yoga = createTestYoga();
-    const token = 'valid.jwt.token';
+    const token = 'acct_pat_of-somebody';
 
     const response = await yoga.fetch('http://localhost:4000/graphql', {
       method: 'POST',
@@ -65,7 +54,7 @@ describe('authPlugin', () => {
     const rawAuth = JSON.parse(result.data.test);
 
     expect(rawAuth).toEqual({
-      authType: 'jwt',
+      authType: 'accessToken',
       token,
     });
   });
@@ -92,9 +81,9 @@ describe('authPlugin', () => {
     });
   });
 
-  it('should prioritize JWT when both headers are present', async () => {
+  it('should prioritize the access token when both headers are present', async () => {
     const yoga = createTestYoga();
-    const token = 'jwt.token.priority';
+    const token = 'acct_pat_priority';
     const key = 'ignored-api-key';
 
     const response = await yoga.fetch('http://localhost:4000/graphql', {
@@ -111,7 +100,7 @@ describe('authPlugin', () => {
     const rawAuth = JSON.parse(result.data.test);
 
     expect(rawAuth).toEqual({
-      authType: 'jwt',
+      authType: 'accessToken',
       token,
     });
   });
@@ -180,7 +169,7 @@ describe('authPlugin', () => {
     });
   });
 
-  it('should ignore X-Dev-Auth when ALLOW_DEV_AUTH is missing', async () => {
+  it('should ignore X-Dev-Auth when allowDevAuth is not set', async () => {
     vi.mocked(handleDevBypassAuth).mockResolvedValue({
       authType: 'devBypass',
       token: 'dev-user',
@@ -216,9 +205,8 @@ describe('authPlugin', () => {
     });
   });
 
-  it('should ignore X-Dev-Auth when ALLOW_DEV_AUTH is false', async () => {
-    process.env.ALLOW_DEV_AUTH = '0';
-    const yoga = createTestYoga();
+  it('should ignore X-Dev-Auth when allowDevAuth is false', async () => {
+    const yoga = createTestYoga({ allowDevAuth: false });
 
     const response = await yoga.fetch('http://localhost:4000/graphql', {
       method: 'POST',
@@ -240,8 +228,7 @@ describe('authPlugin', () => {
     });
   });
 
-  it('should call handleDevBypassAuth when ALLOW_DEV_AUTH=1 and X-Dev-Auth is present', async () => {
-    process.env.ALLOW_DEV_AUTH = '1';
+  it('should call handleDevBypassAuth when allowDevAuth is true and X-Dev-Auth is present', async () => {
     vi.mocked(handleDevBypassAuth).mockResolvedValue({
       authType: 'devBypass',
       token: 'dev-user',
@@ -256,14 +243,14 @@ describe('authPlugin', () => {
       },
     });
 
-    const yoga = createTestYoga();
+    const yoga = createTestYoga({ allowDevAuth: true });
 
     const response = await yoga.fetch('http://localhost:4000/graphql', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Dev-Auth': 'dev-user',
-        Authorization: 'Bearer ignored.jwt.token',
+        Authorization: 'Bearer acct_pat_ignored',
       },
       body: JSON.stringify({ query: '{ test }' }),
     });
@@ -278,6 +265,75 @@ describe('authPlugin', () => {
     expect(rawAuth).toEqual({
       authType: 'devBypass',
       token: 'dev-user',
+    });
+  });
+
+  describe('tells bearer tokens apart', () => {
+    const signIn = {
+      publicUrl: 'https://api.accounter.test',
+      allowedOrigins: new Set(['https://app.accounter.test']),
+      secureCookies: true,
+      mcp: { resourceUrl: 'https://mcp.accounter.test/mcp', serverSecret: 's'.repeat(32) },
+    };
+    const jwtFrom = (iss: string) =>
+      [{ alg: 'RS256' }, { iss }]
+        .map(part => Buffer.from(JSON.stringify(part)).toString('base64url'))
+        .join('.') + '.signature';
+    const OURS = jwtFrom(signIn.publicUrl);
+    const FROM_MCP_SERVER = {
+      'X-MCP-Server-Secret': signIn.mcp.serverSecret,
+      'X-Agent-Client': 'Claude',
+    };
+
+    async function rawAuthOf(
+      token: string,
+      headers: Record<string, string> = {},
+      options: Parameters<typeof authPlugin>[0] = { signIn },
+    ): Promise<RawAuth> {
+      const response = await createTestYoga(options).fetch('http://localhost:4000/graphql', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...headers,
+        },
+        body: JSON.stringify({ query: '{ test }' }),
+      });
+      return JSON.parse((await response.json()).data.test);
+    }
+
+    it('an access token that someone made', async () => {
+      const token = `acct_pat_${'a'.repeat(43)}`;
+      expect(await rawAuthOf(token)).toEqual({ authType: 'accessToken', token });
+    });
+
+    it('one that somebody else gave out, which is nobody here', async () => {
+      const nobody = { authType: null, token: null };
+      for (const token of [jwtFrom('https://login.example.com/'), jwtFrom(''), 'not a token']) {
+        expect(await rawAuthOf(token)).toEqual(nobody);
+        expect(await rawAuthOf(token, FROM_MCP_SERVER)).toEqual(nobody);
+        // Nor does it fall back to other credentials of the request.
+        expect(await rawAuthOf(token, { 'X-API-Key': 'key' })).toEqual(nobody);
+      }
+    });
+
+    it("an assistant's token on a server without the MCP server, which is nobody either", async () => {
+      expect(
+        await rawAuthOf(OURS, FROM_MCP_SERVER, { signIn: { ...signIn, mcp: null } }),
+      ).toEqual({ authType: null, token: null });
+    });
+
+    it("an assistant's token, only from the MCP server and only as an agent", async () => {
+      expect(await rawAuthOf(OURS, FROM_MCP_SERVER)).toEqual({ authType: 'mcp', token: OURS });
+
+      const nobody = { authType: null, token: null };
+      const { 'X-MCP-Server-Secret': secret, ...asAgent } = FROM_MCP_SERVER;
+      expect(await rawAuthOf(OURS, asAgent)).toEqual(nobody);
+      for (const wrong of ['', secret.slice(1), secret.replace('s', 'x')]) {
+        expect(await rawAuthOf(OURS, { ...asAgent, 'X-MCP-Server-Secret': wrong })).toEqual(nobody);
+      }
+      // Without the header that puts it under the rules for agents.
+      expect(await rawAuthOf(OURS, { 'X-MCP-Server-Secret': secret })).toEqual(nobody);
     });
   });
 });

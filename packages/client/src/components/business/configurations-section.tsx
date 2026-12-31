@@ -1,6 +1,7 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Info, Plus, Save, X } from 'lucide-react';
-import { useForm, type UseFormReturn } from 'react-hook-form';
+import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import {
@@ -31,42 +32,42 @@ import {
 import { Separator } from '@/components/ui/separator.js';
 import { Switch } from '@/components/ui/switch.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.js';
-import {
-  BusinessConfigurationSectionFragmentDoc,
-  EmailAttachmentType,
-  Pcn874RecordType,
-  type BusinessConfigurationSectionFragment,
-  type UpdateBusinessInput,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import { EmailAttachmentType, Pcn874RecordType } from '@/gql/graphql.js';
+import type { UpdateBusinessInput } from '@/gql/schema-types.js';
 import {
   dirtyFieldMarker,
   pcn874RecordEnum,
   relevantDataPicker,
   type MakeBoolean,
 } from '@/helpers/index.js';
+import { formatIrsCode } from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   duplicateExactError,
   phraseConflictError,
 } from '@/helpers/list-input-validation.js';
+import { useGetSortCodes } from '@/hooks/use-get-sort-codes.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
-import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
-import { UserContext } from '@/providers/user-provider.js';
+import { UserContext } from '@/providers/user-context.js';
+import { t } from '../../i18n/index.js';
+import type {
+  ConfigurationsSection_business$data,
+  ConfigurationsSection_business$key,
+} from '../../relay/__generated__/ConfigurationsSection_business.graphql.js';
 import { ModifyClientDialog } from '../clients/modify-client-dialog.js';
 import {
-  ComboBox,
+  IrsCodeSelect,
+  IrsCodeSourceNote,
   MultiSelect,
-  NumberInput,
   SimilarChargesByBusinessModal,
   SortCodeSelect,
-  type SortCode as SortCodeOption,
+  TaxCategorySelect,
 } from '../common/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment BusinessConfigurationSection on Business {
+const businessFragment = graphql`
+  fragment ConfigurationsSection_business on Business {
     __typename
     id
     pcn874RecordType
@@ -129,7 +130,7 @@ interface ConfigurationFormValues {
 const availableAttachmentTypes = Object.values(EmailAttachmentType);
 
 function ConfigurationsSectionFragmentToFormValues(
-  business?: BusinessConfigurationSectionFragment,
+  business?: ConfigurationsSection_business$data,
 ): Partial<ConfigurationFormValues> {
   if (!business || business.__typename !== 'LtdFinancialEntity') {
     return {} as ConfigurationFormValues;
@@ -148,10 +149,10 @@ function ConfigurationsSectionFragmentToFormValues(
     irsCode: business?.irsCode ?? undefined,
     description: business.suggestions?.description ?? undefined,
     tags: business.suggestions?.tags?.map(tag => tag.id) ?? [],
-    phrases: business.suggestions?.phrases ?? [],
-    emails: business.suggestions?.emails ?? [],
-    internalLinks: business.suggestions?.emailListener?.internalEmailLinks ?? [],
-    attachmentTypes: business.suggestions?.emailListener?.attachments ?? [],
+    phrases: [...(business.suggestions?.phrases ?? [])],
+    emails: [...(business.suggestions?.emails ?? [])],
+    internalLinks: [...(business.suggestions?.emailListener?.internalEmailLinks ?? [])],
+    attachmentTypes: [...(business.suggestions?.emailListener?.attachments ?? [])],
     useMessageBody: business.suggestions?.emailListener?.emailBody ?? undefined,
   };
 }
@@ -198,12 +199,12 @@ function convertFormDataToUpdateBusinessInput(
 }
 
 interface Props {
-  data?: FragmentType<typeof BusinessConfigurationSectionFragmentDoc>;
+  business: ConfigurationsSection_business$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export function ConfigurationsSection({ data, refetchBusiness }: Props) {
-  const business = getFragmentData(BusinessConfigurationSectionFragmentDoc, data);
+export function ConfigurationsSection({ business: businessKey, refetchBusiness }: Props) {
+  const business = useFragment(businessFragment, businessKey);
   const [defaultFormValues, setDefaultFormValues] = useState(
     ConfigurationsSectionFragmentToFormValues(business),
   );
@@ -223,6 +224,10 @@ export function ConfigurationsSection({ data, refetchBusiness }: Props) {
   const form = useForm<ConfigurationFormValues>({
     defaultValues: defaultFormValues,
   });
+  useUnsavedChangesGuard(
+    Object.keys(form.formState.dirtyFields).length > 0,
+    t('You have unsaved changes in the configuration. Discard them and leave?'),
+  );
 
   const onSubmit = async (values: Partial<ConfigurationFormValues>) => {
     if (!business || !userContext?.context.adminBusinessId) {
@@ -243,11 +248,21 @@ export function ConfigurationsSection({ data, refetchBusiness }: Props) {
 
     const updateBusinessInput = convertFormDataToUpdateBusinessInput(normalizedDataToUpdate);
 
-    await updateDbBusiness({
+    const updated = await updateDbBusiness({
       businessId: business.id,
       ownerId: userContext.context.adminBusinessId,
       fields: updateBusinessInput,
     });
+    if (!updated) return;
+
+    // Before the similar charges are looked for: with none, their modal never opens, so it never
+    // closes either, and the other tabs would keep the old values.
+    refetchBusiness?.();
+
+    if (values.irsCode != null && updated?.irsCode === null) {
+      // The server does not store a code that repeats the sort code's default: show it as inherited
+      form.resetField('irsCode', { defaultValue: null });
+    }
 
     if (normalizedDataToUpdate.tags?.length || normalizedDataToUpdate.description) {
       // Show similar charges modal if tags or description were updated
@@ -256,9 +271,6 @@ export function ConfigurationsSection({ data, refetchBusiness }: Props) {
         description: normalizedDataToUpdate.description,
       });
       setSimilarChargesOpen(true);
-    } else {
-      // Otherwise, just refetch business data
-      refetchBusiness?.();
     }
   };
 
@@ -281,9 +293,9 @@ export function ConfigurationsSection({ data, refetchBusiness }: Props) {
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
-            <CardTitle>Configurations</CardTitle>
+            <CardTitle>{t('Configurations')}</CardTitle>
             <CardDescription>
-              Business status, tax settings, automation rules, and integration preferences
+              {t('Business status, tax settings, automation rules, and integration preferences')}
             </CardDescription>
           </div>
           {!isClient && <ModifyClientDialog businessId={business.id} onDone={refetchBusiness} />}
@@ -311,8 +323,8 @@ export function ConfigurationsSection({ data, refetchBusiness }: Props) {
               type="submit"
               disabled={isBusinessUpdating || Object.keys(form.formState.dirtyFields).length === 0}
             >
-              <Save className="h-4 w-4 mr-2" />
-              Save Changes
+              <Save className="h-4 w-4 me-2" />
+              {t('Save Changes')}
             </Button>
           </CardFooter>
         </form>
@@ -337,7 +349,7 @@ interface SubSectionProps {
 function BusinessBehaviorSubSection({ form }: SubSectionProps) {
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-foreground">Business Status & Behavior</h3>
+      <h3 className="text-sm font-semibold text-foreground">{t('Business Status & Behavior')}</h3>
       <div className="space-y-4">
         <FormField
           control={form.control}
@@ -345,8 +357,8 @@ function BusinessBehaviorSubSection({ form }: SubSectionProps) {
           render={({ field, fieldState }) => (
             <FormItem className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <FormLabel>Is Client</FormLabel>
-                <FormDescription>Mark this business as a client</FormDescription>
+                <FormLabel>{t('Is Client')}</FormLabel>
+                <FormDescription>{t('Mark this business as a client')}</FormDescription>
               </div>
               <FormControl>
                 <Switch
@@ -366,8 +378,8 @@ function BusinessBehaviorSubSection({ form }: SubSectionProps) {
           render={({ field, fieldState }) => (
             <FormItem className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <FormLabel>Is Active</FormLabel>
-                <FormDescription>Business is currently active</FormDescription>
+                <FormLabel>{t('Is Active')}</FormLabel>
+                <FormDescription>{t('Business is currently active')}</FormDescription>
               </div>
               <FormControl>
                 <Switch
@@ -386,9 +398,9 @@ function BusinessBehaviorSubSection({ form }: SubSectionProps) {
           render={({ field, fieldState }) => (
             <FormItem className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <FormLabel>Is Receipt Enough</FormLabel>
+                <FormLabel>{t('Is Receipt Enough')}</FormLabel>
                 <FormDescription>
-                  Generate ledger for receipt documents if no invoice available
+                  {t('Generate ledger for receipt documents if no invoice available')}
                 </FormDescription>
               </div>
               <FormControl>
@@ -408,8 +420,10 @@ function BusinessBehaviorSubSection({ form }: SubSectionProps) {
           render={({ field, fieldState }) => (
             <FormItem className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <FormLabel>No Docs Required</FormLabel>
-                <FormDescription>Skip document validation for common charges</FormDescription>
+                <FormLabel>{t('No Docs Required')}</FormLabel>
+                <FormDescription>
+                  {t('Skip document validation for common charges')}
+                </FormDescription>
               </div>
               <FormControl>
                 <Switch
@@ -428,8 +442,8 @@ function BusinessBehaviorSubSection({ form }: SubSectionProps) {
           render={({ field, fieldState }) => (
             <FormItem className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <FormLabel>Is VAT Optional</FormLabel>
-                <FormDescription>Mute missing VAT indicator</FormDescription>
+                <FormLabel>{t('Is VAT Optional')}</FormLabel>
+                <FormDescription>{t('Mute missing VAT indicator')}</FormDescription>
               </div>
               <FormControl>
                 <Switch
@@ -448,8 +462,8 @@ function BusinessBehaviorSubSection({ form }: SubSectionProps) {
           render={({ field, fieldState }) => (
             <FormItem className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <FormLabel>Is Exempt Dealer</FormLabel>
-                <FormDescription>Business is exempt from VAT requirements</FormDescription>
+                <FormLabel>{t('Is Exempt Dealer')}</FormLabel>
+                <FormDescription>{t('Business is exempt from VAT requirements')}</FormDescription>
               </div>
               <FormControl>
                 <Switch
@@ -469,38 +483,31 @@ function BusinessBehaviorSubSection({ form }: SubSectionProps) {
 function DefaultSettingsSubSection({
   form,
   business,
-}: SubSectionProps & { business: BusinessConfigurationSectionFragment }) {
-  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
+}: SubSectionProps & { business: ConfigurationsSection_business$data }) {
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
-  // When sort code changes, update IRS code if sort code has a default IRS code
-  const onSortCodeChangeUpdateIrsCode = useCallback(
-    (sortCode?: SortCodeOption | null) => {
-      if (sortCode) {
-        form.setValue('irsCode', sortCode.defaultIrsCode ?? null, { shouldDirty: true });
-      }
-    },
-    [form],
-  );
+  // The select fetches the same sort codes: urql sends one request for both.
+  const { sortCodes } = useGetSortCodes({ ownerId: business.ownerId });
+  const [sortCodeKey, irsCode] = useWatch({ control: form.control, name: ['sortCode', 'irsCode'] });
+  const selectedSortCode = sortCodeKey
+    ? sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey))
+    : undefined;
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-foreground">Default Settings</h3>
+      <h3 className="text-sm font-semibold text-foreground">{t('Default Settings')}</h3>
       <div className="grid gap-4 md:grid-cols-2">
         <FormField
           control={form.control}
           name="sortCode"
           render={({ field, fieldState }) => (
             <FormItem>
-              <FormLabel>Sort Code</FormLabel>
+              <FormLabel>{t('Sort Code')}</FormLabel>
               <FormControl>
                 <SortCodeSelect
                   ownerId={business.ownerId}
                   value={field.value}
-                  onChange={(sortCode, sortCodeObj) => {
-                    field.onChange(sortCode?.toString() ?? '');
-                    onSortCodeChangeUpdateIrsCode(sortCodeObj);
-                  }}
+                  onChange={sortCode => field.onChange(sortCode?.toString() ?? '')}
                   formPart
                   triggerClassName={dirtyFieldMarker(fieldState)}
                 />
@@ -515,14 +522,11 @@ function DefaultSettingsSubSection({
           name="taxCategory"
           render={({ field, fieldState }) => (
             <FormItem>
-              <FormLabel>Tax Category</FormLabel>
+              <FormLabel>{t('Tax Category')}</FormLabel>
               <FormControl>
-                <ComboBox
-                  data={selectableTaxCategories}
-                  disabled={fetchingTaxCategories}
+                <TaxCategorySelect
                   value={field.value}
                   onChange={field.onChange}
-                  placeholder="Scroll to see all options"
                   formPart
                   triggerProps={{
                     className: dirtyFieldMarker(fieldState),
@@ -539,7 +543,7 @@ function DefaultSettingsSubSection({
           name="pcn874RecordType"
           render={({ field, fieldState }) => (
             <FormItem>
-              <FormLabel>PCN874 Record Type</FormLabel>
+              <FormLabel>{t('PCN874 Record Type')}</FormLabel>
               <Select onValueChange={field.onChange} value={field.value}>
                 <FormControl>
                   <SelectTrigger className={dirtyFieldMarker(fieldState)}>
@@ -564,16 +568,29 @@ function DefaultSettingsSubSection({
           name="irsCode"
           render={({ field, fieldState }) => (
             <FormItem>
-              <FormLabel>IRS Code</FormLabel>
+              <FormLabel>{t('IRS Code')}</FormLabel>
               <FormControl>
-                <NumberInput
-                  value={field.value ?? undefined}
-                  onValueChange={value => field.onChange(value ?? null)}
-                  hideControls
-                  decimalScale={0}
-                  className={dirtyFieldMarker(fieldState)}
+                <IrsCodeSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                  formPart
+                  placeholder={
+                    selectedSortCode?.defaultIrsCode == null
+                      ? undefined
+                      : t('Sort code default: {code}', {
+                          code: formatIrsCode(selectedSortCode.defaultIrsCode),
+                        })
+                  }
+                  triggerClassName={dirtyFieldMarker(fieldState)}
                 />
               </FormControl>
+              <IrsCodeSourceNote
+                irsCode={irsCode}
+                sortCode={selectedSortCode}
+                onUseDefault={() => form.setValue('irsCode', null, { shouldDirty: true })}
+              />
               <FormMessage />
             </FormItem>
           )}
@@ -584,10 +601,10 @@ function DefaultSettingsSubSection({
           name="description"
           render={({ field, fieldState }) => (
             <FormItem>
-              <FormLabel>Charge Description</FormLabel>
+              <FormLabel>{t('Charge Description')}</FormLabel>
               <FormControl>
                 <Input
-                  placeholder="Enter default charge description"
+                  placeholder={t('Enter default charge description')}
                   {...field}
                   className={dirtyFieldMarker(fieldState)}
                 />
@@ -602,14 +619,14 @@ function DefaultSettingsSubSection({
           name="tags"
           render={({ field, fieldState }) => (
             <FormItem>
-              <FormLabel>Tags</FormLabel>
+              <FormLabel>{t('Tags')}</FormLabel>
               <FormControl>
                 <MultiSelect
                   options={Object.values(selectableTags)}
                   onValueChange={field.onChange}
                   defaultValue={field.value}
                   value={field.value}
-                  placeholder="Select Default Tags"
+                  placeholder={t('Select Default Tags')}
                   variant="default"
                   disabled={fetchingTags}
                   className={dirtyFieldMarker(fieldState)}
@@ -676,9 +693,9 @@ function AutoMatchingConfigurationSubSection({ form }: SubSectionProps) {
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-foreground">Auto-matching Configuration</h3>
+      <h3 className="text-sm font-semibold text-foreground">{t('Auto-matching Configuration')}</h3>
       <p className="text-sm text-muted-foreground">
-        Configure patterns for automatic matching of bank transactions and documents
+        {t('Configure patterns for automatic matching of bank transactions and documents')}
       </p>
 
       <FormField
@@ -686,10 +703,10 @@ function AutoMatchingConfigurationSubSection({ form }: SubSectionProps) {
         name="phrases"
         render={({ field, fieldState }) => (
           <FormItem>
-            <FormLabel>Phrases</FormLabel>
+            <FormLabel>{t('Phrases')}</FormLabel>
             <div className="flex gap-2">
               <Input
-                placeholder="Add phrase..."
+                placeholder={t('Add phrase...')}
                 value={newPhrase}
                 onChange={e => setNewPhrase(e.target.value)}
                 onKeyDown={e => {
@@ -730,22 +747,24 @@ function AutoMatchingConfigurationSubSection({ form }: SubSectionProps) {
         render={({ field, fieldState }) => (
           <FormItem>
             <div className="flex items-center gap-1.5">
-              <FormLabel>Email Addresses</FormLabel>
+              <FormLabel>{t('Email Addresses')}</FormLabel>
               {/* The tooltip hangs off an icon rather than the label: recognition
                   entries accept wildcards, which is not discoverable otherwise. */}
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <button type="button" aria-label="About email addresses" className="flex">
+                  <button type="button" aria-label={t('About email addresses')} className="flex">
                     <Info className="size-3.5 text-muted-foreground" />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-72">
                   <p>
-                    An entry can be a plain address, or a wildcard pattern where <code>*</code>{' '}
-                    matches any run of characters — e.g. <code>*@cloudflare.com</code> matches every
-                    sender on that domain. Useful for suppliers that send each invoice from a
-                    different address. The domain must still contain a concrete label, so an
-                    over-broad pattern like <code>*@*.com</code> is rejected.
+                    {t('An entry can be a plain address, or a wildcard pattern where')}{' '}
+                    <code>*</code> {t('matches any run of characters — e.g.')}{' '}
+                    <code>*@cloudflare.com</code>{' '}
+                    {t(
+                      'matches every sender on that domain. Useful for suppliers that send each invoice from a different address. The domain must still contain a concrete label, so an over-broad pattern like',
+                    )}{' '}
+                    <code>*@*.com</code> {t('is rejected.')}
                   </p>
                 </TooltipContent>
               </Tooltip>
@@ -756,7 +775,7 @@ function AutoMatchingConfigurationSubSection({ form }: SubSectionProps) {
                 // `*@*.cloudflare.com` is a valid recognition entry but fails the
                 // browser's built-in email constraint validation.
                 type="text"
-                placeholder="Add email or wildcard pattern..."
+                placeholder={t('Add email or wildcard pattern...')}
                 value={newEmail}
                 onChange={e => setNewEmail(e.target.value)}
                 onKeyDown={e => {
@@ -831,9 +850,9 @@ function GmailConfigurationSubSection({ form }: SubSectionProps) {
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-foreground">Gmail Feature Configuration</h3>
+      <h3 className="text-sm font-semibold text-foreground">{t('Gmail Feature Configuration')}</h3>
       <p className="text-sm text-muted-foreground">
-        Configure Gmail integration settings for document processing
+        {t('Configure Gmail integration settings for document processing')}
       </p>
 
       <FormField
@@ -841,7 +860,7 @@ function GmailConfigurationSubSection({ form }: SubSectionProps) {
         name="attachmentTypes"
         render={({ field, fieldState }) => (
           <FormItem>
-            <FormLabel>Attachment Types</FormLabel>
+            <FormLabel>{t('Attachment Types')}</FormLabel>
             <div className={dirtyFieldMarker(fieldState) + ' rounded-md flex flex-wrap gap-2'}>
               {availableAttachmentTypes.map(type => (
                 <Badge
@@ -864,11 +883,11 @@ function GmailConfigurationSubSection({ form }: SubSectionProps) {
         name="internalLinks"
         render={({ field, fieldState }) => (
           <FormItem>
-            <FormLabel>Internal Links</FormLabel>
+            <FormLabel>{t('Internal Links')}</FormLabel>
             <div className="flex gap-2">
               <Input
                 type="url"
-                placeholder="Add internal link..."
+                placeholder={t('Add internal link...')}
                 value={newLink}
                 onChange={e => setNewLink(e.target.value)}
                 onKeyDown={e => {
@@ -908,8 +927,8 @@ function GmailConfigurationSubSection({ form }: SubSectionProps) {
         render={({ field, fieldState }) => (
           <FormItem className="flex items-center justify-between">
             <div className="space-y-0.5">
-              <FormLabel>Should Use Message Body</FormLabel>
-              <FormDescription>Extract information from email message body</FormDescription>
+              <FormLabel>{t('Should Use Message Body')}</FormLabel>
+              <FormDescription>{t('Extract information from email message body')}</FormDescription>
             </div>
             <FormControl>
               <Switch

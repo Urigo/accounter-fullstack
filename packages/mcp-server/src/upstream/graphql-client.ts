@@ -1,15 +1,14 @@
 /**
- * Shared upstream GraphQL client used by tool handlers.
+ * The GraphQL client this server uses for its own reads: today, the lookup of the caller's
+ * business memberships on every authenticated request (`memberships.ts`). The operations a model
+ * writes do not go through it; they go through `native/upstream.ts`, which hands the server's
+ * response back whole. The error type, the header names and the request context both share are
+ * defined here.
  *
- * Design constraints (spec §5.3, §8.3, §10):
- * - Reads and writes travel separate, individually guarded methods: `query`
- *   refuses anything that is not a read, and `mutate`/`mutateMultipart` refuse
- *   anything that is not a single mutation. Neither can be used to send the
- *   other kind of document, so a read tool cannot mutate and a write tool cannot
- *   smuggle an arbitrary operation.
- * - A strict timeout budget with cancellation; bounded retries for idempotent
- *   read failures only (never on auth/validation errors, and never on a write —
- *   mutations are not idempotent, so a retry could double-apply).
+ * Design constraints:
+ * - Read-only: `query` refuses anything that is not a read.
+ * - A strict timeout budget with cancellation; bounded retries for transient
+ *   failures only (never on auth/validation errors).
  * - The correlation id and the caller's Authorization header are propagated
  *   upstream; the raw token is never logged or persisted.
  * - Upstream errors are sanitized (no stack traces / internal SQL details).
@@ -30,6 +29,11 @@ export class UpstreamError extends Error {
     public readonly code: UpstreamErrorCode,
     message: string,
     public readonly retryable: boolean,
+    /**
+     * What the server's answer was, if it did answer: the status of a failure, or the
+     * `extensions.code` of its first GraphQL error.
+     */
+    public readonly answer: { status?: number; graphqlCode?: string } = {},
   ) {
     super(message);
     this.name = 'UpstreamError';
@@ -48,6 +52,15 @@ export interface GraphQLRequest<TVariables = Record<string, unknown>> {
  * `packages/server/src/plugins/business-scope-header.ts`.
  */
 export const BUSINESS_SCOPE_HEADER = 'x-business-scope';
+
+/**
+ * The header that tells the server a request comes from an agent. The server then holds it to its
+ * rules for agents: only mutations marked `@agent`, and a confirmation before a destructive one.
+ * Mirrors `AGENT_CLIENT_HEADER` of `@accounter/yoga-plugin-agent-api`.
+ */
+export const AGENT_CLIENT_HEADER = 'x-agent-client';
+/** The header a confirmation token is sent back in. */
+export const AGENT_CONFIRM_HEADER = 'x-agent-confirm';
 
 /** Per-call context propagated to the upstream server. */
 export interface UpstreamRequestContext {
@@ -68,104 +81,35 @@ export interface UpstreamRequestContext {
   businessScope?: readonly string[];
 }
 
-/**
- * A binary file sent alongside a mutation via the GraphQL multipart request
- * spec. `variablePath` is the dot path of the `null` placeholder it replaces in
- * the operation variables, e.g. `variables.documents.0`.
- */
-export interface UploadFile {
-  variablePath: string;
-  filename: string;
-  contentType: string;
-  content: Uint8Array;
-}
-
-/** The body of one wire attempt, plus the headers specific to its encoding. */
-interface WireBody {
-  headers: Record<string, string>;
-  body: BodyInit;
-}
-
 export interface UpstreamClientConfig {
   endpoint: string;
   timeoutMs: number;
-  /**
-   * Budget for operations declared long-running by their caller (see
-   * {@link UpstreamCallOptions.longRunning}). Defaults to {@link timeoutMs},
-   * which is only correct for a deployment that has none.
-   */
-  longRunningTimeoutMs?: number;
   /** Max retry attempts for idempotent read failures (default 2). */
   maxRetries?: number;
   /** Injectable fetch (defaults to global fetch) for testing. */
   fetchImpl?: typeof fetch;
-}
-
-/** Per-call knobs a tool may set on a read or a write. */
-export interface UpstreamCallOptions {
   /**
-   * This operation is expected to take far longer than an ordinary request, and
-   * should be given {@link UpstreamClientConfig.longRunningTimeoutMs} instead of
-   * the default budget.
-   *
-   * Document ingestion is the case this exists for: upstream downloads the file,
-   * uploads it to Cloudinary and runs OCR over it before it writes anything —
-   * comfortably past the default budget, which is sized for a database read. On
-   * the default budget the client gave up mid-upload every time while upstream
-   * carried on working, so the caller saw nothing but timeouts.
-   *
-   * Reads can be long-running too: the monthly VAT report validates every charge
-   * in the month before it answers. A long-running read is still retried on the
-   * transient failures an ordinary read retries (5xx, network), but **not** on a
-   * timeout — re-sending a request that already used the whole long budget would
-   * multiply the wait (up to `1 + maxRetries` times) for an answer that is
-   * unlikely to come any faster.
+   * The name sent in `x-agent-client` on every request. This server acts for a model, so what
+   * it sends upstream says so: the rules for agents are the server's to enforce, and it can only
+   * enforce them on requests that carry the header.
    */
-  longRunning?: boolean;
+  agentClient?: string;
 }
 
 interface GraphQLResponseBody<TData> {
   data?: TData;
-  errors?: Array<{ message?: unknown }>;
+  errors?: Array<{ message?: unknown; extensions?: { code?: unknown } }>;
 }
 
 // Reject a `mutation`/`subscription` keyword anywhere in the document, not just
 // at the start — a multi-operation document could otherwise smuggle a mutation
-// past a leading `query` and select it via `operationName`. Our own wrappers only
-// send read queries, so over-rejecting here is a safe default.
+// past a leading `query` and select it via `operationName`. This server's own
+// reads are the only documents sent here, so over-rejecting is a safe default.
 const NON_READ_OPERATION_RE = /\b(mutation|subscription)\b/i;
 
 function assertReadOnly(query: string): void {
   if (NON_READ_OPERATION_RE.test(query)) {
     throw new UpstreamError('UPSTREAM_ERROR', 'Only read-only operations are permitted', false);
-  }
-}
-
-/** Strip `#` line comments so a commented-out operation cannot fool the guards. */
-function stripGraphQLComments(query: string): string {
-  return query.replace(/#[^\n]*/g, '');
-}
-
-// Mirror of `assertReadOnly` for the write path. A write wrapper must be just as
-// unable to send an arbitrary document as a read wrapper is to send a mutation:
-//  - the document must *start* with `mutation`, so a leading `query` cannot be
-//    paired with a trailing mutation selected via `operationName`;
-//  - `subscription` is refused outright;
-//  - exactly one operation definition may be present.
-// The operation count is matched per line, so a *field* named `mutation` inside a
-// selection set also trips it. Over-rejecting is the safe direction here — our
-// own wrappers only send single, top-level mutations.
-const OPERATION_DEFINITION_RE = /^[ \t]*(query|mutation|subscription)\b/gm;
-
-function assertSingleMutation(query: string): void {
-  const stripped = stripGraphQLComments(query);
-  const operations = stripped.match(OPERATION_DEFINITION_RE) ?? [];
-  if (!/^\s*mutation\b/.test(stripped) || operations.length !== 1) {
-    throw new UpstreamError(
-      'UPSTREAM_ERROR',
-      'Only a single top-level mutation may be sent on the write path',
-      false,
-    );
   }
 }
 
@@ -195,139 +139,32 @@ function sanitizeGraphQLErrors(errors: Array<{ message?: unknown }>): string {
 export class UpstreamGraphQLClient {
   private readonly endpoint: string;
   private readonly timeoutMs: number;
-  private readonly longRunningTimeoutMs: number;
   private readonly maxRetries: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly agentClient: string | undefined;
 
   constructor(config: UpstreamClientConfig) {
+    this.agentClient = config.agentClient;
     this.endpoint = config.endpoint;
     this.timeoutMs = config.timeoutMs;
-    this.longRunningTimeoutMs = Math.max(config.longRunningTimeoutMs ?? 0, config.timeoutMs);
     this.maxRetries = config.maxRetries ?? 2;
     this.fetchImpl = config.fetchImpl ?? globalThis.fetch;
   }
 
   /**
    * Execute a read-only GraphQL operation with timeout, bounded retries, header
-   * propagation, and error sanitization. Internal engine — tools use typed
-   * wrappers ({@link createReadOperation}), not this method directly.
+   * propagation, and error sanitization. Callers use typed wrappers
+   * ({@link createReadOperation}), not this method directly.
    */
-  async query<TData>(
-    request: GraphQLRequest,
-    context: UpstreamRequestContext,
-    options?: UpstreamCallOptions,
-  ): Promise<TData> {
+  async query<TData>(request: GraphQLRequest, context: UpstreamRequestContext): Promise<TData> {
     assertReadOnly(request.query);
-    return this.execute<TData>(
-      () => ({
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          query: request.query,
-          variables: request.variables ?? {},
-          ...(request.operationName ? { operationName: request.operationName } : {}),
-        }),
-      }),
-      context,
-      this.maxRetries,
-      options,
-    );
-  }
-
-  /**
-   * Execute a single mutation with a JSON body. Same timeout, headers, and error
-   * sanitization as {@link query}, but **never retried**: a mutation is not
-   * idempotent, so re-sending a request that may already have been applied
-   * upstream could double-apply it. A timed-out or network-failed write surfaces
-   * to the caller as-is, for them to decide about.
-   */
-  async mutate<TData>(
-    request: GraphQLRequest,
-    context: UpstreamRequestContext,
-    options?: UpstreamCallOptions,
-  ): Promise<TData> {
-    assertSingleMutation(request.query);
-    return this.execute<TData>(
-      () => ({
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          query: request.query,
-          variables: request.variables ?? {},
-          ...(request.operationName ? { operationName: request.operationName } : {}),
-        }),
-      }),
-      context,
-      0,
-      { ...options, mutating: true },
-    );
-  }
-
-  /**
-   * Execute a single mutation carrying binary files, using the GraphQL multipart
-   * request spec (which graphql-yoga implements natively upstream — there is no
-   * upload plugin to route around).
-   *
-   * `request.variables` must already carry `null` placeholders at each file's
-   * {@link UploadFile.variablePath}; this method only assembles the form. Like
-   * {@link mutate} it is never retried.
-   *
-   * `Content-Type` is deliberately left unset: `FormData` supplies it along with
-   * the generated multipart boundary, and setting it by hand would strip the
-   * boundary and make the body unparseable upstream.
-   */
-  async mutateMultipart<TData>(
-    request: GraphQLRequest,
-    files: readonly UploadFile[],
-    context: UpstreamRequestContext,
-    options?: UpstreamCallOptions,
-  ): Promise<TData> {
-    assertSingleMutation(request.query);
-    return this.execute<TData>(
-      () => {
-        const form = new FormData();
-        form.set(
-          'operations',
-          JSON.stringify({
-            query: request.query,
-            variables: request.variables ?? {},
-            ...(request.operationName ? { operationName: request.operationName } : {}),
-          }),
-        );
-        form.set(
-          'map',
-          JSON.stringify(
-            Object.fromEntries(files.map((file, index) => [String(index), [file.variablePath]])),
-          ),
-        );
-        for (const [index, file] of files.entries()) {
-          form.append(
-            String(index),
-            new Blob([file.content as BlobPart], { type: file.contentType }),
-            file.filename,
-          );
-        }
-        return { headers: { Accept: 'application/json' }, body: form };
-      },
-      context,
-      0,
-      { ...options, mutating: true },
-    );
-  }
-
-  /**
-   * Shared engine: retry loop around {@link executeOnce}. `buildBody` is called
-   * per attempt rather than once, so a retried request never re-sends an already
-   * consumed body stream.
-   */
-  private async execute<TData>(
-    buildBody: () => WireBody,
-    context: UpstreamRequestContext,
-    maxRetries: number,
-    options?: UpstreamCallOptions & { mutating?: boolean },
-  ): Promise<TData> {
-    const timeoutMs =
-      options?.longRunning && this.longRunningTimeoutMs
-        ? this.longRunningTimeoutMs
-        : this.timeoutMs;
+    // Serialized once, before any timer is armed: the timeout budget is for the upstream
+    // exchange, and a body that will not serialize must not leave a live timer behind.
+    const body = JSON.stringify({
+      query: request.query,
+      variables: request.variables ?? {},
+      ...(request.operationName ? { operationName: request.operationName } : {}),
+    });
     // Span covers all retry attempts; the correlation id also propagates to the
     // upstream server via the X-Correlation-Id header on each attempt.
     return withSpan('upstream:graphql', context.correlationId, async () => {
@@ -335,35 +172,10 @@ export class UpstreamGraphQLClient {
       // Total tries = 1 + maxRetries; only retryable failures loop.
       for (;;) {
         try {
-          return await this.executeOnce<TData>(buildBody, context, timeoutMs);
+          return await this.executeOnce<TData>(body, context);
         } catch (error) {
-          if (
-            options?.mutating &&
-            error instanceof UpstreamError &&
-            error.code === 'TIMEOUT_ERROR'
-          ) {
-            // Giving up on a write says nothing about what upstream did with it.
-            // Reporting it as retryable invites the caller to send it again and
-            // duplicate whatever did land — so it is re-flagged as *not*
-            // retryable, and the message says what to do instead.
-            throw new UpstreamError(
-              'TIMEOUT_ERROR',
-              `Upstream did not answer within ${Math.round(timeoutMs / 1000)}s. The write may still ` +
-                'be in progress upstream and may yet succeed — check whether it took effect before ' +
-                'sending it again, or the retry may duplicate it.',
-              false,
-            );
-          }
           const isRetryable = error instanceof UpstreamError && error.retryable;
-          // A long-running call that timed out has already spent the long
-          // budget; retrying it in-process would multiply the wait. The error
-          // keeps its own `retryable` flag, so a caller can still decide to ask
-          // again.
-          const isLongTimeout =
-            options?.longRunning === true &&
-            error instanceof UpstreamError &&
-            error.code === 'TIMEOUT_ERROR';
-          if (!isRetryable || isLongTimeout || attempt >= maxRetries) {
+          if (!isRetryable || attempt >= this.maxRetries) {
             throw error;
           }
           attempt += 1;
@@ -372,19 +184,10 @@ export class UpstreamGraphQLClient {
     });
   }
 
-  private async executeOnce<TData>(
-    buildBody: () => WireBody,
-    context: UpstreamRequestContext,
-    timeoutMs: number,
-  ): Promise<TData> {
-    // Build the request BEFORE arming the timeout. Two reasons: the timeout
-    // budget is for the upstream exchange, not for serializing our own body; and
-    // a `buildBody()` that throws (a variable that will not JSON-serialize, a
-    // runtime without Blob/FormData) must not leave a live timer behind holding
-    // the event loop open — it would escape the `finally` that clears it.
-    const wire = buildBody();
+  private async executeOnce<TData>(body: string, context: UpstreamRequestContext): Promise<TData> {
     const headers: Record<string, string> = {
-      ...wire.headers,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
       'X-Correlation-Id': context.correlationId,
     };
     // Forward the caller's bearer token so upstream applies the same identity.
@@ -403,12 +206,15 @@ export class UpstreamGraphQLClient {
     if (businessScope.length > 0) {
       headers[BUSINESS_SCOPE_HEADER] = businessScope.join(',');
     }
+    if (this.agentClient) {
+      headers[AGENT_CLIENT_HEADER] = this.agentClient;
+    }
 
     // The timeout budget spans the entire exchange — obtaining the response AND
     // consuming its body — so an upstream that sends headers then stalls the body
     // is still aborted. The timer is cleared only once everything is done.
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
       let response: Response;
@@ -416,7 +222,7 @@ export class UpstreamGraphQLClient {
         response = await this.fetchImpl(this.endpoint, {
           method: 'POST',
           headers,
-          body: wire.body,
+          body,
           signal: controller.signal,
         });
       } catch (error) {
@@ -434,12 +240,13 @@ export class UpstreamGraphQLClient {
           'UPSTREAM_ERROR',
           `Upstream responded with status ${response.status}`,
           retryable,
+          { status: response.status },
         );
       }
 
-      let body: GraphQLResponseBody<TData>;
+      let answer: GraphQLResponseBody<TData>;
       try {
-        body = (await response.json()) as GraphQLResponseBody<TData>;
+        answer = (await response.json()) as GraphQLResponseBody<TData>;
       } catch (error) {
         // An abort raised while streaming the body is a timeout, not a malformed
         // body — classify it as a retryable TIMEOUT_ERROR.
@@ -449,21 +256,24 @@ export class UpstreamGraphQLClient {
         // Non-JSON body (e.g. an HTML error page) — sanitize rather than leak.
         throw new UpstreamError('UPSTREAM_ERROR', 'Upstream returned a non-JSON response', false);
       }
-      if (!body || typeof body !== 'object') {
+      if (!answer || typeof answer !== 'object') {
         throw new UpstreamError(
           'UPSTREAM_ERROR',
           'Upstream returned an invalid response body',
           false,
         );
       }
-      if (Array.isArray(body.errors) && body.errors.length > 0) {
+      if (Array.isArray(answer.errors) && answer.errors.length > 0) {
         // GraphQL-level errors are not retried (not transient).
-        throw new UpstreamError('UPSTREAM_ERROR', sanitizeGraphQLErrors(body.errors), false);
+        const code = answer.errors[0]?.extensions?.code;
+        throw new UpstreamError('UPSTREAM_ERROR', sanitizeGraphQLErrors(answer.errors), false, {
+          graphqlCode: typeof code === 'string' ? code : undefined,
+        });
       }
-      if (body.data === undefined) {
+      if (answer.data === undefined) {
         throw new UpstreamError('UPSTREAM_ERROR', 'Upstream returned no data', false);
       }
-      return body.data;
+      return answer.data;
     } finally {
       clearTimeout(timer);
     }
@@ -471,9 +281,8 @@ export class UpstreamGraphQLClient {
 }
 
 /**
- * Build a typed, read-only operation wrapper. This is the ONLY surface tool
- * handlers use to talk to the upstream — there is no generic execute exposed to
- * tools. `map` shapes the raw GraphQL data into the tool's return type.
+ * Build a typed, read-only operation wrapper. `map` shapes the raw GraphQL data into the
+ * caller's return type.
  */
 export function createReadOperation<TData, TVariables extends Record<string, unknown>, TResult>(
   query: string,

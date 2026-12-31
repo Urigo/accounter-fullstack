@@ -32,6 +32,39 @@ Use-Case Registry → Seed Orchestrator → Validation Layer
   (fixtures + meta)    (DB population)      (integrity checks)
 ```
 
+### The demo company
+
+Next to the use-cases, the seed loads one invented company with a year of books:
+`packages/server/src/demo-fixtures/company/`. It is what the landing page's screenshots show, and it
+is meant to look like the books of a small Israeli software company: a bank account in three
+currencies and a credit card, customers invoiced every month (in shekels, dollars and euros),
+suppliers with tax invoices and receipts, four employees with a finalized payroll run for every
+month, the monthly VAT payments, currency conversions with exchange differences, and a few charges
+in the last month left unmatched or without a document, so the "to fix" states have something to
+show.
+
+- **Everything is invented.** The company, its customers, suppliers, employees, banks, account
+  numbers and amounts are made up for the fixture. Identity numbers use prefixes no real company or
+  person has, with a valid check digit so the forms accept them. Do not replace any of it with data
+  from real books.
+- **It is generated, not listed.** `buildDemoCompany()` (`company.ts`) builds every record from
+  fixed dates and a seeded pseudo-random source, so two runs give the same ids, dates and figures.
+  `__tests__/company.test.ts` holds it to its promises: the VAT payment of each month equals the
+  month's documents, the card settlement equals the month's purchases, the bank is never overdrawn,
+  payroll payments equal the payslips.
+- **It loads under the same admin business** as the use-cases, in a second transaction of the seed.
+- **English or Hebrew.** The names and descriptions exist in both; the figures, dates and ids are
+  the same. English is the default, and `--he` after the seed command loads the Hebrew wording.
+- **The seed writes no ledger for it.** The server writes a charge's ledger the first time the
+  charge is opened, as it does for scraped data. `generateDemoLedger()` (`generate-ledger.ts`) asks
+  a running server to do that for every charge at once and reports the ones that failed; the
+  screenshot script uses it and stops unless every charge that is meant to be complete got a
+  balanced ledger. `yarn validate:demo` counts the company's records and, where a ledger exists,
+  checks that it balances.
+- **Screenshots.** `yarn workspace @accounter/client screenshots` seeds the company into a database
+  of its own and retakes the landing page's pictures. See "Landing page screenshots" in
+  `packages/client/e2e/README.md`.
+
 ---
 
 ## Quick Start
@@ -39,8 +72,44 @@ Use-Case Registry → Seed Orchestrator → Validation Layer
 ### Prerequisites
 
 - Docker Compose Postgres running locally
-- Migrations applied: `yarn workspace @accounter/migrations migration:run`
+- Migrations applied: `yarn workspace @accounter-helper/migrations migration:run`
 - Environment variables configured (see `.env.example`)
+
+### Safety guards
+
+The seed starts with a `TRUNCATE ... CASCADE` of every domain table: run against a database whose
+data matters, it destroys it. Every one of these must now hold, or the seed refuses before touching
+anything:
+
+| Guard                                              | Satisfied by                                         |
+| -------------------------------------------------- | ---------------------------------------------------- |
+| No `ALLOW_DEMO_SEED` / `ALLOW_REMOTE_DB` in `.env` | Remove them from the file; pass them per command     |
+| `ALLOW_DEMO_SEED=1`                                | The caller, per command. No test or script sets it.  |
+| `NODE_ENV` is not `production`                     | —                                                    |
+| The host is local                                  | Or `ALLOW_REMOTE_DB=1` for the command (staging)     |
+| The database is a demo database                    | Its name. Nothing satisfies it for a production name |
+
+"The host" is `POSTGRES_HOST`, or `PGHOST` when `POSTGRES_HOST` is unset or blank, the same fallback
+`pg` uses. ".env" means every env file the seed loads, including the `../../.env` that
+`test-db-config.ts` reads. `ALLOW_DEMO_SEED_DATABASE` (below) is refused in `.env` as well.
+
+"A demo database" goes by the database name (`scripts/demo-seed-guard.ts`), on a local host as well
+as a remote one, since both opt-ins together still say nothing about which database is about to be
+emptied:
+
+- a name carrying `prod`, `production`, `prd` or `live` is refused, and nothing overrides that;
+- a name carrying `staging`, `stage`, `demo`, `test`, `testing`, `preview`, `sandbox`, `e2e` or
+  `local` is accepted;
+- on a local host, the dev container's `accounter` is accepted;
+- any other database has to be confirmed by its exact name for that one command, with
+  `ALLOW_DEMO_SEED_DATABASE`. That includes a local copy of production under another name.
+
+The name is checked before connecting, and again against the name the server reports right before
+the `TRUNCATE`.
+
+The demo-seed E2E test (`yarn test:demo-seed`) is skipped unless `ALLOW_DEMO_SEED=1` is already set,
+so a plain `yarn vitest` run or an IDE test run cannot start the seed. It also strips
+`ALLOW_REMOTE_DB` from the seed's environment, so it only ever runs against a local database.
 
 ### Local Seed & Validate
 
@@ -60,6 +129,7 @@ ALLOW_DEMO_SEED=1 yarn seed:staging-demo && yarn validate:demo
 **Seed Script** (successful run):
 
 ```
+✅ Demo seed target: postgres@localhost:5432/accounter (local-dev-database)
 ✅ Connected to database
 🧹 Clearing existing demo data...
 ✅ Domain tables cleared
@@ -82,28 +152,33 @@ ALLOW_DEMO_SEED=1 yarn seed:staging-demo && yarn validate:demo
 ✅ Demo data validation passed
 ```
 
-### Local Development (No Auth0)
+### Signing in to the demo company
 
-Use this flow when you want to run the app locally without logging in through Auth0.
+Whoever signs in with the address in `DEMO_OWNER_EMAIL` is the owner of the demo business. Set it in
+the environment of the deployment, before the seed runs. Someone who signed in there before keeps
+their account, and the demo business is added to it.
 
-1. Seed demo data and copy the printed demo user ids:
+### Local Development (without signing in)
+
+Use this flow when you want to run the app locally as a demo user, without signing in.
+
+1. Before seeding, turn on dev auth in the root `.env` (the server and the client both read it):
+
+```bash
+# Bypass toggle (server + client)
+ALLOW_DEV_AUTH=1
+```
+
+2. Seed demo data and copy the printed demo user ids:
 
 ```bash
 ALLOW_DEMO_SEED=1 yarn seed:staging-demo
 ```
 
-The seed script prints both `adminUserId` and `accountantUserId`.
-
-2. Configure local environment variables:
+The seed script prints both `adminUserId` and `accountantUserId`. Choose which one to impersonate,
+in `packages/client/.env`:
 
 ```bash
-# Bypass toggle (server + client)
-ALLOW_DEV_AUTH=1
-
-# Optional: attach real Auth0 id to seeded demo admin user
-DEMO_AUTH0_USER_ID=
-
-# Choose which seeded user to impersonate
 DEV_AUTH_USER_ID=<adminUserId-or-accountantUserId>
 ```
 
@@ -387,6 +462,48 @@ ALLOW_DEMO_SEED=1 yarn seed:staging-demo
 
 ---
 
+#### Error: "Refusing to run the demo data seed against a non-local database"
+
+**Cause**: `POSTGRES_HOST` is not a local host.
+
+**Solution**: First make sure that host is the database you mean to wipe:
+`grep -E '^POSTGRES_(HOST|PORT|DB|USER)=' .env` (this leaves the password out). If it is a staging
+database, opt in for the command only:
+
+```bash
+ALLOW_REMOTE_DB=1 ALLOW_DEMO_SEED=1 yarn seed:staging-demo
+```
+
+---
+
+#### Error: "Refusing to seed demo data into …"
+
+**Cause**: The seed starts by truncating the domain tables, so it checks which database it is about
+to reset (`scripts/demo-seed-guard.ts`) before it connects, and again against the name the server
+reports right before the `TRUNCATE`. Neither `ALLOW_DEMO_SEED=1` nor `ALLOW_REMOTE_DB=1` says which
+database it is, so with both set the name still decides.
+
+- **"the database name … says production"**: the name carries `prod`, `production`, `prd` or `live`.
+  This is refused on any host and nothing overrides it. If `POSTGRES_*` was not meant to point
+  there, fix the environment (most often the root `.env`, which must only hold local credentials).
+  Check it without printing the password: `grep -E '^POSTGRES_(HOST|PORT|DB|USER)=' .env`
+- **"nothing marks … as a demo database"**: the seed only runs when the database name carries
+  `staging`, `stage`, `demo`, `test`, `testing`, `preview`, `sandbox`, `e2e` or `local` (and does
+  not contain `prod`), or, on a local host, when the database is the dev container's `accounter`.
+  Being reachable on `localhost` is not enough: a local copy of production under another name is
+  refused too.
+
+**Solution**: For a new demo environment, put one of those words in its database name. If the name
+cannot change, confirm the reset by naming the database exactly, on the command (for a deploy, in
+the build command; never in a `.env` file, where it is refused). With a remote database called
+`accounter_uat`:
+
+```bash
+ALLOW_DEMO_SEED_DATABASE=accounter_uat ALLOW_REMOTE_DB=1 ALLOW_DEMO_SEED=1 yarn seed:staging-demo
+```
+
+---
+
 #### Error: "Foreign key violation on business_id"
 
 **Cause**: Use-case references a business that doesn't exist in fixtures.
@@ -498,12 +615,12 @@ ALLOW_DEMO_SEED=1 yarn seed:staging-demo 2>&1 | grep -i "admin"
 
 1. Check for seed errors (scroll up in terminal output)
 2. Verify all use-cases registered in `use-cases/index.ts`
-3. Re-run seed with clean DB:
+3. Re-run the seed. It clears the domain tables before it inserts, so there is nothing to reset
+   first; bringing the schema up to date is enough:
 
 ```bash
-# Reset DB (if needed)
-yarn workspace @accounter/migrations db:reset
-yarn workspace @accounter/migrations migration:run
+# Apply any migration the database is missing
+yarn workspace @accounter-helper/migrations migration:run
 
 # Re-seed
 ALLOW_DEMO_SEED=1 yarn seed:staging-demo
@@ -575,8 +692,8 @@ docker ps | grep postgres
 # Start if not running
 docker-compose -f docker/docker-compose.dev.yml up -d
 
-# Verify env vars
-cat .env | grep POSTGRES
+# Verify where the env vars point (this leaves the password out)
+grep -E '^POSTGRES_(HOST|PORT|DB|USER)=' .env
 ```
 
 ---
@@ -590,8 +707,8 @@ cat .env | grep POSTGRES
 ```bash
 yarn install \
   && yarn build \
-  && yarn workspace @accounter/migrations migration:run \
-  && ALLOW_DEMO_SEED=1 yarn seed:staging-demo \
+  && yarn workspace @accounter-helper/migrations migration:run \
+  && ALLOW_REMOTE_DB=1 ALLOW_DEMO_SEED=1 yarn seed:staging-demo \
   && yarn validate:demo
 ```
 
@@ -599,8 +716,9 @@ yarn install \
 
 1. `yarn install` - Install dependencies
 2. `yarn build` - Compile TypeScript
-3. `yarn workspace @accounter/migrations migration:run` - Apply schema migrations
-4. `ALLOW_DEMO_SEED=1 yarn seed:staging-demo` - Seed demo data (with safety flag)
+3. `yarn workspace @accounter-helper/migrations migration:run` - Apply schema migrations
+4. `ALLOW_REMOTE_DB=1 ALLOW_DEMO_SEED=1 yarn seed:staging-demo` - Seed demo data (with safety flags;
+   the staging database is remote, so the local-host guard needs the explicit opt-in)
 5. `yarn validate:demo` - Verify data integrity (fails deploy if validation errors)
 
 ### Environment Variables
@@ -618,11 +736,16 @@ POSTGRES_SSL=1
 
 # Environment
 NODE_ENV=staging
-ALLOW_DEMO_SEED=1
 
 # Auth (set manually in dashboard)
 AUTHORIZED_USERS=demo@accounter.local,admin@accounter.local
 ```
+
+`POSTGRES_DB` matters to the seed step. The seed resets a remote database only when its name marks
+it as a demo environment, and `accounter_staging` does. For an environment whose database name
+carries none of the accepted words, also put `ALLOW_DEMO_SEED_DATABASE`, set to that exact name, on
+the seed step of the build command (see the "Refusing to seed demo data into …" entry under
+Troubleshooting).
 
 ### Deployment Workflow
 

@@ -1,9 +1,10 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -13,6 +14,8 @@ import type {
   IGetBusinessesByFiltersParams,
   IGetBusinessesByFiltersQuery,
   IGetBusinessesByIdsQuery,
+  IGetBusinessSuggestionDataQuery,
+  IGetBusinessSuggestionDataResult,
   IInsertBusinessesParams,
   IInsertBusinessesQuery,
   IReplaceBusinessesQuery,
@@ -20,15 +23,20 @@ import type {
   IUpdateBusinessQuery,
 } from '../types.js';
 
+const getBusinessSuggestionData = sql<IGetBusinessSuggestionDataQuery>`
+    SELECT id, suggestion_data
+    FROM accounter_schema.businesses
+    WHERE suggestion_data IS NOT NULL;`;
+
 const getBusinessesByIds = sql<IGetBusinessesByIdsQuery>`
-    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code
+    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
     FROM accounter_schema.businesses b
     INNER JOIN accounter_schema.financial_entities fe
       USING (id)
     WHERE b.id IN $$ids;`;
 
 const getAllBusinesses = sql<IGetAllBusinessesQuery>`
-    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code
+    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
     FROM accounter_schema.businesses b
     INNER JOIN accounter_schema.financial_entities fe
       USING (id);`;
@@ -38,31 +46,33 @@ const getAllBusinesses = sql<IGetAllBusinessesQuery>`
 // ask for "category X or uncategorized" in one go. The EXISTS sub-queries carry no owner predicate
 // of their own: RLS already scopes every joined table to the current business scope, which is also
 // how the `taxCategory` / `isClient` / `isAdmin` field resolvers read them. `strpos` rather than
-// ILIKE keeps user-typed `%` / `_` literal.
+// ILIKE keeps user-typed `%` / `_` literal. `usedInYear` keeps the businesses that are a debit or
+// credit entity of a ledger record whose invoice date falls in that calendar year, the date the
+// yearly reports go by.
 const getBusinessesByFilters = sql<IGetBusinessesByFiltersQuery>`
-    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code
+    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
     FROM accounter_schema.businesses b
     INNER JOIN accounter_schema.financial_entities fe
       USING (id)
     WHERE ($name::TEXT IS NULL
         OR strpos(lower(fe.name), lower($name::TEXT)) > 0
         OR strpos(lower(b.hebrew_name), lower($name::TEXT)) > 0)
-      AND (($isTaxCategoryIds = 0 AND $withoutTaxCategory::BOOLEAN IS NOT TRUE)
-        OR ($isTaxCategoryIds = 1 AND EXISTS (
+      AND (($taxCategoryIds::UUID[] IS NULL AND $withoutTaxCategory::BOOLEAN IS NOT TRUE)
+        OR ($taxCategoryIds::UUID[] IS NOT NULL AND EXISTS (
           SELECT 1
           FROM accounter_schema.business_tax_category_match tcm
           WHERE tcm.business_id = b.id
-            AND tcm.tax_category_id IN $$taxCategoryIds
+            AND tcm.tax_category_id = ANY($taxCategoryIds::UUID[])
         ))
         OR ($withoutTaxCategory::BOOLEAN IS TRUE AND NOT EXISTS (
           SELECT 1
           FROM accounter_schema.business_tax_category_match tcm
           WHERE tcm.business_id = b.id
         )))
-      AND (($isSortCodes = 0 AND $withoutSortCode::BOOLEAN IS NOT TRUE)
-        OR ($isSortCodes = 1 AND fe.sort_code IN $$sortCodes)
+      AND (($sortCodes::INTEGER[] IS NULL AND $withoutSortCode::BOOLEAN IS NOT TRUE)
+        OR ($sortCodes::INTEGER[] IS NOT NULL AND fe.sort_code = ANY($sortCodes::INTEGER[]))
         OR ($withoutSortCode::BOOLEAN IS TRUE AND fe.sort_code IS NULL))
-      AND ($isCountries = 0 OR b.country IN $$countries)
+      AND ($countries::TEXT[] IS NULL OR b.country = ANY($countries::TEXT[]))
       AND ($isClient::BOOLEAN IS NULL OR EXISTS (
         SELECT 1
         FROM accounter_schema.clients c
@@ -73,7 +83,16 @@ const getBusinessesByFilters = sql<IGetBusinessesByFiltersQuery>`
         SELECT 1
         FROM accounter_schema.businesses_admin ba
         WHERE ba.id = b.id
-      ) = $isAdmin::BOOLEAN);`;
+      ) = $isAdmin::BOOLEAN)
+      AND ($usedInYear::INTEGER IS NULL OR b.id IN (
+        SELECT entity.id
+        FROM accounter_schema.ledger_records lr
+        CROSS JOIN LATERAL (
+          VALUES (lr.debit_entity1), (lr.debit_entity2), (lr.credit_entity1), (lr.credit_entity2)
+        ) AS entity(id)
+        WHERE lr.invoice_date >= make_date($usedInYear::INTEGER, 1, 1)
+          AND lr.invoice_date < make_date($usedInYear::INTEGER + 1, 1, 1)
+      ));`;
 
 // Match a business by a recognition email in suggestion_data.emails. A stored
 // entry may be a wildcard pattern (e.g. `*@cloudflare.com`) for suppliers that
@@ -88,7 +107,7 @@ const getBusinessesByFilters = sql<IGetBusinessesByFiltersQuery>`
 // jsonb_typeof guard keeps jsonb_array_elements_text from throwing on a
 // malformed/legacy record whose `emails` is not a JSON array.
 const getBusinessByEmail = sql<IGetBusinessByEmailQuery>`
-    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code
+    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
     FROM accounter_schema.businesses b
     INNER JOIN accounter_schema.financial_entities fe
       USING (id)
@@ -172,15 +191,23 @@ const updateBusiness = sql<IUpdateBusinessQuery>`
   pcn874_record_type_override = COALESCE(
     $pcn874RecordTypeOverride,
     pcn874_record_type_override
-  )
+  ),
+  related_party_relation = CASE
+    WHEN $setRelatedPartyRelation::boolean THEN $relatedPartyRelation::accounter_schema.related_party_relation
+    ELSE related_party_relation
+  END,
+  rnd_role = CASE
+    WHEN $setRndRole::boolean THEN $rndRole::accounter_schema.rnd_role
+    ELSE rnd_role
+  END
   WHERE
     id = $businessId
   RETURNING *;
 `;
 
 const insertBusinesses = sql<IInsertBusinessesQuery>`
-  INSERT INTO accounter_schema.businesses (id, hebrew_name, address, city, zip_code, email, website, phone_number, vat_number, exempt_dealer, suggestion_data, optional_vat, country, pcn874_record_type_override, can_settle_with_receipt, no_invoices_required, owner_id)
-  VALUES $$businesses(id, hebrewName, address, city, zipCode, email, website, phoneNumber, governmentId, exemptDealer, suggestions, optionalVat, country, pcn874RecordTypeOverride, isReceiptEnough, isDocumentsOptional, ownerId)
+  INSERT INTO accounter_schema.businesses (id, hebrew_name, address, city, zip_code, email, website, phone_number, vat_number, exempt_dealer, suggestion_data, optional_vat, country, pcn874_record_type_override, can_settle_with_receipt, no_invoices_required, owner_id, related_party_relation, rnd_role)
+  VALUES $$businesses(id, hebrewName, address, city, zipCode, email, website, phoneNumber, governmentId, exemptDealer, suggestions, optionalVat, country, pcn874RecordTypeOverride, isReceiptEnough, isDocumentsOptional, ownerId!, relatedPartyRelation, rndRole)
   RETURNING *;`;
 
 const replaceBusinesses = sql<IReplaceBusinessesQuery>`
@@ -244,6 +271,102 @@ const replaceBusinesses = sql<IReplaceBusinessesQuery>`
     WHERE employee_business_id = $businessIdToReplace
     RETURNING id
   ),
+  business_trips_expense_shares AS (
+    UPDATE accounter_schema.business_trips_expense_shares
+    SET attendee_business_id = $targetBusinessId
+    WHERE attendee_business_id = $businessIdToReplace
+    RETURNING business_trip_expense_id
+  ),
+  business_trips_flights AS (
+    UPDATE accounter_schema.business_trips_transactions_flights
+    SET attendees = array_replace(attendees, $businessIdToReplace, $targetBusinessId)
+    WHERE $businessIdToReplace = ANY (attendees)
+    RETURNING id
+  ),
+  business_trips_accommodations AS (
+    UPDATE accounter_schema.business_trips_transactions_accommodations
+    SET attendees_stay = ARRAY(
+      SELECT CASE
+          WHEN stay ->> 'attendeeId' = $businessIdToReplace::TEXT
+            THEN jsonb_set(stay, '{attendeeId}', to_jsonb($targetBusinessId::TEXT))
+          ELSE stay
+        END
+      FROM unnest(attendees_stay) WITH ORDINALITY AS stays (stay, position)
+      ORDER BY position
+    )
+    WHERE EXISTS (
+      SELECT 1
+      FROM unnest(attendees_stay) AS stay
+      WHERE stay ->> 'attendeeId' = $businessIdToReplace::TEXT
+    )
+    RETURNING id
+  ),
+  employee_expenses AS (
+    UPDATE accounter_schema.employee_expenses
+    SET employee_id = $targetBusinessId
+    WHERE employee_id = $businessIdToReplace
+    RETURNING id
+  ),
+  -- One row per employee: when both have one, that of the target stays, and takes from the other
+  -- the manager and the login it has none of itself. Nobody is left as their own manager.
+  expense_employees_dropped AS (
+    DELETE FROM accounter_schema.expense_employees
+    WHERE employee_id = $businessIdToReplace
+      AND EXISTS (
+        SELECT 1
+        FROM accounter_schema.expense_employees
+        WHERE employee_id = $targetBusinessId
+      )
+    RETURNING manager_id, user_id, invitation_id
+  ),
+  expense_employees_kept AS (
+    UPDATE accounter_schema.expense_employees kept
+    SET manager_id = NULLIF(
+        COALESCE(NULLIF(kept.manager_id, $businessIdToReplace), dropped.manager_id),
+        kept.employee_id
+      ),
+      user_id = COALESCE(kept.user_id, dropped.user_id),
+      invitation_id = COALESCE(kept.invitation_id, dropped.invitation_id)
+    FROM expense_employees_dropped dropped
+    WHERE kept.employee_id = $targetBusinessId
+    RETURNING kept.employee_id
+  ),
+  expense_employees_moved AS (
+    UPDATE accounter_schema.expense_employees
+    SET employee_id = $targetBusinessId,
+      manager_id = NULLIF(manager_id, $targetBusinessId)
+    WHERE employee_id = $businessIdToReplace
+      AND NOT EXISTS (
+        SELECT 1
+        FROM accounter_schema.expense_employees
+        WHERE employee_id = $targetBusinessId
+      )
+    RETURNING employee_id
+  ),
+  -- The row of the target is done above when the other one had a row too: a statement changes a
+  -- row only once.
+  expense_managers AS (
+    UPDATE accounter_schema.expense_employees
+    SET manager_id = NULLIF($targetBusinessId, employee_id)
+    WHERE manager_id = $businessIdToReplace
+      AND NOT (
+        employee_id = $targetBusinessId
+        AND EXISTS (SELECT 1 FROM expense_employees_dropped)
+      )
+    RETURNING employee_id
+  ),
+  netsuite_links AS (
+    UPDATE accounter_schema.netsuite_links
+    SET business_id = $targetBusinessId
+    WHERE business_id = $businessIdToReplace
+    RETURNING id
+  ),
+  netsuite_expense_documents AS (
+    UPDATE accounter_schema.netsuite_expense_documents
+    SET employee_id = $targetBusinessId
+    WHERE employee_id = $businessIdToReplace
+    RETURNING id
+  ),
   charge_unbalanced_ledger_businesses AS (
     UPDATE accounter_schema.charge_unbalanced_ledger_businesses
     SET business_id = $targetBusinessId
@@ -258,6 +381,12 @@ const replaceBusinesses = sql<IReplaceBusinessesQuery>`
   ),
   dividends AS (
     UPDATE accounter_schema.dividends
+    SET business_id = $targetBusinessId
+    WHERE business_id = $businessIdToReplace
+    RETURNING id
+  ),
+  shareholders AS (
+    UPDATE accounter_schema.shareholders
     SET business_id = $targetBusinessId
     WHERE business_id = $businessIdToReplace
     RETURNING id
@@ -305,6 +434,8 @@ export type BusinessesFiltersParams = {
   isClient?: boolean | null;
   isActive?: boolean | null;
   isAdmin?: boolean | null;
+  /** Only businesses in a ledger record whose invoice date falls in this calendar year */
+  usedInYear?: number | null;
 };
 
 @Injectable({
@@ -325,7 +456,7 @@ export class BusinessesProvider {
       },
       this.db,
     );
-    return ids.map(id => businesses.find(fe => fe.id === id));
+    return findByKeys(ids, businesses, fe => fe.id);
   }
 
   public getBusinessByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -346,6 +477,17 @@ export class BusinessesProvider {
     return this.allBusinessesCache;
   }
 
+  private suggestionDataCache: Promise<IGetBusinessSuggestionDataResult[]> | null = null;
+  /**
+   * The suggestion data of every business that has any, for matching a description to a
+   * business. Only the two columns the matching reads, so it is far lighter than
+   * `getAllBusinesses`.
+   */
+  public getBusinessSuggestionData() {
+    this.suggestionDataCache ??= getBusinessSuggestionData.run(undefined, this.db);
+    return this.suggestionDataCache;
+  }
+
   public getBusinessesByFilters(params: BusinessesFiltersParams) {
     const name = params.name?.trim() || null;
     const taxCategoryIds = params.taxCategoryIds?.filter(Boolean) ?? [];
@@ -355,19 +497,16 @@ export class BusinessesProvider {
 
     const fullParams: IGetBusinessesByFiltersParams = {
       name,
-      // pgtyped requires a non-empty array for `IN $$list`; the matching `is*` flag
-      // short-circuits the predicate, so the placeholder is never compared.
-      isTaxCategoryIds: taxCategoryIds.length ? 1 : 0,
-      taxCategoryIds: taxCategoryIds.length ? [...taxCategoryIds] : [null],
+      // A NULL list means no filter.
+      taxCategoryIds: taxCategoryIds.length ? [...taxCategoryIds] : null,
       withoutTaxCategory: params.withoutTaxCategory ?? null,
-      isSortCodes: sortCodes.length ? 1 : 0,
-      sortCodes: sortCodes.length ? [...sortCodes] : [null],
+      sortCodes: sortCodes.length ? [...sortCodes] : null,
       withoutSortCode: params.withoutSortCode ?? null,
-      isCountries: countries.length ? 1 : 0,
-      countries: countries.length ? countries : [null],
+      countries: countries.length ? countries : null,
       isClient: params.isClient ?? null,
       isActive: params.isActive ?? null,
       isAdmin: params.isAdmin ?? null,
+      usedInYear: params.usedInYear ?? null,
     };
 
     return getBusinessesByFilters.run(fullParams, this.db).then(businesses => {
@@ -393,20 +532,16 @@ export class BusinessesProvider {
   public async updateBusiness(
     params: Omit<IUpdateBusinessParams, 'businessId'> & { businessId: string },
   ) {
-    if (params.businessId) await this.invalidateBusinessById(params.businessId);
+    if (params.businessId) this.invalidateBusinessById(params.businessId);
     return updateBusiness.run(params, this.db);
   }
 
   private async batchInsertBusinesses(
-    newBusinesses: readonly IInsertBusinessesParams['businesses'][number][],
+    newBusinesses: readonly OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>[],
   ) {
-    await Promise.all(
-      newBusinesses.map(async nb => {
-        if (nb.id) {
-          await this.invalidateBusinessById(nb.id);
-        }
-      }),
-    );
+    for (const { id } of newBusinesses) {
+      if (id) this.invalidateBusinessById(id);
+    }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const businessesWithOwnerId = newBusinesses.map(business =>
       reassureOwnerIdExists(business, ownerId),
@@ -421,7 +556,7 @@ export class BusinessesProvider {
   }
 
   public insertBusinessLoader = new DataLoader(
-    (businesses: readonly IInsertBusinessesParams['businesses'][number][]) =>
+    (businesses: readonly OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>[]) =>
       this.batchInsertBusinesses(businesses),
     {
       cache: false,
@@ -429,11 +564,11 @@ export class BusinessesProvider {
   );
 
   public async insertBusiness(
-    newBusiness: IInsertBusinessesParams['businesses'][number],
+    newBusiness: OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>,
     client?: PoolClient,
   ) {
     if (newBusiness.id) {
-      await this.invalidateBusinessById(newBusiness.id);
+      this.invalidateBusinessById(newBusiness.id);
     }
     const ownerId =
       newBusiness.ownerId ?? (await this.adminContextProvider.getVerifiedAdminContext()).ownerId;
@@ -461,7 +596,7 @@ export class BusinessesProvider {
     this.invalidateBusinessById(businessIdToReplace);
     this.invalidateBusinessById(targetBusinessId);
 
-    // convert transactions, ledger, documents, employees, funds, business trips attendees, business trips employee payments, charge unbalanced ledger businesses, charge balance cancellation, dividends, corporate tax variables, businesses green invoice match
+    // convert transactions, ledger, documents, employees, funds, business trips attendees, business trips employee payments, business trips expense shares, who flew and who stayed in a hotel on business trips, employee expenses and their managers, NetSuite links and expense documents, charge unbalanced ledger businesses, charge balance cancellation, dividends, shareholders, corporate tax variables, businesses green invoice match
     await replaceBusinesses.run(
       {
         targetBusinessId,
@@ -475,13 +610,15 @@ export class BusinessesProvider {
     // TODO: should convert business tax category matches?
   }
 
-  public async invalidateBusinessById(businessId: string) {
+  public invalidateBusinessById(businessId: string) {
     this.getBusinessByIdLoader.clear(businessId);
     this.allBusinessesCache = null;
+    this.suggestionDataCache = null;
   }
 
   public clearCache() {
     this.getBusinessByIdLoader.clearAll();
     this.allBusinessesCache = null;
+    this.suggestionDataCache = null;
   }
 }

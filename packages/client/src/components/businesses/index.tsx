@@ -12,6 +12,7 @@ import { useEphemeralState } from '@/hooks/use-ephemeral-state.js';
 import { usePersistentState } from '@/hooks/use-persistent-state.js';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { AllBusinessesForScreenDocument, BusinessesUsageDocument } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import {
   DataTablePagination,
@@ -60,7 +61,7 @@ const EMPTY_SORTING: SortingState = [];
 
 // Filtering is server-side (see the filters toolbar), but the matching set is fetched whole, with
 // no server pagination, so sorting and pagination stay client-side and apply across all of it.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllBusinessesForScreen($filters: BusinessFilter) {
     allBusinesses(filters: $filters) {
@@ -83,6 +84,7 @@ const EMPTY_SORTING: SortingState = [];
             id
             key
             name
+            defaultIrsCode
           }
           taxCategory {
             id
@@ -106,7 +108,7 @@ const EMPTY_SORTING: SortingState = [];
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BusinessesUsage($ids: [UUID!]!) {
     businessesUsage(ids: $ids) {
@@ -255,15 +257,15 @@ export const Businesses = (): ReactElement => {
 
   return (
     <PageLayout
-      title={`Businesses (${filteredRows.length})`}
-      description={filtered ? 'Businesses matching the filters' : 'All businesses'}
+      title={t('Businesses ({count})', { count: filteredRows.length })}
+      description={filtered ? t('Businesses matching the filters') : t('All businesses')}
       headerActions={
         <div className="flex items-center py-4 gap-4">
           <InsertBusiness description="" onAdd={() => refetch()} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline">
-                Columns <ChevronDown />
+                {t('Columns')} <ChevronDown />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -290,7 +292,7 @@ export const Businesses = (): ReactElement => {
                       >
                         {group.label}
                         <span className="text-xs font-normal text-muted-foreground">
-                          {allVisible ? 'Hide all' : 'Show all'}
+                          {allVisible ? t('Hide all') : t('Show all')}
                         </span>
                       </DropdownMenuItem>
                       {group.columns.map(column => {
@@ -315,7 +317,7 @@ export const Businesses = (): ReactElement => {
     >
       {error ? (
         <Alert variant="destructive">
-          <AlertTitle>Failed to load businesses</AlertTitle>
+          <AlertTitle>{t('Failed to load businesses')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       ) : fetching && !data ? (
@@ -327,9 +329,9 @@ export const Businesses = (): ReactElement => {
           <EmptyMedia>
             <Building2 className="size-8 sm:size-10 text-muted-foreground" />
           </EmptyMedia>
-          <EmptyTitle>No businesses yet</EmptyTitle>
+          <EmptyTitle>{t('No businesses yet')}</EmptyTitle>
           <EmptyDescription>
-            Add your first business, or generate businesses from your transactions.
+            {t('Add your first business, or generate businesses from your transactions.')}
           </EmptyDescription>
           <EmptyContent>
             <InsertBusiness description="" onAdd={() => refetch()} />
@@ -367,7 +369,7 @@ export const Businesses = (): ReactElement => {
                 ) : (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="h-24 text-center">
-                      No results.
+                      {t('No results.')}
                     </TableCell>
                   </TableRow>
                 )}

@@ -16,12 +16,15 @@ export type CountableFilter = {
 export const COMPLETENESS_KEYS = [
   'withoutInvoice',
   'withoutReceipt',
+  'withPaymentsAwaitingReceipt',
   'withoutDocuments',
   'withoutTransactions',
   'withoutLedger',
   'withoutTags',
   'withOpenDocuments',
+  'withOpenIssues',
   'withMissingCounterparty',
+  'withIncompleteTransfers',
   'unbalanced',
 ] as const;
 
@@ -36,7 +39,8 @@ export const countEntities = (filter: CountableFilter): number =>
   (filter.excludedFinancialAccounts?.length ?? 0) +
   (filter.byTags?.length ?? 0) +
   (filter.excludedTags?.length ?? 0) +
-  (filter.byBusinessTrips?.length ?? 0);
+  (filter.byBusinessTrips?.length ?? 0) +
+  (filter.byTripTravellers?.length ?? 0);
 
 export const countClassification = (filter: CountableFilter): number =>
   (filter.chargesType && filter.chargesType !== ChargeFilterType.All ? 1 : 0) +
@@ -44,7 +48,7 @@ export const countClassification = (filter: CountableFilter): number =>
   (filter.accountantStatus?.length ?? 0);
 
 export const countCompleteness = (filter: CountableFilter): number =>
-  COMPLETENESS_KEYS.filter(key => filter[key]).length;
+  COMPLETENESS_KEYS.filter(key => filter[key]).length + (filter.missingInfo?.length ?? 0);
 
 export const countFreeText = (filter: CountableFilter): number =>
   (filter.freeText ? 1 : 0) + (filter.excludedFreeText ? 1 : 0);

@@ -1,11 +1,15 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllFinancialEntitiesDocument, type AllFinancialEntitiesQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type {
+  UseGetFinancialEntitiesQuery,
+  UseGetFinancialEntitiesQuery$data,
+} from '../relay/__generated__/UseGetFinancialEntitiesQuery.graphql.js';
+import { useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllFinancialEntities {
+const query = graphql`
+  query UseGetFinancialEntitiesQuery {
     allFinancialEntities {
       nodes {
         id
@@ -16,7 +20,7 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
 `;
 
 type AllCountries = Array<
-  NonNullable<AllFinancialEntitiesQuery['allFinancialEntities']>['nodes'][number]
+  NonNullable<UseGetFinancialEntitiesQuery$data['allFinancialEntities']>['nodes'][number]
 >;
 
 type UseGetFinancialEntities = {
@@ -26,15 +30,23 @@ type UseGetFinancialEntities = {
   selectableFinancialEntities: Array<{ value: string; label: string }>;
 };
 
-export const useGetFinancialEntities = (): UseGetFinancialEntities => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllFinancialEntitiesDocument,
-  });
+/** `pause` skips the request until it is false, for a caller that needs the list only sometimes. */
+export const useGetFinancialEntities = ({
+  pause = false,
+}: { pause?: boolean } = {}): UseGetFinancialEntities => {
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetFinancialEntitiesQuery>(
+    query,
+    {},
+    { pause },
+  );
 
-  useQueryErrorToast(error, 'financial entities');
+  useQueryErrorToast(error, t('financial entities'));
 
   const financialEntities = useMemo(() => {
-    return data?.allFinancialEntities?.nodes.sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [];
+    // Case-insensitive, so lower-case names are not all pushed below every capitalised one.
+    return [...(data?.allFinancialEntities?.nodes ?? [])].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+    );
   }, [data]);
 
   const selectableFinancialEntities = useMemo(() => {
@@ -46,7 +58,7 @@ export const useGetFinancialEntities = (): UseGetFinancialEntities => {
 
   return {
     fetching,
-    refresh: () => fetch(),
+    refresh,
     financialEntities,
     selectableFinancialEntities,
   };

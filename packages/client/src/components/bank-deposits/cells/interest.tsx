@@ -17,6 +17,8 @@ export function Interest({ transaction }: Props): ReactElement {
   }, [transaction.totalInterest, transaction.amount]);
 
   return (
-    <div className="flex flex-col justify-center font-mono font-semibold">{formattedBalance}</div>
+    <div className="flex flex-col justify-center font-mono font-semibold">
+      <bdi dir="ltr">{formattedBalance}</bdi>
+    </div>
   );
 }

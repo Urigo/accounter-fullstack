@@ -1,21 +1,25 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllBusinessesDocument, type AllBusinessesQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type {
+  UseGetBusinessesQuery,
+  UseGetBusinessesQuery$data,
+} from '../relay/__generated__/UseGetBusinessesQuery.graphql.js';
+import { useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllBusinesses {
+const query = graphql`
+  query UseGetBusinessesQuery {
     allBusinesses {
       nodes {
         id
         name
+        ownerId
       }
     }
   }
 `;
 
-type Businesses = Array<NonNullable<AllBusinessesQuery['allBusinesses']>['nodes'][number]>;
+type Businesses = Array<NonNullable<UseGetBusinessesQuery$data['allBusinesses']>['nodes'][number]>;
 
 type UseGetBusinesses = {
   fetching: boolean;
@@ -24,15 +28,17 @@ type UseGetBusinesses = {
   selectableBusinesses: Array<{ value: string; label: string }>;
 };
 
-export const useGetBusinesses = (): UseGetBusinesses => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllBusinessesDocument,
-  });
+export const useGetBusinesses = ({ pause = false }: { pause?: boolean } = {}): UseGetBusinesses => {
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetBusinessesQuery>(
+    query,
+    {},
+    { pause },
+  );
 
   useQueryErrorToast(error, 'businesses');
 
   const businesses = useMemo(() => {
-    return data?.allBusinesses?.nodes.sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [];
+    return data?.allBusinesses?.nodes.slice().sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [];
   }, [data]);
 
   const selectableBusinesses = useMemo(() => {
@@ -44,7 +50,7 @@ export const useGetBusinesses = (): UseGetBusinesses => {
 
   return {
     fetching,
-    refresh: () => fetch(),
+    refresh,
     businesses,
     selectableBusinesses,
   };

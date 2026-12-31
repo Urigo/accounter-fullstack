@@ -1,4 +1,3 @@
-import { ROUTES } from '../router/routes.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -40,15 +39,6 @@ const {
   };
 });
 
-type TestAccessTokenResult =
-  | string
-  | null
-  | { status: 'token'; token: string }
-  | { status: 'unauthenticated' }
-  | { status: 'error'; error: unknown };
-
-type TestAccessTokenProvider = (options?: { cacheMode?: 'on' | 'off' }) => Promise<TestAccessTokenResult>;
-
 let authFactory:
   | ((utils: { appendHeaders: typeof appendHeadersMock }) => Promise<{
       addAuthToOperation: (operation: any) => any;
@@ -63,6 +53,12 @@ vi.mock('urql', () => ({
   fetchExchange: { mockFetchExchange: true },
   mapExchange: mapExchangeMock,
   Provider: ({ children }: { children?: unknown }) => children,
+}));
+
+const { resetMutationDedupeMock } = vi.hoisted(() => ({ resetMutationDedupeMock: vi.fn() }));
+
+vi.mock('../helpers/mutation-dedupe.js', () => ({
+  resetMutationDedupe: resetMutationDedupeMock,
 }));
 
 vi.mock('@urql/exchange-retry', () => ({
@@ -101,13 +97,9 @@ describe('URQL auth exchange hardening', () => {
     vi.unstubAllEnvs();
   });
 
-  async function initializeAuth(
-    provider?: TestAccessTokenProvider,
-    businessScopeIds: string[] = [],
-  ) {
+  async function initializeAuth(businessScopeIds: string[] = []) {
     const urql = await import('../providers/urql.js');
     urql.resetUrqlClient();
-    urql.setUrqlAccessTokenProvider(provider ?? null);
     // Always set explicitly: the scope is module state seeded from localStorage,
     // so leaving it implicit makes these tests depend on the environment.
     urql.setBusinessScope(businessScopeIds);
@@ -123,72 +115,46 @@ describe('URQL auth exchange hardening', () => {
     };
   }
 
-  it('adds Authorization header when token is available', async () => {
-    const provider = vi.fn(async () => 'token-123');
-    const { authConfig } = await initializeAuth(provider);
-
-    const operation = { context: {} };
-    const enrichedOperation = authConfig.addAuthToOperation(operation);
-
-    expect(appendHeadersMock).toHaveBeenCalledWith(operation, {
-      Authorization: 'Bearer token-123',
-    });
-    expect(enrichedOperation.context.fetchOptions.headers.Authorization).toBe('Bearer token-123');
-  });
-
-  it('adds X-Dev-Auth header instead of Authorization when VITE_DEV_AUTH=1', async () => {
-    vi.stubEnv('VITE_DEV_AUTH', '1');
+  it('names the user in X-Dev-Auth under dev auth, and nobody in any other build', async () => {
     vi.stubEnv('VITE_DEV_AUTH_USER_ID', 'dev-user-123');
-
-    const provider = vi.fn(async () => 'token-123');
-    const { authConfig } = await initializeAuth(provider);
-
     const operation = { context: {} };
-    const enrichedOperation = authConfig.addAuthToOperation(operation);
 
-    expect(appendHeadersMock).toHaveBeenCalledWith(operation, {
-      'X-Dev-Auth': 'dev-user-123',
-    });
-    expect(enrichedOperation.context.fetchOptions.headers['X-Dev-Auth']).toBe('dev-user-123');
-    expect(enrichedOperation.context.fetchOptions.headers.Authorization).toBeUndefined();
-    expect(provider).not.toHaveBeenCalled();
+    const { authConfig: signedIn } = await initializeAuth();
+    signedIn.addAuthToOperation(operation);
+    expect(appendHeadersMock).toHaveBeenLastCalledWith(operation, {});
+
+    vi.resetModules();
+    vi.stubEnv('VITE_DEV_AUTH', '1');
+    const { authConfig: devAuth } = await initializeAuth();
+    devAuth.addAuthToOperation(operation);
+    expect(appendHeadersMock).toHaveBeenLastCalledWith(operation, { 'X-Dev-Auth': 'dev-user-123' });
   });
 
-  it('adds x-business-scope alongside Authorization when a scope is set', async () => {
-    const provider = vi.fn(async () => 'token-123');
-    const { authConfig } = await initializeAuth(provider, ['business-a', 'business-b']);
+  it('adds x-business-scope when a scope is set', async () => {
+    const { authConfig } = await initializeAuth(['business-a', 'business-b']);
 
     const operation = { context: {} };
-    const enrichedOperation = authConfig.addAuthToOperation(operation);
+    authConfig.addAuthToOperation(operation);
 
     expect(appendHeadersMock).toHaveBeenCalledWith(operation, {
-      Authorization: 'Bearer token-123',
       'x-business-scope': 'business-a,business-b',
     });
-    expect(enrichedOperation.context.fetchOptions.headers['x-business-scope']).toBe(
-      'business-a,business-b',
-    );
   });
 
   it('omits x-business-scope for an operation that opted out', async () => {
-    const provider = vi.fn(async () => 'token-123');
-    const { urql, authConfig } = await initializeAuth(provider, ['business-a', 'business-b']);
+    const { urql, authConfig } = await initializeAuth(['business-a', 'business-b']);
 
     const operation = { context: { ...urql.UNSCOPED_OPERATION_CONTEXT } };
-    const enrichedOperation = authConfig.addAuthToOperation(operation);
+    authConfig.addAuthToOperation(operation);
 
-    expect(appendHeadersMock).toHaveBeenCalledWith(operation, {
-      Authorization: 'Bearer token-123',
-    });
-    expect(enrichedOperation.context.fetchOptions.headers['x-business-scope']).toBeUndefined();
-    expect(enrichedOperation.context.fetchOptions.headers.Authorization).toBe('Bearer token-123');
+    expect(appendHeadersMock).toHaveBeenCalledWith(operation, {});
   });
 
   it('adds x-business-scope alongside X-Dev-Auth when VITE_DEV_AUTH=1', async () => {
     vi.stubEnv('VITE_DEV_AUTH', '1');
     vi.stubEnv('VITE_DEV_AUTH_USER_ID', 'dev-user-123');
 
-    const { authConfig } = await initializeAuth(undefined, ['business-a']);
+    const { authConfig } = await initializeAuth(['business-a']);
 
     const operation = { context: {} };
     const enrichedOperation = authConfig.addAuthToOperation(operation);
@@ -204,7 +170,7 @@ describe('URQL auth exchange hardening', () => {
     vi.stubEnv('VITE_DEV_AUTH', '1');
     vi.stubEnv('VITE_DEV_AUTH_USER_ID', 'dev-user-123');
 
-    const { urql, authConfig } = await initializeAuth(undefined, ['business-a']);
+    const { urql, authConfig } = await initializeAuth(['business-a']);
 
     const operation = { context: { ...urql.UNSCOPED_OPERATION_CONTEXT } };
     const enrichedOperation = authConfig.addAuthToOperation(operation);
@@ -216,7 +182,7 @@ describe('URQL auth exchange hardening', () => {
   });
 
   it('detects only UNAUTHENTICATED GraphQL auth errors', async () => {
-    const { authConfig } = await initializeAuth(async () => null);
+    const { authConfig } = await initializeAuth();
 
     const unauthenticatedError = {
       graphQLErrors: [{ extensions: { code: 'UNAUTHENTICATED' } }],
@@ -230,10 +196,10 @@ describe('URQL auth exchange hardening', () => {
   });
 
   it('does not treat ONBOARDING_REQUIRED as an auth error', async () => {
-    const { authConfig } = await initializeAuth(async () => null);
+    const { authConfig } = await initializeAuth();
 
-    // The token is valid — the account just has no workspace. Refreshing it
-    // cannot help, and doing so drags the user through a pointless re-login.
+    // The session is valid — the account just has no workspace. Signing in
+    // again cannot help, and would only drag the user through it.
     const onboardingError = {
       graphQLErrors: [{ extensions: { code: 'ONBOARDING_REQUIRED' } }],
     };
@@ -242,158 +208,16 @@ describe('URQL auth exchange hardening', () => {
   });
 
   it('does not eagerly trigger auth refresh before a server auth error', async () => {
-    const { authConfig } = await initializeAuth(async () => null);
+    const { authConfig } = await initializeAuth();
 
     expect(authConfig.willAuthError()).toBe(false);
-  });
-
-  it("refreshAuth forces a fresh token with cacheMode 'off'", async () => {
-    const provider = vi
-      .fn<TestAccessTokenProvider>()
-      .mockResolvedValueOnce('cached-token')
-      .mockResolvedValueOnce('fresh-token');
-
-    const { authConfig } = await initializeAuth(provider);
-
-    await authConfig.refreshAuth();
-
-    expect(provider).toHaveBeenNthCalledWith(2, { cacheMode: 'off' });
-
-    const operation = { context: {} };
-    const refreshedOperation = authConfig.addAuthToOperation(operation);
-    expect(refreshedOperation.context.fetchOptions.headers.Authorization).toBe('Bearer fresh-token');
-  });
-
-  it('redirects to /login when forced refresh reports unauthenticated', async () => {
-    vi.stubGlobal('location', { href: 'http://localhost/' });
-
-    const provider = vi
-      .fn<TestAccessTokenProvider>()
-      .mockResolvedValueOnce('initial-token')
-      .mockResolvedValueOnce({ status: 'unauthenticated' });
-
-    const { authConfig } = await initializeAuth(provider);
-
-    await authConfig.refreshAuth();
-
-    expect(globalThis.location.href).toBe(`${ROUTES.LOGIN}?reauth=1`);
-  });
-
-  it('resumes with a fresh token after interactive re-auth instead of redirecting', async () => {
-    vi.stubGlobal('location', { href: 'http://localhost/' });
-
-    const provider = vi
-      .fn<TestAccessTokenProvider>()
-      .mockResolvedValueOnce('initial-token')
-      .mockResolvedValueOnce({ status: 'unauthenticated' })
-      .mockResolvedValueOnce('fresh-token');
-
-    const { setReauthHandler } = await import('../lib/reauth-coordinator.js');
-    setReauthHandler(async () => 'authenticated');
-
-    try {
-      const { authConfig } = await initializeAuth(provider);
-
-      await authConfig.refreshAuth();
-
-      expect(globalThis.location.href).toBe('http://localhost/');
-      const operation = authConfig.addAuthToOperation({ context: {} });
-      expect(operation.context.fetchOptions.headers.Authorization).toBe('Bearer fresh-token');
-    } finally {
-      setReauthHandler(null);
-    }
-  });
-
-  it('redirects to login when interactive re-auth is declined', async () => {
-    vi.stubGlobal('location', { href: 'http://localhost/' });
-
-    const provider = vi
-      .fn<TestAccessTokenProvider>()
-      .mockResolvedValueOnce('initial-token')
-      .mockResolvedValueOnce({ status: 'unauthenticated' });
-
-    const { setReauthHandler } = await import('../lib/reauth-coordinator.js');
-    setReauthHandler(async () => 'redirect');
-
-    try {
-      const { authConfig } = await initializeAuth(provider);
-
-      await authConfig.refreshAuth();
-
-      expect(globalThis.location.href).toBe(`${ROUTES.LOGIN}?reauth=1`);
-    } finally {
-      setReauthHandler(null);
-    }
-  });
-
-  it('redirects to /login?reauth=1 only once when repeated unauthenticated refresh attempts fail', async () => {
-    vi.stubGlobal('location', { href: 'http://localhost/' });
-
-    const provider = vi
-      .fn<TestAccessTokenProvider>()
-      .mockResolvedValueOnce('initial-token')
-      .mockResolvedValueOnce({ status: 'unauthenticated' })
-      .mockResolvedValueOnce({ status: 'unauthenticated' });
-
-    const { authConfig } = await initializeAuth(provider);
-
-    await authConfig.refreshAuth();
-    await authConfig.refreshAuth();
-
-    expect(globalThis.location.href).toBe(`${ROUTES.LOGIN}?reauth=1`);
-  });
-
-  it('does not redirect to login when forced refresh fails with a transient error', async () => {
-    vi.stubGlobal('location', { href: 'http://localhost/' });
-
-    const provider = vi
-      .fn<TestAccessTokenProvider>()
-      .mockResolvedValueOnce('initial-token')
-      .mockRejectedValueOnce(new Error('network timeout'));
-
-    const { authConfig } = await initializeAuth(provider);
-
-    await expect(authConfig.refreshAuth()).rejects.toThrow('network timeout');
-    expect(globalThis.location.href).toBe('http://localhost/');
-
-    const operation = authConfig.addAuthToOperation({ context: {} });
-    expect(operation.context.fetchOptions.headers.Authorization).toBe('Bearer initial-token');
-  });
-
-  it('silent refresh keeps in-flight requests using current token until refresh completes', async () => {
-    let resolveRefresh: ((value: string | null) => void) | undefined;
-    const refreshPromise = new Promise<string | null>(resolve => {
-      resolveRefresh = resolve;
-    });
-
-    const provider = vi
-      .fn<TestAccessTokenProvider>()
-      .mockResolvedValueOnce('token-before-refresh')
-      .mockImplementationOnce(() => refreshPromise);
-
-    const { authConfig } = await initializeAuth(provider);
-
-    const pendingRefresh = authConfig.refreshAuth();
-
-    const inFlightOperation = authConfig.addAuthToOperation({ context: {} });
-    expect(inFlightOperation.context.fetchOptions.headers.Authorization).toBe(
-      'Bearer token-before-refresh',
-    );
-
-    resolveRefresh?.('token-after-refresh');
-    await pendingRefresh;
-
-    const postRefreshOperation = authConfig.addAuthToOperation({ context: {} });
-    expect(postRefreshOperation.context.fetchOptions.headers.Authorization).toBe(
-      'Bearer token-after-refresh',
-    );
   });
 
   it('places retryExchange after authExchange and before fetchExchange', async () => {
     // Order is the point: authExchange must see one settled result rather than
     // each retry attempt, so retries cannot interact with didAuthError /
     // refreshAuth. fetchExchange stays last.
-    await initializeAuth(async () => 'token-123');
+    await initializeAuth();
 
     const { exchanges } = createClientMock.mock.calls[0][0];
     const authIndex = exchanges.findIndex((e: unknown) => e === authExchangeMock.mock.results[0].value);
@@ -408,7 +232,7 @@ describe('URQL auth exchange hardening', () => {
   });
 
   it('retries network errors but never GraphQL errors', async () => {
-    await initializeAuth(async () => 'token-123');
+    await initializeAuth();
 
     const { retryIf } = retryExchangeMock.mock.calls[0][0];
 
@@ -420,7 +244,7 @@ describe('URQL auth exchange hardening', () => {
     // `@urql/exchange-retry` does NOT exclude mutations on its own — `retryIf`
     // alone decides. Without this guard a write that failed mid-flight would be
     // resubmitted, and none of our mutations are idempotent.
-    await initializeAuth(async () => 'token-123');
+    await initializeAuth();
 
     const { retryIf } = retryExchangeMock.mock.calls[0][0];
 
@@ -430,7 +254,7 @@ describe('URQL auth exchange hardening', () => {
   it('uses VITE_GRAPHQL_URL for the client endpoint when set', async () => {
     vi.stubEnv('VITE_GRAPHQL_URL', 'https://example.test/graphql');
 
-    await initializeAuth(async () => 'token-123');
+    await initializeAuth();
 
     expect(createClientMock).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'https://example.test/graphql' }),
@@ -442,24 +266,21 @@ describe('URQL auth exchange hardening', () => {
     // dropping the key, so an empty value has to read as "not configured".
     vi.stubEnv('VITE_GRAPHQL_URL', '');
 
-    await initializeAuth(async () => 'token-123');
+    await initializeAuth();
 
     expect(createClientMock).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'http://localhost:4000/graphql' }),
     );
   });
 
-  it('keeps existing Auth0 token flow untouched when VITE_DEV_AUTH is disabled', async () => {
-    vi.stubEnv('VITE_DEV_AUTH', '0');
-    vi.stubEnv('VITE_DEV_AUTH_USER_ID', 'dev-user-123');
+  it('resets the mutation dedupe guard on a business-scope switch', async () => {
+    // Most mutations take their owner from the scope header, not their variables, so the same
+    // call for another business is not a duplicate.
+    const { urql } = await initializeAuth(['business-a']);
+    resetMutationDedupeMock.mockClear();
 
-    const provider = vi.fn(async () => 'token-abc');
-    const { authConfig } = await initializeAuth(provider);
+    urql.setBusinessScope(['business-b']);
 
-    const operation = { context: {} };
-    const enrichedOperation = authConfig.addAuthToOperation(operation);
-
-    expect(enrichedOperation.context.fetchOptions.headers.Authorization).toBe('Bearer token-abc');
-    expect(enrichedOperation.context.fetchOptions.headers['X-Dev-Auth']).toBeUndefined();
+    expect(resetMutationDedupeMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,6 +6,7 @@ import { useGetBusinessTrips } from '../../../../hooks/use-get-business-trips.js
 import { useGetFinancialAccounts } from '../../../../hooks/use-get-financial-accounts.js';
 import { useGetFinancialEntities } from '../../../../hooks/use-get-financial-entities.js';
 import { useGetTags } from '../../../../hooks/use-get-tags.js';
+import { t } from '../../../../i18n/index.js';
 import type { NegatableMultiSelectOption } from '../../../common/inputs/negatable-multi-select.js';
 import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPE_ORDER } from '../constants.js';
 import { MultiSelectField, NegatableMultiSelectField } from '../negatable-multi-select-field.js';
@@ -25,7 +26,11 @@ export function useEntitiesData() {
   const { selectableFinancialAccounts, fetching: financialAccountsFetching } =
     useGetFinancialAccounts();
   const { selectableTags, fetching: tagsFetching } = useGetTags();
-  const { selectableBusinessTrips, fetching: businessTripsFetching } = useGetBusinessTrips();
+  const {
+    selectableBusinessTrips,
+    selectableTravellers,
+    fetching: businessTripsFetching,
+  } = useGetBusinessTrips();
 
   const accountOptions = useMemo<NegatableMultiSelectOption[]>(
     () =>
@@ -48,6 +53,7 @@ export function useEntitiesData() {
     tags: selectableTags,
     tagsFetching,
     businessTrips: selectableBusinessTrips,
+    tripTravellers: selectableTravellers,
     businessTripsFetching,
     fetching:
       ownersFetching ||
@@ -67,15 +73,18 @@ export function EntitiesSection({
 }): ReactElement {
   const byChargeTypes = useWatch({ control, name: 'byChargeTypes' });
   const byBusinessTrips = useWatch({ control, name: 'byBusinessTrips' });
+  const byTripTravellers = useWatch({ control, name: 'byTripTravellers' });
   const byOwners = useWatch({ control, name: 'byOwners' });
 
   // A single-owner tenant has nothing to choose: show the one owner, locked, rather
   // than an input that pretends to offer a choice. Never hide a value that is already
   // set, or it becomes invisible and unremovable.
   const showOwners = data.owners.length > 0 || (byOwners?.length ?? 0) > 0;
-  // Same rule: keep the trip picker reachable whenever a trip is already selected.
+  // Same rule: keep the trip pickers reachable whenever a trip or a traveller is already selected.
   const showBusinessTrips =
-    (byChargeTypes ?? []).includes(ChargeType.BusinessTrip) || (byBusinessTrips?.length ?? 0) > 0;
+    (byChargeTypes ?? []).includes(ChargeType.BusinessTrip) ||
+    (byBusinessTrips?.length ?? 0) > 0 ||
+    (byTripTravellers?.length ?? 0) > 0;
 
   return (
     <>
@@ -83,12 +92,12 @@ export function EntitiesSection({
         <MultiSelectField
           control={control}
           name="byOwners"
-          label="Owners"
+          label={t('Owners')}
           options={data.owners}
           loading={data.ownersFetching}
           disabled={!!data.soleOwnerId}
-          placeholder="All my businesses"
-          searchPlaceholder="Search owners..."
+          placeholder={t('All my businesses')}
+          searchPlaceholder={t('Search owners...')}
         />
       )}
 
@@ -96,22 +105,22 @@ export function EntitiesSection({
         control={control}
         include="byBusinesses"
         exclude="excludedBusinesses"
-        label="Financial Entities"
+        label={t('Financial Entities')}
         options={data.financialEntities}
         loading={data.financialEntitiesFetching}
-        placeholder="All counterparties"
-        searchPlaceholder="Search counterparties..."
+        placeholder={t('All counterparties')}
+        searchPlaceholder={t('Search counterparties...')}
       />
 
       <NegatableMultiSelectField
         control={control}
         include="byFinancialAccounts"
         exclude="excludedFinancialAccounts"
-        label="Financial Accounts"
+        label={t('Financial Accounts')}
         options={data.financialAccounts}
         loading={data.financialAccountsFetching}
-        placeholder="All accounts"
-        searchPlaceholder="Search accounts..."
+        placeholder={t('All accounts')}
+        searchPlaceholder={t('Search accounts...')}
         groupOrder={ACCOUNT_TYPE_ORDER}
       />
 
@@ -119,23 +128,34 @@ export function EntitiesSection({
         control={control}
         include="byTags"
         exclude="excludedTags"
-        label="Tags"
+        label={t('Tags')}
         options={data.tags}
         loading={data.tagsFetching}
-        placeholder="All tags"
-        searchPlaceholder="Search tags or paths..."
+        placeholder={t('All tags')}
+        searchPlaceholder={t('Search tags or paths...')}
       />
 
       {showBusinessTrips && (
-        <MultiSelectField
-          control={control}
-          name="byBusinessTrips"
-          label="Business Trips"
-          options={data.businessTrips}
-          loading={data.businessTripsFetching}
-          placeholder="All trips"
-          searchPlaceholder="Search trips..."
-        />
+        <>
+          <MultiSelectField
+            control={control}
+            name="byBusinessTrips"
+            label={t('Business Trips')}
+            options={data.businessTrips}
+            loading={data.businessTripsFetching}
+            placeholder={t('All trips')}
+            searchPlaceholder={t('Search trips...')}
+          />
+          <MultiSelectField
+            control={control}
+            name="byTripTravellers"
+            label={t('Travellers')}
+            options={data.tripTravellers}
+            loading={data.businessTripsFetching}
+            placeholder={t('All travellers')}
+            searchPlaceholder={t('Search travellers...')}
+          />
+        </>
       )}
     </>
   );

@@ -1,37 +1,27 @@
 import type { ReactElement } from 'react';
 import { useLandingContent } from './landing-i18n.js';
-import { LandingSectionHeading } from './landing-section-heading.js';
+import { LandingScreen } from './landing-screen.js';
+import { SplitSection } from './landing-ui.js';
 
+/** A list to read down, not a wall of cards: each line is one thing the books already do. */
 export function LandingFeatures(): ReactElement {
   const { content } = useLandingContent();
   const { features } = content;
 
   return (
-    <section id="features" className="border-b border-gray-200 bg-white">
-      <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6">
-        <LandingSectionHeading {...features.heading} />
-
-        <div className="mt-12 grid gap-px overflow-hidden rounded-xl border border-gray-200 bg-gray-200 sm:grid-cols-2 lg:grid-cols-4">
-          {features.items.map(feature => (
-            <article key={feature.title} className="bg-white p-6">
-              <feature.icon className="h-6 w-6 text-gray-500" aria-hidden="true" />
-              <h3 className="mt-4 text-base font-semibold text-gray-950">{feature.title}</h3>
-              <p className="mt-2 text-sm text-gray-600">{feature.description}</p>
-            </article>
-          ))}
-        </div>
-
-        <ul className="mt-8 flex flex-wrap gap-2">
-          {features.chips.map(chip => (
-            <li
-              key={chip}
-              className="rounded-full border border-gray-200 bg-gray-50 px-3.5 py-1.5 text-sm text-gray-600"
-            >
-              {chip}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
+    <SplitSection
+      id="features"
+      heading={features.heading}
+      after={<LandingScreen name="business" className="mt-14" />}
+    >
+      <dl className="grid gap-x-10 sm:grid-cols-2">
+        {features.items.map(feature => (
+          <div key={feature.title} className="border-t border-hc-line py-4">
+            <dt className="hc-heading text-hc-fg">{feature.title}</dt>
+            <dd className="hc-voice-body mt-1 text-hc-fg-2">{feature.description}</dd>
+          </div>
+        ))}
+      </dl>
+    </SplitSection>
   );
 }

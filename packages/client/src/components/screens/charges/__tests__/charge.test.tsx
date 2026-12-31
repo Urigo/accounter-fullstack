@@ -2,7 +2,8 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { Client, Provider, fetchExchange } from 'urql';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Charge } from '../charge.js';

@@ -5,7 +5,7 @@ import { BusinessTripsProvider } from '../../business-trips/providers/business-t
 import { getForeignSecuritiesBusinessIds } from '../../foreign-securities/helpers/foreign-securities-businesses.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import type { charge_type, IGetChargesByIdsResult } from '../types.js';
-import { getChargeBusinesses } from './common.helper.js';
+import { getChargeBusinesses, isEnrichedFilteredCharge } from './common.helper.js';
 
 export function normalizeDbType(chargeType: charge_type): ChargeTypeEnum {
   switch (chargeType) {
@@ -64,11 +64,7 @@ export async function getChargeType(
     return type;
   }
 
-  let cache = derivedChargeTypeCache.get(injector);
-  if (!cache) {
-    cache = new Map();
-    derivedChargeTypeCache.set(injector, cache);
-  }
+  const cache = derivedChargeTypeCache.getOrInsertComputed(injector, () => new Map());
   const cached = cache.get(charge.id);
   if (cached) {
     return cached;
@@ -82,13 +78,26 @@ async function deriveChargeType(
   charge: IGetChargesByIdsResult,
   injector: Injector,
 ): Promise<ChargeTypeEnum> {
-  const [{ allBusinessIds, mainBusinessId }, businessTrip, transactions] = await Promise.all([
+  // A charge from the charges list carries its business trip and its transactions' accounts, so
+  // its type needs no further reads.
+  const enriched = isEnrichedFilteredCharge(charge);
+  const [{ allBusinessIds, mainBusinessId }, isBusinessTrip, accountIds] = await Promise.all([
     getChargeBusinesses(charge, injector),
-    injector.get(BusinessTripsProvider).getBusinessTripsByChargeIdLoader.load(charge.id),
-    injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(charge.id),
+    enriched
+      ? charge.business_trip_id != null
+      : injector
+          .get(BusinessTripsProvider)
+          .getBusinessTripsByChargeIdLoader.load(charge.id)
+          .then(trip => !!trip),
+    enriched
+      ? (charge.account_array ?? [])
+      : injector
+          .get(TransactionsProvider)
+          .transactionsByChargeIDLoader.load(charge.id)
+          .then(transactions => transactions.map(t => t.account_id)),
   ]);
 
-  if (businessTrip) {
+  if (isBusinessTrip) {
     return ChargeTypeEnum.BusinessTrip;
   }
 
@@ -116,7 +125,7 @@ async function deriveChargeType(
     return ChargeTypeEnum.ForeignSecurities;
   }
 
-  if (new Set(transactions.map(t => t.account_id).filter(Boolean)).size > 1) {
+  if (new Set(accountIds.filter(Boolean)).size > 1) {
     return ChargeTypeEnum.InternalTransfer;
   }
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appendRun } from '../history.js';
 import { startRun } from '../scrape-runner.js';
 import { registerWebSocketRoute } from '../websocket.js';
+import { BUSINESS } from './helpers/business.js';
 
 const STUB_VAULT = {
   poalimAccounts: [{ id: 'src-1', userCode: 'u', password: 'p' }],
@@ -14,10 +15,13 @@ const STUB_VAULT = {
   calAccounts: [],
   maxAccounts: [],
   otsarHahayalAccounts: [],
+  leumiAccounts: [],
+  payoneerAccounts: [],
   accountRecords: [],
+  businesses: [BUSINESS],
   settings: {
+    serverUrl: 'http://accounter.test/graphql' as string | undefined,
     showBrowser: false,
-    fetchBankOfIsraelRates: true,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',
@@ -172,6 +176,37 @@ describe('WebSocket /ws', () => {
 
     ws1.close();
     ws2.close();
+  });
+
+  it('starts no run with nowhere to upload to', async () => {
+    vi.mocked(startRun).mockClear();
+    const client = makeClient();
+    const ws = await openSocket(client);
+    await client.next(); // consume connected
+    const refusal = async () => {
+      ws.send(JSON.stringify({ type: 'run-start', sourceIds: ['src-1'] }));
+      return client.next();
+    };
+    const expected = {
+      type: 'run-error',
+      message:
+        'There is nowhere to upload to yet. Set the Accounter server address and add a business first.',
+    };
+
+    const { businesses, settings } = STUB_VAULT;
+    const { serverUrl } = settings;
+    try {
+      STUB_VAULT.businesses = [];
+      expect(await refusal()).toEqual(expected);
+      STUB_VAULT.businesses = businesses;
+      settings.serverUrl = undefined;
+      expect(await refusal()).toEqual(expected);
+    } finally {
+      STUB_VAULT.businesses = businesses;
+      settings.serverUrl = serverUrl;
+      ws.close();
+    }
+    expect(startRun).not.toHaveBeenCalled();
   });
 
   it('reads the history preference when the run ends, not when it starts', async () => {

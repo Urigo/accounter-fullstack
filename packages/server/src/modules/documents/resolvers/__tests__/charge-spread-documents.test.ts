@@ -1,8 +1,10 @@
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { deleteChargesIfEmpty } from '../../../charges/helpers/delete-empty-charges.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
+import { EmployeeExpensesProvider } from '../../../employee-expenses/providers/employee-expenses.provider.js';
 import { DocumentsProvider } from '../../providers/documents.provider.js';
 import { documentsResolvers } from '../documents.resolver.js';
 
@@ -52,6 +54,13 @@ function buildContext() {
             { id: documentId },
           ]),
         };
+      }
+      if (token === TenantAwareDBClient) {
+        return { transaction: (run: (client: object) => unknown) => run({}) };
+      }
+      if (token === EmployeeExpensesProvider) {
+        // the documents here are not the invoices of employees' expenses
+        return { getExpenseOfInvoice: async () => null };
       }
       throw new Error('unexpected provider requested');
     },

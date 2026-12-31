@@ -7,6 +7,15 @@ Cloudflare Worker → gateway service → Accounter server.
 Work top-to-bottom: an email passes through stages, and each stage can stop it. Identify the **last
 log line you can find** for the message and jump to that stage.
 
+**Start in the app.** Every email that reached the server's control step has a row in the business's
+email log: the **Emails** card on the business page (Admin configuration tab), or the
+`emailIngestionLog(businessId:)` query. Each row shows the sender, the subject, the outcome, the
+reason in plain words, the charge it created, and the gateway's treatment summary (attachments kept
+or dropped, whether the body was rendered, what each internal link pattern returned). Hover the
+explanation for the row's `correlationId`. The log does not cover emails that stopped before control
+(stages A–D below: never delivered, failed authenticity, failed to parse, unknown alias); for those,
+use the gateway logs.
+
 ---
 
 ## 0. The single most useful key: `correlationId`
@@ -16,8 +25,9 @@ UUID). It appears in:
 
 - Every gateway log line (`src/logger.ts` emits structured JSON with `correlationId`).
 - The `X-Correlation-Id` response header.
-- The server's `email_ingestion_quarantine.correlation_id` and
-  `email_ingestion_dedup_fingerprints.correlation_id` columns.
+- The server's `email_ingestion_quarantine.correlation_id`,
+  `email_ingestion_dedup_fingerprints.correlation_id` and `email_ingestion_log.correlation_id`
+  columns.
 
 **Always start by grabbing the correlationId** (from the Worker logs, the `/webhook` response
 header, or the quarantine row) and grepping every log/table by it.
@@ -120,11 +130,14 @@ Gateway log: `webhook: MIME extraction failed` with `reason`.
 - **Important:** extraction failure does **not** stop the pipeline. The gateway still calls
   orchestration with an empty document set so the server records an auditable quarantine
   (`NO_DOCUMENTS`). So a `PARSE_ERROR` email typically surfaces as a `NO_DOCUMENTS` quarantine row
-  on the server side, with the gateway log showing the real `PARSE_ERROR`/`OVERSIZE` cause. **Check
-  gateway logs, not just the quarantine table, to learn why it was empty.**
+  on the server side. The real cause is in the gateway log, and in the treatment summary's
+  `unreadable` field, which the business's email log shows as "could not be read" or "too large".
+  The quarantine table does not carry it.
 - Document detection is selective: only PDF and common image types (PNG/JPEG/GIF/TIFF/BMP/WebP),
   plus `application/octet-stream` with a `.pdf` filename, count as documents. A spreadsheet or
-  `.docx` attachment is **ignored** and won't produce a document on its own.
+  `.docx` attachment is **ignored** and won't produce a document on its own. Ignored attachments are
+  counted in the treatment summary (`attachments.skipped`, `attachments.skippedTypes`), so the email
+  log names them instead of saying the email had no attachments.
 
 ### Stage D — control / tenant resolution (`UNKNOWN_ALIAS`)
 
@@ -170,6 +183,19 @@ Treatment (`src/treatment.ts`) assembles the final set from three sources:
 
 So a `NO_DOCUMENTS` quarantine means: no qualifying attachment **and** body→PDF didn't run/failed
 **and** no internal-link document was fetched.
+
+The treatment summary says which of these it was. It is logged with `orchestrate:treatment:complete`
+(field `treatment`), sent to the server with `ingestEmail`, and stored in
+`email_ingestion_log.treatment`:
+
+| Field           | Values                                                                                                                                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skipped`       | `true` for a `SELF_ISSUED` email: treatment did nothing.                                                                                                                                                                                                |
+| `unreadable`    | `PARSE_ERROR` or `OVERSIZE_MESSAGE` when extraction could not read the email (Stage C), so treatment saw no attachments, body or sender. Absent otherwise.                                                                                              |
+| `attachments`   | `kept`, `dropped`, and the MIME types dropped by the allowlist; `skipped` and `skippedTypes` (extension, else MIME type) for attachments extraction ignored for not being a PDF or an image.                                                            |
+| `body`          | `RENDERED`, `NOT_REQUESTED` (a recognized business without `emailBody`), `EMPTY`, `FAILED`, `SKIPPED`.                                                                                                                                                  |
+| `internalLinks` | Per configured pattern: `FETCHED`, `NOT_FOUND` (no link in the body matches: the usual sign of an outdated pattern), `INVALID_URL`, `BLOCKED`, `FETCH_FAILED`, `HTTP_ERROR` (with `httpStatus`), `UNSUPPORTED_CONTENT`, `TOO_LARGE`, `EMPTY`, `FAILED`. |
+| `stripe`        | Invoices and receipt links found, documents added, and whether the fetch failed. Absent when the body links to no Stripe invoice.                                                                                                                       |
 
 ### Stage F — grant validation on ingest (`REJECTED`: `GRANT_INVALID` / `TENANT_MISMATCH`)
 
@@ -266,8 +292,9 @@ LIMIT 50;
   `correlation_id`, and the row can be reprocessed once the upstream issue clears.
 - `tenant_candidate` may be `NULL` for orphaned rows; those are **invisible to tenant sessions** by
   RLS and only visible to ops tooling using the RLS-bypassing pool.
-- Join back to the gateway logs via `correlation_id` to find the upstream cause (e.g. the real
-  `PARSE_ERROR`/`OVERSIZE_MESSAGE` behind a `NO_DOCUMENTS`).
+- Join back to the gateway logs via `correlation_id` (or `email_ingestion_log.treatment`'s
+  `unreadable` field) to find the upstream cause (e.g. the real `PARSE_ERROR`/`OVERSIZE_MESSAGE`
+  behind a `NO_DOCUMENTS`).
 - `status` / `retry_count` support reprocessing workflows.
 
 ---
@@ -276,19 +303,20 @@ LIMIT 50;
 
 Grep gateway logs by these `message` values (all structured JSON, all carry `correlationId`):
 
-| Event                                      | Meaning                                                                                     |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `incoming request`                         | Request hit the router.                                                                     |
-| `webhook authenticity check failed`        | Stage B rejection (`reason`).                                                               |
-| `webhook: MIME extraction failed`          | Stage C parse/size failure (`reason`).                                                      |
-| `webhook accepted`                         | Passed auth + parse; `attachmentCount` logged.                                              |
-| `orchestrate:control:start/granted/denied` | Control call + tenant resolution. Denials carry `upstreamMessage`, `status` and `attempts`. |
-| `orchestrate:treatment:complete`           | `documentCount` after treatment (0 ⇒ upcoming `NO_DOCUMENTS`).                              |
-| `treatment: body→PDF render failed`        | Chromium / render problem; body document dropped.                                           |
-| `treatment: internal-link fetch failed`    | Link fetch error (or SSRF guard returned empty).                                            |
-| `orchestrate:ingest:failed`                | Ingest call failed (`reason`, `upstreamMessage`, `status`, `attempts`).                     |
-| `orchestrate:ingest:complete`              | Final `outcome`, `ingestId`, `reasonCode`, `durationMs`.                                    |
-| `shadow:orchestration:*`                   | Shadow-mode async run results.                                                              |
+| Event                                           | Meaning                                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `incoming request`                              | Request hit the router.                                                                     |
+| `webhook authenticity check failed`             | Stage B rejection (`reason`).                                                               |
+| `webhook: MIME extraction failed`               | Stage C parse/size failure (`reason`).                                                      |
+| `webhook accepted`                              | Passed auth + parse; `attachmentCount` logged.                                              |
+| `orchestrate:control:start/granted/denied`      | Control call + tenant resolution. Denials carry `upstreamMessage`, `status` and `attempts`. |
+| `orchestrate:treatment:complete`                | `documentCount` after treatment (0 ⇒ upcoming `NO_DOCUMENTS`) and the `treatment` summary.  |
+| `treatment: body→PDF render failed`             | Chromium / render problem; body document dropped.                                           |
+| `treatment: internal link produced no document` | A configured link pattern gave nothing; `status` says why (`NOT_FOUND`, `BLOCKED`, …).      |
+| `treatment: internal-link fetch failed`         | The link fetch threw (`status: FAILED` in the summary).                                     |
+| `orchestrate:ingest:failed`                     | Ingest call failed (`reason`, `upstreamMessage`, `status`, `attempts`).                     |
+| `orchestrate:ingest:complete`                   | Final `outcome`, `ingestId`, `reasonCode`, `durationMs`.                                    |
+| `shadow:orchestration:*`                        | Shadow-mode async run results.                                                              |
 
 ---
 
@@ -298,3 +326,24 @@ When `EMAIL_INGESTION_SHADOW_MODE=1`, `/webhook` responds `202` **immediately** 
 orchestration asynchronously (`webhook.ts`). The HTTP response will **not** contain the real outcome
 — look for `shadow:orchestration:complete` / `:failed` / `:error` log lines (by `correlationId`) to
 see what actually happened. The legacy listener remains the authoritative handler in this mode.
+
+---
+
+## 6. The email log table (`email_ingestion_log`)
+
+One row per email the server's control step accepted, written by `requestIngestControl` and
+completed by `ingestEmail` (`EmailIngestionLogWriterProvider`). Tenant RLS on `owner_id`.
+
+- `outcome` is NULL until ingest answers. A NULL outcome older than 15 minutes means the gateway
+  never completed ingest (an `orchestrate:ingest:failed` line, or the gateway died): grep the
+  gateway logs by `correlation_id`.
+- `reason_code = 'SERVER_ERROR'` means the ingest mutation threw on the server; the server log has
+  `Failed to process email ingest request (correlationId: …)`.
+- `charge_id` is the charge created (`INSERTED`) or the charge of the first delivery (`DUPLICATE`),
+  and is cleared if the charge is deleted.
+- No bodies or files are stored: headers (From, display name, subject, Message-ID) and the treatment
+  summary only.
+- Rows older than 180 days are deleted by the control step when it writes the tenant's next row, and
+  hidden from the query before that.
+- Writes are best effort: a failure to log is printed
+  (`[email-ingestion] failed to write the email log …`) and never fails control or ingest.

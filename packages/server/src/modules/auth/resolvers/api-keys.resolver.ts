@@ -1,4 +1,4 @@
-import { GraphQLError } from 'graphql';
+import { toApiKeyError } from '../helpers/api-keys.helper.js';
 import { ApiKeysProvider } from '../providers/api-keys.provider.js';
 import type { AuthModule } from '../types.js';
 
@@ -8,41 +8,23 @@ export const apiKeysResolvers: AuthModule.Resolvers = {
       try {
         return await injector.get(ApiKeysProvider).listApiKeys();
       } catch (error) {
-        if (error instanceof GraphQLError) {
-          throw error;
-        }
-
-        throw new GraphQLError('Failed to list API keys', {
-          extensions: { code: 'API_KEY_LIST_FAILED' },
-        });
+        throw toApiKeyError(error, 'list');
       }
     },
   },
   Mutation: {
-    generateApiKey: async (_, { name, roleId }, { injector }) => {
+    generateApiKey: async (_, { name, roleId, expiresInDays }, { injector }) => {
       try {
-        return await injector.get(ApiKeysProvider).generateApiKey(name, roleId);
+        return await injector.get(ApiKeysProvider).generateApiKey(name, roleId, expiresInDays);
       } catch (error) {
-        if (error instanceof GraphQLError) {
-          throw error;
-        }
-
-        throw new GraphQLError('Failed to generate API key', {
-          extensions: { code: 'API_KEY_GENERATION_FAILED' },
-        });
+        throw toApiKeyError(error, 'generate');
       }
     },
     revokeApiKey: async (_, { id }, { injector }) => {
       try {
         return await injector.get(ApiKeysProvider).revokeApiKey(id);
       } catch (error) {
-        if (error instanceof GraphQLError) {
-          throw error;
-        }
-
-        throw new GraphQLError('Failed to revoke API key', {
-          extensions: { code: 'API_KEY_REVOCATION_FAILED' },
-        });
+        throw toApiKeyError(error, 'revoke');
       }
     },
   },

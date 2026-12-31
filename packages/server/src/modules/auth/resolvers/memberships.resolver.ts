@@ -20,8 +20,8 @@ import type { AuthModule } from '../types.js';
  *
  * An authenticated user with no memberships returns an empty list, not an error.
  *
- * Each membership's `id` is a composite of the caller's user id and the business
- * id, since a membership has no single-column identity of its own.
+ * Each membership's `id` is a composite of the user id and the business id, since a
+ * membership has no single-column identity of its own.
  */
 export const membershipsResolvers: AuthModule.Resolvers = {
   Query: {
@@ -44,7 +44,7 @@ export const membershipsResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to resolve memberships', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'MEMBERSHIPS_RESOLUTION_FAILED' },
         });
       }

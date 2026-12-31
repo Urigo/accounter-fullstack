@@ -1,7 +1,12 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["es2023"],
     "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    // The published package has no `src` for a source map to point at.
+    "sourceMap": false,
     "rootDir": "./src"
   },
   "include": ["src"],

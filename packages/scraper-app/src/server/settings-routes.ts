@@ -3,6 +3,9 @@ import { persistSessionHistory } from './history.js';
 import { getVault, isLocked, updateVault } from './vault-store.js';
 import { SettingsSchema, type Settings } from './vault.js';
 
+/** API keys belong to businesses (`businesses-routes.ts`), so none is set or read here. */
+const SettingsPatchSchema = SettingsSchema.omit({ apiKey: true }).partial();
+
 function guardLocked(reply: { status(code: number): { send(body: unknown): unknown } }) {
   if (isLocked()) return reply.status(401).send({ error: 'vault-locked' });
   return null;
@@ -19,7 +22,7 @@ export async function registerSettingsRoutes(app: FastifyInstance): Promise<void
     const blocked = guardLocked(reply);
     if (blocked) return blocked;
 
-    const parsed = SettingsSchema.partial().safeParse(req.body);
+    const parsed = SettingsPatchSchema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: parsed.error.issues });
 
     // Zod 4's `.partial()` still fills in field defaults, so the parsed object carries every

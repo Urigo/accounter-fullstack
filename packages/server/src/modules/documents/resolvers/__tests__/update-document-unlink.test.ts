@@ -2,10 +2,14 @@ import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_UUID } from '../../../../shared/constants.js';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { deleteCharges } from '../../../charges/helpers/delete-charges.helper.js';
+import { ChargeDiscussionsProvider } from '../../../charges/providers/charge-discussions.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { BusinessTripEmployeePaymentsProvider } from '../../../business-trips/providers/business-trips-employee-payments.provider.js';
+import { DepreciationDisposalsProvider } from '../../../depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../../../depreciation/providers/depreciation.provider.js';
+import { EmployeeExpensesProvider } from '../../../employee-expenses/providers/employee-expenses.provider.js';
 import { SecurityExecutionChargesProvider } from '../../../foreign-securities/providers/security-execution-charges.provider.js';
 import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expenses.provider.js';
 import { SalariesProvider } from '../../../salaries/providers/salaries.provider.js';
@@ -81,11 +85,16 @@ function contextWithSoleDocument({ transactions = [] }: { transactions?: unknown
       if (token === MiscExpensesProvider) {
         return { getExpensesByChargeIdLoader: byChargeId([]) };
       }
+      if (token === ChargeDiscussionsProvider) {
+        // the former charge has no discussions of its own, so nothing keeps it
+        return { discussionIdsByChargeIdLoader: byChargeId([]) };
+      }
       if (
         [
           SalariesProvider,
           BusinessTripEmployeePaymentsProvider,
           DepreciationProvider,
+          DepreciationDisposalsProvider,
           SecurityExecutionChargesProvider,
         ].includes(token as never)
       ) {
@@ -94,8 +103,16 @@ function contextWithSoleDocument({ transactions = [] }: { transactions?: unknown
           getSalaryRecordsByChargeIdLoader: byChargeId([]),
           getBusinessTripEmployeePaymentsByChargeIdLoader: byChargeId([]),
           getDepreciationRecordsByChargeIdLoader: byChargeId([]),
+          getDisposalsByChargeIdLoader: byChargeId([]),
           linkedExecutionIdsByChargeIdLoader: byChargeId([]),
         };
+      }
+      if (token === TenantAwareDBClient) {
+        return { transaction: (run: (client: object) => unknown) => run({}) };
+      }
+      if (token === EmployeeExpensesProvider) {
+        // the documents here are not the invoices of employees' expenses
+        return { getExpenseOfInvoice: async () => null };
       }
       throw new Error('unexpected provider requested');
     },

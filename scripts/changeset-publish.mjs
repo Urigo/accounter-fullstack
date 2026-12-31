@@ -1,7 +1,3 @@
-/* eslint-disable no-undef */
-
-/* eslint-disable no-console */
-
 /**
  * Wrapper around `changeset publish` for CI.
  *

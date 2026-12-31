@@ -1,290 +1,231 @@
-import { ChangeEvent, useEffect, useState, type ReactElement } from 'react';
-import { Settings } from '../../server/vault.js';
-import { OtpModal } from '../components/otp-modal.js';
-import { SkeletonRow } from '../components/skeleton.js';
-import { TaskRow } from '../components/task-row.js';
-import { getSources, loadSettings, saveSettings } from '../lib/api.js';
-import type { UseRunSocketResult } from '../lib/ws.js';
-import type { SourceConfig } from './config/source-types.js';
-import { SOURCE_LABELS } from './config/source-types.js';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { Landmark } from 'lucide-react';
+import {
+  Button,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  Skeleton,
+} from '../components/accounter.js';
+import { Banner, PageHead, SectionHead } from '../components/honeycomb.js';
+import { OtpDialog } from '../components/run/otp-dialog.js';
+import {
+  rangeDates,
+  rangeProblem,
+  RunControls,
+  type RunRange,
+} from '../components/run/run-controls.js';
+import { RunSummary } from '../components/run/run-summary.js';
+import { SourceCard, type LastRun } from '../components/run/source-card.js';
+import { TextButton, TextLink } from '../components/text-link.js';
+import { useVaultData } from '../contexts/vault-data.js';
+import { screenHref } from '../lib/screens.js';
+import { SOURCE_LABELS } from '../lib/source-types.js';
+import { sourceDetail, sourceName } from '../lib/sources.js';
+import type { HistoryState } from '../lib/use-history.js';
+import { isFinished, type UseRunSocketResult } from '../lib/ws.js';
 
-function nickname(src: SourceConfig): string {
-  if (src.nickname) return `${SOURCE_LABELS[src.type]}: ${src.nickname}`;
-  return `${SOURCE_LABELS[src.type]} (${src.id.slice(0, 6)})`;
+/** What each source did the last time it ran, from the runs the app remembers. */
+function lastRuns(history: HistoryState): Map<string, LastRun> {
+  const runs = new Map<string, LastRun>();
+  for (const { startedAt, sources } of history.records ?? []) {
+    for (const { sourceId, status } of sources) {
+      if (!runs.has(sourceId)) runs.set(sourceId, { at: startedAt, status });
+    }
+  }
+  return runs;
 }
 
-type RunProps = UseRunSocketResult & {
-  onNavigateAccounts?: () => void;
-  isVisible?: boolean;
-  /** Account records the latest run added to the vault (not yet saved to the vault file). */
-  discoveredAccounts?: number;
-};
-
 export function Run({
-  send,
-  taskStates,
-  runStatus,
-  summary,
-  dismissOtp,
-  onNavigateAccounts,
-  isVisible = true,
-  discoveredAccounts = 0,
-}: RunProps): ReactElement {
-  const [sources, setSources] = useState<SourceConfig[]>([]);
-  const [sourcesLoading, setSourcesLoading] = useState(true);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [months, setMonths] = useState(3);
-  const [useCustomRange, setUseCustomRange] = useState(false);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [shouldFetchRates, setShouldFetchRates] = useState(false);
+  socket,
+  history,
+}: {
+  socket: UseRunSocketResult;
+  history: HistoryState;
+}): ReactElement {
+  const {
+    send,
+    connection,
+    taskStates,
+    runStatus,
+    finished,
+    runError,
+    clearResults,
+    otpSubmitted,
+  } = socket;
+  const { sources, accounts, businesses, settings } = useVaultData();
+  // Every source runs unless the user leaves it out, also one that is added later.
+  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
+  // Null until the user changes it: until then it follows the settings.
+  const [chosenRange, setChosenRange] = useState<RunRange | null>(null);
+  const defaultMonths = settings?.defaultDateRangeMonths ?? 3;
+  const range: RunRange = chosenRange ?? { kind: 'months', months: defaultMonths };
+  const [notSent, setNotSent] = useState(false);
+  // Sources whose code the user puts off: the card then has the button that asks for it.
+  const [postponed, setPostponed] = useState<ReadonlySet<string>>(new Set());
 
+  const running = runStatus === 'running';
+  const locked = running || connection === 'lost';
+  const canStart = !locked && rangeProblem(range) === null;
+  const known = useMemo(() => new Map((sources ?? []).map(s => [s.id, s])), [sources]);
+  const previous = useMemo(() => lastRuns(history), [history]);
+  const selected = (sources ?? []).filter(s => !leftOut.has(s.id));
+
+  // A source that asks for a code anew asks in the dialog, whatever became of the last time.
+  const waitingForCode = [...taskStates].filter(([, s]) => s.status === 'otp-required');
+  const waitingIds = waitingForCode.map(([id]) => id).join();
   useEffect(() => {
-    loadSettings()
-      .then(s => setShouldFetchRates(s.fetchBankOfIsraelRates))
-      .catch(() => setError('Failed to load settings'));
-  }, []);
+    setPostponed(ids => new Set([...ids].filter(id => waitingIds.split(',').includes(id))));
+  }, [waitingIds]);
+  const askedFor = waitingForCode.map(([id]) => id).find(id => !postponed.has(id));
 
-  useEffect(() => {
-    if (!isVisible || selected.size > 0) return;
-    setSourcesLoading(true);
-    getSources<SourceConfig>()
-      .then(srcs => {
-        setSources(
-          srcs.sort(
-            (a, b) =>
-              SOURCE_LABELS[a.type].localeCompare(SOURCE_LABELS[b.type]) ||
-              (a.nickname || a.id).localeCompare(b.nickname || b.id),
-          ),
-        );
-        setSelected(new Set(srcs.map(s => s.id)));
-      })
-      .finally(() => setSourcesLoading(false));
-  }, [isVisible]);
+  /** Starts a run of `sourceIds` over the chosen range. */
+  function start(sourceIds: string[], clear: boolean) {
+    const sent = send({ type: 'run-start', sourceIds, ...rangeDates(range) });
+    setNotSent(!sent);
+    if (sent && clear) clearResults();
+  }
 
-  function toggleSource(id: string) {
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
+  function setSelected(id: string, include: boolean) {
+    setLeftOut(ids => {
+      const next = new Set(ids);
+      if (include) next.delete(id);
       else next.add(id);
       return next;
     });
   }
 
-  async function autoSave(patch: Partial<Settings>) {
-    try {
-      const updated = await saveSettings(patch);
-      setShouldFetchRates(updated.fetchBankOfIsraelRates);
-    } catch {
-      setError('Failed to toggle currency rates setting');
-    }
-  }
-
-  const handleToggleRates = (e: ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.checked;
-    setShouldFetchRates(value);
-    void autoSave({ fetchBankOfIsraelRates: value });
+  const nameOf = (id: string) => {
+    const source = known.get(id);
+    return source ? sourceName(source) : 'A source that was removed';
   };
-
-  function handleRun() {
-    const sourceIds = [...selected];
-    const msg = {
-      type: 'run-start' as const,
-      sourceIds,
-      dateFrom: useCustomRange
-        ? dateFrom || undefined
-        : new Date(new Date().getFullYear(), new Date().getMonth() - months, new Date().getDate())
-            .toISOString()
-            .split('T')[0],
-      dateTo: useCustomRange ? dateTo || undefined : undefined,
-    };
-    send(msg);
-  }
-
-  // Find any task waiting for OTP
-  const otpEntry = [...taskStates.entries()].find(([, s]) => s.status === 'otp-required');
+  // Sources that ran and were removed since still show what they brought.
+  const removed = [...taskStates.keys()].filter(id => sources && !known.has(id));
+  const ended = [...taskStates.values()].filter(s => isFinished(s.status)).length;
+  const allSelected = selected.length === sources?.length;
 
   return (
-    <div>
-      <h2 style={{ margin: '0 0 16px' }}>Run Scrapers</h2>
+    <div className="space-y-6">
+      <PageHead title="Run">
+        Reads your banks and cards, and sends what is new to Accounter.
+      </PageHead>
 
-      {error && (
-        <p role="alert" style={{ color: 'red' }}>
-          {error}
-        </p>
+      {connection === 'lost' && (
+        <Banner tone="danger" role="alert" title="Not connected to the scraper app">
+          Is it still running in the terminal? This page connects again by itself.
+        </Banner>
       )}
-
-      {/* Source checklist */}
-      <section style={{ marginBottom: 20 }}>
-        <h3 style={{ margin: '0 0 10px', fontSize: '1em' }}>Sources</h3>
-        {sourcesLoading ? (
-          <div aria-busy="true">
-            <SkeletonRow width="55%" />
-            <SkeletonRow width="70%" />
-            <SkeletonRow width="45%" />
-          </div>
-        ) : sources.length === 0 ? (
-          <p style={{ color: '#888' }}>No sources configured.</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {sources.map(src => (
-              <label
-                key={src.id}
-                style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-              >
-                <input
-                  type="checkbox"
-                  checked={selected.has(src.id)}
-                  onChange={() => toggleSource(src.id)}
-                />
-                {nickname(src)}
-              </label>
-            ))}
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-              <input type="checkbox" checked={shouldFetchRates} onChange={handleToggleRates} />
-              Currency Rates (Bank of Israel)
-            </label>
-          </div>
-        )}
-      </section>
-
-      {/* Date range */}
-      <section style={{ marginBottom: 20 }}>
-        <h3 style={{ margin: '0 0 10px', fontSize: '1em' }}>Date Range</h3>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <input
-            type="checkbox"
-            checked={useCustomRange}
-            onChange={e => setUseCustomRange(e.target.checked)}
-          />
-          Use custom date range
-        </label>
-        {useCustomRange ? (
-          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              From
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={e => setDateFrom(e.target.value)}
-                aria-label="date from"
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              To
-              <input
-                type="date"
-                value={dateTo}
-                onChange={e => setDateTo(e.target.value)}
-                aria-label="date to"
-              />
-            </label>
-          </div>
-        ) : (
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            Last{' '}
-            <input
-              type="number"
-              min={1}
-              max={24}
-              value={months}
-              onChange={e => setMonths(Number(e.target.value))}
-              style={{ width: 60, padding: '4px 6px' }}
-              aria-label="months"
-            />{' '}
-            months
-          </label>
-        )}
-      </section>
-
-      {/* Run button */}
-      <button
-        type="button"
-        onClick={handleRun}
-        disabled={runStatus === 'running' || (selected.size === 0 && !shouldFetchRates)}
-        style={{
-          padding: '8px 24px',
-          background: runStatus === 'running' ? '#9ca3af' : '#2563eb',
-          color: '#fff',
-          border: 'none',
-          borderRadius: 6,
-          cursor:
-            runStatus === 'running' || (selected.size === 0 && !shouldFetchRates)
-              ? 'default'
-              : 'pointer',
-          fontSize: '1em',
-          marginBottom: 24,
-        }}
-      >
-        {runStatus === 'running' ? 'Running…' : 'Run'}
-      </button>
-
-      {/* Task list */}
-      {taskStates.size > 0 && (
-        <section style={{ marginBottom: 20 }}>
-          <h3 style={{ margin: '0 0 10px', fontSize: '1em' }}>Tasks</h3>
-          {[...taskStates.entries()].map(([sourceId, state]) => {
-            const src = sources.find(s => s.id === sourceId);
-            return (
-              <TaskRow
-                key={sourceId}
-                sourceId={sourceId}
-                nickname={src ? nickname(src) : sourceId}
-                state={state}
-                onNavigateAccounts={onNavigateAccounts}
-              />
-            );
-          })}
-        </section>
-      )}
-
-      {/* Summary panel */}
-      {runStatus === 'complete' && summary && (
-        <section
-          aria-label="Run summary"
-          style={{
-            background: '#f0fdf4',
-            border: '1px solid #bbf7d0',
-            borderRadius: 8,
-            padding: 16,
-          }}
-        >
-          <h3 style={{ margin: '0 0 8px', fontSize: '1em' }}>Run Complete</h3>
-          <div style={{ display: 'flex', gap: 24 }}>
-            <span>↑ {summary.totalInserted} new</span>
-            <span>↷ {summary.totalSkipped} skipped</span>
-            {summary.errors > 0 && (
-              <span style={{ color: '#b91c1c' }}>✕ {summary.errors} errors</span>
-            )}
-          </div>
-          {discoveredAccounts > 0 && (
-            <p className="notice notice-amber" style={{ margin: '12px 0 0' }}>
-              {discoveredAccounts === 1
-                ? '1 new account was added to your vault.'
-                : `${discoveredAccounts} new accounts were added to your vault.`}{' '}
-              Save the vault to keep {discoveredAccounts === 1 ? 'it' : 'them'}.{' '}
-              {onNavigateAccounts && (
-                <button type="button" className="btn-link" onClick={onNavigateAccounts}>
-                  Review accounts
-                </button>
-              )}
-            </p>
+      {(runError || notSent) && connection !== 'lost' && (
+        <Banner tone="danger" role="alert" title={runError ?? 'The run could not be started'}>
+          {businesses?.length === 0 && (
+            <>
+              Add the business your accounts go to in{' '}
+              <TextLink href={screenHref('businesses')}>Businesses</TextLink>.
+            </>
           )}
-        </section>
+        </Banner>
       )}
 
-      {/* OTP modal */}
-      {otpEntry && (
-        <OtpModal
-          key={otpEntry[0]}
-          sourceId={otpEntry[0]}
-          onSubmit={msg => {
-            send(msg);
-            dismissOtp(otpEntry[0]);
+      {sources?.length === 0 && taskStates.size === 0 ? (
+        <Empty className="border border-dashed border-hc-line">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Landmark aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No banks or cards yet</EmptyTitle>
+            <EmptyDescription>
+              Add the login of a bank or a card company, and it can be read from here.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button asChild>
+              <a href={screenHref('sources')}>Add a source</a>
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <>
+          <RunControls
+            range={range}
+            defaultMonths={defaultMonths}
+            onRangeChange={setChosenRange}
+            selectedCount={selected.length}
+            running={running}
+            progress={{ done: ended, total: taskStates.size }}
+            disabled={selected.length === 0 || connection === 'lost'}
+            onRun={() =>
+              start(
+                selected.map(s => s.id),
+                true,
+              )
+            }
+          />
+
+          {finished && !running && taskStates.size > 0 && (
+            <RunSummary
+              finished={finished}
+              results={[...taskStates].map(([id, state]) => ({ name: nameOf(id), state }))}
+            />
+          )}
+
+          <section aria-label="Sources" className="space-y-3">
+            <SectionHead title="Sources">
+              {sources && sources.length > 1 && !running && (
+                <TextButton
+                  onClick={() =>
+                    setLeftOut(allSelected ? new Set(sources.map(s => s.id)) : new Set())
+                  }
+                >
+                  {allSelected ? 'Select none' : 'Select all'}
+                </TextButton>
+              )}
+            </SectionHead>
+            {!sources && (
+              <div aria-busy="true" aria-label="Loading sources" className="space-y-3">
+                <Skeleton className="h-20 rounded-hc-lg" />
+                <Skeleton className="h-20 rounded-hc-lg" />
+              </div>
+            )}
+            {[...(sources ?? []).map(s => s.id), ...removed].map(id => {
+              const source = known.get(id);
+              return (
+                <SourceCard
+                  key={id}
+                  id={id}
+                  name={nameOf(id)}
+                  detail={source ? sourceDetail(source) : null}
+                  source={source}
+                  accounts={(accounts ?? []).filter(a => a.sourceId === id)}
+                  state={taskStates.get(id)}
+                  lastRun={previous.get(id)}
+                  selected={!leftOut.has(id)}
+                  locked={locked}
+                  onSelect={include => setSelected(id, include)}
+                  onRunAgain={canStart ? () => start([id], false) : null}
+                  send={send}
+                  onEnterCode={() =>
+                    setPostponed(ids => new Set([...ids].filter(other => other !== id)))
+                  }
+                />
+              );
+            })}
+          </section>
+        </>
+      )}
+
+      {askedFor !== undefined && (
+        <OtpDialog
+          key={askedFor}
+          bank={known.has(askedFor) ? SOURCE_LABELS[known.get(askedFor)!.type] : 'the bank'}
+          source={known.get(askedFor)?.nickname || null}
+          onSubmit={otp => {
+            send({ type: 'otp-submit', sourceId: askedFor, otp });
+            otpSubmitted(askedFor);
           }}
-          onClose={() => dismissOtp(otpEntry[0])}
+          onClose={() => setPostponed(ids => new Set([...ids, askedFor]))}
         />
       )}
     </div>

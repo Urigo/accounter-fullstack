@@ -1,21 +1,19 @@
 import { useContext, useEffect, useMemo, type ReactElement } from 'react';
-import { useQuery } from 'urql';
-import {
-  AccountantApprovalsChargesTableDocument,
-  ChargeSortByField,
-  type ChargeFilter,
-} from '../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { ChargeSortByField, type ChargeFilter } from '../../gql/graphql.js';
 import { isObjectEmpty } from '../../helpers/form.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
-import { UserContext } from '../../providers/user-provider.js';
+import { UserContext } from '../../providers/user-context.js';
+import type { AccountantApprovalsQuery } from '../../relay/__generated__/AccountantApprovalsQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { ChargesFilters, useChargesFilter } from '../charges/charges-filters/index.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { SegmentedProgress } from '../ui/segmented-progress.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AccountantApprovalsChargesTable($page: Int, $limit: Int, $filters: ChargeFilter) {
+const accountantApprovalsQuery = graphql`
+  query AccountantApprovalsQuery($page: Int, $limit: Int, $filters: ChargeFilter) {
     allCharges(page: $page, limit: $limit, filters: $filters) {
       nodes {
         id
@@ -43,14 +41,15 @@ export const AccountantApprovals = (): ReactElement => {
     [appliedFilter, adminBusinessId],
   );
 
-  const [{ data, fetching }] = useQuery({
-    query: AccountantApprovalsChargesTableDocument,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<AccountantApprovalsQuery>(
+    accountantApprovalsQuery,
+    {
       filters: filter,
       page: 0,
       limit: 999_999,
     },
-  });
+    { keepPreviousData: true },
+  );
 
   const charges = data?.allCharges?.nodes.length ?? 0;
   let approved = 0;
@@ -88,12 +87,12 @@ export const AccountantApprovals = (): ReactElement => {
   }, [data, fetching, filter, setFiltersContext, setFilter]);
 
   return (
-    <PageLayout title="Accountant Approvals Status">
+    <PageLayout title={t('Accountant Approvals Status')}>
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
       ) : (
         <div className="mx-10 mt-5 flex flex-col gap-5">
-          {`Total charges: ${charges}`}
+          {t('Total charges: {count}', { count: charges })}
           <SegmentedProgress
             segments={[
               {

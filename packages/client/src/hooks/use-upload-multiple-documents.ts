@@ -1,45 +1,55 @@
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { NewDocumentsList } from '../components/common/new-documents-list.js';
-import {
-  UploadMultipleDocumentsDocument,
-  type NewFetchedDocumentFieldsFragmentDoc,
-  type UploadMultipleDocumentsMutation,
-  type UploadMultipleDocumentsMutationVariables,
-} from '../gql/graphql.js';
-import type { FragmentType } from '../gql/index.js';
+import { NewDocumentsList, type NewDocument } from '../components/common/new-documents-list.js';
+import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
+import type { UseUploadMultipleDocumentsMutation } from '../relay/__generated__/UseUploadMultipleDocumentsMutation.graphql.js';
+import type { MutationNode, WithVariables } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UploadMultipleDocuments(
-    $documents: [FileScalar!]!
-    $chargeId: UUID
-    $isSensitive: Boolean
-  ) {
-    batchUploadDocuments(documents: $documents, chargeId: $chargeId, isSensitive: $isSensitive) {
-      ... on CommonError {
-        message
-      }
-      ... on UploadDocumentSuccessfulResult {
-        document {
-          id
-          ...NewFetchedDocumentFields
+type Variables = {
+  documents: (File | Blob)[];
+  chargeId?: string | null;
+  isSensitive?: boolean | null;
+};
+
+const mutation: MutationNode<WithVariables<UseUploadMultipleDocumentsMutation, Variables>> =
+  graphql`
+    mutation UseUploadMultipleDocumentsMutation(
+      $documents: [FileScalar!]!
+      $chargeId: UUID
+      $isSensitive: Boolean
+    ) {
+      batchUploadDocuments(documents: $documents, chargeId: $chargeId, isSensitive: $isSensitive) {
+        ... on CommonError {
+          message
+        }
+        ... on UploadDocumentSuccessfulResult {
+          document {
+            id
+            charge {
+              id
+              userDescription
+              counterparty {
+                id
+                name
+              }
+            }
+          }
         }
       }
     }
-  }
-`;
+  `;
 
-type UploadMultipleDocuments = UploadMultipleDocumentsMutation['batchUploadDocuments'];
+type UploadMultipleDocuments =
+  UseUploadMultipleDocumentsMutation['response']['batchUploadDocuments'];
 
 /** The documents that actually uploaded — per-file failures are dropped from the batch. */
-type UploadedDocuments = FragmentType<typeof NewFetchedDocumentFieldsFragmentDoc>[];
+export type UploadedDocuments = readonly NewDocument[];
 
 type UseUploadMultipleDocuments = {
   uploading: boolean;
-  uploadMultipleDocuments: (
-    variables: UploadMultipleDocumentsMutationVariables,
-  ) => Promise<UploadedDocuments | void>;
+  uploadMultipleDocuments: (variables: Variables) => Promise<UploadedDocuments | void>;
 };
 
 const NOTIFICATION_ID = 'uploadMultipleDocuments';
@@ -49,10 +59,11 @@ export const useUploadMultipleDocuments = (): UseUploadMultipleDocuments => {
   // TODO: add local data update method after change
 
   const { fetching: uploading, execute } = useApiMutation({
-    document: UploadMultipleDocumentsDocument,
+    mutation,
+    dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Uploading Documents',
-    errorMessage: 'Error uploading documents',
+    loadingMessage: t('Uploading Documents'),
+    errorMessage: t('Error uploading documents'),
     commonErrorPath: 'batchUploadDocuments',
     select: data =>
       (
@@ -62,13 +73,13 @@ export const useUploadMultipleDocuments = (): UseUploadMultipleDocuments => {
           UploadMultipleDocuments[number],
           { __typename?: 'UploadDocumentSuccessfulResult' }
         >[]
-      ).map(({ document }) => document as FragmentType<typeof NewFetchedDocumentFieldsFragmentDoc>),
+      ).map(({ document }) => document as NewDocument),
     successToast: documents => ({
-      title: 'Upload Successful',
+      title: t('Upload Successful'),
       description:
         documents.length > 0
           ? NewDocumentsList({ data: documents })
-          : 'No successful document uploads',
+          : t('No successful document uploads'),
       duration: documents.length > 0 ? Infinity : 5000,
       closeButton: true,
     }),
@@ -82,7 +93,7 @@ export const useUploadMultipleDocuments = (): UseUploadMultipleDocuments => {
       for (const failure of failures) {
         console.error(`Error uploading document: ${failure.message}`);
       }
-      toast.error('Some files failed to upload', {
+      toast.error(t('Some files failed to upload'), {
         duration: 100_000,
         closeButton: true,
       });

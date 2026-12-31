@@ -34,27 +34,18 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    - name: Install NodeJS and Dependencies
+      if: ${{ inputs.installDependencies == 'true' }}
+      uses: ./.github/actions/install-dependencies
+      with:
+        registryUrl: ${{ inputs.registryUrl }}
+
     - name: Install NodeJS
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      if: ${{ inputs.installDependencies != 'true' }}
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .node-version
-        cache: ${{ inputs.installDependencies == 'true' && 'yarn' }}
         registry-url: ${{ inputs.registryUrl }}
-
-    - name: Install Dependencies
-      shell: bash
-      if: ${{ inputs.installDependencies == 'true' }}
-      run: yarn install --immutable
-
-    - name: Cache ESLint
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: node_modules/.cache/.eslintcache
-        key:
-          eslint-cache-${{ runner.os }}-${{ hashFiles('eslint.config.mjs', 'package.json',
-          'yarn.lock') }}
-        restore-keys: |
-          eslint-cache-${{ runner.os }}-
 
     # Resolved in a step of its own so the cache keys below stay one line each.
     # `restore-keys` is a literal block: every newline in it separates two keys, so
@@ -134,7 +125,7 @@ runs:
           packages/server/src/__generated__
           packages/server/src/modules/**/__generated__
           packages/client/src/gql
-          packages/gmail-listener/src/gql
+          packages/client/src/relay/__generated__
           packages/email-ingestion-gateway/src/gql
           packages/mcp-server/src/gql
           packages/scraper-app/src/server/gql
@@ -142,14 +133,14 @@ runs:
         # `hashFiles` has no brace expansion: list each extension separately, or the
         # pattern matches nothing and a client-only change reuses stale generated types.
         key:
-          graphql-codegen-${{ runner.os }}-${{ hashFiles('codegen.ts', 'graphql.config.js',
+          graphql-codegen-${{ runner.os }}-${{ hashFiles('codegen.ts', '.graphqlrc.yml',
           'yarn.lock', 'packages/server/src/modules/*/typeDefs/*.graphql.ts',
           'packages/client/src/components/**/*.tsx', 'packages/client/src/hooks/**/*.ts',
           'packages/client/src/providers/**/*.tsx', 'packages/client/src/**/*.graphql.ts',
-          'packages/gmail-listener/src/server-requests.ts',
+          'packages/client/relay.config.json', 'packages/client/src/relay/**/*.ts',
+          'packages/client/src/relay/**/*.tsx',
           'packages/scraper-app/src/server/graphql/mutations.ts',
           'packages/email-ingestion-gateway/src/graphql/mutations.ts',
-          'packages/mcp-server/src/tools/*.ts', 'packages/mcp-server/src/tools/reports/*.ts',
           'packages/mcp-server/src/upstream/*.ts') }}
         restore-keys: |
           graphql-codegen-${{ runner.os }}-
@@ -159,6 +150,8 @@ runs:
       shell: bash
       run: yarn generate:graphql
 
+    # The key includes the migrations, which define the enums and columns pgtyped types carry.
+    # Keep it identical to the server-tests workflow's key, so the two share entries.
     - name: Cache PgTyped Generated Types
       if: ${{ inputs.pgTyped == 'true' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -171,7 +164,8 @@ runs:
           pgtyped-${{ runner.os }}-${{ hashFiles('docker/pgconfig.json',
           'packages/server/pgconfig.json', 'yarn.lock',
           'packages/server/src/**/providers/*.provider.ts',
-          'packages/server/src/plugins/admin-context-plugin.ts') }}
+          'packages/server/src/plugins/admin-context-plugin.ts',
+          'packages/migrations/src/actions/*.ts') }}
         restore-keys: |
           pgtyped-${{ runner.os }}-
 

@@ -103,7 +103,11 @@ const RetrievalTransactionDataSchema = z
   })
   .strict();
 
-export const HapoalimILSTransactionsSchema = z
+/**
+ * The `current-account/transactions` response: the strict schema (see `two-tier.ts`), every field
+ * the bank sends with its exact type.
+ */
+export const HapoalimILSTransactionsStrictSchema = z
   .object({
     comments: z.array(z.string()),
     message: z.array(z.string()),
@@ -115,4 +119,77 @@ export const HapoalimILSTransactionsSchema = z
   })
   .strict();
 
-export type HapoalimILSTransactions = z.infer<typeof HapoalimILSTransactionsSchema>;
+const num = z.number();
+
+/**
+ * The fields of a transaction that the upload uses, checked; everything else is passed through as
+ * sent. A field the server requires is required here; the other uploaded fields may be missing or
+ * null. Closed sets of codes are plain numbers here: a new code is a change to report, not a
+ * reason to lose the statement. Numbers are no stricter than in the strict schema. `transactionType` stays a closed set: the upload leaves out
+ * `TODAY` and `FUTURE` rows, and an unknown type could be a pending row.
+ */
+const TransactionCoreSchema = z.looseObject({
+  activityDescription: z.string(),
+  activityDescriptionIncludeValueDate: z.string().nullish(),
+  activityTypeCode: num,
+  beneficiaryDetailsData: z
+    .looseObject({
+      messageDetail: z.string().nullish(),
+      messageHeadline: z.string().nullish(),
+      partyHeadline: z.string().nullish(),
+      partyName: z.string().nullish(),
+      recordNumber: num.nullish(),
+      tableNumber: num.nullish(),
+    })
+    .nullish(),
+  comment: z.string().nullish(),
+  commentExistenceSwitch: num,
+  contraAccountNumber: num,
+  contraAccountTypeCode: num,
+  contraBankNumber: num,
+  contraBranchNumber: num,
+  currentBalance: z.number(),
+  dataGroupCode: num,
+  details: z.string().nullish(),
+  differentDateIndication: z.string(),
+  englishActionDesc: z.string().nullish(),
+  eventActivityTypeCode: num,
+  eventAmount: z.number(),
+  eventDate: num,
+  eventId: num.int(),
+  executingBranchNumber: num,
+  expandedEventDate: z.string(),
+  fieldDescDisplaySwitch: num,
+  formattedEventDate: z.string(),
+  formattedOriginalEventCreateDate: z.string().nullish(),
+  formattedValueDate: z.string().nullish(),
+  internalLinkCode: num.int(),
+  marketingOfferContext: num,
+  offerActivityContext: z.string().nullish(),
+  originalEventCreateDate: num,
+  pfmDetails: z.string().nullish(),
+  recordNumber: num,
+  referenceCatenatedNumber: num,
+  referenceNumber: num,
+  rejectedDataEventPertainingIndication: z.string().nullish(),
+  serialNumber: num,
+  tableNumber: num,
+  textCode: num,
+  transactionType: z.enum(['REGULAR', 'TODAY', 'FUTURE']),
+  valueDate: num,
+});
+
+/** The core schema of the `current-account/transactions` response (see `two-tier.ts`). */
+export const HapoalimILSTransactionsCoreSchema = z.looseObject({
+  retrievalTransactionData: z.looseObject({
+    accountNumber: num,
+    branchNumber: num,
+    bankNumber: num,
+  }),
+  transactions: z.array(TransactionCoreSchema),
+});
+
+/** The ILS statement as `getILSTransactions` returns it: core fields typed, the rest as sent. */
+export type HapoalimILSTransactions = z.infer<typeof HapoalimILSTransactionsCoreSchema>;
+/** The ILS statement when it passed the strict schema (`isValid: true`). */
+export type HapoalimILSTransactionsStrict = z.infer<typeof HapoalimILSTransactionsStrictSchema>;

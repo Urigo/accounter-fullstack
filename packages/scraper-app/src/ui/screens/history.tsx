@@ -1,257 +1,190 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
+import { ChevronDown, History as HistoryIcon } from 'lucide-react';
 import type { RunRecord, SourceRunRecord } from '../../shared/types.js';
-import { SkeletonTable } from '../components/skeleton.js';
-import { getHistory } from '../lib/api.js';
+import {
+  Button,
+  Card,
+  cn,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../components/accounter.js';
+import { Banner, PageHead, Status, type Tone } from '../components/honeycomb.js';
+import { TextLink } from '../components/text-link.js';
+import { capitalize, formatDuration, formatMoment, plural } from '../lib/format.js';
+import { screenHref } from '../lib/screens.js';
+import { SOURCE_LABELS, type SourceType } from '../lib/source-types.js';
+import type { HistoryState } from '../lib/use-history.js';
 
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString();
-}
-
-export function formatDuration(startedAt: string, completedAt: string): string {
-  const ms = new Date(completedAt).getTime() - new Date(startedAt).getTime();
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}m ${seconds}s`;
-}
-
-const SOURCE_STATUS_STYLE: Record<string, { background: string; color: string }> = {
-  done: { background: '#dcfce7', color: '#15803d' },
-  error: { background: '#fee2e2', color: '#b91c1c' },
-  blocked: { background: '#fef9c3', color: '#854d0e' },
+const STATUS: Record<SourceRunRecord['status'], { tone: Tone; label: string }> = {
+  done: { tone: 'success', label: 'Done' },
+  error: { tone: 'danger', label: 'Failed' },
+  blocked: { tone: 'warning', label: 'Stopped' },
 };
 
-const SOURCE_STATUS_LABEL: Record<string, string> = {
-  done: 'done',
-  error: 'error',
-  blocked: 'blocked',
-};
+const count = (n: number) => n.toLocaleString('en-US');
 
-function SourceRow({ src }: { src: SourceRunRecord }): ReactElement {
-  const style = SOURCE_STATUS_STYLE[src.status] ?? SOURCE_STATUS_STYLE['done']!;
-  const [expanded, setExpanded] = useState(false);
+/** A source without a nickname is recorded by its id, which would say nothing here. */
+function recordedName({ nickname, sourceId, sourceType }: SourceRunRecord): string {
+  const bank = SOURCE_LABELS[sourceType as SourceType] ?? sourceType;
+  return nickname && nickname !== sourceId ? nickname : bank;
+}
+
+/** What became of a source, beside its counts: why it ended, or what each business got. */
+function Outcome({ source }: { source: SourceRunRecord }): ReactElement | null {
+  if (source.status === 'blocked') {
+    const accounts = source.blockedAccounts ?? [];
+    return <>No business was chosen for {accounts.join(', ') || 'some of its accounts'}</>;
+  }
+  if (source.error) return <>{source.error}</>;
+  if ((source.businesses?.length ?? 0) < 2) return null;
+  return <>{source.businesses!.map(b => `${b.name}: ${count(b.inserted)} new`).join(' · ')}</>;
+}
+
+function Run({ record }: { record: RunRecord }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const { sources, startedAt, completedAt, totalInserted, totalSkipped } = record;
+  const duration = Date.parse(completedAt) - Date.parse(startedAt);
+  const unfinished = sources.filter(s => s.status !== 'done').length;
+
   return (
-    <>
-      <tr>
-        <td key={src.sourceId} style={{ padding: '4px 8px', color: '#555' }}>
-          {src.nickname || src.sourceId}
-        </td>
-        <td style={{ padding: '4px 8px', color: '#555' }}>{src.sourceType}</td>
-        <td style={{ padding: '4px 8px' }}>
-          <span
-            style={{
-              ...style,
-              padding: '1px 7px',
-              borderRadius: 10,
-              fontSize: '0.78em',
-              fontWeight: 600,
-            }}
-          >
-            {SOURCE_STATUS_LABEL[src.status] ?? src.status}
+    <li>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger className="hc-focus flex w-full cursor-pointer items-center gap-4 rounded-hc-sm px-4 py-3 text-start text-sm hover:bg-hc-hover sm:gap-6">
+          {/* In a narrow window the status goes under the time, and the counts stay beside both. */}
+          <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-1">
+            <span className="basis-44">
+              <span className="font-semibold">{capitalize(formatMoment(startedAt))}</span>
+              <span className="block text-hc-fg-2">
+                {plural(sources.length, 'source')} in {formatDuration(duration)}
+              </span>
+            </span>
+            <Status tone={unfinished > 0 ? 'danger' : 'success'}>
+              {unfinished > 0 ? `${unfinished} of ${sources.length} not finished` : 'Done'}
+            </Status>
           </span>
-        </td>
-        <td style={{ padding: '4px 8px', textAlign: 'right' }}>{src.inserted}</td>
-        <td style={{ padding: '4px 8px', textAlign: 'right' }}>{src.skipped}</td>
-        <td style={{ padding: '4px 8px', color: '#b91c1c' }}>
-          {src.status === 'blocked' ? (
-            <button
-              type="button"
-              onClick={() => setExpanded(e => !e)}
-              style={{
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                color: '#854d0e',
-                fontSize: '0.85em',
-                padding: 0,
-              }}
-            >
-              {expanded ? '▲' : '▼'} {src.blockedAccounts?.length ?? 0} unknown
-            </button>
-          ) : (
-            (src.error ?? '—')
-          )}
-        </td>
-      </tr>
-      {expanded && src.blockedAccounts && src.blockedAccounts.length > 0 && (
-        <tr>
-          <td
-            colSpan={6}
-            style={{ padding: '2px 8px 8px 24px', color: '#854d0e', fontSize: '0.82em' }}
-          >
-            {src.blockedAccounts.join(', ')}
-          </td>
-        </tr>
-      )}
-    </>
-  );
-}
-
-function RunRow({ record }: { record: RunRecord }): ReactElement {
-  const [expanded, setExpanded] = useState(false);
-
-  return (
-    <>
-      <tr
-        onClick={() => setExpanded(e => !e)}
-        onKeyDown={e => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setExpanded(prev => !prev);
-          }
-        }}
-        tabIndex={0}
-        role="button"
-        style={{ cursor: 'pointer', background: expanded ? '#f9fafb' : undefined }}
-        aria-expanded={expanded}
-      >
-        <td style={{ padding: '8px 10px' }}>{formatDateTime(record.startedAt)}</td>
-        <td style={{ padding: '8px 10px' }}>
-          {formatDuration(record.startedAt, record.completedAt)}
-        </td>
-        <td style={{ padding: '8px 10px', textAlign: 'right' }}>{record.sources.length}</td>
-        <td style={{ padding: '8px 10px', textAlign: 'right' }}>{record.totalInserted}</td>
-        <td style={{ padding: '8px 10px', textAlign: 'right' }}>{record.totalSkipped}</td>
-        <td
-          style={{
-            padding: '8px 10px',
-            textAlign: 'right',
-            color: record.errorCount > 0 ? '#b91c1c' : undefined,
-            fontWeight: record.errorCount > 0 ? 600 : undefined,
-          }}
-        >
-          {record.errorCount}
-        </td>
-        <td style={{ padding: '8px 10px', color: '#888', fontSize: '0.85em' }}>
-          {expanded ? '▲' : '▼'}
-        </td>
-      </tr>
-
-      {expanded && record.sources.length > 0 && (
-        <tr>
-          <td colSpan={7} style={{ padding: '0 16px 12px' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88em' }}>
-              <thead>
-                <tr style={{ color: '#888', textAlign: 'left' }}>
-                  <th style={{ padding: '4px 8px', fontWeight: 500 }}>Source</th>
-                  <th style={{ padding: '4px 8px', fontWeight: 500 }}>Type</th>
-                  <th style={{ padding: '4px 8px', fontWeight: 500 }}>Status</th>
-                  <th style={{ padding: '4px 8px', fontWeight: 500, textAlign: 'right' }}>New</th>
-                  <th style={{ padding: '4px 8px', fontWeight: 500, textAlign: 'right' }}>
-                    Skipped
-                  </th>
-                  <th style={{ padding: '4px 8px', fontWeight: 500 }}>Error</th>
-                </tr>
-              </thead>
-              <tbody>
-                {record.sources.map(src => (
-                  <SourceRow key={src.sourceId} src={src} />
+          <span className="w-24 shrink-0 text-end tabular-nums">
+            <span className={cn(totalInserted > 0 && 'font-semibold')}>
+              {count(totalInserted)} new
+            </span>
+            <span className="block text-hc-fg-3">{count(totalSkipped)} known</span>
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              'size-4 shrink-0 text-hc-fg-3 transition-transform',
+              open && 'rotate-180',
+            )}
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="px-4 pb-4">
+          <div className="overflow-hidden rounded-hc-md border border-hc-line-subtle">
+            <Table aria-label={`Sources of the run of ${formatMoment(startedAt)}`}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Source</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-end">New</TableHead>
+                  <TableHead className="text-end">Known</TableHead>
+                  <TableHead>
+                    <span className="sr-only">Details</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {sources.map(source => (
+                  <TableRow key={source.sourceId}>
+                    <TableCell className="font-medium">{recordedName(source)}</TableCell>
+                    <TableCell>
+                      <Status tone={STATUS[source.status].tone}>
+                        {STATUS[source.status].label}
+                      </Status>
+                    </TableCell>
+                    <TableCell className="text-end tabular-nums">
+                      {count(source.inserted)}
+                    </TableCell>
+                    <TableCell className="text-end tabular-nums text-hc-fg-2">
+                      {count(source.skipped)}
+                    </TableCell>
+                    <TableCell className="min-w-56 text-hc-fg-2 wrap-anywhere">
+                      <Outcome source={source} />
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </td>
-        </tr>
-      )}
-
-      {expanded && record.sources.length === 0 && (
-        <tr>
-          <td colSpan={7} style={{ padding: '4px 16px 12px', color: '#aaa', fontSize: '0.88em' }}>
-            No per-source breakdown available.
-          </td>
-        </tr>
-      )}
-    </>
+              </TableBody>
+            </Table>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
   );
 }
 
-export function History({
-  onNavigateSettings,
-}: { onNavigateSettings?: () => void } = {}): ReactElement {
-  const [records, setRecords] = useState<RunRecord[]>([]);
-  const [persisted, setPersisted] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    getHistory()
-      .then(res => {
-        setRecords(res.records);
-        setPersisted(res.persisted);
-      })
-      .catch(err => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+/** The runs the app remembers, the latest first. */
+export function History({ history }: { history: HistoryState }): ReactElement {
+  const { records, persisted, error, reload } = history;
+  // Another tab may have run something since the last reading.
+  useEffect(reload, [reload]);
 
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>Scrape History</h2>
-        <button
-          type="button"
-          onClick={load}
-          disabled={loading}
-          style={{
-            padding: '4px 14px',
-            cursor: loading ? 'default' : 'pointer',
-            opacity: loading ? 0.7 : 1,
-          }}
-        >
-          Refresh
-        </button>
-      </div>
+    <div className="space-y-6">
+      <PageHead title="History">What each run brought in, the latest first.</PageHead>
 
-      {!loading && !error && !persisted && (
-        <p className="notice">
-          Showing runs from this session only.
-          {onNavigateSettings ? (
-            <>
-              {' '}
-              To keep them, turn on{' '}
-              <button type="button" className="btn-link" onClick={onNavigateSettings}>
-                Save run history
-              </button>{' '}
-              in Config → Settings.
-            </>
-          ) : (
-            ' To keep them, turn on Save run history in Config → Settings.'
-          )}
-        </p>
+      {error && (
+        <Banner
+          tone="danger"
+          role="alert"
+          title={error}
+          actions={
+            <Button size="sm" variant="outline" onClick={reload}>
+              Try again
+            </Button>
+          }
+        />
+      )}
+      {records && !persisted && (
+        <Banner tone="neutral" title="Only this session’s runs are listed">
+          To keep them after it, turn on “Keep the history in a file” in{' '}
+          <TextLink href={screenHref('settings')}>Settings</TextLink>.
+        </Banner>
       )}
 
-      {loading ? (
-        <SkeletonTable rows={4} cols={7} />
-      ) : error ? (
-        <p style={{ color: '#b91c1c' }}>{error}</p>
-      ) : records.length === 0 ? (
-        <p style={{ color: '#888' }}>No scrape runs recorded yet.</p>
-      ) : (
-        <table
-          style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.93em' }}
-          aria-label="Scrape history"
-        >
-          <thead>
-            <tr style={{ borderBottom: '2px solid #e5e7eb', color: '#374151', textAlign: 'left' }}>
-              <th style={{ padding: '8px 10px', fontWeight: 600 }}>Date / Time</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600 }}>Duration</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right' }}>Sources</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right' }}>New</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right' }}>Skipped</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right' }}>Errors</th>
-              <th style={{ padding: '8px 10px' }} />
-            </tr>
-          </thead>
-          <tbody>
-            {records.map(r => (
-              <RunRow key={r.id} record={r} />
+      {!records && !error && (
+        <div aria-busy="true" aria-label="Loading the history">
+          <Skeleton className="h-48 rounded-hc-lg" />
+        </div>
+      )}
+      {records?.length === 0 && (
+        <Empty className="border border-dashed border-hc-line">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <HistoryIcon aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No runs yet</EmptyTitle>
+            <EmptyDescription>A run is listed here once it ends.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+      {records && records.length > 0 && (
+        <Card className="rounded-hc-lg p-1">
+          <ul aria-label="Runs" className="divide-y divide-hc-line-subtle">
+            {records.map(record => (
+              <Run key={record.id} record={record} />
             ))}
-          </tbody>
-        </table>
+          </ul>
+        </Card>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import { generateHeaderRecord } from '../src/generators/generate-header.js';
+import { parseHeaderRecord } from '../src/parsers/parse-header.js';
 import {
   AccountingMethod,
   AccountingSystem,
@@ -79,14 +80,44 @@ describe('generateHeaderRecord', () => {
     expect(result.substring(9, 13)).toBe('2025'); // taxYear
     expect(result.substring(13, 22)).toBe('098765431'); // idNumber
 
-    // Check the Hebrew business description and its padding
+    // The Hebrew business description is right-aligned: padded with spaces on the left
     const businessDescriptionStart = 44; // Index where business description starts
-    expect(result.substring(businessDescriptionStart, businessDescriptionStart + 6)).toBe('ניסיון');
-    expect(result.substring(businessDescriptionStart + 6, businessDescriptionStart + 50)).toMatch(
-      / +/,
-    ); // Check padding
+    expect(result.substring(businessDescriptionStart, businessDescriptionStart + 44)).toBe(
+      ' '.repeat(44),
+    );
+    expect(result.substring(businessDescriptionStart + 44, businessDescriptionStart + 50)).toBe(
+      'ניסיון',
+    );
 
     // Verify overall length is still correct
     expect(result.length).toBe(142);
+  });
+
+  it.each([
+    [50, '005000'],
+    [33.33, '003333'],
+    [0.29, '000029'],
+    [100, '010000'],
+    [undefined, '999999'],
+  ])('writes a partnership share of %s percent as %s, and reads it back', (share, digits) => {
+    const record = generateHeaderRecord({
+      taxFileNumber: '123456789',
+      taxYear: '2025',
+      idNumber: '987654321',
+      industryCode: '1234',
+      businessType: 1,
+      reportingMethod: 1,
+      accountingMethod: 2,
+      accountingSystem: 1,
+      isPartnership: 1,
+      includesProfitLoss: 1,
+      includesTaxAdjustment: 1,
+      includesBalanceSheet: 1,
+      partnershipProfitShare: share,
+      currencyType: 1,
+      amountsInThousands: 2,
+    });
+    expect(record.substring(131, 137)).toBe(digits);
+    expect(parseHeaderRecord(record).partnershipProfitShare).toBe(share);
   });
 });

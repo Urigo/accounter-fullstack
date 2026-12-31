@@ -11,7 +11,9 @@ export enum MissingChargeInfo {
 export enum ChargeSortByField {
   AbsAmount = 'ABS_AMOUNT',
   Amount = 'AMOUNT',
+  BusinessTrip = 'BUSINESS_TRIP',
   Date = 'DATE',
+  TripTraveller = 'TRIP_TRAVELLER',
 }
 
 export enum TransactionDirection {
@@ -55,6 +57,7 @@ export enum SecurityTradeType {
 
 export enum SecurityTransactionType {
   Buy = 'BUY',
+  Other = 'OTHER',
   PaymentsAndCorporateActions = 'PAYMENTS_AND_CORPORATE_ACTIONS',
   Sell = 'SELL',
   Transfers = 'TRANSFERS',

@@ -1,39 +1,41 @@
 import { useCallback } from 'react';
-import type { CombinedError } from 'urql';
-import { RevokeApiKeyDocument, type RevokeApiKeyMutation } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { ResponseError } from '../helpers/response-error.js';
+import { t } from '../i18n/index.js';
+import type { UseRevokeApiKeyMutation } from '../relay/__generated__/UseRevokeApiKeyMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation RevokeApiKey($id: ID!) {
+const mutation: MutationNode<UseRevokeApiKeyMutation> = graphql`
+  mutation UseRevokeApiKeyMutation($id: ID!) {
     revokeApiKey(id: $id)
   }
 `;
 
 type UseRevokeApiKey = {
   fetching: boolean;
-  error: CombinedError | undefined;
-  revokeApiKey: (id: string) => Promise<RevokeApiKeyMutation['revokeApiKey'] | void>;
+  error: ResponseError | undefined;
+  revokeApiKey: (id: string) => Promise<UseRevokeApiKeyMutation['response']['revokeApiKey'] | void>;
 };
 
 const NOTIFICATION_ID = 'revokeApiKey';
 
 export const useRevokeApiKey = (): UseRevokeApiKey => {
   const { fetching, error, execute } = useApiMutation({
-    document: RevokeApiKeyDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Revoking API key',
-    errorMessage: 'Error revoking API key',
+    loadingMessage: t('Revoking API key'),
+    errorMessage: t('Error revoking API key'),
     select: data => data.revokeApiKey,
     // A `false` is not a failure to report through the error path: the mutation resolved, and
     // callers refetch on it so the stale row is dropped. It only needs its own notification.
     successToast: revoked =>
       revoked
-        ? { description: 'API key revoked successfully' }
+        ? { description: t('API key revoked successfully') }
         : {
             variant: 'error',
-            title: 'Error',
-            description: 'Failed to revoke API key. It may have already been revoked.',
+            title: t('Error'),
+            description: t('Failed to revoke API key. It may have already been revoked.'),
           },
     errorToast: { duration: 10_000 },
   });

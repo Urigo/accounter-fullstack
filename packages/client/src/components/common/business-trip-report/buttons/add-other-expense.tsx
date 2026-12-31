@@ -1,8 +1,9 @@
 import { useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import type { AddBusinessTripOtherExpenseInput } from '../../../../gql/graphql.js';
+import type { AddBusinessTripOtherExpenseInput } from '../../../../gql/schema-types.js';
 import { useAddBusinessTripOtherExpense } from '../../../../hooks/use-add-business-trip-other-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import {
   Form,
@@ -16,19 +17,23 @@ import { Input } from '../../../ui/input.js';
 import { LoadingOverlay } from '../../../ui/overlay.js';
 import { Switch } from '../../../ui/switch.js';
 import { PopUpModal, Tooltip } from '../../index.js';
+import { EducationMonths } from '../parts/education-months.js';
 import { AddExpenseFields } from './add-expense-fields.js';
 
 export function AddOtherExpense(props: {
   businessTripId: string;
+  /** whether the trip is long enough for the school of children to be recognised */
+  isLongStay: boolean;
   onAdd?: () => void;
 }): ReactElement {
-  const { businessTripId, onAdd } = props;
+  const { businessTripId, isLongStay, onAdd } = props;
   const [opened, setOpened] = useState(false);
 
   return (
     <>
-      <Tooltip content="Add Other Expense">
+      <Tooltip asChild content={t('Add Other Expense')}>
         <Button
+          aria-label={t('Add Other Expense')}
           variant="outline"
           size="icon"
           className="size-7.5"
@@ -43,6 +48,7 @@ export function AddOtherExpense(props: {
       {opened && (
         <ModalContent
           businessTripId={businessTripId}
+          isLongStay={isLongStay}
           opened={opened}
           close={() => setOpened(false)}
           onAdd={onAdd}
@@ -57,9 +63,16 @@ type ModalProps = {
   close: () => void;
   onAdd?: () => void;
   businessTripId: string;
+  isLongStay: boolean;
 };
 
-function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): ReactElement {
+function ModalContent({
+  businessTripId,
+  isLongStay,
+  opened,
+  close,
+  onAdd,
+}: ModalProps): ReactElement {
   const form = useForm<AddBusinessTripOtherExpenseInput>({
     defaultValues: { businessTripId },
   });
@@ -77,7 +90,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
   };
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Add Other Expense">
+    <PopUpModal opened={opened} onClose={close} withCloseButton title={t('Add Other Expense')}>
       <Form {...form}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
           <AddExpenseFields
@@ -91,7 +104,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             control={control}
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Description</FormLabel>
+                <FormLabel>{t('Description')}</FormLabel>
                 <FormControl>
                   <Input {...field} value={field.value ?? undefined} />
                 </FormControl>
@@ -100,13 +113,15 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             )}
           />
 
+          {isLongStay && <EducationMonths control={control} />}
+
           <FormField
             control={form.control}
             name="deductibleExpense"
             render={({ field }) => (
               <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
                 <div className="space-y-0.5">
-                  <FormLabel>Deductible Expense</FormLabel>
+                  <FormLabel>{t('Deductible Expense')}</FormLabel>
                 </div>
                 <FormControl>
                   <Switch checked={field.value === true} onCheckedChange={field.onChange} />
@@ -116,12 +131,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
           />
 
           <div className="flex justify-center mt-5 gap-3">
-            <button
-              type="submit"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-            >
-              Add
-            </button>
+            <Button type="submit">{t('Add')}</Button>
           </div>
         </form>
       </Form>

@@ -345,8 +345,134 @@ Manual toggle chevron (`▾` / `▸`) always visible when `steps.length > 0`.
 - `task-month-error` is **non-fatal**; `task-error` only fires for login/catastrophic failures
 - Isracard/Amex upload split from single-batch to per-month single-element calls (more round-trips,
   but enables granular upload progress)
-- `task-account-vault-checked` is **Poalim-only** — other scrapers use the existing `task-blocked`
-  mechanism
+- `task-account-vault-checked` was **Poalim-only** — other scrapers used the existing `task-blocked`
+  mechanism. Since then every source checks accounts as soon as it lists them and pauses with
+  `task-accounts-pending` (answered by `accounts-recheck` / `accounts-cancel`, see
+  `src/server/accounts-gate.ts`); `task-blocked` is what a cancelled or timed-out pause ends in.
+  Leumi and Otsar HaHayal also send `task-account-vault-checked` with `ignored` for accounts they
+  skip.
 - Legacy `ScrapeStarted`/`ScrapeProgress`/`ScrapeComplete` schemas removed entirely from protocol
 - `accountId` in Poalim events = `String(account.accountNumber)` (matches check-accounts key)
 - Sub-rows auto-collapse on terminal task state (`done` / `error` / `blocked`), manually toggleable
+
+---
+
+## Later additions: warnings, source steps, results and restatements
+
+The protocol in `src/shared/ws-protocol.ts` is the source of truth. These messages and fields came
+after the phases above.
+
+### Warnings
+
+- `task-account-warning` (`sourceId`, `accountId`, `txnType`, `message`): a step of one account that
+  needs attention. Its data may still have uploaded. A warning about data left out says it was NOT
+  uploaded.
+- `task-step-warning` (`sourceId`, `step`, `message`): the same, for a step of the source as a whole
+  (a row of the steps table, below). A step can send several; each is shown.
+- The source's card lists every warning, of accounts and of source steps, apart from its steps, so
+  they stay visible while the steps are folded.
+
+### Source steps
+
+A step that belongs to the source rather than to one account reuses the `task-month-*` messages,
+with a fixed name instead of a month:
+
+- Payoneer's `activity`;
+- Otsar HaHayal's `credit-cards`;
+- Poalim's `security prices` and `security price restatements`.
+
+For a source that also has accounts, the table is labelled "Steps" rather than "Months".
+
+### Isracard and Amex months
+
+Both read their months with `readIsracardMonths` (`src/server/scrapers/isracard.ts`), which replaced
+the loops of Phase 2:
+
+- A card with something unexpected among its transactions of a month is left out of that month, and
+  the month's other cards upload. A `task-step-warning` with the month as its `step` names the card
+  and what was unexpected, unless the user chose not to scrape that card.
+- An HTTP 429 ends the reading, because the site refuses the next requests too. One
+  `task-month-error`, on the refused month, names every month that was not read. What was read stays
+  uploaded; when nothing was, the task fails.
+
+### Poalim securities
+
+With **Read securities** on, a Poalim scrape keeps the bank session open after reading its accounts
+(`scrapePoalimSession`). It uploads the accounts as before, then runs these steps, and closes the
+browser on every path:
+
+1. **Holdings** (`txnType: 'securityBalances'`, one cell per account): the bank's holdings from the
+   securities info (`View.Account`), uploaded with `uploadPoalimSecurityBalances`.
+   - It is stamped with the time that account's response arrived.
+   - If the holdings could not be read, or a holding has no units, nothing is sent for the account,
+     with a warning: an empty or partial list would zero holdings it still has.
+   - The same goes for a holding that lacks a field the server stores, or has one of another type
+     (the bank renamed or changed it): sending null would overwrite the value of the day's earlier
+     scrape. The warning names the field and the holding's place in the list, and says the account's
+     holdings will not upload until the scraper app is updated. An explicit null is sent as null.
+   - `SubAccount` identifies a holding with its key, so a null or non-text one also sends nothing: a
+     null would store the holding again as another one and zero the first.
+   - An account that holds nothing sends an empty list.
+   - The done event counts holdings inserted, updated and zeroed (left out of a newer scrape of the
+     day) as written, and unchanged ones as skipped.
+2. **`security prices`** (a source step, after every account uploaded, so this scrape's executions
+   count): runs `poalimSecurityPriceTargets`, then one `getSecurityPrices` call (one mytrade
+   session), then `uploadPoalimSecurityPrices` (`src/server/poalim-security-prices.ts`).
+   - Every `isValid: false` response adds its issue lines as warnings; usable data is still used.
+   - Rows the server would refuse, which would sink the whole upload, are dropped and counted in a
+     NOT uploaded warning: dates whose closes are all null or not positive; a date with two
+     different closes; a key with no currency divider of 1 or 100 (null would read as 1), or with no
+     currency code (null would overwrite the stored one when the same close is sent again). A key in
+     an unreadable batch of latest prices, or listed twice, is counted once.
+   - `LAST_KNOWN` goes to keys whose history was readable and empty in the range.
+3. **`security price restatements`**: when the upload reports open restatements, the task asks the
+   user, then for the approved securities fetches the full history and calls
+   `applyPoalimSecurityPriceRestatements`. This is one call per security, so a refusal stays with
+   its security and becomes a warning.
+   - The history runs from the security's earliest `fetchFrom` to today, read after the user
+     answers. The server refuses a history that starts after the oldest stored close, or stops short
+     of a close stored before the rewrite.
+   - The server deletes every stored close up to the last applied date that the history does not
+     bring back. So a security whose history has any date in range with no usable close (null, not
+     positive, or two different closes) is not applied at all: "NOT applied: the bank's full history
+     has N dates with no usable close. It is offered again on the next scrape, and stays NOT applied
+     until the bank publishes a close for those dates." A null the bank keeps on an old date blocks
+     the rewrite until then.
+   - A refusal reads "NOT applied: Accounter refused it: <the server's reason>. It is offered again
+     on the next scrape."
+   - An apply that removed stored closes (the bank's new history lacks their dates) says how many,
+     as a warning on the step.
+   - The other warnings of this step say NOT applied.
+
+Every failure in these steps (Accounter, the bank, an expired mytrade session, a refused upload) is
+a warning followed by the step's done event (`task-account-txns-done` or `task-month-uploaded`).
+None of them fails the task.
+
+### What a task brought
+
+- `task-done` carries what the task stored: `inserted`, `skipped`, the new rows
+  (`insertedTransactions`), the changed ones (`changedTransactions`), and `businesses` with the
+  totals of each business it uploaded to.
+- Every row has the `businessId` it went to. A source that reads its accounts step by step also
+  gives the row's `accountId` and `txnType`, as its steps name them, which is what the UI groups
+  changed rows by.
+- `task-partial` (the same fields) follows `task-error` or `task-blocked` when the task had stored
+  something before it stopped. The rows are in Accounter, so they are listed and counted in the
+  run's totals.
+
+### Restatements
+
+`task-restatements-pending` (`sourceId`, `kind?`, `restatements`) pauses the task for the user, and
+`restatements-submit` (`sourceId`, `updateIds`) answers it. Each entry is `id`, `changedFields`
+(`field`, `oldValue`, `newValue`), and optionally `title` and `note`.
+
+- `kind: 'transactions'` (the default): stored transactions the bank restated (Otsar HaHayal cards).
+  Each id is the stored transaction.
+- `kind: 'security-prices'`: securities whose price history the bank rewrote.
+  - Each id is a security key, with every open restatement of that security in one entry.
+  - The `note` gives each restatement's implied ratio.
+  - `changedFields` lists changed dates: `field` is the date, `oldValue` the stored close,
+    `newValue` the new close.
+
+A skip, the 15-minute timeout, and the window closing all leave the data as it is. The entry is
+offered again on the next scrape. `task-restatements-resolved` follows either way.

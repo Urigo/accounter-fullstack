@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { issueLines, summariseLines } from './two-tier.js';
 
 // IPv4 address regex pattern
 const ipv4Pattern =
@@ -14,6 +15,8 @@ const sixDigitPattern = /^[0-9]{6}$/;
 const fourDigitPattern = /^[0-9]{4}$/;
 const sevenDigitPattern = /^[0-9]{7}$/;
 const nineDigitPattern = /^[0-9]{9}$/;
+
+const currencyCodePattern = /^[A-Z]{3}$/;
 
 // Header schema
 const HeaderSchema = z
@@ -34,41 +37,12 @@ const TxnAbroadSchema = z
     cardIndex: z.enum(['0', '1', '2', '3', '4', '5']),
     city: z.string().nullable(),
     clientIpAddress: z.null().optional(),
+    // What the card is charged in. It stays a closed list: the server would book a value it does not
+    // know as shekels.
     currencyId: z.enum(['NIS', 'USD', 'EUR']).nullable(),
-    currentPaymentCurrency: z
-      .enum([
-        'NIS',
-        'USD',
-        'LEU',
-        'SUR',
-        'EUR',
-        'DKK',
-        'TRY',
-        'GBP',
-        'CHF',
-        'HUF',
-        'AUD',
-        'INR',
-        'HKD',
-        'YUN',
-        'JPY',
-        'SGD',
-        'OMR',
-        'CZE',
-        'NOK',
-        'THB',
-        'KOR',
-        'TWD',
-        'CDL',
-        'AUR',
-        'SER',
-        'PLZ',
-        'CAD',
-        'ISK',
-        'RSD',
-        'PLN',
-      ])
-      .nullable(),
+    // What the purchase was made in, by the issuer's own codes (LEU, SUR, KOR). It is only stored, so
+    // any code will do, whatever country the card is used in next.
+    currentPaymentCurrency: z.string().regex(currencyCodePattern).nullable(),
     dealsInbound: z.null(),
     dealSum: z.null(),
     dealSumOutbound: z.string().nullable(),
@@ -246,6 +220,8 @@ const IdHolderItemSchema = z
   })
   .strict();
 
+const IdHolderSchema = z.array(IdHolderItemSchema);
+
 // Cards transactions list bean schema
 const CardsTransactionsListBeanSchema = z
   .object({
@@ -294,36 +270,22 @@ const CardsTransactionsListBeanSchema = z
     totalChargeNis: z.string().nullable(),
     totalDebit: z.null(),
     userId: z.string().regex(nineDigitPattern),
-    year: z.enum([
-      '2010',
-      '2011',
-      '2012',
-      '2013',
-      '2014',
-      '2015',
-      '2016',
-      '2017',
-      '2018',
-      '2019',
-      '2020',
-      '2021',
-      '2022',
-      '2023',
-      '2024',
-      '2025',
-      '2026',
-    ]),
+    year: z.string().regex(/^\d{4}$/),
   })
   .strict()
   .catchall(
-    z.union([
-      // Index patterns: Index0, Index1, Index2, etc.
-      IndexSchema,
-      // ID patterns: id123456789 (9-digit ID)
-      z.array(IdHolderItemSchema),
-      // Card patterns: card0, card1, card2, etc.
-      CardSchema,
-    ]),
+    z.union(
+      [
+        // Index patterns: Index0, Index1, Index2, etc.
+        IndexSchema,
+        // ID patterns: id123456789 (9-digit ID)
+        IdHolderSchema,
+        // Card patterns: card0, card1, card2, etc.
+        CardSchema,
+      ],
+      // What is wrong inside one of those is told by `validateCardsTransactionsList`
+      { error: 'unrecognized key' },
+    ),
   );
 
 // Main schema
@@ -335,3 +297,70 @@ export const IsracardCardsTransactionsListSchema = z
   .strict();
 
 export type IsracardCardsTransactionsList = z.infer<typeof IsracardCardsTransactionsListSchema>;
+
+const BEAN = 'CardsTransactionsListBean';
+
+/**
+ * What a month has one of for each card or card holder, by the name of its key, and what stands in
+ * for one that could not be read: `Index1` is a card's transactions, `card1` its totals, and `id`
+ * with an ID number a holder's totals.
+ */
+const REPEATED_PARTS = [
+  {
+    name: /^Index\d+$/,
+    schema: IndexSchema,
+    empty: { '@AllCards': 'AllCards', CurrentCardTransactions: [] },
+  },
+  { name: /^card\d+$/, schema: CardSchema, empty: [] },
+  { name: /^id\d+$/, schema: IdHolderSchema, empty: [] },
+];
+
+/** A card whose transactions of a month could not be read. */
+type UnreadCard = {
+  /** Its place in `cardNumberList`: the 1 of `Index1`. */
+  index: number;
+  /** What was unexpected in them: the lines of the month's own `errors` that are about this card. */
+  errors: string[];
+};
+
+export type CardsTransactionsListResult = {
+  /** Null when the month as a whole could not be read. */
+  data: IsracardCardsTransactionsList | null;
+  isValid: boolean;
+  /** Everything that was unexpected, as readable lines; null when valid. */
+  errors: string[] | null;
+  /** The cards that have no transactions in `data` because theirs could not be read. */
+  unreadCards: UnreadCard[];
+};
+
+/**
+ * Checks a month card by card. Something unexpected among one card's transactions leaves that card
+ * out of `data`, and not the login's other cards. In a total, which callers do not read, it is only
+ * reported. Anywhere else it fails the month.
+ */
+export function validateCardsTransactionsList(raw: unknown): CardsTransactionsListResult {
+  const whole = IsracardCardsTransactionsListSchema.safeParse(raw);
+  if (whole.success) return { data: whole.data, isValid: true, errors: null, unreadCards: [] };
+
+  const month = raw as { [BEAN]?: Record<string, unknown> } | null;
+  const bean = { ...month?.[BEAN] };
+  const errors: string[] = [];
+  const unreadCards: UnreadCard[] = [];
+  for (const [key, value] of Object.entries(bean)) {
+    const part = REPEATED_PARTS.find(({ name }) => name.test(key));
+    const issues = part?.schema.safeParse(value).error?.issues;
+    if (!part || !issues) continue;
+    bean[key] = part.empty;
+    // A holder's key is their ID number, so it is not shown
+    const lines = summariseLines(issueLines(issues, [BEAN, key.replace(/^id\d+$/, 'id*')], value));
+    errors.push(...lines);
+    if (key.startsWith('Index')) unreadCards.push({ index: Number(key.slice(5)), errors: lines });
+  }
+
+  const rest =
+    errors.length > 0
+      ? IsracardCardsTransactionsListSchema.safeParse({ ...month, [BEAN]: bean })
+      : whole;
+  if (!rest.success) errors.push(...summariseLines(issueLines(rest.error.issues, [], raw)));
+  return { data: rest.data ?? null, isValid: false, errors: [...new Set(errors)], unreadCards };
+}

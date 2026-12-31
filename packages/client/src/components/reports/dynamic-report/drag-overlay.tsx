@@ -1,5 +1,6 @@
 import { type ReactElement } from 'react';
 import { Building2, Folder, User } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { isBranchNode, type CustomData, type FlatNode } from './utils/types.js';
 
 interface DragOverlayContentProps {
@@ -19,7 +20,7 @@ export function DragOverlayContent({ node }: DragOverlayContentProps): ReactElem
       )}
       <span className="font-medium text-sm">{node.text}</span>
       <span className="text-xs text-muted-foreground capitalize">
-        ({isBranchNode(node) ? 'branch' : 'entity'})
+        ({isBranchNode(node) ? t('branch') : t('entity')})
       </span>
     </div>
   );

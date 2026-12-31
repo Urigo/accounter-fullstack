@@ -1,0 +1,612 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "promise", "import", "vitest"],
+  "jsPlugins": ["@graphql-analyzer/oxlint-plugin"],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "builtin": true
+  },
+  "ignorePatterns": [
+    "**/node_modules/",
+    "**/dist/",
+    "**/*.tsbuildinfo",
+    "**/storybook-static/",
+    "**/.env*",
+    "!**/.env.template",
+    "**/__generated__/",
+    "**/gql/",
+    "**/.idea/",
+    "**/schema.graphql",
+    "**/.vitest/",
+    "**/coverage/",
+    "docker/.*",
+    "**/.DS_Store",
+    "**/.pnp.*",
+    ".yarn/*",
+    "!.yarn/patches",
+    "!.yarn/plugins",
+    "!.yarn/releases",
+    "!.yarn/sdks",
+    "!.yarn/versions",
+    "**/accounter-gmail-service-key.json",
+    "**/CLAUDE.local.md",
+    ".claude/settings.local.json",
+    "**/.wrangler",
+    "packages/email-ingestion-gateway/.dev.vars",
+    "packages/client/dist-e2e*/",
+    "packages/client/test-results/",
+    "packages/client/playwright-report/",
+    "packages/israeli-payroll-forms/examples-out/",
+    "**/vite.config.ts",
+    "**/vitest.config.ts",
+    "packages/*/scripts/",
+    "packages/*/tools/",
+    "packages/*/bench/",
+    "**/.eslintrc.cjs",
+    "**/.*rc.*js",
+    "**/tsup.config.ts",
+    ".pnp.*",
+    ".yarn/",
+    "**/*.pdf",
+    "**/.claude/",
+    "packages/netsuite-bank-feed/src/FileCabinet/"
+  ],
+  "rules": {
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    "import/extensions": ["error", "ignorePackages"],
+    "promise/no-multiple-resolved": "error",
+    "no-self-compare": "error",
+    "no-fallthrough": "error",
+    "unicorn/no-new-array": "off"
+  },
+  "overrides": [
+    {
+      "files": ["packages/client/src/**/*.{,c,m}{j,t}s{,x}"],
+      "plugins": ["react", "jsx-a11y"],
+      "env": {
+        "browser": true
+      },
+      "rules": {
+        "import/extensions": [
+          "error",
+          "ignorePackages",
+          {
+            "tsx": "never",
+            "ts": "never"
+          }
+        ],
+        "react/incompatible-library": "off",
+        "react/purity": "off",
+        "react/set-state-in-effect": "off",
+        "jsx-a11y/control-has-associated-label": "off",
+        "jsx-a11y/prefer-tag-over-role": "off"
+      }
+    },
+    {
+      "files": ["**/*.{js,jsx,ts,tsx,cjs,cts,mjs,mts}"],
+      "excludeFiles": [
+        "**/__tests__/**",
+        "**/tests/**",
+        "**/*.test.{ts,tsx}",
+        "packages/client/e2e/**"
+      ],
+      "rules": {
+        "no-case-declarations": "error",
+        "no-empty": "error",
+        "no-prototype-builtins": "error",
+        "no-regex-spaces": "error",
+        "preserve-caught-error": "error",
+        "no-array-constructor": "error",
+        "no-lonely-if": "error",
+        "object-shorthand": ["error", "always"],
+        "prefer-arrow-callback": [
+          "error",
+          {
+            "allowNamedFunctions": true
+          }
+        ],
+        "unicorn/no-lonely-if": "error",
+        "unicorn/no-instanceof-array": "error",
+        "unicorn/prefer-array-find": "error",
+        "unicorn/prefer-includes": "error",
+        "no-else-return": [
+          "error",
+          {
+            "allowElseIf": false
+          }
+        ],
+        "promise/no-nesting": "error",
+        "unicorn/filename-case": "error",
+        "unicorn/numeric-separators-style": "error",
+        "unicorn/prefer-node-protocol": "error",
+        "import/first": "error",
+        "no-implicit-coercion": [
+          "error",
+          {
+            "disallowTemplateShorthand": true,
+            "boolean": false
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "stop",
+          "close",
+          {
+            "name": "isNaN",
+            "message": "Use Number.isNaN instead"
+          }
+        ],
+        "prefer-const": [
+          "error",
+          {
+            "destructuring": "all"
+          }
+        ],
+        "import/no-duplicates": "error",
+        "prefer-object-has-own": "error",
+        "logical-assignment-operators": [
+          "error",
+          "always",
+          {
+            "enforceForIfStatements": true
+          }
+        ],
+        "yoda": "error",
+        "unicorn/prefer-export-from": [
+          "error",
+          {
+            "checkUsedVariables": false
+          }
+        ],
+        "unicorn/prefer-logical-operator-over-ternary": "error",
+        "unicorn/no-negated-condition": "error",
+        "unicorn/prefer-string-trim-start-end": "error",
+        "eqeqeq": [
+          "error",
+          "always",
+          {
+            "null": "ignore"
+          }
+        ],
+        "typescript/ban-ts-comment": "error",
+        "typescript/no-empty-object-type": "error",
+        "typescript/no-explicit-any": "error",
+        "typescript/no-namespace": "error",
+        "typescript/no-require-imports": "error",
+        "typescript/no-unnecessary-type-constraint": "error",
+        "typescript/no-unsafe-function-type": "error"
+      }
+    },
+    {
+      "files": ["packages/client/src/**/*.{,c,m}{j,t}s{,x}"],
+      "excludeFiles": [
+        "**/__tests__/**",
+        "**/tests/**",
+        "**/*.test.{ts,tsx}",
+        "packages/client/e2e/**"
+      ],
+      "plugins": ["react", "jsx-a11y"],
+      "rules": {
+        "react/display-name": "error",
+        "react/jsx-no-comment-textnodes": "error",
+        "react/jsx-no-target-blank": "error",
+        "react/no-unknown-property": "error",
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "error",
+        "jsx-a11y/interactive-supports-focus": [
+          "error",
+          {
+            "tabbable": [
+              "button",
+              "checkbox",
+              "link",
+              "searchbox",
+              "spinbutton",
+              "switch",
+              "textbox"
+            ]
+          }
+        ],
+        "jsx-a11y/no-interactive-element-to-noninteractive-role": [
+          "error",
+          {
+            "tr": ["none", "presentation"],
+            "canvas": ["img"]
+          }
+        ],
+        "jsx-a11y/no-noninteractive-element-interactions": [
+          "error",
+          {
+            "handlers": [
+              "onClick",
+              "onError",
+              "onLoad",
+              "onMouseDown",
+              "onMouseUp",
+              "onKeyPress",
+              "onKeyDown",
+              "onKeyUp"
+            ],
+            "alert": ["onKeyUp", "onKeyDown", "onKeyPress"],
+            "body": ["onError", "onLoad"],
+            "dialog": ["onKeyUp", "onKeyDown", "onKeyPress"],
+            "iframe": ["onError", "onLoad"],
+            "img": ["onError", "onLoad"]
+          }
+        ],
+        "jsx-a11y/no-noninteractive-element-to-interactive-role": [
+          "error",
+          {
+            "ul": ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"],
+            "ol": ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"],
+            "li": [
+              "menuitem",
+              "menuitemradio",
+              "menuitemcheckbox",
+              "option",
+              "row",
+              "tab",
+              "treeitem"
+            ],
+            "table": ["grid"],
+            "td": ["gridcell"],
+            "fieldset": ["radiogroup", "presentation"]
+          }
+        ],
+        "jsx-a11y/no-noninteractive-tabindex": [
+          "error",
+          {
+            "tags": [],
+            "roles": ["tabpanel"],
+            "allowExpressionValues": true
+          }
+        ],
+        "jsx-a11y/no-static-element-interactions": [
+          "error",
+          {
+            "allowExpressionValues": true,
+            "handlers": [
+              "onClick",
+              "onMouseDown",
+              "onMouseUp",
+              "onKeyPress",
+              "onKeyDown",
+              "onKeyUp"
+            ]
+          }
+        ],
+        "react/jsx-curly-brace-presence": "error",
+        "react/self-closing-comp": "error",
+        "react/jsx-no-useless-fragment": "error",
+        "react/jsx-filename-extension": [
+          "error",
+          {
+            "extensions": [".tsx", ".jsx"],
+            "allow": "as-needed"
+          }
+        ],
+        "react/jsx-boolean-value": "error",
+        "react/hook-use-state": "error",
+        "react/iframe-missing-sandbox": "error",
+        "prefer-destructuring": [
+          "error",
+          {
+            "VariableDeclarator": {
+              "object": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/client/src/**", "packages/server/src/**"],
+      "excludeFiles": ["packages/server/src/demo-fixtures/**", "packages/server/src/scripts/**"],
+      "rules": {
+        "no-console": [
+          "error",
+          {
+            "allow": ["warn", "error"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/client/**/*.{,c,m}{j,t}s{,x}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react",
+                "importNames": ["PropsWithChildren"],
+                "message": "`PropsWithChildren` set `children` as optional, explicitly define `children` field in your type"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@mantine/*"],
+                "message": "Mantine has been removed from this project. Use src/components/ui/ (shadcn) or Tailwind utilities instead."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/migrations/**"],
+      "rules": {
+        "unicorn/filename-case": "off"
+      }
+    },
+    {
+      "files": ["**/resolvers/**/*.ts", "**/services/**/*.ts", "**/providers/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["pg"],
+                "message": "Do not import \"pg\" directly. Use TenantAwareDBClient for RLS enforcement."
+              },
+              {
+                "group": ["**/db.provider*", "**/app-providers/db.provider*"],
+                "message": "Providers must inject TenantAwareDBClient for RLS enforcement. Only migrations, scripts, and explicitly exempt global/auth providers can access DBProvider directly."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/modules/report-973/domain/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "graphql-modules",
+                "message": "The form 973 domain is pure: no dependency injection. Inject providers in the module and pass plain data in."
+              },
+              {
+                "name": "pg",
+                "message": "The form 973 domain is pure: no database access. Pass plain data in."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@pgtyped/*"],
+                "message": "The form 973 domain is pure: no database access or generated SQL types."
+              },
+              {
+                "group": ["**/providers", "**/providers/**", "**/*.provider", "**/*.provider.js"],
+                "message": "The form 973 domain must not import providers: the module calls the domain, never the reverse."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/modules/report-1344/domain/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "graphql-modules",
+                "message": "The form 1344 domain is pure: no dependency injection. Inject providers in the module and pass plain data in."
+              },
+              {
+                "name": "pg",
+                "message": "The form 1344 domain is pure: no database access. Pass plain data in."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@pgtyped/*"],
+                "message": "The form 1344 domain is pure: no database access or generated SQL types."
+              },
+              {
+                "group": ["**/providers", "**/providers/**", "**/*.provider", "**/*.provider.js"],
+                "message": "The form 1344 domain must not import providers: the module calls the domain, never the reverse."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/server/src/modules/auth/providers/auth-context.provider.ts",
+        "packages/server/src/modules/auth/providers/accept-invitations.provider.ts",
+        "packages/server/src/modules/auth/providers/access-tokens.provider.ts",
+        "packages/server/src/modules/auth/providers/auth-flows.provider.ts",
+        "packages/server/src/modules/auth/providers/auth-rate-limits.provider.ts",
+        "packages/server/src/modules/auth/providers/connected-apps.provider.ts",
+        "packages/server/src/modules/auth/providers/invitation-delivery.provider.ts",
+        "packages/server/src/modules/auth/providers/mcp-tokens.provider.ts",
+        "packages/server/src/modules/auth/providers/oauth-records.provider.ts",
+        "packages/server/src/modules/auth/providers/oauth-signing-keys.provider.ts",
+        "packages/server/src/modules/auth/providers/pending-invitations.provider.ts",
+        "packages/server/src/modules/auth/providers/sign-in.provider.ts",
+        "packages/server/src/modules/auth/providers/user-accounts.provider.ts",
+        "packages/server/src/modules/auth/providers/user-sessions.provider.ts",
+        "packages/server/src/modules/business-trips/providers/business-trips-tax-variables.provider.ts",
+        "packages/server/src/modules/countries/providers/countries.provider.ts",
+        "packages/server/src/modules/depreciation/providers/depreciation-categories.provider.ts",
+        "packages/server/src/modules/exchange-rates/providers/exchange-rates-sync.provider.ts",
+        "packages/server/src/modules/exchange-rates/providers/fiat-exchange.provider.ts",
+        "packages/server/src/modules/price-indexes/providers/price-index-sync.provider.ts",
+        "packages/server/src/modules/price-indexes/providers/price-indexes.provider.ts",
+        "packages/server/src/modules/foreign-securities/providers/security-eod-prices-sync.provider.ts",
+        "packages/server/src/modules/vat/providers/vat.provider.ts",
+        "packages/server/src/modules/email-ingestion/providers/email-ingestion-control.provider.ts",
+        "packages/server/src/modules/email-ingestion/providers/email-ingestion-ingest.provider.ts",
+        "packages/server/src/modules/email-ingestion/providers/email-ingestion-log-writer.provider.ts",
+        "packages/server/src/modules/onboarding/providers/workspace-requests.provider.ts",
+        "**/migrations/**/*.ts",
+        "**/scripts/**/*.ts",
+        "**/*.test.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["**/__tests__/**", "**/tests/**", "**/*.test.{ts,tsx}", "packages/client/e2e/**"],
+      "plugins": [
+        "typescript",
+        "unicorn",
+        "oxc",
+        "promise",
+        "import",
+        "vitest",
+        "react",
+        "jsx-a11y"
+      ],
+      "rules": {
+        "no-unused-vars": [
+          "error",
+          {
+            "args": "none",
+            "caughtErrors": "none",
+            "ignoreRestSiblings": true,
+            "varsIgnorePattern": "^_"
+          }
+        ],
+        "vitest/valid-expect": [
+          "error",
+          {
+            "maxArgs": 2
+          }
+        ],
+        "vitest/expect-expect": "off",
+        "vitest/no-conditional-expect": "off",
+        "vitest/no-disabled-tests": "off",
+        "vitest/no-standalone-expect": "off",
+        "vitest/require-mock-type-parameters": "off",
+        "vitest/require-to-throw-message": "off",
+        "vitest/valid-title": "off",
+        "vitest/warn-todo": "off",
+        "no-console": "off",
+        "no-loss-of-precision": "off",
+        "no-restricted-imports": "off",
+        "no-unsafe-optional-chaining": "off",
+        "unicorn/no-useless-fallback-in-spread": "off",
+        "unicorn/no-useless-spread": "off",
+        "unicorn/prefer-string-starts-ends-with": "off",
+        "react/globals": "off",
+        "jsx-a11y/anchor-is-valid": "off",
+        "jsx-a11y/aria-role": "off",
+        "jsx-a11y/click-events-have-key-events": "off",
+        "jsx-a11y/no-static-element-interactions": "off",
+        "react/jsx-key": "off",
+        "react/exhaustive-deps": "off"
+      }
+    },
+    {
+      "files": ["packages/server/src/modules/*/typeDefs/*.graphql.ts"],
+      "rules": {
+        "graphql-analyzer/validation": "error",
+        "graphql-analyzer/known-directives": "error",
+        "graphql-analyzer/naming-convention": [
+          "error",
+          {
+            "types": "PascalCase",
+            "FieldDefinition": "camelCase",
+            "InputValueDefinition": "camelCase",
+            "Argument": "camelCase",
+            "DirectiveDefinition": "camelCase",
+            "EnumValueDefinition": "UPPER_CASE",
+            "FieldDefinition[parent.name.value=Query]": {
+              "style": "camelCase",
+              "forbiddenPrefixes": ["query", "get"],
+              "forbiddenSuffixes": ["Query"]
+            },
+            "FieldDefinition[parent.name.value=Mutation]": {
+              "style": "camelCase",
+              "forbiddenPrefixes": ["mutation"],
+              "forbiddenSuffixes": ["Mutation"]
+            },
+            "FieldDefinition[parent.name.value=Subscription]": {
+              "style": "camelCase",
+              "forbiddenPrefixes": ["subscription"],
+              "forbiddenSuffixes": ["Subscription"]
+            },
+            "EnumTypeDefinition,EnumTypeExtension": {
+              "style": "PascalCase",
+              "forbiddenPrefixes": ["Enum"],
+              "forbiddenSuffixes": ["Enum"]
+            },
+            "InterfaceTypeDefinition,InterfaceTypeExtension": {
+              "style": "PascalCase",
+              "forbiddenPrefixes": ["Interface"],
+              "forbiddenSuffixes": ["Interface"]
+            },
+            "UnionTypeDefinition,UnionTypeExtension": {
+              "style": "PascalCase",
+              "forbiddenPrefixes": ["Union"],
+              "forbiddenSuffixes": ["Union"]
+            },
+            "ObjectTypeDefinition,ObjectTypeExtension": {
+              "style": "PascalCase",
+              "forbiddenPrefixes": ["Type"],
+              "forbiddenSuffixes": ["Type"]
+            }
+          }
+        ],
+        "graphql-analyzer/no-hashtag-description": "error",
+        "graphql-analyzer/no-unreachable-types": "error",
+        "graphql-analyzer/require-deprecation-reason": "error",
+        "graphql-analyzer/require-description": [
+          "error",
+          {
+            "types": true,
+            "DirectiveDefinition": true,
+            "rootField": true
+          }
+        ],
+        "graphql-analyzer/unique-enum-value-names": "error"
+      }
+    },
+    {
+      "files": ["packages/client/src/**/*.{ts,tsx,js,jsx,mjs,cjs}"],
+      "excludeFiles": ["**/__tests__/**", "**/tests/**", "**/*.test.{ts,tsx}"],
+      "rules": {
+        "graphql-analyzer/validation": "error",
+        "graphql-analyzer/known-directives": [
+          "error",
+          {
+            "ignoreClientDirectives": ["@defer", "@stream"]
+          }
+        ],
+        "graphql-analyzer/naming-convention": [
+          "error",
+          {
+            "VariableDefinition": "camelCase",
+            "OperationDefinition": "PascalCase",
+            "FragmentDefinition": "PascalCase"
+          }
+        ],
+        "graphql-analyzer/no-anonymous-operations": "error",
+        "graphql-analyzer/no-deprecated": "error",
+        "graphql-analyzer/no-duplicate-fields": "error",
+        "graphql-analyzer/no-unused-fragments": "error",
+        "graphql-analyzer/no-unused-variables": "error",
+        "graphql-analyzer/unique-names": "error"
+      }
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { useMemo, type FC, type ReactElement, type ReactNode } from 'react';
 import { calcPatch } from 'fast-myers-diff';
 import { Check } from 'lucide-react';
 import type { TimelessDateString } from '../../../../helpers/index.js';
+import { t } from '../../../../i18n/index.js';
 
 type PropsWithChildren<P = unknown> = P & {
   children: ReactNode;
@@ -89,7 +90,7 @@ export const Pcn874ReportPatch = ({ content, contentOrigin, monthDate }: Props):
   return (
     <div className="flex flex-col">
       <div className="text-sm text-gray-500 flex flex-row gap-2">
-        <span className="font-bold">Month:</span>
+        <span className="font-bold">{t('Month:')}</span>
         <span>{monthDate.slice(0, 7)}</span>
         {!children.length && <Check className="text-green-500" />}
       </div>

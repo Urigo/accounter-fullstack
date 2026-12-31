@@ -3,12 +3,7 @@ import type { _DOLLAR_defs_Document } from '@accounter/green-invoice-graphql';
 import type { BillingCycle, ResolversTypes } from '../../../__generated__/types.js';
 import { Currency, DocumentType } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
-import {
-  addMonthsToTimelessDate,
-  endOfTimelessMonth,
-  startOfTimelessMonth,
-  todayTimelessDate,
-} from '../../../shared/helpers/index.js';
+import { endOfTimelessMonth, todayTimelessDate } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
 import {
@@ -16,11 +11,9 @@ import {
   getChargeDocumentsMeta,
 } from '../../charges/helpers/common.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { buildContractDocumentDescription } from '../../contracts/helpers/contracts.helper.js';
 import { ContractsProvider } from '../../contracts/providers/contracts.provider.js';
 import { IGetContractsByIdsResult } from '../../contracts/types.js';
 import { parseStoredClientIntegrations } from '../../financial-entities/helpers/clients.helper.js';
-import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
 import {
   convertDocumentInputIntoGreenInvoiceInput,
@@ -31,7 +24,6 @@ import { TransactionsProvider } from '../../transactions/providers/transactions.
 import { getDocumentNameFromType } from '../helpers/common.helper.js';
 import {
   convertContractToDraft,
-  createRemarks,
   deduceVatTypeFromBusiness,
   executeDocumentIssue,
   filterAndHandleSwiftTransactions,
@@ -39,8 +31,11 @@ import {
   getDraftTypeOutOfIssuedDocument,
   getIncomeRecordsFromDocuments,
   getLinkedDocumentsAttributes,
+  getPaymentsAwaitingReceipt,
   getPaymentsFromTransactions,
+  getSettledOwnInvoices,
   getTypeFromDocumentsAndTransactions,
+  hasOwnInvoice,
   validateDocumentLinkType,
 } from '../helpers/issue-document.helper.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
@@ -65,16 +60,15 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       const documentsPromise = injector
         .get(DocumentsProvider)
         .getDocumentsByChargeIdLoader.load(chargeId);
-      const transactionsPromise = injector
+      const bankTransactionsPromise = injector
         .get(TransactionsProvider)
-        .transactionsByChargeIDLoader.load(chargeId)
-        .then(res => filterAndHandleSwiftTransactions(res, swiftBusinessId));
+        .transactionsByChargeIDLoader.load(chargeId);
 
-      const [charge, documents, transactions, { documentsCurrency }, { mainBusinessId }] =
+      const [charge, documents, bankTransactions, { documentsCurrency }, { mainBusinessId }] =
         await Promise.all([
           chargePromise,
           documentsPromise,
-          transactionsPromise,
+          bankTransactionsPromise,
           getChargeDocumentsMeta(chargeId, injector),
           getChargeBusinesses(chargeId, injector),
         ]);
@@ -83,11 +77,19 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
         throw new GraphQLError(`Charge with ID "${chargeId}" not found`);
       }
 
+      // A payment an earlier receipt covers is not receipted again: the draft is for the rest
+      const transactions = getPaymentsAwaitingReceipt(
+        filterAndHandleSwiftTransactions(bankTransactions, swiftBusinessId),
+        bankTransactions,
+        documents,
+        charge.owner_id,
+      );
+
       const clientPromise = mainBusinessId
         ? injector.get(ClientsProvider).getClientByIdLoader.load(mainBusinessId)
         : Promise.resolve(undefined);
 
-      const openIssuedDocumentsPromise = injector
+      const issuedDocumentsPromise = injector
         .get(IssuedDocumentsProvider)
         .getIssuedDocumentsByIdLoader.loadMany(documents.map(d => d.id))
         .then(
@@ -100,20 +102,20 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
                 return false;
               }
 
-              if (r.status !== 'OPEN') {
-                return false;
-              }
-
               return true;
             }) as IGetIssuedDocumentsByIdsResult[],
         );
+      const openIssuedDocumentsPromise = issuedDocumentsPromise.then(issued =>
+        issued.filter(doc => doc.status === 'OPEN'),
+      );
 
       const paymentPromise = getPaymentsFromTransactions(injector, transactions);
 
       const vatTypePromise = deduceVatTypeFromBusiness(injector, locality, mainBusinessId);
 
-      const [client, openIssuedDocuments, payment, vatType] = await Promise.all([
+      const [client, issuedDocuments, openIssuedDocuments, payment, vatType] = await Promise.all([
         clientPromise,
+        issuedDocumentsPromise,
         openIssuedDocumentsPromise,
         paymentPromise,
         vatTypePromise,
@@ -143,11 +145,9 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
         );
       }
 
-      const income = getIncomeRecordsFromDocuments(
-        openIssuedDocuments.map(doc =>
-          greenInvoiceDocuments.find(gd => gd.id === doc.external_id)!,
-        ),
-      );
+      // Only the open documents Green Invoice returned: one it failed to return has no lines to
+      // copy, and the draft falls back to the payments when none is left
+      const income = getIncomeRecordsFromDocuments(greenInvoiceDocuments);
 
       if (income.length === 0 && transactions.length > 0) {
         income.push(
@@ -162,18 +162,38 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
         );
       }
 
-      const type = getTypeFromDocumentsAndTransactions(
-        greenInvoiceDocuments.map(doc => ({ type: normalizeGreenInvoiceDocumentType(doc.type) })),
-        transactions,
-      );
+      // With no open document left, a charge the owner already invoiced (the invoice closes once a
+      // receipt settles part of it) needs a receipt for the rest, not a second invoice
+      const type =
+        greenInvoiceDocuments.length === 0 &&
+        transactions.length > 0 &&
+        hasOwnInvoice(documents, charge.owner_id)
+          ? DocumentType.Receipt
+          : getTypeFromDocumentsAndTransactions(
+              greenInvoiceDocuments.map(doc => ({
+                type: normalizeGreenInvoiceDocumentType(doc.type),
+              })),
+              transactions,
+            );
+
+      // A receipt for a later payment settles an invoice an earlier receipt already closed: it
+      // names that invoice and links to it, as the first receipt did
+      const settledInvoices =
+        greenInvoiceDocuments.length === 0 && type === DocumentType.Receipt
+          ? getSettledOwnInvoices(documents, issuedDocuments, charge.owner_id)
+          : [];
 
       const linkedDocsAttributes = getLinkedDocumentsAttributes(
-        openIssuedDocuments,
+        settledInvoices.length
+          ? settledInvoices.flatMap(({ issued }) => (issued ? [issued] : []))
+          : openIssuedDocuments,
         type === DocumentType.CreditInvoice,
       );
 
       let remarks = charge.user_description;
-      if (greenInvoiceDocuments.length) {
+      if (settledInvoices.length) {
+        remarks = `${getDocumentNameFromType(type)} for ${settledInvoices.map(({ document }) => `${getDocumentNameFromType(DocumentType.Invoice)} ${document.serial_number}`).join(', ')}`;
+      } else if (greenInvoiceDocuments.length) {
         remarks = greenInvoiceDocuments.map(doc => doc.remarks).join(', ');
         switch (type) {
           case DocumentType.Receipt:
@@ -237,25 +257,35 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       const chargePromise = document.charge_id
         ? injector.get(ChargesProvider).getChargeByIdLoader.load(document.charge_id)
         : Promise.resolve(undefined);
-      const transactionsPromise = document.charge_id
-        ? injector
-            .get(TransactionsProvider)
-            .transactionsByChargeIDLoader.load(document.charge_id)
-            .then(res => filterAndHandleSwiftTransactions(res, swiftBusinessId))
-        : Promise.resolve(undefined);
+      const bankTransactionsPromise = document.charge_id
+        ? injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(document.charge_id)
+        : Promise.resolve([]);
       const mainBusinessIdPromise = document.charge_id
         ? getChargeBusinesses(document.charge_id, injector).then(res => res.mainBusinessId)
         : Promise.resolve(undefined);
 
-      const [charge, transactions, mainBusinessId] = await Promise.all([
+      const chargeDocumentsPromise = document.charge_id
+        ? injector.get(DocumentsProvider).getDocumentsByChargeIdLoader.load(document.charge_id)
+        : Promise.resolve([]);
+
+      const [charge, bankTransactions, mainBusinessId, chargeDocuments] = await Promise.all([
         chargePromise,
-        transactionsPromise,
+        bankTransactionsPromise,
         mainBusinessIdPromise,
+        chargeDocumentsPromise,
       ]);
 
       if (!charge) {
         throw new GraphQLError(`Charge with ID "${document.charge_id}" not found`);
       }
+
+      // A payment an earlier receipt covers is not receipted again: the draft is for the rest
+      const transactions = getPaymentsAwaitingReceipt(
+        filterAndHandleSwiftTransactions(bankTransactions, swiftBusinessId),
+        bankTransactions,
+        chargeDocuments,
+        charge.owner_id,
+      );
 
       const clientPromise = mainBusinessId
         ? injector.get(ClientsProvider).getClientByIdLoader.load(mainBusinessId)
@@ -304,7 +334,7 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       // payment the original already receipted, so the credit invoice doesn't carry them again
       const paymentPromise = isCancellation
         ? Promise.resolve(undefined)
-        : getPaymentsFromTransactions(injector, transactions ?? []);
+        : getPaymentsFromTransactions(injector, transactions);
 
       const greenInvoiceClientId = parseStoredClientIntegrations(
         client?.integrations ?? {},
@@ -348,7 +378,7 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       // original payment - with no date, Green Invoice dates it on issue
       const documentDate = isCancellation
         ? undefined
-        : getDocumentDateOutOfTransactions(transactions ?? []);
+        : getDocumentDateOutOfTransactions(transactions);
 
       const draft: ResolversTypes['DocumentDraft'] = {
         remarks,
@@ -403,6 +433,7 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       return drafts;
     },
     clientMonthlyChargeDraft: async (_, { clientId, issueMonth }, { injector }) => {
+      const { locality } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       const clientContracts = await injector
         .get(ContractsProvider)
         .getContractsByClientIdLoader.load(clientId);
@@ -423,66 +454,8 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
         throw new GraphQLError(`Contract not found for client ID="${clientId}"`);
       }
 
-      const businessPromise = injector
-        .get(BusinessesProvider)
-        .getBusinessByIdLoader.load(contract.client_id);
-      const clientPromise = injector
-        .get(ClientsProvider)
-        .getClientByIdLoader.load(contract.client_id);
-      const [business, client] = await Promise.all([businessPromise, clientPromise]);
-
-      if (!business) {
-        throw new GraphQLError(`Business ID="${contract.client_id}" not found`);
-      }
-
-      if (!client) {
-        throw new GraphQLError(`Client not found for business ID="${contract.client_id}"`);
-      }
-
-      const greenInvoiceId = parseStoredClientIntegrations(client.integrations)?.greenInvoiceId;
-
-      if (!greenInvoiceId) {
-        throw new GraphQLError(
-          `Green invoice match not found for business ID="${contract.client_id}"`,
-        );
-      }
-
-      const nextMonth = addMonthsToTimelessDate(issueMonth, 1);
-      const monthStart = startOfTimelessMonth(nextMonth);
-      const monthEnd = endOfTimelessMonth(nextMonth);
-
-      const description = buildContractDocumentDescription(contract, issueMonth);
-
-      const vatType = await deduceVatTypeFromBusiness(
-        injector,
-        business.country,
-        contract.client_id,
-      );
-
-      const draft: ResolversTypes['DocumentDraft'] = {
-        remarks: createRemarks(contract),
-        description,
-        type: normalizeDocumentType(contract.document_type),
-        date: monthStart,
-        dueDate: monthEnd,
-        language: 'ENGLISH',
-        currency: contract.currency as Currency,
-        vatType,
-        rounding: false,
-        signed: true,
-        client,
-        income: [
-          {
-            description,
-            quantity: 1,
-            price: contract.amount,
-            currency: contract.currency as Currency,
-            vatType,
-          },
-        ],
-      };
-
-      return draft;
+      // The same draft the monthly batch makes of this contract
+      return convertContractToDraft(injector, contract, locality, issueMonth);
     },
   },
   Mutation: {
@@ -570,6 +543,50 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       } catch (e) {
         throw errorSimplifier('Error generating document preview', e);
       }
+    },
+  },
+  Client: {
+    defaultDocumentVatType: async (client, _, { injector }) => {
+      const { locality } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      return deduceVatTypeFromBusiness(injector, locality, client.business_id);
+    },
+  },
+  ChargeMetadata: {
+    paymentsAwaitingReceipt: async (DbCharge, _, { injector }) => {
+      const [
+        {
+          financialAccounts: { swiftBusinessId },
+        },
+        transactions,
+        documents,
+      ] = await Promise.all([
+        injector.get(AdminContextProvider).getVerifiedAdminContext(),
+        injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(DbCharge.id),
+        injector.get(DocumentsProvider).getDocumentsByChargeIdLoader.load(DbCharge.id),
+      ]);
+
+      // Income charges only, judged as the charges list judges them: by the transactions total
+      const total = transactions.reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+      if (total <= 0) {
+        return [];
+      }
+
+      let incomeTransactions: typeof transactions;
+      try {
+        incomeTransactions = filterAndHandleSwiftTransactions(transactions, swiftBusinessId);
+      } catch {
+        // SWIFT fees that cannot be paired with their payments: go by the payments as they are
+        incomeTransactions = transactions.filter(
+          transaction => !transaction.is_fee && Number(transaction.amount) > 0,
+        );
+      }
+
+      return getPaymentsAwaitingReceipt(
+        incomeTransactions,
+        transactions,
+        documents,
+        DbCharge.owner_id,
+      ).map(transaction => transaction.id);
     },
   },
 };

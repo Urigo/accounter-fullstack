@@ -1,9 +1,13 @@
 import type { Injector } from 'graphql-modules';
+import { GraphQLError } from 'graphql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_UUID } from '../../../../shared/constants.js';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
-import { deleteChargesIfEmpty } from '../../../charges/helpers/delete-empty-charges.helper.js';
+import {
+  deleteChargesIfEmpty,
+  refuseAgentMoveThatEmptiesCharge,
+} from '../../../charges/helpers/delete-empty-charges.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { TransactionsProvider } from '../../providers/transactions.provider.js';
 import { transactionsResolvers } from '../transactions.resolver.js';
@@ -22,6 +26,7 @@ import { transactionsResolvers } from '../transactions.resolver.js';
 
 vi.mock('../../../charges/helpers/delete-empty-charges.helper.js', () => ({
   deleteChargesIfEmpty: vi.fn(),
+  refuseAgentMoveThatEmptiesCharge: vi.fn(),
 }));
 
 vi.mock('../../../accountant-approval/helpers/degrade-charges.helper.js', () => ({
@@ -82,6 +87,7 @@ function run(name: 'updateTransaction' | 'updateTransactions', args: unknown, co
 describe('transactions mutations — cleaning up the emptied former charge', () => {
   beforeEach(() => {
     vi.mocked(deleteChargesIfEmpty).mockReset().mockResolvedValue([]);
+    vi.mocked(refuseAgentMoveThatEmptiesCharge).mockReset().mockResolvedValue(undefined);
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
   });
 
@@ -167,6 +173,7 @@ describe('transactions mutations — cleaning up the emptied former charge', () 
 describe('transactions mutations — unlinking charge-less transactions', () => {
   beforeEach(() => {
     vi.mocked(deleteChargesIfEmpty).mockReset().mockResolvedValue([]);
+    vi.mocked(refuseAgentMoveThatEmptiesCharge).mockReset().mockResolvedValue(undefined);
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
   });
 
@@ -199,4 +206,92 @@ describe('transactions mutations — unlinking charge-less transactions', () => 
       expect.objectContaining({ transactionIds: [TX_1, TX_2], chargeId: null, isFee: true }),
     );
   });
+});
+
+/**
+ * To an agent a charge is deleted only with a confirmation, and a move that empties a charge
+ * deletes it. The resolvers therefore ask `refuseAgentMoveThatEmptiesCharge` before they write;
+ * the helper's own tests cover when it refuses.
+ */
+describe('transactions mutations — asking before a move that could empty a charge', () => {
+  beforeEach(() => {
+    vi.mocked(deleteChargesIfEmpty).mockReset().mockResolvedValue([]);
+    vi.mocked(refuseAgentMoveThatEmptiesCharge).mockReset().mockResolvedValue(undefined);
+    vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
+  });
+
+  it('updateTransaction: asks with the former charge, the transaction and the target', async () => {
+    const { context } = buildContext();
+
+    await run(
+      'updateTransaction',
+      { transactionId: TX_1, fields: { chargeId: OTHER_CHARGE_ID } },
+      context,
+    );
+
+    expect(refuseAgentMoveThatEmptiesCharge).toHaveBeenCalledWith(
+      context,
+      [FORMER_CHARGE_ID],
+      { transactionIds: [TX_1] },
+      [OTHER_CHARGE_ID],
+    );
+  });
+
+  it('updateTransactions: asks with every former charge, the transactions and the target', async () => {
+    const { context } = buildContext();
+
+    await run(
+      'updateTransactions',
+      { transactionIds: [TX_1, TX_2], fields: { chargeId: OTHER_CHARGE_ID } },
+      context,
+    );
+
+    expect(refuseAgentMoveThatEmptiesCharge).toHaveBeenCalledWith(
+      context,
+      [FORMER_CHARGE_ID, FORMER_CHARGE_ID],
+      { transactionIds: [TX_1, TX_2] },
+      [OTHER_CHARGE_ID],
+    );
+  });
+
+  it.each(['updateTransaction', 'updateTransactions'] as const)(
+    '%s: writes nothing when the move is refused',
+    async name => {
+      const { context, updateTransactions } = buildContext();
+      const refusal = new GraphQLError('Not applied', {
+        extensions: { code: 'AGENT_WOULD_DELETE_CHARGE' },
+      });
+      vi.mocked(refuseAgentMoveThatEmptiesCharge).mockRejectedValue(refusal);
+
+      await expect(
+        run(
+          name,
+          name === 'updateTransaction'
+            ? { transactionId: TX_1, fields: { chargeId: OTHER_CHARGE_ID } }
+            : { transactionIds: [TX_1], fields: { chargeId: OTHER_CHARGE_ID } },
+          context,
+        ),
+      ).rejects.toBe(refusal);
+
+      expect(updateTransactions).not.toHaveBeenCalled();
+      expect(deleteChargesIfEmpty).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['updateTransaction', 'updateTransactions'] as const)(
+    '%s: does not ask when the charge is not changed',
+    async name => {
+      const { context } = buildContext();
+
+      await run(
+        name,
+        name === 'updateTransaction'
+          ? { transactionId: TX_1, fields: { counterpartyId: OWNER_ID } }
+          : { transactionIds: [TX_1], fields: { counterpartyId: OWNER_ID } },
+        context,
+      );
+
+      expect(refuseAgentMoveThatEmptiesCharge).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -1,5 +1,6 @@
 import { GraphQLError, GraphQLResolveInfo } from 'graphql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLogWriter } from '../../../observability/log.js';
 import { ApiKeysProvider } from '../providers/api-keys.provider.js';
 import { apiKeysResolvers } from '../resolvers/api-keys.resolver.js';
 
@@ -28,13 +29,12 @@ describe('API key management', () => {
   beforeEach(() => {
     mockAuthProvider = {
       getAuthContext: vi.fn().mockResolvedValue({
-        authType: 'jwt',
+        authType: 'session',
         token: 'owner-token',
         user: {
           userId: 'owner-user-id',
           roleId: 'business_owner',
           email: 'owner@example.com',
-          auth0UserId: 'auth0|owner-user-id',
           permissions: [],
           emailVerified: true,
           permissionsVersion: 1,
@@ -134,13 +134,13 @@ describe('API key management', () => {
 
     expect(mockAuditProvider.log).toHaveBeenCalledTimes(1);
     const auditEvent = mockAuditProvider.log.mock.calls[0][0];
-    expect(JSON.stringify(auditEvent)).not.toContain({
-        action: 'API_KEY_REVOKED',
-        entity: 'ApiKey',
-        entityId: 'key-1',
-        ownerId: 'business-123',
-        userId: 'owner-user-id',
-      });
+    expect(auditEvent).toMatchObject({
+      action: 'API_KEY_REVOKED',
+      entity: 'ApiKey',
+      entityId: 'key-1',
+      ownerId: 'business-123',
+      userId: 'owner-user-id',
+    });
   });
 
   it('revokeApiKey returns false when key does not exist or already revoked', async () => {
@@ -161,6 +161,62 @@ describe('API key management', () => {
     await expect(listApiKeysResolver({}, {}, createContext(), mockInfo)).rejects.toSatisfy(error => {
       return error instanceof GraphQLError && error.extensions?.code === 'API_KEY_LIST_FAILED';
     });
+  });
+
+  it('explains a known constraint violation and logs the original error', async () => {
+    const lines: string[] = [];
+    setLogWriter(line => lines.push(line));
+    const fkError = Object.assign(
+      new Error(
+        'insert or update on table "api_keys" violates foreign key constraint "api_keys_business_id_fkey"',
+      ),
+      { code: '23503', constraint: 'api_keys_business_id_fkey' },
+    );
+    mockDb.query.mockRejectedValueOnce(fkError);
+
+    try {
+      await expect(
+        revokeApiKeyResolver({}, { id: 'key-1' }, createContext(), mockInfo),
+      ).rejects.toSatisfy(
+        error =>
+          error instanceof GraphQLError &&
+          error.extensions?.code === 'API_KEY_REVOCATION_FAILED' &&
+          error.message ===
+            'Failed to revoke API key: the selected business was not found',
+      );
+      const record = JSON.parse(lines.at(-1) ?? '{}');
+      expect(record).toMatchObject({
+        level: 'error',
+        msg: 'api-key-revoke-failed',
+        constraint: 'api_keys_business_id_fkey',
+        error: { code: '23503' },
+      });
+    } finally {
+      setLogWriter();
+    }
+  });
+
+  it('keeps internals out of the message for unrecognized failures', async () => {
+    setLogWriter(() => {});
+    mockDb.query.mockRejectedValueOnce(new Error('connection to 10.0.0.1 refused'));
+
+    try {
+      await expect(listApiKeysResolver({}, {}, createContext(), mockInfo)).rejects.toSatisfy(
+        error =>
+          error instanceof GraphQLError &&
+          error.message === 'Failed to list API keys: an unexpected server error occurred',
+      );
+    } finally {
+      setLogWriter();
+    }
+  });
+
+  it('passes GraphQL errors through unchanged', async () => {
+    mockAuthProvider.getAuthContext.mockResolvedValueOnce(null);
+
+    await expect(listApiKeysResolver({}, {}, createContext(), mockInfo)).rejects.toSatisfy(
+      error => error instanceof GraphQLError && error.extensions?.code === 'UNAUTHENTICATED',
+    );
   });
 
   it('revokeApiKey wraps unexpected failures', async () => {

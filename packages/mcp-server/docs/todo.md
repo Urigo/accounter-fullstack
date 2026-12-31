@@ -1,5 +1,11 @@
 # MCP Connector — Open TODO
 
+> **History.** Written for this server's first design, one MCP tool per capability
+> (`accounter_search_charges` and 43 more). Those tools were removed: the server now offers four
+> tools over the GraphQL schema, described in [`README.md`](../README.md) and
+> [`docs/agent-api`](../../../docs/agent-api/README.md). This document is kept as the record of how
+> the transport, the sign-in and the tenant scoping came to be; do not follow it for new work.
+
 Everything still outstanding for `@accounter/mcp-server`, consolidated from
 [`connector-gaps-and-decisions.md`](./connector-gaps-and-decisions.md) and
 [`owner-scoping-review.md`](./owner-scoping-review.md) so there is one list to work from. Those two
@@ -14,7 +20,8 @@ Auth0 client, read-only, five curated tools, business scope enforced by RLS upst
 publishable — see B1.
 
 > Update (2026-10): Claude and Cursor each connect through their own pre-registered public Auth0
-> app; see [`connecting-clients.md`](./connecting-clients.md).
+> app. (Support for Auth0 was removed later:
+> [moving off Auth0](../../../docs/operations/moving-off-auth0.md).)
 
 ---
 
@@ -44,10 +51,12 @@ secret. The pre-registered-client workaround only covers developers and small tr
 > - Even if it did, self-registered clients now get no API access: the Accounter API uses per-app
 >   authorization, so they fail with 'not authorized'.
 > - The 'confidential client secret' argument no longer holds: the Claude and Cursor connector apps
->   are public clients (PKCE, no secret), and pre-registered public client IDs can be published (see
->   the Cursor setup in [`connecting-clients.md`](./connecting-clients.md)). Whether a
->   directory-published Claude connector can use a pre-registered client ID instead of DCR is an
->   open question, tracked in #4616.
+>   are public clients (PKCE, no secret), and pre-registered public client IDs can be published.
+>   Whether a directory-published Claude connector can use a pre-registered client ID instead of DCR
+>   is an open question, tracked in #4616.
+
+> Update (2026-12-24): decided, see D2. The blocker went away with Auth0: assistants sign in at
+> Accounter ([`connecting-clients.md`](./connecting-clients.md)).
 
 Source: gap 1, F6.
 
@@ -66,6 +75,10 @@ These need a human call, not implementation. Several gate work below.
 
 D3 (`MCP_TOOL_ALLOWLIST`) and D6 (rate-limit keying) are settled — see the closed list.
 
+> Update (2026-12-24): D1, D2 and D5 are decided. Accounter has an authorization server of its own,
+> in place of Auth0 and not in front of it. Its tokens are for the MCP server alone (D1), clients
+> register with it by themselves (D2), and it needs nothing from the Auth0 tenant (D5).
+
 ---
 
 ## I — Implementation gaps
@@ -78,7 +91,9 @@ The first two write tools are in (`accounter_update_charges_tags`, `accounter_up
 behind `MCP_ENABLE_WRITE_TOOLS`, default off). The client deliberately never retries a mutation, so
 the server cannot double-apply one on its own — but a _client_ that retries a call whose result it
 never saw can. Tag updates are naturally idempotent and unaffected; document uploads are not, and
-would produce a duplicate document.
+would produce a duplicate document — and with `newCharge`, a duplicate _charge_ holding duplicates
+of every document. Until this is solved, the tool description tells the model to look for the charge
+after a `TIMEOUT_ERROR` rather than resend.
 
 - [ ] Decide whether an idempotency key belongs on the tool input, or on a dedupe check upstream
       (`batchUploadDocuments` already computes a content hash — see `upload.helper.ts`)
@@ -191,8 +206,7 @@ docs and PR descriptions reference them.
   `context.route` keeps the raw pathname.
 - **Auth0 DCR tenant workarounds** (domain-level connection, `allow_all` user policy) — both
   reverted 2026-07-31 and verified by full reconnect. The connector is now authorized by an explicit
-  user-subject grant. Each connector app now has its own grant — see
-  [`connecting-clients.md`](./connecting-clients.md#tenant-configuration-record).
+  user-subject grant. Each connector app now has its own grant.
 - **Stateless-vs-stateful connector** — decided 2026-08-01: stateless, scope carried per call, with
   self-describing responses replacing session stickiness.
 - **MCP GraphQL documents unvalidated** (gap 8) — closed by graphql-codegen; `src/tools/*.ts` and
@@ -200,3 +214,6 @@ docs and PR descriptions reference them.
 - **`TaxCategory.isActive` missing resolver** (F1) — resolved by rebasing onto `main` (#4090).
 - **Phase 0 RLS pre-flight** — PASS on production; `FORCE ROW LEVEL SECURITY` is the load-bearing
   setting. Still to re-check on dev → O2.
+- **Protected-resource metadata named the origin, not `/mcp`** — fixed 2026-12-19: `resource` is now
+  `<origin>/mcp`, the document is served at `/.well-known/oauth-protected-resource/mcp` (root alias
+  kept), and the 401 `resource_metadata` pointer uses the path-suffixed URL.

@@ -1,12 +1,19 @@
 import { GraphQLError } from 'graphql';
-import { generateReport } from '@accounter/shaam6111-generator';
+import { encodeReportFile, generateReport, ValidationError } from '@accounter/shaam6111-generator';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { isOverridableTaxAdjustmentCode } from '../helpers/shaam6111-computation.helper.js';
 import {
   convertLocalReportDataToShaam6111ReportData,
   getShaam6111Data,
+  SHAAM_6111_FILE_NAME,
+  validateShaam6111Report,
 } from '../helpers/shaam6111.helper.js';
+import {
+  Shaam6111SettingsProvider,
+  type Shaam6111HeaderSettings,
+} from '../providers/shaam6111-settings.provider.js';
 import type { ReportsModule } from '../types.js';
 
 export const shaam6111Resolvers: ReportsModule.Resolvers = {
@@ -18,17 +25,69 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
       if (requestedBusinessId) {
         // Validates the id is within the read scope (throws otherwise).
         await injector.get(ScopeProvider).getReadScope([requestedBusinessId]);
-        businessId = requestedBusinessId;
+        // Postgres returns ids in lowercase, and owners are matched by id below
+        businessId = requestedBusinessId.toLowerCase();
       } else {
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
         businessId = ownerId;
       }
-      const reportData = await getShaam6111Data(injector, businessId, year);
+      const { reportData, companyName, issues, taxAdjustmentOverrides } = await getShaam6111Data(
+        injector,
+        businessId,
+        year,
+      );
 
       return {
         businessId,
         reportData,
+        companyName,
+        issues,
+        taxAdjustmentOverrides,
       };
+    },
+  },
+  Mutation: {
+    updateShaam6111Settings: async (
+      _,
+      { year, businessId: requestedBusinessId, header, taxAdjustmentOverrides },
+      { injector },
+    ) => {
+      if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+        throw new GraphQLError(`Invalid year: ${year}`);
+      }
+      const businessId =
+        requestedBusinessId ??
+        (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
+
+      let overrides: Record<string, number> | null = null;
+      if (taxAdjustmentOverrides) {
+        overrides = {};
+        for (const { code, amount } of taxAdjustmentOverrides) {
+          if (!isOverridableTaxAdjustmentCode(code)) {
+            throw new GraphQLError(`Tax-adjustment line ${code} can't take a manual amount`);
+          }
+          overrides[code] = amount;
+        }
+      }
+
+      let headerSettings: Shaam6111HeaderSettings | null = null;
+      if (header) {
+        // a field the input names is stored, `null` (or '') unsetting it for this year; fields it
+        // leaves out keep what the year has, or come from earlier years
+        headerSettings = Object.fromEntries(
+          Object.entries(header)
+            .filter(([, value]) => value !== undefined)
+            .map(([key, value]) => [key, value === '' ? null : value]),
+        ) as Shaam6111HeaderSettings;
+      }
+
+      await injector.get(Shaam6111SettingsProvider).updateSettings({
+        ownerId: businessId,
+        year,
+        header: headerSettings,
+        taxAdjustmentOverrides: overrides,
+      });
+      return true;
     },
   },
   Shaam6111Report: {
@@ -47,17 +106,41 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
         });
     },
     data: ({ reportData }) => reportData,
-    file: ({ reportData }) => {
+    file: ({ reportData, issues }) => {
+      const validationFailed = () =>
+        new GraphQLError(
+          'The 6111 report does not pass SHAAM validation; see the report validation issues',
+          { extensions: { code: 'SHAAM6111_VALIDATION_FAILED' } },
+        );
+      // the report's own blocking issues (validation.isValid) block the file like SHAAM's rules,
+      // which the generator checks below
+      if (issues.some(issue => issue.severity === 'ERROR')) {
+        throw validationFailed();
+      }
       const adjustedReportData = convertLocalReportDataToShaam6111ReportData(reportData);
-      const reportContent = generateReport(adjustedReportData, true);
+      let reportContent: string;
+      try {
+        reportContent = generateReport(adjustedReportData, true);
+      } catch (error) {
+        if (error instanceof ValidationError) {
+          throw validationFailed();
+        }
+        throw error;
+      }
       return {
         id: `shaam6111-${reportData.header.idNumber}-${reportData.header.taxYear}-file`,
         reportContent,
         diffContent: '', // TODO: implement diff content
-        fileName: `shaam6111-${reportData.header.idNumber}-${reportData.header.taxYear}-file`, // TODO: check if specific file name format is required
+        fileName: SHAAM_6111_FILE_NAME,
+        encodedContent: Buffer.from(encodeReportFile(reportContent)).toString('base64'),
       };
     },
+    validation: ({ reportData, issues }) => validateShaam6111Report(reportData, issues),
     year: ({ reportData }) => parseInt(reportData.header.taxYear, 10),
+    taxAdjustmentOverrides: ({ taxAdjustmentOverrides }) =>
+      Object.entries(taxAdjustmentOverrides)
+        .map(([code, amount]) => ({ code: Number(code), amount }))
+        .sort((a, b) => a.code - b.code),
   },
   Shaam6111Data: {
     id: reportData => `shaam6111-${reportData.header.idNumber}-${reportData.header.taxYear}-file`,
@@ -78,9 +161,9 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
         includesProfitLoss: reportData.header.includesProfitLoss,
         includesTaxAdjustment: reportData.header.includesTaxAdjustment,
         includesBalanceSheet: reportData.header.includesBalanceSheet,
-        profitLossEntryCount: reportData.profitAndLoss.length,
-        taxAdjustmentEntryCount: reportData.taxAdjustment.length,
-        balanceSheetEntryCount: reportData.balanceSheet?.length ?? 0,
+        profitLossEntryCount: reportData.header.profitLossEntryCount,
+        taxAdjustmentEntryCount: reportData.header.taxAdjustmentEntryCount,
+        balanceSheetEntryCount: reportData.header.balanceSheetEntryCount,
         ifrsImplementationYear: reportData.header.ifrsImplementationYear,
         ifrsReportingOption: reportData.header.ifrsReportingOption,
         softwareRegistrationNumber: reportData.header.softwareRegistrationNumber,

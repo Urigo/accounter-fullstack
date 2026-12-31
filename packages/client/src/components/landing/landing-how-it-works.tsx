@@ -1,55 +1,32 @@
-import { Fragment, type ReactElement } from 'react';
-import { ChevronRight } from 'lucide-react';
+import type { ReactElement } from 'react';
 import { useLandingContent } from './landing-i18n.js';
-import { LandingSectionHeading } from './landing-section-heading.js';
+import { Ltr, Section, SectionHeading } from './landing-ui.js';
 
+/**
+ * The product in one line: two kinds of raw input become ledger records, which
+ * become the files that get filed and the reports that stay current. The stages
+ * are numbered because the order is the point.
+ */
 export function LandingHowItWorks(): ReactElement {
   const { content } = useLandingContent();
   const { how } = content;
 
   return (
-    <section id="how-it-works" className="border-b border-gray-200 bg-white">
-      <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6">
-        <LandingSectionHeading {...how.heading} />
+    <Section id="how-it-works" tone="surface">
+      <SectionHeading {...how.heading} />
 
-        <Pipeline />
-      </div>
-    </section>
-  );
-}
-
-/**
- * The product in one picture: two kinds of raw input become ledger records,
- * which become the files that get filed and the reports that stay current.
- */
-function Pipeline(): ReactElement {
-  const { content } = useLandingContent();
-
-  return (
-    <div className="mt-12 overflow-x-auto rounded-xl border border-gray-200 bg-gray-50 p-4 sm:p-6">
-      <p className="flex items-center gap-2 text-sm text-gray-600">
-        <span className="relative flex h-2 w-2" aria-hidden="true">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-        </span>
-        {content.how.note}
-      </p>
-      <ol className="mt-4 flex min-w-max items-stretch gap-2">
-        {content.pipelineStages.map((stage, index) => (
-          <Fragment key={stage.label}>
-            {index > 0 && (
-              <li aria-hidden="true" className="flex items-center">
-                <ChevronRight className="h-5 w-5 text-gray-300 rtl:rotate-180" />
-              </li>
-            )}
-            <li className="flex w-44 flex-col gap-2 rounded-lg border border-gray-200 bg-white p-4">
-              <stage.icon className="h-5 w-5 text-gray-500" aria-hidden="true" />
-              <span className="text-sm font-semibold text-gray-950">{stage.label}</span>
-              <span className="text-xs text-gray-500">{stage.caption}</span>
-            </li>
-          </Fragment>
+      {/* One strip ruled into cells: the gaps are the rules. */}
+      <ol className="mt-12 grid gap-px overflow-hidden rounded-hc-lg bg-hc-line inset-ring inset-ring-hc-line sm:grid-cols-2 lg:grid-cols-5">
+        {how.stages.map((stage, index) => (
+          <li key={stage.label} className="bg-hc-surface p-5">
+            <Ltr className="hc-code text-hc-fg-3">{String(index + 1).padStart(2, '0')}</Ltr>
+            <h3 className="mt-4 font-hc-serif text-2xl text-hc-fg">{stage.label}</h3>
+            <p className="hc-body-dense mt-2 text-hc-fg-2">{stage.caption}</p>
+          </li>
         ))}
       </ol>
-    </div>
+
+      <p className="hc-body-dense mt-6 text-hc-fg-2">{how.note}</p>
+    </Section>
   );
 }

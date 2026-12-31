@@ -4,6 +4,7 @@ import type { TimelessDateString } from '../../types/index.js';
 import {
   currentTenantYear,
   getTenantTimeZone,
+  instantToLocalDateTime,
   instantToTimelessDate,
   timelessDateToTenantInstant,
   todayTimelessDate,
@@ -17,6 +18,12 @@ describe.each(TEST_TIMEZONES)('tenant timezone helpers with TZ=%s', timeZone => 
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('shows what the clock in the tenant timezone does', () => {
+    // two hours ahead of UTC in winter and three in summer
+    expect(instantToLocalDateTime(new Date('2026-01-31T22:05:09Z'))).toBe('2026-02-01T00:05:09');
+    expect(instantToLocalDateTime(new Date('2026-07-01T09:00:00Z'))).toBe('2026-07-01T12:00:00');
   });
 
   it('reckons days in Asia/Jerusalem', () => {

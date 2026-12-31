@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
@@ -21,6 +20,7 @@ import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 import { TEST_TIMEZONES, useTimezone } from './helpers/timezones.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * Date-only values (`yyyy-mm-dd`) end to end: Postgres `date` columns → providers → resolvers →
@@ -33,14 +33,6 @@ import { TEST_TIMEZONES, useTimezone } from './helpers/timezones.js';
  * providers, scalars and auth directives the server serves, with a dev-bypass identity in place of
  * the HTTP auth plugin.
  */
-
-/*
- * Under vitest, source files resolve `graphql` to its ESM build while graphql-modules (loaded by
- * Node from node_modules) gets the CommonJS one, and the two do not recognise each other's schema
- * objects — graphql-modules would not see the server's scalars as scalars. Pointing this file's
- * module graph at the CommonJS copy puts everything in one realm, as it is in production.
- */
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 /*
  * The app imports these workspace packages, which only exist once built (the Green Invoice SDK is
@@ -357,8 +349,6 @@ type GraphQLResponse<T> = { data?: T; errors?: Array<{ message: string }> };
 
 let db: TestDatabase;
 let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
-/** Whether this suite created the admin's `businesses_admin` row (and so must remove it). */
-let createdBusinessesAdminRow = false;
 /** The VAT rate the VAT report needs for the invoice's date, when the DB had none. */
 const VAT_RATE_DATE = '2025-01-01';
 let createdVatRateRow = false;
@@ -424,11 +414,6 @@ async function cleanup() {
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
       USER_ID,
     ]);
-    if (createdBusinessesAdminRow) {
-      await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = $1`, [
-        ADMIN_ID,
-      ]);
-    }
     if (createdVatRateRow) {
       await client.query(`DELETE FROM ${qualifyTable('vat_value')} WHERE date = $1`, [
         VAT_RATE_DATE,
@@ -466,12 +451,14 @@ beforeAll(async () => {
   try {
     await client.query('BEGIN');
     // The dev-bypass identity: a business owner of the seeded admin business.
-    const { rowCount } = await client.query(
+    // The seeded admin's `businesses_admin` row is shared with suites running in parallel: deleting
+    // it would cascade to their `business_users` and sign their users out mid-run. Never remove it.
+    await client.query(
       `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id) VALUES ($1, $1)
        ON CONFLICT DO NOTHING`,
       [ADMIN_ID],
     );
-    createdBusinessesAdminRow = rowCount === 1;
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,

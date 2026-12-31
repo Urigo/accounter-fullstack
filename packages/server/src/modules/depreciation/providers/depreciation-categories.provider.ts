@@ -1,18 +1,13 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { getCacheInstance } from '../../../shared/helpers/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
-  IDeleteDepreciationCategoryParams,
-  IDeleteDepreciationCategoryQuery,
   IGetAllDepreciationCategoriesQuery,
   IGetAllDepreciationCategoriesResult,
   IGetDepreciationCategoriesByIdsQuery,
-  IInsertDepreciationCategoryParams,
-  IInsertDepreciationCategoryQuery,
-  IUpdateDepreciationCategoryParams,
-  IUpdateDepreciationCategoryQuery,
 } from '../types.js';
 
 const getAllDepreciationCategories = sql<IGetAllDepreciationCategoriesQuery>`
@@ -23,32 +18,6 @@ const getDepreciationCategoriesByIds = sql<IGetDepreciationCategoriesByIdsQuery>
   SELECT *
   FROM accounter_schema.depreciation_categories
   WHERE id IN $$depreciationCategoriesIds;`;
-
-const updateDepreciationCategory = sql<IUpdateDepreciationCategoryQuery>`
-  UPDATE accounter_schema.depreciation_categories
-  SET
-  name = COALESCE(
-    $name,
-    name
-  ),
-  percentage = COALESCE(
-    $percentage,
-    percentage
-  )
-  WHERE
-    id = $depreciationCategoryId
-  RETURNING *;`;
-
-const insertDepreciationCategory = sql<IInsertDepreciationCategoryQuery>`
-  INSERT INTO accounter_schema.depreciation_categories (name, percentage)
-  VALUES ($name, $percentage)
-  RETURNING *`;
-
-const deleteDepreciationCategory = sql<IDeleteDepreciationCategoryQuery>`
-  DELETE FROM accounter_schema.depreciation_categories
-  WHERE id = $depreciationCategoryId
-  RETURNING id;
-`;
 
 @Injectable({
   scope: Scope.Singleton,
@@ -81,7 +50,7 @@ export class DepreciationCategoriesProvider {
       },
       this.dbProvider,
     );
-    return depreciationCategoriesIds.map(id => categories.find(category => category.id === id));
+    return findByKeys(depreciationCategoriesIds, categories, category => category.id);
   }
 
   public getDepreciationCategoriesByIdLoader = new DataLoader(
@@ -91,21 +60,6 @@ export class DepreciationCategoriesProvider {
       cacheMap: this.cache,
     },
   );
-
-  public updateDepreciationCategory(params: IUpdateDepreciationCategoryParams) {
-    this.clearCache();
-    return updateDepreciationCategory.run(params, this.dbProvider);
-  }
-
-  public insertDepreciationCategory(params: IInsertDepreciationCategoryParams) {
-    this.clearCache();
-    return insertDepreciationCategory.run(params, this.dbProvider);
-  }
-
-  public deleteDepreciationCategory(params: IDeleteDepreciationCategoryParams) {
-    this.cache.clear();
-    return deleteDepreciationCategory.run(params, this.dbProvider);
-  }
 
   public clearCache() {
     this.cache.clear();

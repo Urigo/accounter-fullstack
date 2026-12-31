@@ -1,16 +1,18 @@
-import { useState, type ReactElement } from 'react';
-import { ArrowLeft, CircleAlert, FileIcon, Lock } from 'lucide-react';
+import { useState, type FormEvent, type ReactElement } from 'react';
+import { FileLock2 } from 'lucide-react';
+import { Button, Card, Field, FieldError, FieldLabel } from '../components/accounter.js';
+import { OnboardingFrame } from '../components/onboarding-frame.js';
+import { SecretInput } from '../components/secret-input.js';
 import { useVault } from '../contexts/vault-context.js';
 import { formatFileSize } from '../lib/vault-file.js';
 
 export function VaultUnlock(): ReactElement {
   const vault = useVault();
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
     setLoading(true);
     await vault.open(password);
     setLoading(false);
@@ -19,80 +21,44 @@ export function VaultUnlock(): ReactElement {
   const file = vault.picked?.file;
 
   return (
-    <main className="onboarding">
-      <div className="onboarding-inner onboarding-narrow">
-        <button type="button" className="back-link" onClick={vault.backToWelcome}>
-          <ArrowLeft size={16} /> Back
-        </button>
-
-        <div className="card stack">
-          <div className="row">
-            <div className="choice-icon" style={{ marginBottom: 0 }}>
-              <Lock size={18} />
-            </div>
-            <div>
-              <h1 style={{ margin: 0, fontSize: '1.25rem' }}>Unlock your vault</h1>
-              <p className="muted small" style={{ margin: 0 }}>
-                The file is decrypted in memory. It is not copied to this machine.
-              </p>
-            </div>
-          </div>
-
+    <OnboardingFrame
+      title="Unlock your vault"
+      description="The file is decrypted in memory. It is not copied to this computer."
+      back={{ label: 'Back', onClick: vault.backToWelcome }}
+    >
+      <Card className="rounded-hc-lg p-5">
+        <form className="grid gap-5" onSubmit={event => void handleSubmit(event)}>
           {file && (
-            <div className="file-chip">
-              <FileIcon size={18} style={{ flex: 'none', color: 'var(--text-muted)' }} />
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="file-chip-name">{file.name}</div>
-                <div className="muted small">{formatFileSize(file.size)}</div>
+            <div className="flex items-center gap-3 rounded-hc-md border border-hc-line-subtle bg-hc-raised px-3 py-2.5 text-sm">
+              <FileLock2 className="size-5 shrink-0 text-hc-fg-3" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{file.name}</p>
+                <p className="text-hc-fg-3">{formatFileSize(file.size)}</p>
               </div>
-              <button type="button" className="btn btn-ghost" onClick={vault.backToWelcome}>
+              <Button type="button" size="sm" variant="ghost" onClick={vault.backToWelcome}>
                 Change
-              </button>
+              </Button>
             </div>
           )}
-
-          <form className="stack" onSubmit={e => void handleSubmit(e)}>
-            <div className="field">
-              <label htmlFor="password">Master password</label>
-              <div className="input-group">
-                <input
-                  id="password"
-                  className="input"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  disabled={loading}
-                  aria-invalid={!!vault.error}
-                  aria-describedby={vault.error ? 'unlock-error' : undefined}
-                  autoComplete="current-password"
-                  autoFocus
-                />
-                <button
-                  type="button"
-                  className="btn btn-ghost input-addon"
-                  onClick={() => setShowPassword(s => !s)}
-                  aria-pressed={showPassword}
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-              {vault.error && (
-                <p id="unlock-error" role="alert" className="field-error">
-                  <CircleAlert size={16} style={{ flex: 'none', marginTop: 1 }} />
-                  {vault.error}
-                </p>
-              )}
-            </div>
-            <button
-              type="submit"
-              className="btn btn-primary btn-lg btn-block"
-              disabled={loading || !password}
-            >
-              {loading ? 'Unlocking…' : 'Unlock'}
-            </button>
-          </form>
-        </div>
-      </div>
-    </main>
+          <Field className="gap-2" data-invalid={vault.error ? true : undefined}>
+            <FieldLabel htmlFor="password">Master password</FieldLabel>
+            <SecretInput
+              id="password"
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+              disabled={loading}
+              aria-invalid={vault.error ? true : undefined}
+              aria-describedby={vault.error ? 'unlock-error' : undefined}
+              autoComplete="current-password"
+              autoFocus
+            />
+            {vault.error && <FieldError id="unlock-error">{vault.error}</FieldError>}
+          </Field>
+          <Button type="submit" size="lg" disabled={loading || !password}>
+            {loading ? 'Unlocking…' : 'Unlock'}
+          </Button>
+        </form>
+      </Card>
+    </OnboardingFrame>
   );
 }

@@ -52,7 +52,7 @@ const adminContext = {
 } as unknown as AdminContextFixture;
 
 const authContext = {
-  authType: 'jwt',
+  authType: 'session',
   tenant: { businessId: 'b-1' },
   memberships: [
     { businessId: 'b-1', roleId: 'business_owner', businessName: 'Acme' },
@@ -94,6 +94,7 @@ describe('userContext resolver (multi-business)', () => {
       bankDeposits: {
         bankDepositBusinessId: 'bank-deposit-1',
         bankDepositInterestIncomeTaxCategoryId: null,
+        bankDepositWithholdingTaxCategoryId: null,
       },
     } as AdminContextFixture);
     expect(result.financialAccountsBusinessesIds).toEqual([

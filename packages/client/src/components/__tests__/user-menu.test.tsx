@@ -1,57 +1,39 @@
 // @vitest-environment happy-dom
 
-import React from 'react';
-import { act } from 'react';
+import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserNav } from '../layout/user-nav.js';
 import { UserContext, type UserInfo } from '../../providers/index.js';
+import type { SessionState } from '../../providers/user-context.js';
 import { ROUTES } from '../../router/routes.js';
+import { UserNav } from '../layout/user-nav.js';
 
-const { useAuth0Mock, fetchDeelDocumentsMock, logoutMock, useMyMembershipsMock } = vi.hoisted(
-  () => ({
-    useAuth0Mock: vi.fn(),
-    fetchDeelDocumentsMock: vi.fn(),
-    logoutMock: vi.fn(),
-    useMyMembershipsMock: vi.fn(),
-  }),
-);
+const { signOutMock } = vi.hoisted(() => ({ signOutMock: vi.fn<() => Promise<void>>() }));
 
-vi.mock('@auth0/auth0-react', () => ({
-  useAuth0: useAuth0Mock,
-}));
+vi.mock('../../lib/sign-out.js', () => ({ signOut: signOutMock }));
 
-vi.mock('../../hooks/use-fetch-deel-documents.js', () => ({
-  useFetchDeelDocuments: () => ({ fetching: false, fetchDocuments: fetchDeelDocumentsMock }),
-}));
-
-vi.mock('../../hooks/use-my-memberships.js', () => ({
-  useMyMemberships: useMyMembershipsMock,
-}));
-
+// The modal stand-ins render a marker while open, with a button that closes them.
 vi.mock('../common/modals/balance-charge-modal.js', () => ({
-  BalanceChargeModal: () => null,
-}));
-
-// Stand-in that just lists the option labels, so tests can assert what the
-// business-scope picker offers without driving a real popover.
-vi.mock('../common/inputs/multi-select.js', () => ({
-  MultiSelect: ({ options }: { options: Array<{ value: string; label: string }> }) => (
-    <ul data-slot="business-scope-options">
-      {options.map(option => (
-        <li key={option.value}>{option.label}</li>
-      ))}
-    </ul>
-  ),
+  BalanceChargeModal: ({
+    open,
+    onOpenChange,
+  }: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+  }) =>
+    open ? (
+      <div data-slot="balance-charge-modal">
+        <button data-slot="close-modal" onClick={() => onOpenChange(false)} />
+      </div>
+    ) : null,
 }));
 
 vi.mock('../ui/avatar.js', () => ({
   Avatar: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  AvatarImage: ({ src, alt }: { src?: string; alt?: string }) => (
-    <img data-slot="avatar-image" src={src} alt={alt} />
+  AvatarFallback: ({ children }: { children?: React.ReactNode }) => (
+    <span data-slot="avatar">{children}</span>
   ),
-  AvatarFallback: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
 
 vi.mock('../ui/dropdown-menu.js', () => ({
@@ -60,38 +42,37 @@ vi.mock('../ui/dropdown-menu.js', () => ({
   DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuLabel: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuSeparator: () => <hr />,
-  DropdownMenuItem: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuItem: ({
+    children,
+    onSelect,
+  }: {
+    children?: React.ReactNode;
+    onSelect?: () => void;
+  }) => (
+    <div role="menuitem" tabIndex={-1} onClick={onSelect}>
+      {children}
+    </div>
+  ),
 }));
 
 vi.mock('../common/modals/sync-green-invoice-documents-modal.js', () => ({
-  SyncDocumentsModal: () => null,
+  SyncDocumentsModal: ({ opened, close }: { opened: boolean; close: () => void }) =>
+    opened ? (
+      <div data-slot="pull-documents-modal">
+        <button data-slot="close-modal" onClick={close} />
+      </div>
+    ) : null,
 }));
 
 vi.mock('../common/tooltip.js', () => ({
   Tooltip: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));
 
-vi.mock('../common/buttons/logout-button.js', () => ({
-  LogoutButton: () => (
-    <button
-      onClick={() =>
-        logoutMock({
-          logoutParams: {
-            returnTo: `${window.location.origin}${ROUTES.LOGIN}`,
-          },
-        })
-      }
-    >
-      Log out
-    </button>
-  ),
-}));
-
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const baseUserContext: UserInfo = {
-  username: 'john@example.com',
   context: {
     adminBusinessId: '',
     defaultLocalCurrency: 'ILS',
@@ -105,7 +86,37 @@ const baseUserContext: UserInfo = {
   },
 };
 
-async function renderUserNav(userContext: UserInfo = baseUserContext) {
+function contextWithRole(role: string): UserInfo {
+  return {
+    ...baseUserContext,
+    context: {
+      ...baseUserContext.context,
+      adminBusinessId: 'business-1',
+      activeReadScope: ['business-1'],
+      memberships: [{ businessId: 'business-1', role, businessName: 'Acme' }],
+    },
+  };
+}
+
+function sessionWith(viewer: Partial<NonNullable<SessionState['viewer']>>): SessionState {
+  return {
+    loaded: true,
+    error: undefined,
+    viewer: {
+      email: 'john@example.com',
+      emailVerified: true,
+      status: 'ACTIVE',
+      isSuperAdmin: false,
+      hasPendingInvitation: false,
+      ...viewer,
+    } as SessionState['viewer'],
+  };
+}
+
+async function renderUserNav(
+  userContext: UserInfo = baseUserContext,
+  session: SessionState | undefined = sessionWith({}),
+) {
   const container = document.createElement('div');
   document.body.append(container);
 
@@ -119,6 +130,7 @@ async function renderUserNav(userContext: UserInfo = baseUserContext) {
           value: {
             userContext,
             setUserContext: () => void 0,
+            session,
           },
         },
         React.createElement(MemoryRouter, null, React.createElement(UserNav)),
@@ -139,204 +151,161 @@ async function renderUserNav(userContext: UserInfo = baseUserContext) {
   return { container, cleanup };
 }
 
+describe('UserNav super-admin entry', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['a super-admin', sessionWith({ isSuperAdmin: true })],
+    ['a member who is not a super-admin', sessionWith({ isSuperAdmin: false })],
+    ['a session that has not loaded', { loaded: false, error: undefined, viewer: null }],
+  ])('has no create-tenant entry for %s (it moved to the sidebar)', async (_label, session) => {
+    const { container, cleanup } = await renderUserNav(baseUserContext, session);
+
+    expect(container.textContent).not.toContain('Create Tenant');
+    expect(container.querySelector('a[href^="/admin"]')).toBeNull();
+    await cleanup();
+  });
+});
+
 describe('UserNav menu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    logoutMock.mockResolvedValue(undefined);
-    // Default: the unscoped membership query has produced nothing yet.
-    useMyMembershipsMock.mockReturnValue({ fetching: false, memberships: [] });
   });
 
-  it('renders null when user is not authenticated', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: false,
-      user: null,
-      logout: logoutMock,
-    });
+  it('says who is signed in and what they are in the business', async () => {
+    const { container, cleanup } = await renderUserNav(contextWithRole('accountant'));
 
-    const { container, cleanup } = await renderUserNav();
-
-    expect(container.innerHTML).toBe('');
+    expect(container.querySelector('[data-slot="avatar"]')?.textContent).toBe('J');
+    expect(container.textContent).toContain('john@example.com');
+    expect(container.textContent).toContain('Role: Accountant');
     await cleanup();
   });
 
-  it('shows avatar image when user.picture is available', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: {
-        name: 'John Doe',
-        email: 'john@example.com',
-        picture: 'https://example.com/john.png',
-      },
-      logout: logoutMock,
-    });
-
-    const { container, cleanup } = await renderUserNav();
-
-    const image = container.querySelector('img[data-slot="avatar-image"]');
-    expect(image).toBeTruthy();
-    expect(image?.getAttribute('src')).toContain('https://example.com/john.png');
-
-    await cleanup();
-  });
-
-  it('shows initials fallback when no picture is available', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: {
-        name: 'John Doe',
-        email: 'john@example.com',
-      },
-      logout: logoutMock,
-    });
-
-    const { container, cleanup } = await renderUserNav();
-
-    expect(container.textContent).toContain('JD');
-    await cleanup();
-  });
-
-  it('shows name and email in dropdown content', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: {
-        name: 'John Doe',
-        email: 'john@example.com',
-      },
-      logout: logoutMock,
-    });
-
-    const { container, cleanup } = await renderUserNav();
-
-    const trigger = container.querySelector('button');
-    expect(trigger).toBeTruthy();
-
-    await act(async () => {
-      trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-
-    expect(document.body.textContent).toContain('John Doe');
-    expect(document.body.textContent).toContain('john@example.com');
-
-    await cleanup();
-  });
-
-  it('links to the cron jobs screen instead of running the jobs from the menu', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: { name: 'John Doe', email: 'john@example.com' },
-      logout: logoutMock,
-    });
-
-    const { container, cleanup } = await renderUserNav();
-
-    const link = container.querySelector(`a[href="${ROUTES.CHARGES.CRON_JOBS}"]`);
-    expect(link?.textContent).toContain('Cron Jobs');
-
-    await cleanup();
-  });
-
-  it('calls logout with login returnTo when log out is clicked', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: {
-        name: 'John Doe',
-        email: 'john@example.com',
-      },
-      logout: logoutMock,
-    });
-
-    const { container, cleanup } = await renderUserNav();
-
-    const trigger = container.querySelector('button');
-    expect(trigger).toBeTruthy();
-
-    await act(async () => {
-      trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-
-    const logoutButton = Array.from(document.body.querySelectorAll('button')).find(button =>
-      /log out/i.test(button.textContent ?? ''),
+  it('says so when the account has no email address', async () => {
+    const { container, cleanup } = await renderUserNav(
+      baseUserContext,
+      sessionWith({ email: null }),
     );
-    expect(logoutButton).toBeTruthy();
 
-    await act(async () => {
-      logoutButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
+    expect(container.querySelector('[data-slot="avatar"] svg')).not.toBeNull();
+    expect(container.textContent).toContain('No email');
+    await cleanup();
+  });
 
-    expect(logoutMock).toHaveBeenCalledWith({
-      logoutParams: {
-        returnTo: `${window.location.origin}${ROUTES.LOGIN}`,
-      },
-    });
+  it("links to the person's own account", async () => {
+    const { container, cleanup } = await renderUserNav();
+
+    expect(container.querySelector(`a[href="${ROUTES.ACCOUNT}"]`)?.textContent).toBe(
+      'Your account',
+    );
+    await cleanup();
+  });
+
+  it('links to the manual automations screen instead of running the jobs from the menu', async () => {
+    const { container, cleanup } = await renderUserNav(contextWithRole('business_owner'));
+
+    const link = container.querySelector(`a[href="${ROUTES.CHARGES.MANUAL_AUTOMATIONS}"]`);
+    expect(link?.textContent).toContain('Manual Automations');
+    // the Deel pull is one of the automations now, not a menu item of its own
+    expect(container.textContent).not.toContain('Pull Deel Documents');
 
     await cleanup();
   });
 
-  it('labels the business-scope picker from the unscoped membership query', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: { name: 'John Doe', email: 'john@example.com' },
-      logout: logoutMock,
-    });
-    // What the scoped UserContext query can see: only the in-scope business is named.
+  it.each(['accountant', 'employee'])(
+    'hides manual automations from a %s, whom the server would refuse',
+    async role => {
+      const { container, cleanup } = await renderUserNav(contextWithRole(role));
+
+      expect(container.querySelector(`a[href="${ROUTES.CHARGES.MANUAL_AUTOMATIONS}"]`)).toBeNull();
+      expect(container.textContent).not.toContain('Manual Automations');
+
+      await cleanup();
+    },
+  );
+
+  it('hides manual automations when the scope includes a business the user does not own', async () => {
     const userContext: UserInfo = {
       ...baseUserContext,
       context: {
         ...baseUserContext.context,
+        adminBusinessId: 'business-1',
+        activeReadScope: ['business-1', 'business-2'],
         memberships: [
           { businessId: 'business-1', role: 'business_owner', businessName: 'Acme' },
-          { businessId: 'business-2', role: 'accountant', businessName: null },
+          { businessId: 'business-2', role: 'accountant', businessName: 'Globex' },
         ],
       },
     };
-    useMyMembershipsMock.mockReturnValue({
-      fetching: false,
-      memberships: [
-        { businessId: 'business-1', businessName: 'Acme' },
-        { businessId: 'business-2', businessName: 'Globex' },
-      ],
-    });
 
     const { container, cleanup } = await renderUserNav(userContext);
 
-    const labels = [...container.querySelectorAll('[data-slot="business-scope-options"] li')].map(
-      item => item.textContent,
-    );
-    expect(labels).toEqual(['Acme', 'Globex']);
+    expect(container.textContent).not.toContain('Manual Automations');
 
     await cleanup();
   });
 
-  it('falls back to the user context memberships when the unscoped query yields nothing', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: { name: 'John Doe', email: 'john@example.com' },
-      logout: logoutMock,
-    });
-    const userContext: UserInfo = {
-      ...baseUserContext,
-      context: {
-        ...baseUserContext.context,
-        memberships: [
-          { businessId: 'business-1', role: 'business_owner', businessName: 'Acme' },
-          { businessId: 'business-2', role: 'accountant', businessName: null },
-        ],
-      },
-    };
-    // In flight, or the caller's role is outside the query's gate.
-    useMyMembershipsMock.mockReturnValue({ fetching: true, memberships: [] });
-
-    const { container, cleanup } = await renderUserNav(userContext);
-
-    const labels = [...container.querySelectorAll('[data-slot="business-scope-options"] li')].map(
-      item => item.textContent,
+  it('signs out', async () => {
+    const { container, cleanup } = await renderUserNav();
+    // The menu item itself, not something in it: Enter picks the item, and it is wider than its text.
+    const item = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      ({ textContent }) => textContent === 'Log out',
     );
-    expect(labels).toEqual(['Acme', 'Unknown']);
 
+    await act(async () => item?.click());
+
+    expect(signOutMock).toHaveBeenCalledOnce();
     await cleanup();
+  });
+});
+
+describe.each(['balance-charge', 'pull-documents'] as const)('the %s modal', modal => {
+  const modalSelector = `[data-slot="${modal}-modal"]`;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // The menu item a user picks to open this modal. The pull-documents one is an icon button.
+  async function pickModal(container: HTMLElement): Promise<void> {
+    const button =
+      modal === 'balance-charge'
+        ? [...container.querySelectorAll('button')].find(
+            element => element.textContent?.trim() === 'Add Balance Charge',
+          )
+        : container.querySelector('svg.lucide-file-down')?.closest('button');
+    expect(button, `${modal} menu item`).toBeTruthy();
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+  }
+
+  it('opens from the menu and closes again', async () => {
+    const { container, cleanup } = await renderUserNav();
+    await pickModal(container);
+    expect(container.querySelector(modalSelector)).toBeTruthy();
+
+    const close = container.querySelector<HTMLElement>(
+      `${modalSelector} [data-slot="close-modal"]`,
+    );
+    await act(async () => {
+      close?.click();
+      await Promise.resolve();
+    });
+    expect(container.querySelector(modalSelector)).toBeNull();
+    await cleanup();
+  });
+
+  it('starts closed on a later mount', async () => {
+    const first = await renderUserNav();
+    await pickModal(first.container);
+    await first.cleanup();
+
+    const second = await renderUserNav();
+    expect(second.container.querySelector(modalSelector)).toBeNull();
+    await second.cleanup();
   });
 });

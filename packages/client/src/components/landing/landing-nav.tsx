@@ -1,35 +1,40 @@
 import type { ReactElement } from 'react';
+import { useTheme } from 'next-themes';
+import { Moon, Sun } from 'lucide-react';
+import { Link } from 'react-router';
+import { cn } from '@/lib/utils.js';
 import { useLogin } from '../../hooks/use-login.js';
-import { Button } from '../ui/button.js';
-import { REQUEST_ACCESS_URL, type LandingLang } from './landing-content.js';
+import { LANDING_ACCESS_ANCHOR } from './landing-anchors.js';
 import { useLandingContent } from './landing-i18n.js';
+import { LANDING_PATHS, publicPath, type LandingLang } from './landing-seo.js';
+import { buttonClass, ButtonLink } from './landing-ui.js';
 
-const LANG_OPTIONS: { value: LandingLang; label: string }[] = [
-  { value: 'he', label: 'עברית' },
-  { value: 'en', label: 'EN' },
-];
+const OTHER_LANG: Record<LandingLang, LandingLang> = { he: 'en', en: 'he' };
 
 export function LandingNav(): ReactElement {
   const login = useLogin();
-  const { lang, setLang, content } = useLandingContent();
+  const { lang, topic, content } = useLandingContent();
+  const otherLang = OTHER_LANG[lang];
+  // The sections are on the landing page: from a topic page, a link to one is a link to there.
+  const home = topic ? LANDING_PATHS[lang] : '';
 
   return (
-    <header className="sticky top-0 z-30 border-b border-gray-200 bg-white/85 backdrop-blur-sm">
+    <header className="sticky top-0 z-30 border-b border-hc-line bg-hc-canvas/85 backdrop-blur-sm">
       <nav
         aria-label="Main"
-        className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6"
+        className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6"
       >
-        <a href="#top" className="flex items-center gap-2">
-          <img src="/icons/accounter-logo.svg" alt="" className="h-7 w-7" />
-          <span className="text-lg font-semibold tracking-tight text-gray-950">Accounter</span>
+        <a href={home || '#top'} className="hc-focus flex items-center gap-2 rounded-hc-sm">
+          <img src="/icons/accounter-logo.svg" alt="" className="size-6 dark:invert" />
+          <span className="font-hc-serif text-xl text-hc-fg">Accounter</span>
         </a>
 
-        <ul className="hidden items-center gap-7 lg:flex">
+        <ul className="hidden items-center gap-6 lg:flex">
           {content.nav.sections.map(section => (
             <li key={section.id}>
               <a
-                href={`#${section.id}`}
-                className="text-sm text-gray-600 transition-colors hover:text-gray-950"
+                href={`${home}#${section.id}`}
+                className="hc-control hc-focus rounded-hc-sm text-hc-fg-2 transition-colors hover:text-hc-fg"
               >
                 {section.label}
               </a>
@@ -37,40 +42,55 @@ export function LandingNav(): ReactElement {
           ))}
         </ul>
 
-        <div className="flex items-center gap-1 sm:gap-2">
-          <div
-            role="group"
-            aria-label="Language"
-            className="flex overflow-hidden rounded-full border border-gray-200 text-xs font-semibold"
+        <div className="flex items-center gap-1">
+          {/* A link, not a switch: each language is a page of its own, with its own address. */}
+          <Link
+            to={publicPath({ lang: otherLang, topic })}
+            lang={otherLang}
+            hrefLang={otherLang}
+            className={buttonClass('ghost')}
           >
-            {LANG_OPTIONS.map(option => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => setLang(option.value)}
-                className={
-                  lang === option.value
-                    ? 'bg-gray-950 px-3 py-1.5 text-white'
-                    : 'px-3 py-1.5 text-gray-500 transition-colors hover:text-gray-950'
-                }
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          {/*
-            Straight to Auth0, not to /login. An existing user arriving on a new
-            device already knows who they are; the login screen would only be a
-            page with one button on it.
-          */}
-          <Button variant="ghost" onClick={() => void login()}>
+            {content.nav.otherLanguage}
+          </Link>
+          <ThemeSwitch />
+          {/* On a phone the hero's own Log in link stands in for this one. */}
+          <button
+            type="button"
+            className={cn(buttonClass('ghost'), 'hidden sm:inline-flex')}
+            onClick={() => void login()}
+          >
             {content.nav.login}
-          </Button>
-          <Button asChild>
-            <a href={REQUEST_ACCESS_URL}>{content.nav.requestAccess}</a>
-          </Button>
+          </button>
+          <ButtonLink href={`${home}#${LANDING_ACCESS_ANCHOR}`} className="ms-1">
+            {content.nav.requestAccess}
+          </ButtonLink>
         </div>
       </nav>
     </header>
+  );
+}
+
+/**
+ * Light or dark, in one press. It is the app's own theme (`ThemeProvider`, kept in this browser),
+ * so the choice made here is the one the visitor finds after signing in. The app's header offers
+ * "system" too; a visitor who never chose gets light, as there.
+ */
+function ThemeSwitch(): ReactElement {
+  const { resolvedTheme, setTheme } = useTheme();
+  const { content } = useLandingContent();
+  const isDark = resolvedTheme === 'dark';
+  const label = isDark ? content.nav.themeToLight : content.nav.themeToDark;
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cn(buttonClass('ghost'), 'w-8.5 px-0')}
+      onClick={() => setTheme(isDark ? 'light' : 'dark')}
+    >
+      <Sun className="dark:hidden" aria-hidden="true" />
+      <Moon className="hidden dark:block" aria-hidden="true" />
+    </button>
   );
 }

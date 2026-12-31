@@ -5,6 +5,7 @@ import {
   selectTransactionDate,
 } from '../providers/match-scorer.provider.js';
 import { createMockTransaction, createMockDocument } from './test-helpers.js';
+import { applyReferenceMatch } from '../helpers/reference-match.helper.js';
 import { Injector } from 'graphql-modules';
 import { DocumentType } from '../../../shared/enums.js';
 
@@ -75,6 +76,8 @@ describe('Match Scorer', () => {
       date: '2024-01-15', // event_date
       debitDate: '2024-01-20', // debit_date
       description: 'Test',
+      grossAmount: null,
+      referenceText: 'Test',
     };
 
     it('should use event_date for INVOICE', () => {
@@ -180,7 +183,7 @@ describe('Match Scorer', () => {
               total_amount: 200,
               date: '2024-01-15',
               type: 'RECEIPT',
-              creditor_id: 'vendor-receipt', // Different business
+              debtor_id: 'vendor-receipt', // Different business
             }),
           ],
         };
@@ -266,7 +269,7 @@ describe('Match Scorer', () => {
           documents: [
             createMockDocument({
               date: '2024-01-16', // 15 days difference
-              creditor_id: 'vendor-1', // Different business
+              debtor_id: 'vendor-1', // Different business
             }),
           ],
         };
@@ -678,7 +681,7 @@ describe('Match Scorer', () => {
             createMockDocument({
               date: '2024-01-15', // Matches debit_date
               type: 'RECEIPT',
-              creditor_id: 'vendor-2', // Different business
+              debtor_id: 'vendor-2', // Different business
             }),
           ],
         };
@@ -736,7 +739,7 @@ describe('Match Scorer', () => {
             createMockDocument({
               date: '2024-01-15',
               type: 'PROFORMA',
-              creditor_id: 'vendor-3', // Different business
+              debtor_id: 'vendor-3', // Different business
             }),
           ],
         };
@@ -1120,6 +1123,332 @@ describe('Match Scorer', () => {
         const result = await scoreMatch(txCharge, docCharge, USER_ID, createMockInjector());
 
         expect(result.components.amount).toBe(1.0);
+      });
+    });
+
+    describe('SWIFT transfer details', () => {
+      // An incoming SWIFT transfer: the customer sent 5,000, the account received 4,985, and
+      // the transfer's fee transaction holds the 15 difference and the remittance information
+      const swiftCharge = (remittanceInformation: string): TransactionCharge => ({
+        chargeId: 'charge-tx-swift',
+        transactions: [
+          createMockTransaction({
+            amount: '4985.00',
+            source_description: 'Transfer from abroad/ACME INC',
+          }),
+          createMockTransaction({
+            amount: '-15.00',
+            is_fee: true,
+            business_id: null,
+            source_description: `Swift Fee: ACME INC 1234500678AB ${remittanceInformation}`,
+          }),
+        ],
+      });
+
+      const invoiceCharge = (
+        overrides: Parameters<typeof createMockDocument>[0] = {},
+      ): DocumentCharge => ({
+        chargeId: 'charge-doc-swift',
+        documents: [
+          createMockDocument({
+            type: DocumentType.Invoice,
+            total_amount: 5000,
+            serial_number: '10010',
+            creditor_id: USER_ID,
+            debtor_id: 'business-a',
+            ...overrides,
+          }),
+        ],
+      });
+
+      it('matches the invoice amount against the amount sent, before the transfer fee', async () => {
+        const result = await scoreMatch(
+          swiftCharge('/RFB/PAYMENT OF 26/12/22'),
+          invoiceCharge(),
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(result.components.amount).toBe(1.0);
+        expect(result.referenceMatch).toBe(false);
+      });
+
+      it('still matches an invoice for the amount received', async () => {
+        const result = await scoreMatch(
+          swiftCharge('/RFB/PAYMENT OF 26/12/22'),
+          invoiceCharge({ total_amount: 4985 }),
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(result.components.amount).toBe(1.0);
+      });
+
+      it('raises the score when the remittance information names the invoice', async () => {
+        const injector = createMockInjector();
+        const partialPayment = { total_amount: 5600 };
+
+        const unnamed = await scoreMatch(
+          swiftCharge('PAYMENT FOR SERVICES'),
+          invoiceCharge(partialPayment),
+          USER_ID,
+          injector,
+        );
+        const named = await scoreMatch(
+          swiftCharge('INV 10010 NOV LICENSE'),
+          invoiceCharge(partialPayment),
+          USER_ID,
+          injector,
+        );
+
+        expect(unnamed.referenceMatch).toBe(false);
+        expect(named.referenceMatch).toBe(true);
+        expect(named.components).toEqual(unnamed.components);
+        expect(named.confidenceScore).toBe(applyReferenceMatch(unnamed.confidenceScore));
+        expect(named.confidenceScore).toBeGreaterThan(unnamed.confidenceScore);
+        expect(named.confidenceScore).toBeLessThanOrEqual(1);
+      });
+
+      it('ranks the named invoice above an unnamed one of the same amount', async () => {
+        const injector = createMockInjector();
+        const txCharge = swiftCharge('INVOICE 10011');
+
+        const named = await scoreMatch(
+          txCharge,
+          invoiceCharge({ serial_number: '10011', date: '2023-11-01' }),
+          USER_ID,
+          injector,
+        );
+        const unnamed = await scoreMatch(
+          txCharge,
+          invoiceCharge({ serial_number: '10010', date: '2023-11-01' }),
+          USER_ID,
+          injector,
+        );
+
+        expect(named.confidenceScore).toBeGreaterThan(unnamed.confidenceScore);
+      });
+    });
+
+    describe('Direction', () => {
+      it('flags money in against a supplier document', async () => {
+        const txCharge: TransactionCharge = {
+          chargeId: 'charge-tx-direction',
+          transactions: [createMockTransaction({ amount: '100.00' })],
+        };
+        const supplierInvoice: DocumentCharge = {
+          chargeId: 'charge-doc-direction',
+          documents: [createMockDocument({ creditor_id: 'business-a', debtor_id: USER_ID })],
+        };
+        const ownInvoice: DocumentCharge = {
+          chargeId: 'charge-doc-direction-2',
+          documents: [createMockDocument({ creditor_id: USER_ID, debtor_id: 'business-a' })],
+        };
+        const injector = createMockInjector();
+
+        expect((await scoreMatch(txCharge, supplierInvoice, USER_ID, injector)).directionMismatch).toBe(
+          true,
+        );
+        expect((await scoreMatch(txCharge, ownInvoice, USER_ID, injector)).directionMismatch).toBe(
+          false,
+        );
+      });
+
+      it('does not flag a credit invoice from a supplier against a refund received', async () => {
+        const result = await scoreMatch(
+          {
+            chargeId: 'charge-tx-refund',
+            transactions: [createMockTransaction({ amount: '100.00' })],
+          },
+          {
+            chargeId: 'charge-doc-refund',
+            documents: [
+              createMockDocument({
+                type: DocumentType.CreditInvoice,
+                creditor_id: 'business-a',
+                debtor_id: USER_ID,
+              }),
+            ],
+          },
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(result.directionMismatch).toBe(false);
+      });
+    });
+
+    describe('Payment in another currency', () => {
+      // 3.5 shekels to the dollar
+      const createRateInjector = (getExchangeRates = vi.fn(async () => 1 / 3.5)) => {
+        const base = createMockInjector();
+        return {
+          get: vi.fn((token: { name: string }) =>
+            token.name === 'ExchangeProvider' ? { getExchangeRates } : base.get(token as never),
+          ),
+        } as unknown as Injector;
+      };
+
+      const cardCharge = (amount: string): TransactionCharge => ({
+        chargeId: 'charge-tx-fx',
+        transactions: [
+          createMockTransaction({ amount, currency: 'ILS', event_date: '2024-01-15' }),
+        ],
+      });
+      const dollarInvoice: DocumentCharge = {
+        chargeId: 'charge-doc-fx',
+        documents: [
+          createMockDocument({
+            total_amount: 100,
+            currency_code: 'USD',
+            creditor_id: 'business-a',
+            debtor_id: USER_ID,
+            date: '2024-01-15',
+          }),
+        ],
+      };
+
+      it('scores the amount at the day\'s rate', async () => {
+        const getExchangeRates = vi.fn(async () => 1 / 3.5);
+        const result = await scoreMatch(
+          cardCharge('-351.00'),
+          dollarInvoice,
+          USER_ID,
+          createRateInjector(getExchangeRates),
+        );
+
+        expect(getExchangeRates).toHaveBeenCalledWith('ILS', 'USD', '2024-01-15');
+        expect(result.components.amount).toBe(0.9);
+        expect(result.components.currency).toBe(0);
+        expect(result.reasons).toContain('CONVERTED_AMOUNT');
+        // Never enough to merge on its own
+        expect(result.confidenceScore).toBeLessThan(0.95);
+      });
+
+      it('scores nothing when the converted amount is far off', async () => {
+        const result = await scoreMatch(
+          cardCharge('-500.00'),
+          dollarInvoice,
+          USER_ID,
+          createRateInjector(),
+        );
+
+        expect(result.components.amount).toBe(0);
+        expect(result.reasons).not.toContain('CONVERTED_AMOUNT');
+      });
+
+      it('scores nothing when no rate is available', async () => {
+        const result = await scoreMatch(
+          cardCharge('-351.00'),
+          dollarInvoice,
+          USER_ID,
+          createRateInjector(
+            vi.fn(async () => {
+              throw new Error('No rate');
+            }),
+          ),
+        );
+
+        expect(result.components.amount).toBe(0);
+      });
+
+      it('asks for no rate when both are in one currency', async () => {
+        const getExchangeRates = vi.fn(async () => 1);
+        await scoreMatch(
+          {
+            chargeId: 'charge-tx-same',
+            transactions: [createMockTransaction({ amount: '-100.00' })],
+          },
+          dollarInvoice,
+          USER_ID,
+          createRateInjector(getExchangeRates),
+        );
+
+        expect(getExchangeRates).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('Reasons', () => {
+      it('names what the two charges have in common', async () => {
+        const result = await scoreMatch(
+          {
+            chargeId: 'charge-tx-reasons',
+            transactions: [
+              createMockTransaction({
+                amount: '4985.00',
+                event_date: '2024-01-15',
+                source_description: 'Transfer from abroad/ACME INC',
+              }),
+              createMockTransaction({
+                amount: '-15.00',
+                is_fee: true,
+                business_id: null,
+                source_description: 'Swift Fee: ACME INC 1234500678AB INV 10010',
+              }),
+            ],
+          },
+          {
+            chargeId: 'charge-doc-reasons',
+            documents: [
+              createMockDocument({
+                type: DocumentType.Invoice,
+                total_amount: 5000,
+                serial_number: '10010',
+                date: '2024-01-14',
+              }),
+            ],
+          },
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(result.reasons).toEqual([
+          'AMOUNT_BEFORE_FEES',
+          'SAME_BUSINESS',
+          'DOCUMENT_NUMBER',
+          'CLOSE_DATE',
+        ]);
+      });
+
+      it('names nothing for a pair that shares only its currency', async () => {
+        const result = await scoreMatch(
+          {
+            chargeId: 'charge-tx-none',
+            transactions: [
+              createMockTransaction({ amount: '100.00', business_id: 'business-x' }),
+            ],
+          },
+          {
+            chargeId: 'charge-doc-none',
+            documents: [createMockDocument({ total_amount: 900, date: '2024-03-20' })],
+          },
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(result.reasons).toEqual([]);
+      });
+
+      it('finds the proforma number the payer quoted on a charge that holds the invoice too', async () => {
+        const result = await scoreMatch(
+          {
+            chargeId: 'charge-tx-proforma',
+            transactions: [
+              createMockTransaction({ source_description: 'PAYMENT INVOICE 40530' }),
+            ],
+          },
+          {
+            chargeId: 'charge-doc-proforma',
+            documents: [
+              createMockDocument({ type: DocumentType.InvoiceReceipt, serial_number: '60544' }),
+              createMockDocument({ type: DocumentType.Proforma, serial_number: '40530' }),
+            ],
+          },
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(result.referenceMatch).toBe(true);
       });
     });
   });

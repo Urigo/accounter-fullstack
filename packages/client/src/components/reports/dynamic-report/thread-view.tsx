@@ -25,9 +25,11 @@ import { Label } from '@/components/ui/label.js';
 import { Switch } from '@/components/ui/switch.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { cn } from '@/lib/utils.js';
+import { dateLocale, t, tc } from '../../../i18n/index.js';
 import {
   isSamePeriod,
   isSendable,
+  linkifyComment,
   MAX_COMMENT_LENGTH,
   messagePeriodChip,
   type CommentMessage,
@@ -46,7 +48,7 @@ function DefaultTitle({ className, children }: { className?: string; children?: 
 const numberFormatter = new Intl.NumberFormat();
 
 export function formatCommentDate(value: Date | string): string {
-  return new Date(value).toLocaleString(undefined, {
+  return new Date(value).toLocaleString(dateLocale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -59,6 +61,9 @@ export function formatCommentDate(value: Date | string): string {
 function isSendShortcut(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
   return event.key === 'Enter' && (event.metaKey || event.ctrlKey);
 }
+
+/** The text of an edit, and the message's text when it started. */
+export type EditText = { text: string; original: string };
 
 export type ThreadViewProps = {
   /** The node's row text. */
@@ -80,6 +85,10 @@ export type ThreadViewProps = {
   isSending?: boolean;
   /** The last send failed; the draft is kept. */
   sendError?: string | null;
+  /** The edits of messages not saved yet, by message id; the caller keeps them. */
+  edits: ReadonlyMap<string, EditText>;
+  /** Starts or changes the edit of a message; null ends it. */
+  onEditChange: (commentId: string, edit: EditText | null) => void;
   /** Each resolves to whether the change went through. */
   onEdit: (commentId: string, content: string) => Promise<boolean>;
   onDelete: (commentId: string) => Promise<boolean>;
@@ -109,6 +118,8 @@ export function ThreadView({
   onSend,
   isSending = false,
   sendError = null,
+  edits,
+  onEditChange,
   onEdit,
   onDelete,
   onResolvedChange,
@@ -137,16 +148,16 @@ export function ThreadView({
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-thread-view>
-      <div className="flex flex-col gap-2 border-b p-4 pr-12">
+      <div className="flex flex-col gap-2 border-b p-4 pe-12">
         {onShowAll && (
           <Button
             variant="ghost"
             size="sm"
-            className="-ml-2 w-fit text-muted-foreground"
+            className="-ms-2 w-fit text-muted-foreground"
             onClick={onShowAll}
           >
-            <ArrowLeft className="size-4" />
-            All discussions
+            <ArrowLeft className="size-4 rtl:rotate-180" />
+            {t('All discussions')}
           </Button>
         )}
         <div className="flex flex-col gap-0.5">
@@ -161,7 +172,9 @@ export function ThreadView({
           {thread &&
             (isResolved ? (
               <Badge variant="secondary" data-thread-status="resolved">
-                Resolved{thread.resolvedBy ? ` by ${thread.resolvedBy}` : ''}
+                {thread.resolvedBy
+                  ? t('Resolved by {name}', { name: thread.resolvedBy })
+                  : tc('status', 'Resolved')}
               </Badge>
             ) : (
               <Badge
@@ -169,7 +182,7 @@ export function ThreadView({
                 className="border-sky-300 text-sky-800"
                 data-thread-status="open"
               >
-                Open
+                {t('Open')}
               </Badge>
             ))}
           {thread && (
@@ -180,26 +193,26 @@ export function ThreadView({
               onClick={() => onResolvedChange(!isResolved)}
             >
               {isResolved ? <RotateCcw className="size-4" /> : <CheckCircle2 className="size-4" />}
-              {isResolved ? 'Reopen' : 'Resolve'}
+              {isResolved ? t('Reopen') : t('Resolve')}
             </Button>
           )}
           {messages.length > 0 && (
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ms-auto flex items-center gap-2">
               <Switch
                 id={periodSwitchId}
                 checked={periodOnly}
                 onCheckedChange={setPeriodOnly}
-                aria-label="Show only messages from this period"
+                aria-label={t('Show only messages from this period')}
               />
               <Label htmlFor={periodSwitchId} className="cursor-pointer text-xs">
-                This period only
+                {t('This period only')}
               </Label>
             </div>
           )}
         </div>
         {detachedReason === 'hidden-in-period' && (
           <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
-            This row has no activity in the period on screen, so the report hides it.
+            {t('This row has no activity in the period on screen, so the report hides it.')}
           </p>
         )}
       </div>
@@ -207,22 +220,25 @@ export function ThreadView({
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {messages.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            {readOnlyReason ? 'No messages.' : 'No messages yet. Start the discussion below.'}
+            {readOnlyReason ? t('No messages.') : t('No messages yet. Start the discussion below.')}
           </p>
         ) : (
           <>
             {hiddenByPeriod > 0 && (
               <p className="mb-3 text-center text-xs text-muted-foreground" data-hidden-by-period>
-                {hiddenByPeriod} {hiddenByPeriod === 1 ? 'message' : 'messages'} from other periods
-                hidden
+                {hiddenByPeriod === 1
+                  ? t('1 message from other periods hidden')
+                  : t('{count} messages from other periods hidden', { count: hiddenByPeriod })}
               </p>
             )}
-            <ol className="flex flex-col gap-4" aria-label="Messages">
+            <ol className="flex flex-col gap-4" aria-label={t('Messages')}>
               {shown.map(message => (
                 <MessageItem
                   key={message.id}
                   message={message}
                   chip={chips.get(message.id) ?? null}
+                  edit={edits.get(message.id) ?? null}
+                  onEditChange={edit => onEditChange(message.id, edit)}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />
@@ -245,7 +261,7 @@ export function ThreadView({
             onSend={onSend}
             isSending={isSending}
             sendError={sendError}
-            placeholder={thread ? 'Reply…' : 'Start the discussion…'}
+            placeholder={thread ? t('Reply…') : t('Start the discussion…')}
             focusOnMount={autoFocusComposer}
           />
         )}
@@ -301,7 +317,7 @@ function Composer({
       }}
     >
       <Label htmlFor={composerId} className="sr-only">
-        Message
+        {t('Message')}
       </Label>
       <Textarea
         id={composerId}
@@ -323,11 +339,11 @@ function Composer({
       />
       <div className="flex items-center gap-2">
         <span id={`${composerId}-hint`} className="text-xs text-muted-foreground">
-          ⌘/Ctrl+Enter to send
+          {t('⌘/Ctrl+Enter to send')}
         </span>
         <span
           className={cn(
-            'ml-auto text-xs tabular-nums',
+            'ms-auto text-xs tabular-nums',
             isOver ? 'font-medium text-destructive' : 'text-muted-foreground',
           )}
           data-composer-counter
@@ -335,7 +351,7 @@ function Composer({
           {numberFormatter.format(length)} / {numberFormatter.format(MAX_COMMENT_LENGTH)}
         </span>
         <Button type="submit" size="sm" disabled={!canSend}>
-          {isSending ? 'Sending…' : 'Send'}
+          {isSending ? t('Sending…') : t('Send')}
         </Button>
       </div>
       {sendError && (
@@ -350,36 +366,40 @@ function Composer({
 function MessageItem({
   message,
   chip,
+  edit,
+  onEditChange,
   onEdit,
   onDelete,
 }: {
   message: CommentMessage;
   chip: string | null;
+  edit: EditText | null;
+  onEditChange: (edit: EditText | null) => void;
   onEdit: (commentId: string, content: string) => Promise<boolean>;
   onDelete: (commentId: string) => Promise<boolean>;
 }): ReactElement {
-  const [isEditing, setIsEditing] = useState(false);
-  const [editText, setEditText] = useState('');
+  const isEditing = edit !== null;
+  const editText = edit?.text ?? '';
   const [isSaving, setIsSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const editId = useId();
 
   const isDeleted = !!message.deletedAt;
   const canChange = message.isMine && !isDeleted;
-  const author = message.author ?? 'a former user';
+  const author = message.author ?? t('a former user');
   const canSave =
     !isSaving && isSendable(editText) && editText.trim() !== (message.content ?? '').trim();
 
   const startEditing = (): void => {
-    setEditText(message.content ?? '');
-    setIsEditing(true);
+    const original = message.content ?? '';
+    onEditChange({ text: original, original });
   };
 
   const save = async (): Promise<void> => {
     if (!canSave) return;
     setIsSaving(true);
     try {
-      if (await onEdit(message.id, editText)) setIsEditing(false);
+      if (await onEdit(message.id, editText)) onEditChange(null);
     } finally {
       setIsSaving(false);
     }
@@ -404,7 +424,7 @@ function MessageItem({
           <Badge
             variant="outline"
             className="border-amber-300 bg-amber-50 text-amber-800"
-            title="Written while viewing another period or owner"
+            title={t('Written while viewing another period or owner')}
             data-period-chip
           >
             {chip}
@@ -412,16 +432,16 @@ function MessageItem({
         )}
         {message.editedAt && !isDeleted && (
           <span className="text-muted-foreground" data-marker="edited">
-            (edited)
+            {t('(edited)')}
           </span>
         )}
         {canChange && !isEditing && (
-          <span className="ml-auto flex items-center gap-1">
+          <span className="ms-auto flex items-center gap-1">
             <Button
               variant="ghost"
               size="sm"
               className="size-6 p-0 text-muted-foreground"
-              aria-label="Edit message"
+              aria-label={t('Edit message')}
               onClick={startEditing}
             >
               <Pencil className="size-3.5" />
@@ -430,7 +450,7 @@ function MessageItem({
               variant="ghost"
               size="sm"
               className="size-6 p-0 text-muted-foreground hover:text-destructive"
-              aria-label="Delete message"
+              aria-label={t('Delete message')}
               onClick={() => setConfirmingDelete(true)}
             >
               <Trash2 className="size-3.5" />
@@ -440,18 +460,38 @@ function MessageItem({
       </div>
 
       {isDeleted ? (
-        <p className="text-sm italic text-muted-foreground" data-marker="deleted">
-          Message deleted
-        </p>
+        <>
+          <p className="text-sm italic text-muted-foreground" data-marker="deleted">
+            {t('Message deleted')}
+          </p>
+          {/* Deleted in another window while it was being edited here: the edit cannot be saved,
+              but it was typed, so it goes only when the person says so */}
+          {edit && edit.text.trim() !== edit.original.trim() && (
+            <div className="flex flex-col gap-2" data-orphan-edit>
+              <p className="text-xs text-muted-foreground">
+                {t('Your unsaved edit of this message:')}
+              </p>
+              <p className="text-sm wrap-break-word whitespace-pre-wrap">{edit.text}</p>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="self-end"
+                onClick={() => onEditChange(null)}
+              >
+                {t('Discard')}
+              </Button>
+            </div>
+          )}
+        </>
       ) : isEditing ? (
         <div className="flex flex-col gap-2">
           <Label htmlFor={editId} className="sr-only">
-            Edit message
+            {t('Edit message')}
           </Label>
           <Textarea
             id={editId}
             value={editText}
-            onChange={event => setEditText(event.target.value)}
+            onChange={event => onEditChange({ text: event.target.value, original: edit.original })}
             onKeyDown={event => {
               if (isSendShortcut(event)) {
                 event.preventDefault();
@@ -467,42 +507,67 @@ function MessageItem({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setIsEditing(false)}
+              onClick={() => onEditChange(null)}
               disabled={isSaving}
             >
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button size="sm" onClick={() => void save()} disabled={!canSave}>
-              Save
+              {t('Save')}
             </Button>
           </div>
         </div>
       ) : (
         // Plain text, never HTML: React escapes it, and the line breaks the author typed are kept.
+        // http(s) URLs in it become links; nothing else is interpreted.
         <p className="text-sm wrap-break-word whitespace-pre-wrap" data-comment-content>
-          {message.content}
+          <CommentContent content={message.content} />
         </p>
       )}
 
       <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this message?</AlertDialogTitle>
+            <AlertDialogTitle>{t('Delete this message?')}</AlertDialogTitle>
             <AlertDialogDescription>
-              Everyone will see “Message deleted” in its place. This can’t be undone.
+              {t('Everyone will see “Message deleted” in its place. This can’t be undone.')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-red-500 hover:bg-red-500/90"
               onClick={() => void onDelete(message.id)}
             >
-              Delete
+              {t('Delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </li>
+  );
+}
+
+function CommentContent({ content }: { content?: string | null }): ReactElement {
+  return (
+    <>
+      {linkifyComment(content ?? '').map((segment, index) =>
+        segment.kind === 'link' ? (
+          <a
+            // Segments never reorder, so their position is a stable key.
+            key={index}
+            href={segment.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="break-all text-hc-accent-fg underline underline-offset-2"
+            data-comment-link
+          >
+            {segment.text}
+          </a>
+        ) : (
+          <span key={index}>{segment.text}</span>
+        ),
+      )}
+    </>
   );
 }

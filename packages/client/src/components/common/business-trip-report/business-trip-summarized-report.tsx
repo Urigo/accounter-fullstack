@@ -4,7 +4,7 @@ import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { ReportHeader } from './parts/report-header.js';
 import { Summary } from './parts/summary.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportFields on BusinessTrip {
     id

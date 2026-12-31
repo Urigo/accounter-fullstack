@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { EntryType, pcnGenerator } from '@accounter/pcn874-generator';
 import type { Pcn874RecordType } from '../../../__generated__/types.js';
+import { getLogger } from '../../../observability/log.js';
 import {
   getTimelessDateYearMonth,
   idValidator,
@@ -11,7 +12,13 @@ import { TimelessDateString } from '../../../shared/types/index.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { getVatRecords } from '../resolvers/get-vat-records.resolver.js';
 import type { VatReportResultProto } from '../types.js';
-import type { RawVatReportRecord } from './vat-report.helper.js';
+import {
+  describeIncompleteVatReportDocuments,
+  incompleteDocumentsOfTheMonth,
+  type RawVatReportRecord,
+} from './vat-report.helper.js';
+
+const { log } = getLogger(import.meta.url);
 
 type GeneratorParameters = Parameters<typeof pcnGenerator>;
 type Header = GeneratorParameters[0];
@@ -83,7 +90,7 @@ export const getPcn874Totals = (transactions: ExtendedPCNTransaction[]): Pcn874T
         break;
       }
       default: {
-        console.debug(`Transaction EntryType  ${t.entryType} is not implemented yet`);
+        log('warn', 'pcn-entry-type-not-implemented', { entryType: t.entryType });
       }
     }
   }
@@ -229,13 +236,40 @@ export function getTotalVAT(t: RawVatReportRecord): number {
   return Math.round(Math.abs(Number(t.roundedVATToAdd ?? 0)));
 }
 
+/**
+ * The order of a month's PCN874 records: by invoice date, then by what the line itself shows (entry
+ * type, VAT id, reference, amounts) and last by the document's id. Every key is part of the
+ * record, so the same documents always give the same file. A date alone left documents of one day
+ * in the order their tax adjustments happened to finish, which differs from one server to another,
+ * and a saved file then read as changed.
+ */
+const comparePcnRecords = (
+  a: { transaction: ExtendedPCNTransaction; documentId: string | null | undefined },
+  b: { transaction: ExtendedPCNTransaction; documentId: string | null | undefined },
+): number => {
+  const x = a.transaction;
+  const y = b.transaction;
+  return (
+    x.invoiceDate.localeCompare(y.invoiceDate) ||
+    x.entryType.localeCompare(y.entryType) ||
+    (x.vatId ?? '').localeCompare(y.vatId ?? '') ||
+    (x.refNumber ?? '').localeCompare(y.refNumber ?? '') ||
+    x.invoiceSum - y.invoiceSum ||
+    x.totalVat - y.totalVat ||
+    (a.documentId ?? '').localeCompare(b.documentId ?? '')
+  );
+};
+
 export const transactionsFromVatReportRecords = (
   vatRecords: RawVatReportRecord[],
 ): ExtendedPCNTransaction[] => {
-  const transactions: ExtendedPCNTransaction[] = [];
+  const transactions: Array<{
+    transaction: ExtendedPCNTransaction;
+    documentId: string | null | undefined;
+  }> = [];
   for (const t of vatRecords) {
     if (!t.documentDate) {
-      console.debug(`Document ${t.documentId} has no tax_invoice_date. Skipping it.`);
+      log('info', 'pcn-document-without-date-skipped', { documentId: t.documentId });
       continue;
     }
     const entryType = getEntryTypeByRecord(t);
@@ -251,25 +285,57 @@ export const transactionsFromVatReportRecords = (
       isProperty: t.isProperty,
       allocationNumber: t.allocationNumber ?? undefined,
     };
-    transactions.push(transaction);
+    transactions.push({ transaction, documentId: t.documentId });
   }
-  return transactions.sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate));
+  return transactions.sort(comparePcnRecords).map(({ transaction }) => transaction);
+};
+
+/**
+ * Whether two PCN874 files report the same thing: the same header and the same record lines, in
+ * any order. A file saved before the record order was fixed can list one day's documents in
+ * another order; that alone is not a change.
+ */
+export const isSamePcn874Content = (a: string, b: string): boolean => {
+  if (a === b) {
+    return true;
+  }
+  const lines = (content: string) => content.replace(/\r\n/g, '\n').split('\n');
+  const [headerA, ...recordsA] = lines(a);
+  const [headerB, ...recordsB] = lines(b);
+  if (headerA !== headerB || recordsA.length !== recordsB.length) {
+    return false;
+  }
+  const sortedB = [...recordsB].sort();
+  return [...recordsA].sort().every((line, index) => line === sortedB[index]);
 };
 
 /**
  * The records a PCN874 file is built from: the business's whole month, with no charge-type
  * filter and without the VAT report screen's charge buckets.
+ *
+ * A file that silently left out a document would under-report the month, so by default this
+ * rejects when any VAT-relevant document lacks an amount, currency or date. Pass
+ * `skipIncompleteDocuments` to get the records that could be computed instead, the way the VAT
+ * report screen shows them (it lists those documents' charges under `missingInfo`).
  */
 export async function getPcn874VatRecords(
   injector: Injector,
   businessId: string,
   monthDate: TimelessDateString,
+  { skipIncompleteDocuments = false }: { skipIncompleteDocuments?: boolean } = {},
 ): Promise<RawVatReportRecord[]> {
-  const { income, expenses } = await getVatRecords(
+  const { income, expenses, incompleteDocuments } = await getVatRecords(
     { filters: { monthDate, financialEntityId: businessId } },
     injector,
     { includeChargeBuckets: false },
   );
+  // A document that belongs to no month (no date at all) is listed on the report and refuses nothing.
+  const blocking = incompleteDocumentsOfTheMonth(incompleteDocuments);
+  if (!skipIncompleteDocuments && blocking.length) {
+    throw new Error(
+      `Cannot build the PCN874 records for ${monthDate}: ${describeIncompleteVatReportDocuments(blocking)}`,
+    );
+  }
   return [...income, ...expenses];
 }
 
@@ -287,10 +353,13 @@ export async function getVatReportSummaryRecords(
   if (!filters?.chargesType || filters.chargesType === 'ALL') {
     return [...report.income, ...report.expenses];
   }
+  // Same records the unfiltered report would hold: documents it could not compute are skipped
+  // there too, and their charges are listed under `missingInfo`.
   return getPcn874VatRecords(
     injector,
     filters.financialEntityId,
     startOfTimelessMonth(filters.monthDate),
+    { skipIncompleteDocuments: true },
   );
 }
 

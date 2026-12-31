@@ -1,9 +1,6 @@
 import { z } from 'zod';
 import type { BusinessFilter } from '../../../gql/graphql.js';
 
-/** URL query parameter the applied filter is persisted under. */
-export const BUSINESSES_FILTER_PARAM = 'businessesFilters';
-
 /**
  * Option value standing for "has none" in the tax category and sort code selects. The server
  * takes that as a separate `without*` flag, OR-ed with the selected ids.
@@ -28,6 +25,7 @@ export const businessesPageFilterSchema = z.object({
   isClient: z.boolean().optional(),
   isActive: z.boolean().optional(),
   isAdmin: z.boolean().optional(),
+  usedInYear: z.number().int().min(1).max(9999).optional(),
   unusedOnly: z.boolean().optional(),
 });
 
@@ -58,6 +56,7 @@ export function countActiveFilters(filter: BusinessesPageFilter): number {
     (filter.isClient == null ? 0 : 1) +
     (filter.isActive == null ? 0 : 1) +
     (filter.isAdmin == null ? 0 : 1) +
+    (filter.usedInYear == null ? 0 : 1) +
     (filter.unusedOnly ? 1 : 0)
   );
 }
@@ -77,6 +76,8 @@ export const businessesFilterFormSchema = z.object({
   isClient: z.boolean().optional(),
   isActive: z.boolean().optional(),
   isAdmin: z.boolean().optional(),
+  /** Businesses in a ledger record of this year; `undefined` is "any year". */
+  usedInYear: z.number().int().optional(),
   unusedOnly: z.boolean().optional(),
 });
 
@@ -100,6 +101,7 @@ export function filterToFormValues(filter: BusinessesPageFilter): BusinessesFilt
     isClient: filter.isClient ?? undefined,
     isActive: filter.isActive ?? undefined,
     isAdmin: filter.isAdmin ?? undefined,
+    usedInYear: filter.usedInYear ?? undefined,
     unusedOnly: filter.unusedOnly || undefined,
   };
 }
@@ -131,6 +133,7 @@ export function formValuesToFilter(
     isClient: values.isClient,
     isActive: values.isActive,
     isAdmin: values.isAdmin,
+    usedInYear: values.usedInYear,
     unusedOnly: values.unusedOnly || undefined,
   };
 }

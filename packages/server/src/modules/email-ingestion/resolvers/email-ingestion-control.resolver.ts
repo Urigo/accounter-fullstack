@@ -2,9 +2,15 @@ import { GraphQLError } from 'graphql';
 import type { MutationResolvers } from '../../../__generated__/types.js';
 import { classifyEmail, EmailKind } from '../helpers/email-ingestion-classify.helper.js';
 import { isConnectionLevelError } from '../helpers/email-ingestion-tenant-context.helper.js';
-import { EmailIngestionControlProvider } from '../providers/email-ingestion-control.provider.js';
+import {
+  EmailIngestionControlProvider,
+  type BusinessRecognitionResult,
+} from '../providers/email-ingestion-control.provider.js';
+import { EmailIngestionLogWriterProvider } from '../providers/email-ingestion-log-writer.provider.js';
 
 const GRANT_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+const NO_BUSINESS: BusinessRecognitionResult = { businessId: null, config: {} };
 
 const requestIngestControl: MutationResolvers['requestIngestControl'] = async (
   _parent,
@@ -34,10 +40,17 @@ const requestIngestControl: MutationResolvers['requestIngestControl'] = async (
 
     // A self-issued document is never attributed to a counterparty, and the lookup
     // would have nothing to work with anyway (the classifier returns no candidates).
-    const { businessId, config } =
-      classification.kind === EmailKind.SELF_ISSUED
-        ? { businessId: null, config: {} }
-        : await control.recognizeBusinessFromClassification(aliasResult.tenantId, classification);
+    const selfIssued = classification.kind === EmailKind.SELF_ISSUED;
+    const [{ businessId, config }, tagIds] = await Promise.all([
+      selfIssued
+        ? NO_BUSINESS
+        : control.recognizeBusinessFromClassification(aliasResult.tenantId, classification),
+      // Sender tag rules match the live From header: whoever sent or forwarded the
+      // email into the alias. Resolved here and bound to the grant, so the ingest
+      // step applies what control decided rather than its own unbound `sender`
+      // argument. Self-issued mail is never inserted, so it never needs tags.
+      selfIssued ? [] : control.getSenderTagIds(aliasResult.tenantId, input.senderEvidence?.from),
+    ]);
 
     // Recognition is address-based, so it never returns the tenant itself once own
     // addresses are excluded. Guard anyway: binding the tenant as its own
@@ -54,6 +67,22 @@ const requestIngestControl: MutationResolvers['requestIngestControl'] = async (
       correlationId: input.correlationId ?? undefined,
       businessId: externalBusinessId,
       classification: classification.kind,
+      tagIds,
+    });
+
+    // The business's email log: one row per email control accepted, completed by ingest.
+    // Best effort, it never throws.
+    await injector.get(EmailIngestionLogWriterProvider).recordControl({
+      tenantId: grant.tenantId,
+      correlationId: input.correlationId,
+      grantJti: grant.jti,
+      messageId: input.messageId,
+      receivedAt: input.receivedAt,
+      fromAddress: input.senderEvidence?.from,
+      fromName: input.senderEvidence?.fromDisplayName,
+      subject: input.subject,
+      classification: classification.kind,
+      businessId: externalBusinessId,
     });
 
     return {
@@ -111,18 +140,17 @@ const requestIngestControl: MutationResolvers['requestIngestControl'] = async (
     // Control is safe to retry — it has no side effect before `issueGrant`, which is
     // the last step and is not reached when this throws.
     //
-    // Only the *status* survives to the gateway: yoga's default `maskedErrors`
-    // replaces the message with "Unexpected error." and drops `code`, but
-    // `maskError` deliberately copies `extensions.http` onto the masked error, which
-    // is what sets the response status. `code` below is for server-side reading and
-    // the tests, not a wire contract — see
+    // A `GraphQLError` passes yoga's default `maskedErrors` unchanged, so the
+    // message, `code` and `extensions.http` (which sets the response status) all
+    // reach the gateway. The underlying error stays in the log above only: a pg
+    // error's `detail`/`where` can carry row values and SQL. Only the status is a wire contract: the gateway keys its
+    // retry decision on it — see
     // `__tests__/email-ingestion-control-http-status.test.ts`, which asserts the
     // status through a real yoga instance with masking left on.
     const isDeadConnection = isConnectionLevelError(err);
     throw new GraphQLError('Failed to process ingest control request', {
       extensions: {
         code: isDeadConnection ? 'SERVICE_UNAVAILABLE' : 'INTERNAL_SERVER_ERROR',
-        cause: err,
         ...(isDeadConnection ? { http: { status: 503 } } : {}),
       },
     });

@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Clock, Loader2 } from 'lucide-react';
 import type { AnnualAuditStepsStatusQuery } from '@/gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
 import {
@@ -25,14 +26,22 @@ export interface BaseStepProps {
   level?: number;
   onStatusChange?: (stepId: string, status: StepStatus) => void;
   manualData: AnnualAuditStepsStatusQuery['annualAuditStepStatuses'] | undefined;
+  /** Re-fetches `manualData` after a step changes shared step data (e.g. evidence) */
+  refetchManualData?: () => void;
 }
 
 export interface StepAction {
   label: string;
   href?: string;
+  /** Open `href` in a new browser tab instead of the current one */
+  openInNewTab?: boolean;
   onClick?: () => void;
   disabled?: boolean;
+  /** The target has no screen yet: render disabled with a "Not available yet" hint */
+  unavailable?: boolean;
 }
+
+export const UNAVAILABLE_ACTION_HINT = t('Not available yet');
 
 export const getStatusIcon = (status: StepStatus) => {
   switch (status) {
@@ -59,11 +68,11 @@ export const getStatusBadge = (status: StepStatus) => {
   } as const;
 
   const labels = {
-    completed: 'Completed',
-    'in-progress': 'In Progress',
-    pending: 'Pending',
-    blocked: 'Blocked',
-    loading: 'Loading...',
+    completed: t('Completed'),
+    'in-progress': t('In Progress'),
+    pending: t('Pending'),
+    blocked: t('Blocked'),
+    loading: t('Loading…'),
   };
 
   return <Badge variant={variants[status]}>{labels[status]}</Badge>;
@@ -81,7 +90,7 @@ export const SubstepWrapper = ({
   return (
     <div
       ref={ref}
-      className={`${level > 0 ? 'ml-6 border-l-2 border-gray-200 pl-4' : ''} relative`}
+      className={`${level > 0 ? 'ms-6 border-s-2 border-gray-200 ps-4' : ''} relative`}
     >
       {children}
     </div>
@@ -141,7 +150,7 @@ export function BaseStepCard({
                   {isExpanded ? (
                     <ChevronDown className="h-4 w-4" />
                   ) : (
-                    <ChevronRight className="h-4 w-4" />
+                    <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                   )}
                 </Button>
               )}
@@ -164,16 +173,35 @@ export function BaseStepCard({
           <CardContent className="pt-0">
             <div className="flex flex-wrap gap-2">
               {actions.map((action, index) => {
+                const isDisabled = action.disabled || action.unavailable || disabled;
                 return (
                   <Button
                     key={index}
                     variant="outline"
                     size="sm"
-                    disabled={action.disabled || disabled}
+                    disabled={isDisabled}
                     onClick={action.onClick}
-                    asChild={!!action.href && !disabled && !action.disabled}
+                    asChild={!!action.href && !isDisabled}
                   >
-                    {action.href ? <a href={action.href}>{action.label}</a> : action.label}
+                    {action.href && !isDisabled ? (
+                      <a
+                        href={action.href}
+                        {...(action.openInNewTab
+                          ? { target: '_blank', rel: 'noopener noreferrer' }
+                          : {})}
+                      >
+                        {action.label}
+                      </a>
+                    ) : (
+                      <>
+                        {action.label}
+                        {action.unavailable && (
+                          <span className="ms-1.5 text-xs text-muted-foreground">
+                            ({UNAVAILABLE_ACTION_HINT})
+                          </span>
+                        )}
+                      </>
+                    )}
                   </Button>
                 );
               })}
@@ -185,7 +213,7 @@ export function BaseStepCard({
             {footer}
             {persistedManualNotes && (
               <div className="mt-2 text-sm text-muted-foreground">
-                Notes: {persistedManualNotes}
+                {t('Notes: {notes}', { notes: persistedManualNotes })}
               </div>
             )}
           </CardFooter>
@@ -196,7 +224,7 @@ export function BaseStepCard({
       {/* disabled overlay */}
       {disabled && (
         <Card
-          className={`absolute inset-0 bg-gray-500 opacity-50 pointer-events-auto z-10 ${level > 0 ? 'ml-4' : ''}`}
+          className={`absolute inset-0 bg-gray-500 opacity-50 pointer-events-auto z-10 ${level > 0 ? 'ms-4' : ''}`}
         />
       )}
     </SubstepWrapper>

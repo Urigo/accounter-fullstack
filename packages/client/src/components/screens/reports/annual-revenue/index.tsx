@@ -1,21 +1,24 @@
-'use client';
-
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Download } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { Button } from '@/components/ui/button.js';
 import { Card } from '@/components/ui/card.js';
-import { AnnualRevenueReportScreenDocument, Currency } from '../../../../gql/graphql.js';
+import { Currency } from '../../../../gql/graphql.js';
+import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
+import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
+import type { AnnualRevenueQuery } from '../../../../relay/__generated__/AnnualRevenueQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { YearPickerInput } from '../../../common/inputs/year-picker-input.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AnnualRevenueCountry } from './country.js';
+import { AnnualRevenueUnattributed } from './unattributed.js';
 import { formatCurrency } from './utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualRevenueReportScreen($filters: AnnualRevenueReportFilter!) {
+const annualRevenueQuery = graphql`
+  query AnnualRevenueQuery($filters: AnnualRevenueReportFilter!) {
     annualRevenueReport(filters: $filters) {
       id
       year
@@ -53,28 +56,60 @@ import { formatCurrency } from './utils.js';
             }
           }
         }
-        ...AnnualRevenueReportCountry
+        ...Country_annualRevenueCountry
+      }
+      unattributedRevenueLocal {
+        raw
+      }
+      unattributedRevenueDefaultForeign {
+        raw
+      }
+      unattributedRecords {
+        id
+        date
+        description
+        reference
+        chargeId
+        revenueLocal {
+          raw
+        }
+        revenueDefaultForeign {
+          raw
+        }
+        ...Record_annualRevenueRecord
       }
     }
   }
 `;
 
-export const AnnualRevenueReport = (): ReactElement => {
-  const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
+/** Quotes a text field of the CSV export: names and descriptions can hold commas, quotes or newlines */
+const csvField = (value: string | null | undefined): string =>
+  `"${(value ?? '').replaceAll('"', '""')}"`;
 
-  const [{ data, fetching }] = useQuery({
-    query: AnnualRevenueReportScreenDocument,
-    variables: {
+export const AnnualRevenueReport = (): ReactElement => (
+  <RelayProvider>
+    <AnnualRevenueReportScreen />
+  </RelayProvider>
+);
+
+const AnnualRevenueReportScreen = (): ReactElement => {
+  const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
+  const { minDate, maxDate } = useReportYearBounds({ keepYears: [year] });
+
+  const [{ data, fetching }] = useSectionQuery<AnnualRevenueQuery>(
+    annualRevenueQuery,
+    {
       filters: {
         year,
       },
     },
-  });
+    { keepPreviousData: true },
+  );
 
   const { setFiltersContext } = useContext(FiltersContext);
 
   const description = useMemo(() => {
-    return `Annual Revenue Report for ${year}`;
+    return t('Annual Revenue Report for {year}', { year });
   }, [year]);
 
   const { totalClients, totalRevenueIls, totalRevenueUsd } = useMemo(() => {
@@ -88,8 +123,11 @@ export const AnnualRevenueReport = (): ReactElement => {
       total.totalRevenueIls += country.revenueLocal.raw;
       total.totalRevenueUsd += country.revenueDefaultForeign.raw;
     });
+    // the total includes revenue that could not be attributed to a customer
+    total.totalRevenueIls += data?.annualRevenueReport?.unattributedRevenueLocal.raw ?? 0;
+    total.totalRevenueUsd += data?.annualRevenueReport?.unattributedRevenueDefaultForeign.raw ?? 0;
     return total;
-  }, [data?.annualRevenueReport?.countries]);
+  }, [data?.annualRevenueReport]);
 
   const downloadCSV = useCallback(() => {
     const rows: string[] = [];
@@ -105,27 +143,41 @@ export const AnnualRevenueReport = (): ReactElement => {
       .sort((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
       .map(country => {
         rows.push(
-          `${country.name},,,,TOTAL,${country.revenueLocal.raw.toFixed(2)},${country.revenueDefaultForeign.raw.toFixed(2)}`,
+          `${csvField(country.name)},,,,TOTAL,${country.revenueLocal.raw.toFixed(2)},${country.revenueDefaultForeign.raw.toFixed(2)}`,
         );
         country.clients
-          .sort((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
+          .toSorted((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
           .map(client => {
             if (client.records && client.records.length > 0) {
               rows.push(
-                `${country.name},${client.name},,,TOTAL,${client.revenueLocal.raw.toFixed(2)},${client.revenueDefaultForeign.raw.toFixed(2)}`,
+                `${csvField(country.name)},${csvField(client.name)},,,TOTAL,${client.revenueLocal.raw.toFixed(2)},${client.revenueDefaultForeign.raw.toFixed(2)}`,
               );
               client.records
-                .sort((a, b) => a.date.localeCompare(b.date))
+                .toSorted((a, b) => a.date.localeCompare(b.date))
                 .map(record => {
                   rows.push(
-                    `${country.name},${client.name},${record.chargeId},${record.date},${record.description},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
+                    `${csvField(country.name)},${csvField(client.name)},${record.chargeId},${record.date},${csvField(record.description)},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
                   );
                 });
             } else {
-              rows.push(`${country.name},${client.name},,,,,`);
+              rows.push(`${csvField(country.name)},${csvField(client.name)},,,,,`);
             }
           });
       });
+
+    const unattributedRecords = data?.annualRevenueReport?.unattributedRecords ?? [];
+    if (unattributedRecords.length > 0) {
+      rows.push(
+        `Unattributed,,,,TOTAL,${(data?.annualRevenueReport?.unattributedRevenueLocal.raw ?? 0).toFixed(2)},${(data?.annualRevenueReport?.unattributedRevenueDefaultForeign.raw ?? 0).toFixed(2)}`,
+      );
+      [...unattributedRecords]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map(record => {
+          rows.push(
+            `Unattributed,,${record.chargeId},${record.date},${csvField(record.description)},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
+          );
+        });
+    }
 
     const csvContent = rows.join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -146,8 +198,8 @@ export const AnnualRevenueReport = (): ReactElement => {
         <YearPickerInput
           value={new Date(year, 0, 1)}
           onChange={date => date && setYear(date?.getFullYear())}
-          minDate={new Date(2010, 0, 1)}
-          maxDate={new Date()}
+          minDate={minDate}
+          maxDate={maxDate}
         />
         <Button
           onClick={downloadCSV}
@@ -156,11 +208,11 @@ export const AnnualRevenueReport = (): ReactElement => {
           className="flex items-center gap-2 bg-transparent"
         >
           <Download className="h-4 w-4" />
-          <span className="hidden sm:inline">Export CSV</span>
+          <span className="hidden sm:inline">{t('Export CSV')}</span>
         </Button>
       </div>,
     );
-  }, [year, fetching, setFiltersContext, downloadCSV]);
+  }, [year, fetching, setFiltersContext, downloadCSV, minDate, maxDate]);
 
   const sortedCountries = useMemo(() => {
     return data?.annualRevenueReport.countries.slice().sort((a, b) => {
@@ -169,7 +221,7 @@ export const AnnualRevenueReport = (): ReactElement => {
   }, [data]);
 
   return (
-    <PageLayout title="Annual Revenue Report" description={description}>
+    <PageLayout title={t('Annual Revenue Report')} description={description}>
       {fetching ? (
         <AccounterLoader />
       ) : (
@@ -180,25 +232,29 @@ export const AnnualRevenueReport = (): ReactElement => {
               <Card className="border border-border bg-accent/10">
                 {/* Country Header */}
 
-                <div className="w-full px-4 py-2 pl-12 transition-colors flex items-center justify-between">
+                <div className="w-full px-4 py-2 ps-12 transition-colors flex items-center justify-between">
                   <div className="flex items-center gap-2 flex-1">
-                    <div className="text-left">
-                      <p className="font-semibold text-foreground text-lg">Total Revenue</p>
-                      <p className="text-sm text-muted-foreground">{totalClients} clients</p>
+                    <div className="text-start">
+                      <p className="font-semibold text-foreground text-lg">{t('Total Revenue')}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {totalClients === 1
+                          ? t('1 client')
+                          : t('{count} clients', { count: totalClients })}
+                      </p>
                     </div>
                   </div>
 
-                  <div className="hidden md:grid grid-cols-2 gap-4 text-right flex-shrink-0">
+                  <div className="hidden md:grid grid-cols-2 gap-4 text-end flex-shrink-0">
                     <div>
                       <p className="text-sm text-muted-foreground mb-1">ILS</p>
                       <p className="font-semibold text-foreground">
-                        {formatCurrency(totalRevenueIls, Currency.Ils)}
+                        <bdi dir="ltr">{formatCurrency(totalRevenueIls, Currency.Ils)}</bdi>
                       </p>
                     </div>
                     <div>
                       <p className="text-sm text-muted-foreground mb-1">USD</p>
                       <p className="font-semibold text-foreground">
-                        {formatCurrency(totalRevenueUsd, Currency.Usd)}
+                        <bdi dir="ltr">{formatCurrency(totalRevenueUsd, Currency.Usd)}</bdi>
                       </p>
                     </div>
                   </div>
@@ -209,13 +265,13 @@ export const AnnualRevenueReport = (): ReactElement => {
                   <div>
                     <p className="text-xs text-muted-foreground mb-1">ILS</p>
                     <p className="font-semibold text-foreground">
-                      {formatCurrency(totalRevenueIls, Currency.Ils)}
+                      <bdi dir="ltr">{formatCurrency(totalRevenueIls, Currency.Ils)}</bdi>
                     </p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground mb-1">USD</p>
                     <p className="font-semibold text-foreground">
-                      {formatCurrency(totalRevenueUsd, Currency.Usd)}
+                      <bdi dir="ltr">{formatCurrency(totalRevenueUsd, Currency.Usd)}</bdi>
                     </p>
                   </div>
                 </div>
@@ -223,6 +279,16 @@ export const AnnualRevenueReport = (): ReactElement => {
               {sortedCountries?.map(country => (
                 <AnnualRevenueCountry key={country.id} countryData={country} />
               ))}
+              {data && data.annualRevenueReport.unattributedRecords.length > 0 && (
+                <AnnualRevenueUnattributed
+                  revenueIls={data.annualRevenueReport.unattributedRevenueLocal.raw}
+                  revenueUsd={data.annualRevenueReport.unattributedRevenueDefaultForeign.raw}
+                  records={data.annualRevenueReport.unattributedRecords.map(record => ({
+                    id: record.id,
+                    data: record,
+                  }))}
+                />
+              )}
             </div>
           </main>
         </div>

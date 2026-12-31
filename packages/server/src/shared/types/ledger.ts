@@ -1,4 +1,8 @@
-import type { FinancialAmount, SecuritiesTaxCategoryKey } from '../../__generated__/types.js';
+import type {
+  AdminContextTaxCategoryRole,
+  FinancialAmount,
+  SecuritiesTaxCategoryKey,
+} from '../../__generated__/types.js';
 import type { IGetChargesByIdsResult } from '../../modules/charges/types.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../modules/ledger/types.js';
 import type { Currency } from '../../shared/enums.js';
@@ -63,14 +67,40 @@ export interface LedgerProto {
   chargeId: string;
 }
 
+/**
+ * A charge's ledger as generating it answers: the records, and the balance the charge type's
+ * generator worked out for them (`getLedgerBalanceInfo`, with the businesses that generator allows
+ * to stay unbalanced).
+ */
 export interface LedgerRecordsProto {
   records: IGetLedgerRecordsByChargesIdsResult[];
   charge: IGetChargesByIdsResult;
-  balance?: LedgerBalanceInfoType;
+  balance: LedgerBalanceInfoType;
   errors: string[];
+  /**
+   * What a person should know about the generated ledger although nothing is wrong with it. Unlike
+   * an error, a warning does not make the charge's ledger invalid or stop locking it.
+   */
+  warnings?: string[];
   /** Securities tax categories the tenant has yet to configure for this charge's ledger */
   missingSecuritiesTaxCategories?: SecuritiesTaxCategoryKey[];
+  /** Admin context tax categories the tenant has yet to configure, or must change, for this ledger */
+  missingAdminContextTaxCategories?: AdminContextTaxCategoryRole[];
+  /**
+   * Marketable securities held at the end of `year` that have no year-end price, which the
+   * securities fair value charge needs to measure them
+   */
+  missingSecurityPrices?: { year: number; count: number };
 }
+
+/**
+ * A charge's ledger as stored, which `Charge.ledger` loads without generating anything. Its
+ * balance is not known: `Ledger.balance` generates the charge's ledger to get one.
+ */
+export type StoredLedgerRecordsProto = Omit<LedgerRecordsProto, 'balance'> & { balance?: never };
+
+/** The parent of the GraphQL `Ledger` type: a generated ledger, or a stored one. */
+export type LedgerParentProto = LedgerRecordsProto | StoredLedgerRecordsProto;
 
 export type StrictLedgerProto = Omit<LedgerProto, 'debitAccountID1' | 'creditAccountID1'> & {
   debitAccountID1: string;

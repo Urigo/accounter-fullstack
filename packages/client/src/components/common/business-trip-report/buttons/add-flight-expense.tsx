@@ -1,18 +1,18 @@
 import { useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
-import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
+import { Controller, useForm, useWatch, type SubmitHandler } from 'react-hook-form';
 import { useQuery } from 'urql';
-import {
-  AttendeesByBusinessTripDocument,
-  FlightClass,
-  type AddBusinessTripFlightsExpenseInput,
-} from '../../../../gql/graphql.js';
+import { AttendeesByBusinessTripDocument } from '../../../../gql/graphql.js';
+import type { AddBusinessTripFlightsExpenseInput } from '../../../../gql/schema-types.js';
+import { FLIGHT_CLASS_OPTIONS } from '../../../../helpers/business-trips.js';
 import { useAddBusinessTripFlightsExpense } from '../../../../hooks/use-add-business-trip-flights-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Form } from '../../../ui/form.js';
 import { Label } from '../../../ui/label.js';
 import { LoadingOverlay } from '../../../ui/overlay.js';
 import { ComboBox, NegatableMultiSelect, PopUpModal, Tooltip } from '../../index.js';
+import { BusinessClassPrice } from '../parts/business-class-price.js';
 import { FlightPathInput } from '../parts/flight-path-input.js';
 import { AddExpenseFields } from './add-expense-fields.js';
 
@@ -25,8 +25,9 @@ export function AddFlightExpense(props: {
 
   return (
     <>
-      <Tooltip content="Add Flight Expense">
+      <Tooltip asChild content={t('Add Flight Expense')}>
         <Button
+          aria-label={t('Add Flight Expense')}
           variant="outline"
           size="icon"
           className="size-7.5"
@@ -50,11 +51,6 @@ export function AddFlightExpense(props: {
   );
 }
 
-const flightClasses = Object.entries(FlightClass).map(([key, value]) => ({
-  value,
-  label: key,
-}));
-
 type ModalProps = {
   opened: boolean;
   close: () => void;
@@ -67,6 +63,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
     defaultValues: { businessTripId },
   });
   const { control, handleSubmit } = formManager;
+  const flightClass = useWatch({ control, name: 'flightClass' });
   const [fetching, setFetching] = useState(false);
 
   const [{ data, fetching: fetchingAttendees }] = useQuery({
@@ -93,7 +90,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
     })) ?? [];
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Add Flight Expense">
+    <PopUpModal opened={opened} onClose={close} withCloseButton title={t('Add Flight Expense')}>
       <Form {...formManager}>
         <form onSubmit={handleSubmit(onSubmit)}>
           <AddExpenseFields
@@ -109,21 +106,22 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             render={({ field, fieldState }): ReactElement => (
               <ComboBox
                 {...field}
-                data={flightClasses}
+                data={FLIGHT_CLASS_OPTIONS}
                 value={field.value}
-                label="Flight Class"
-                placeholder="Scroll to see all options"
+                label={t('Flight Class')}
+                placeholder={t('Scroll to see all options')}
                 error={fieldState.error?.message}
               />
             )}
           />
+          <BusinessClassPrice control={control} flightClass={flightClass} />
           <Controller
             name="attendeeIds"
             control={control}
             render={({ field, fieldState }): ReactElement => (
               <div>
                 <Label asChild className="mb-1">
-                  <span id="flight-attendees-label">Attendees</span>
+                  <span id="flight-attendees-label">{t('Attendees')}</span>
                 </Label>
                 <NegatableMultiSelect
                   ref={field.ref}
@@ -132,7 +130,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
                   value={field.value ?? []}
                   onValueChange={field.onChange}
                   loading={fetchingAttendees}
-                  placeholder="Scroll to see all options"
+                  placeholder={t('Scroll to see all options')}
                   aria-labelledby="flight-attendees-label"
                   aria-invalid={!!fieldState.error}
                   aria-describedby={fieldState.error ? 'flight-attendees-error' : undefined}
@@ -147,12 +145,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
           />
 
           <div className="flex justify-center mt-5 gap-3">
-            <button
-              type="submit"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-            >
-              Add
-            </button>
+            <Button type="submit">{t('Add')}</Button>
           </div>
         </form>
       </Form>

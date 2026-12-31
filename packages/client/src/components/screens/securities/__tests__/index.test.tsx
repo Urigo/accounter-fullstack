@@ -3,8 +3,10 @@
 import { useState, type ReactElement } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { SecurityAccountsDocument, SecurityHoldingsScreenDocument } from '../../../../gql/graphql.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { Securities } from '../index.js';
 
@@ -40,6 +42,37 @@ vi.mock('../../../securities/security-descriptor-badges.js', () => ({
   SecurityDescriptorBadges: () => null,
 }));
 
+/**
+ * Radix Select opens on pointer events happy-dom does not model, so the picker is swapped for a
+ * native select with the same contract. These cases are about what the screen does with the
+ * choice, not about the dropdown.
+ */
+vi.mock('../../../securities/security-account-select.js', () => ({
+  SecurityAccountSelect: ({
+    accounts,
+    value,
+    onChange,
+  }: {
+    accounts: { id: string; name: string }[];
+    value: string | null;
+    onChange: (accountId: string | null) => void;
+  }) =>
+    accounts.length < 2 ? null : (
+      <select
+        data-testid="account-select"
+        value={value ?? ''}
+        onChange={event => onChange(event.target.value || null)}
+      >
+        <option value="">All accounts</option>
+        {accounts.map(account => (
+          <option key={account.id} value={account.id}>
+            {account.name}
+          </option>
+        ))}
+      </select>
+    ),
+}));
+
 function holding(index: number, overrides: Record<string, unknown> = {}) {
   return {
     id: `security-${index}`,
@@ -59,6 +92,12 @@ function holding(index: number, overrides: Record<string, unknown> = {}) {
       averageCost: { raw: 100 + index, formatted: `$${100 + index}` },
       totalBought: { raw: 1000 + index, formatted: `$${1000 + index}` },
       totalSold: { raw: 0, formatted: '$0' },
+      costBasis: {
+        id: `security-${index}`,
+        amount: { raw: 1200 + index, formatted: `$${1200 + index}.50` },
+        coveredQuantity: index + 1,
+        unknownCostQuantity: 0,
+      },
       historyStartDate: '2024-01-05',
       lastExecutionDate: '2024-03-10',
     },
@@ -77,6 +116,26 @@ function typeInto(input: HTMLInputElement, value: string): void {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   setter?.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** The same prototype-setter dance as `typeInto`, for a select. */
+function selectOption(select: HTMLSelectElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+  setter?.call(select, value);
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+const ACCOUNTS = [
+  { id: 'account-main', name: 'Main brokerage' },
+  { id: 'account-kids', name: 'Kids savings' },
+];
+
+/** The variables of the latest holdings query — the accounts query has none. */
+function lastHoldingsVariables(): unknown {
+  const holdingsCalls = useQueryMock.mock.calls.filter(
+    ([args]) => (args as { query: unknown }).query === SecurityHoldingsScreenDocument,
+  );
+  return (holdingsCalls.at(-1)?.[0] as { variables?: unknown } | undefined)?.variables;
 }
 
 /** A render loop never settles, so it would hang the runner instead of failing. */
@@ -109,14 +168,21 @@ describe('Securities screen', () => {
   let root: Root;
   let consoleError: MockInstance<typeof console.error>;
 
+  let accounts: { id: string; name: string }[] = [];
+
   const mockHoldings = (holdings: unknown[]) =>
-    useQueryMock.mockReturnValue([
-      { data: { securityHoldings: holdings }, fetching: false, error: undefined },
-      vi.fn(),
-    ]);
+    useQueryMock.mockImplementation(({ query }: { query: unknown }) =>
+      query === SecurityAccountsDocument
+        ? [
+            { data: { securityAccounts: accounts }, fetching: false, error: undefined },
+            vi.fn(),
+          ]
+        : [{ data: { securityHoldings: holdings }, fetching: false, error: undefined }, vi.fn()],
+    );
 
   beforeEach(() => {
     renderCount = 0;
+    accounts = [];
     useQueryMock.mockReset();
     mockHoldings(securityHoldings);
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -156,9 +222,7 @@ describe('Securities screen', () => {
   it('asks the server for closed positions only once the toggle is on', () => {
     act(() => root.render(<Harness />));
 
-    expect(useQueryMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ variables: { includeClosed: false } }),
-    );
+    expect(lastHoldingsVariables()).toEqual({ includeClosed: false, financialAccountId: null });
 
     const toggle = container.querySelector('#include-closed');
     expect(toggle).not.toBeNull();
@@ -166,9 +230,62 @@ describe('Securities screen', () => {
       (toggle as HTMLElement).click();
     });
 
-    expect(useQueryMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ variables: { includeClosed: true } }),
+    expect(lastHoldingsVariables()).toEqual({ includeClosed: true, financialAccountId: null });
+  });
+
+  it('shows no account picker with a single account', () => {
+    accounts = [ACCOUNTS[0]!];
+    act(() => root.render(<Harness />));
+
+    expect(container.querySelector('[data-testid="account-select"]')).toBeNull();
+  });
+
+  it("asks for one account's holdings once it is picked, and for all of them again after", () => {
+    accounts = ACCOUNTS;
+    act(() => root.render(<Harness />));
+
+    const select = container.querySelector(
+      '[data-testid="account-select"]',
+    ) as HTMLSelectElement | null;
+    expect(select).not.toBeNull();
+
+    act(() => selectOption(select!, 'account-kids'));
+    expect(lastHoldingsVariables()).toEqual({
+      includeClosed: false,
+      financialAccountId: 'account-kids',
+    });
+    expect(container.textContent).toContain('What Kids savings holds');
+
+    act(() => selectOption(select!, ''));
+    expect(lastHoldingsVariables()).toEqual({ includeClosed: false, financialAccountId: null });
+  });
+
+  it('returns to the first page when the account changes', () => {
+    accounts = ACCOUNTS;
+    act(() => root.render(<Harness />));
+
+    const next = [...container.querySelectorAll('button')].find(button =>
+      button.textContent?.includes('Go to next page'),
     );
+    expect(next).toBeDefined();
+    act(() => next!.click());
+    expect(container.textContent).toContain('Page 2 of 2');
+
+    const select = container.querySelector('[data-testid="account-select"]') as HTMLSelectElement;
+    act(() => selectOption(select, 'account-main'));
+
+    expect(container.textContent).toContain('Page 1 of 2');
+  });
+
+  it('names the account when it holds nothing', () => {
+    accounts = ACCOUNTS;
+    mockHoldings([]);
+    act(() => root.render(<Harness />));
+
+    const select = container.querySelector('[data-testid="account-select"]') as HTMLSelectElement;
+    act(() => selectOption(select, 'account-main'));
+
+    expect(container.textContent).toContain('Main brokerage holds nothing right now');
   });
 
   it('narrows the table to what the search matches', () => {
@@ -195,6 +312,7 @@ describe('Securities screen', () => {
           averageCost: null,
           totalBought: null,
           totalSold: null,
+          costBasis: null,
           historyStartDate: null,
           lastExecutionDate: null,
         },
@@ -205,6 +323,50 @@ describe('Securities screen', () => {
       act(() => root.render(<Harness />));
     }).not.toThrow();
     expect(container.textContent).toContain('—');
+  });
+
+  it('shows the cost of what is held next to the paid-for figures', () => {
+    mockHoldings([holding(3)]);
+    act(() => root.render(<Harness />));
+
+    expect(container.textContent).toContain('Cost of holding');
+    expect(container.textContent).toContain('$1203.50');
+  });
+
+  it('says how many units have no known cost, rather than showing them as costing nothing', () => {
+    const partly = holding(4);
+    const none = holding(5);
+    mockHoldings([
+      {
+        ...partly,
+        position: {
+          ...partly.position,
+          costBasis: {
+            id: 'security-4',
+            amount: { raw: 800, formatted: '$800.00' },
+            coveredQuantity: 3,
+            unknownCostQuantity: 2,
+          },
+        },
+      },
+      {
+        ...none,
+        position: {
+          ...none.position,
+          costBasis: {
+            id: 'security-5',
+            amount: { raw: 0, formatted: '$0.00' },
+            coveredQuantity: 0,
+            unknownCostQuantity: 6,
+          },
+        },
+      },
+    ]);
+    act(() => root.render(<Harness />));
+
+    expect(container.textContent).toContain('$800.00 + 2 units at unknown cost');
+    expect(container.textContent).toContain('6 units at unknown cost');
+    expect(container.textContent).not.toContain('$0.00');
   });
 
   it('links each security to its own page', () => {

@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import type { TableDocumentsRowFieldsFragmentDoc } from '../../gql/graphql.js';
 import type { FragmentType } from '../../gql/index.js';
+import type { ItemDiscussions } from '../charges/discussions/discussion-counter.js';
 import { EditDocumentModal } from '../common/index.js';
 import { DocumentsDataTable } from './data-table.js';
 import { useDocumentsTable } from './use-documents-table.js';
@@ -14,6 +15,8 @@ type Props = {
   columnIds?: string[];
   /** Include the actions-menu items that navigate to the document's charge. */
   withChargeLink?: boolean;
+  /** Set inside a charge's details: a counter on each row, opening the discussions on it. */
+  discussions?: ItemDiscussions;
 };
 
 export const DocumentsTable = ({
@@ -22,6 +25,7 @@ export const DocumentsTable = ({
   onChargeDeleted,
   columnIds,
   withChargeLink,
+  discussions,
 }: Props): ReactElement => {
   const { table, editDocumentId, closeEditDocument } = useDocumentsTable({
     documentsProps,
@@ -29,6 +33,7 @@ export const DocumentsTable = ({
     onChargeDeleted,
     columnIds,
     withChargeLink,
+    discussions,
   });
 
   return (

@@ -1,7 +1,8 @@
 import { z, ZodError } from 'zod';
 import type {
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
+  HapoalimForeignTransferBeneficiaries,
+  HapoalimForeignTransferOrders,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
   SwiftTransactions,
@@ -9,13 +10,13 @@ import type {
 import { AmexPayloadSchema } from './payload-schemas/amex.schema.js';
 import { CalPayloadSchema } from './payload-schemas/cal.schema.js';
 import type { CalPayload } from './payload-schemas/cal.schema.js';
-import { CurrencyRatesPayloadSchema } from './payload-schemas/currency-rates.schema.js';
-import type { CurrencyRatesPayload } from './payload-schemas/currency-rates.schema.js';
 import { DiscountPayloadSchema } from './payload-schemas/discount.schema.js';
 import type { DiscountPayload } from './payload-schemas/discount.schema.js';
 import { IsracardPayloadSchema } from './payload-schemas/isracard.schema.js';
 import { MaxPayloadSchema } from './payload-schemas/max.schema.js';
 import type { MaxPayload } from './payload-schemas/max.schema.js';
+import { PoalimDepositsTaxEventsPayloadSchema } from './payload-schemas/poalim-deposits-tax-events.schema.js';
+import type { PoalimDepositsTaxEventsPayload } from './payload-schemas/poalim-deposits-tax-events.schema.js';
 import { PoalimForeignPayloadSchema } from './payload-schemas/poalim-foreign.schema.js';
 import { PoalimIlsPayloadSchema } from './payload-schemas/poalim-ils.schema.js';
 import { PoalimSecuritiesInfoPayloadSchema } from './payload-schemas/poalim-securities-info.schema.js';
@@ -23,32 +24,38 @@ import type { PoalimSecuritiesInfoPayload } from './payload-schemas/poalim-secur
 import { PoalimSecuritiesTransactionsPayloadSchema } from './payload-schemas/poalim-securities-transactions.schema.js';
 import type { PoalimSecuritiesTransactionsPayload } from './payload-schemas/poalim-securities-transactions.schema.js';
 import { PoalimSwiftPayloadSchema } from './payload-schemas/poalim-swift.schema.js';
+import { PoalimTransferBeneficiariesPayloadSchema } from './payload-schemas/poalim-transfer-beneficiaries.schema.js';
+import { PoalimTransferOrdersPayloadSchema } from './payload-schemas/poalim-transfer-orders.schema.js';
 
 export type PayloadType =
   | 'poalim-ils'
   | 'poalim-foreign'
   | 'poalim-swift'
+  | 'poalim-transfer-orders'
+  | 'poalim-transfer-beneficiaries'
   | 'poalim-securities-info'
   | 'poalim-securities-transactions'
+  | 'poalim-deposits-tax-events'
   | 'isracard'
   | 'amex'
   | 'cal'
   | 'discount'
-  | 'max'
-  | 'currency-rates';
+  | 'max';
 
 type PayloadMap = {
   'poalim-ils': HapoalimILSTransactions;
-  'poalim-foreign': HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness;
+  'poalim-foreign': HapoalimForeignTransactions;
   'poalim-swift': SwiftTransactions;
+  'poalim-transfer-orders': HapoalimForeignTransferOrders;
+  'poalim-transfer-beneficiaries': HapoalimForeignTransferBeneficiaries;
   'poalim-securities-info': PoalimSecuritiesInfoPayload;
   'poalim-securities-transactions': PoalimSecuritiesTransactionsPayload;
+  'poalim-deposits-tax-events': PoalimDepositsTaxEventsPayload;
   isracard: IsracardCardsTransactionsList;
   amex: IsracardCardsTransactionsList;
   cal: CalPayload;
   discount: DiscountPayload;
   max: MaxPayload;
-  'currency-rates': CurrencyRatesPayload;
 };
 
 /** How many individual issues a validation failure spells out before summarizing. */
@@ -95,19 +102,21 @@ export class PayloadValidationError extends Error {
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const schemas: Record<PayloadType, z.ZodType<any>> = {
   'poalim-ils': PoalimIlsPayloadSchema,
   'poalim-foreign': PoalimForeignPayloadSchema,
   'poalim-swift': PoalimSwiftPayloadSchema,
+  'poalim-transfer-orders': PoalimTransferOrdersPayloadSchema,
+  'poalim-transfer-beneficiaries': PoalimTransferBeneficiariesPayloadSchema,
   'poalim-securities-info': PoalimSecuritiesInfoPayloadSchema,
   'poalim-securities-transactions': PoalimSecuritiesTransactionsPayloadSchema,
+  'poalim-deposits-tax-events': PoalimDepositsTaxEventsPayloadSchema,
   isracard: IsracardPayloadSchema,
   amex: AmexPayloadSchema,
   cal: CalPayloadSchema,
   discount: DiscountPayloadSchema,
   max: MaxPayloadSchema,
-  'currency-rates': CurrencyRatesPayloadSchema,
 };
 
 export function validatePayload<T extends PayloadType>(type: T, raw: unknown): PayloadMap[T] {

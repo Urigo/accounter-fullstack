@@ -40,6 +40,8 @@ describe('Transaction Aggregator', () => {
         date: '2024-01-15',
         debitDate: null,
         description: 'Payment from client',
+        grossAmount: null,
+        referenceText: 'Payment from client',
       });
     });
 
@@ -560,6 +562,59 @@ describe('Transaction Aggregator', () => {
 
     it('should provide descriptive error for empty array', () => {
       expect(() => aggregateTransactions([])).toThrow('array is empty');
+    });
+  });
+
+  describe('Fee transactions', () => {
+    it('adds the fee taken out of an incoming payment back as the gross amount', () => {
+      const result = aggregateTransactions([
+        createTransaction({ amount: '4985.00' }),
+        createTransaction({ amount: '-15.00', is_fee: true }),
+      ]);
+
+      expect(result.amount).toBe(4985);
+      expect(result.grossAmount).toBe(5000);
+    });
+
+    it('has no gross amount without a fee', () => {
+      const result = aggregateTransactions([createTransaction({ amount: '4985.00' })]);
+
+      expect(result.grossAmount).toBeNull();
+    });
+
+    it('has no gross amount for an outgoing payment, where the fee comes on top', () => {
+      const result = aggregateTransactions([
+        createTransaction({ amount: '-1000' }),
+        createTransaction({ amount: '-25', is_fee: true }),
+      ]);
+
+      expect(result.amount).toBe(-1000);
+      expect(result.grossAmount).toBeNull();
+    });
+
+    it('ignores a fee in another currency', () => {
+      const result = aggregateTransactions([
+        createTransaction({ amount: '4985.00', currency: 'USD' }),
+        createTransaction({ amount: '-25', currency: 'ILS', is_fee: true }),
+      ]);
+
+      expect(result.grossAmount).toBeNull();
+    });
+
+    it('keeps fee descriptions in the reference text and out of the description', () => {
+      const result = aggregateTransactions([
+        createTransaction({ source_description: 'Transfer from abroad/ACME INC' }),
+        createTransaction({
+          amount: '-15.00',
+          is_fee: true,
+          source_description: 'Swift Fee: ACME INC 1234500678AB INV 10010',
+        }),
+      ]);
+
+      expect(result.description).toBe('Transfer from abroad/ACME INC');
+      expect(result.referenceText).toBe(
+        'Transfer from abroad/ACME INC\nSwift Fee: ACME INC 1234500678AB INV 10010',
+      );
     });
   });
 });

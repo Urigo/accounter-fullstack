@@ -3,7 +3,7 @@ import { Client, Provider, type Exchange, type OperationResult } from 'urql';
 import { map, never, pipe } from 'wonka';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ChargeFilterType, ChargeType, type ChargeFilter } from '../../../gql/graphql.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import { ChargesFilters } from './index.js';
 
 /* -------------------------------------------------------------------------- */

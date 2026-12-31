@@ -33,11 +33,12 @@ Where the implementation differs from the plan:
 - **CI step:** `server-tests.yml` gains a step that runs the package's `generate` before Vitest,
   since the new unit tests import the generated SDK. Composing needs no network (checked with
   networking disabled).
-- **Deprecate and detach, not delete:** `hashavshevet-mesh` and `payper-mesh` stay in the repo. They
-  follow the `old-accounter` pattern: excluded from the Yarn workspaces, the root tsconfig, ESLint,
-  Prettier and Renovate. Their GraphQL Mesh v0 dependencies therefore leave the root lockfile. Each
-  package now declares its own build tooling (`bob-the-bundler`, `rimraf`, `typescript`, `glob`) and
-  carries its own copy of `mesh-artifacts-rename.mjs`, so it still builds standalone
+- **Deprecate and detach, not delete** (superseded: both, and `old-accounter`, were deleted in
+  December 2026): `hashavshevet-mesh` and `payper-mesh` stay in the repo. They follow the
+  `old-accounter` pattern: excluded from the Yarn workspaces, the root tsconfig, ESLint, Prettier
+  and Renovate. Their GraphQL Mesh v0 dependencies therefore leave the root lockfile. Each package
+  now declares its own build tooling (`bob-the-bundler`, `rimraf`, `typescript`, `glob`) and carries
+  its own copy of `mesh-artifacts-rename.mjs`, so it still builds standalone
   (`touch yarn.lock && yarn install && yarn build`, verified for both).
 - **Pending changesets:** changesets can't version packages outside the workspaces, so detaching the
   two packages also removes their 52 pending dependency-bump changesets. Otherwise

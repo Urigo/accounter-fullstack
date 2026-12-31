@@ -1,25 +1,20 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ComponentProps,
-  type ReactElement,
-} from 'react';
+import { useCallback, useMemo, useState, type ComponentProps, type ReactElement } from 'react';
 import { Receipt } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { getDocumentNameFromType } from '@/helpers/index.js';
 import { getFragmentData } from '../../../gql/fragment-masking.js';
 import {
   DocumentType,
   IssueDocumentClientFieldsFragmentDoc,
-  NewDocumentDraftByChargeDocument,
-  NewDocumentDraftByDocumentDocument,
-  NewDocumentDraftFragmentDoc,
   type IssueDocumentClientFieldsFragment,
   type NewDocumentDraftFragment,
 } from '../../../gql/graphql.js';
 import type { CountryCode } from '../../../helpers/countries.js';
+import { t } from '../../../i18n/index.js';
+import type { PreviewDocumentModalByChargeQuery } from '../../../relay/__generated__/PreviewDocumentModalByChargeQuery.graphql.js';
+import type { PreviewDocumentModalByDocumentQuery } from '../../../relay/__generated__/PreviewDocumentModalByDocumentQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
+import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -36,7 +31,7 @@ import type {
   PreviewDocumentInput,
 } from '../forms/issue-document/types/document.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment IssueDocumentClientFields on Client {
     id
@@ -80,25 +75,23 @@ export function normalizeClientInfo(clientInfo: IssueDocumentClientFieldsFragmen
   return client;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query NewDocumentDraftByCharge($chargeId: UUID!) {
+const byChargeQuery = graphql`
+  query PreviewDocumentModalByChargeQuery($chargeId: UUID!) {
     newDocumentDraftByCharge(chargeId: $chargeId) {
-      ...NewDocumentDraft
+      ...sharedFragments_NewDocumentDraft @relay(mask: false)
     }
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query NewDocumentDraftByDocument($documentId: UUID!, $type: DocumentType) {
+const byDocumentQuery = graphql`
+  query PreviewDocumentModalByDocumentQuery($documentId: UUID!, $type: DocumentType) {
     newDocumentDraftByDocument(documentId: $documentId, type: $type) {
-      ...NewDocumentDraft
+      ...sharedFragments_NewDocumentDraft @relay(mask: false)
     }
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment NewDocumentDraft on DocumentDraft {
     description
@@ -169,11 +162,12 @@ export function convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
   let remarks: string | undefined = undefined;
   if (documentDraft.remarks) {
     remarks = documentDraft.remarks;
-    if (documentTypeOverride === DocumentType.CreditInvoice) {
-      remarks = remarks.replace(
-        getDocumentNameFromType(DocumentType.Receipt),
-        getDocumentNameFromType(DocumentType.CreditInvoice),
-      );
+    // A receipt's remarks name it ("Receipt for Tax Invoice N"): a credit invoice drafted from
+    // them names itself instead. Only that leading name changes, not a "Receipt" in the name of
+    // the document it credits, such as "Invoice / Receipt"
+    const receiptPrefix = `${getDocumentNameFromType(DocumentType.Receipt)} `;
+    if (documentTypeOverride === DocumentType.CreditInvoice && remarks.startsWith(receiptPrefix)) {
+      remarks = `${getDocumentNameFromType(DocumentType.CreditInvoice)} ${remarks.slice(receiptPrefix.length)}`;
     }
   }
 
@@ -274,58 +268,26 @@ export function PreviewDocumentModal({
     [setExternalOpen],
   );
 
-  const [{ data: dataByCharge, fetching: fetchingByCharge, error: errorByCharge }, fetchByCharge] =
-    useQuery({
-      query: NewDocumentDraftByChargeDocument,
-      pause: !chargeId || !open,
-      variables: {
-        chargeId: chargeId || '',
-      },
-    });
-
-  const [
-    { data: dataByDocument, fetching: fetchingByDocument, error: errorByDocument },
-    fetchByDocument,
-  ] = useQuery({
-    query: NewDocumentDraftByDocumentDocument,
-    pause: !documentId || !open,
-    variables: {
-      documentId: documentId || '',
-      type: documentType,
-    },
-  });
-
-  useEffect(() => {
-    if (open) {
-      if (chargeId && !dataByCharge && !fetchingByCharge && !errorByCharge) {
-        fetchByCharge();
-      } else if (documentId && !dataByDocument && !fetchingByDocument && !errorByDocument) {
-        fetchByDocument();
-      }
-    }
-  }, [
-    chargeId,
-    dataByCharge,
-    fetchingByCharge,
-    errorByCharge,
-    fetchByCharge,
-    documentId,
-    dataByDocument,
-    fetchingByDocument,
-    errorByDocument,
-    fetchByDocument,
-    open,
-  ]);
+  // Drafted from the books as they are now, on each opening. Then it is the user's to edit.
+  const { data: dataByCharge, fetching: fetchingByCharge } =
+    useFormQuery<PreviewDocumentModalByChargeQuery>(
+      byChargeQuery,
+      { chargeId: chargeId || '' },
+      { pause: !chargeId || !open },
+    );
+  const { data: dataByDocument, fetching: fetchingByDocument } =
+    useFormQuery<PreviewDocumentModalByDocumentQuery>(
+      byDocumentQuery,
+      { documentId: documentId || '', type: documentType },
+      { pause: !documentId || !open },
+    );
 
   const documentDraftDraft = useMemo(() => {
     if (dataByCharge?.newDocumentDraftByCharge) {
-      return getFragmentData(NewDocumentDraftFragmentDoc, dataByCharge.newDocumentDraftByCharge);
+      return asUrqlFragment<NewDocumentDraftFragment>(dataByCharge.newDocumentDraftByCharge);
     }
     if (dataByDocument?.newDocumentDraftByDocument) {
-      return getFragmentData(
-        NewDocumentDraftFragmentDoc,
-        dataByDocument.newDocumentDraftByDocument,
-      );
+      return asUrqlFragment<NewDocumentDraftFragment>(dataByDocument.newDocumentDraftByDocument);
     }
     return undefined;
   }, [dataByDocument, dataByCharge]);
@@ -346,27 +308,27 @@ export function PreviewDocumentModal({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {(!setExternalOpen || !!trigger) && (
-        <DialogTrigger onClick={e => e.stopPropagation()}>
-          <Tooltip>
-            <TooltipTrigger>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DialogTrigger asChild onClick={e => e.stopPropagation()}>
               {trigger ?? (
                 <Button className="size-7.5" variant="ghost">
                   <Receipt className="size-5" />
                 </Button>
               )}
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>{tooltip || 'Issue new document'}</p>
-            </TooltipContent>
-          </Tooltip>
-        </DialogTrigger>
+            </DialogTrigger>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>{tooltip || t('Issue new document')}</p>
+          </TooltipContent>
+        </Tooltip>
       )}
       <DialogContent
         className="w-[90vw] sm:max-w-[95%] max-h-[90vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
         <DialogHeader>
-          <DialogTitle>Issue New Document</DialogTitle>
+          <DialogTitle>{t('Issue New Document')}</DialogTitle>
         </DialogHeader>
         {fetchingByCharge || fetchingByDocument ? (
           <AccounterSpinner />

@@ -178,12 +178,42 @@ const SwiftTransferDetailsItemSchema = z.discriminatedUnion('swiftTransferAttrib
   SwiftTransferDetailsRegulatoryReportingItemSchema,
 ]);
 
-// Final top-level schema
-export const SwiftTransactionSchema = z
+/**
+ * One SWIFT transfer in full (`foreign-trade/swiftTransactions/{id}`): the strict schema (see
+ * `two-tier.ts`). Every message tag the bank sends is modelled, so a new tag is a change to report.
+ */
+export const SwiftTransactionStrictSchema = z
   .object({
     swiftBankDetails: SwiftBankDetailsSchema,
     swiftTransferDetailsList: z.array(SwiftTransferDetailsItemSchema),
   })
   .strict();
 
-export type SwiftTransaction = z.infer<typeof SwiftTransactionSchema>;
+/**
+ * The fields of a SWIFT transfer's details that the upload uses, checked; everything else is
+ * passed through as sent. Every one of them may be null. The beneficiary's street, city and
+ * country keys must be there: they refresh the address stored with a transfer, and a key the bank
+ * renamed would overwrite the stored street or city with null. The message lines are read by their
+ * tag, whatever tags the bank sends.
+ */
+export const SwiftTransactionCoreSchema = z.looseObject({
+  swiftBankDetails: z.looseObject({
+    swiftIsnSerialNumber: z.string().nullish(),
+    swiftBankCode: z.string().nullish(),
+    orderCustomerName: z.string().nullish(),
+    beneficiaryEnglishStreetName1: z.string().nullable(),
+    beneficiaryEnglishCityName1: z.string().nullable(),
+    beneficiaryEnglishCountryName: z.string().nullable(),
+  }),
+  swiftTransferDetailsList: z.array(
+    z.looseObject({
+      swiftTransferAttributeCode: z.string().nullish(),
+      swiftTransferAttributeValue: z.string().nullish(),
+    }),
+  ),
+});
+
+/** A SWIFT transfer's details as `getForeignSwiftTransaction` returns them: core fields typed, the rest as sent. */
+export type SwiftTransaction = z.infer<typeof SwiftTransactionCoreSchema>;
+/** A SWIFT transfer's details when they passed the strict schema (`isValid: true`). */
+export type SwiftTransactionStrict = z.infer<typeof SwiftTransactionStrictSchema>;

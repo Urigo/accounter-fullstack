@@ -1,4 +1,5 @@
 import { type ReactElement } from 'react';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 
 export type FooterSuggestion = {
@@ -29,7 +30,7 @@ export const AlternativeSuggestionsFooter = ({
 
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold text-gray-500">Alternative Suggestions</h3>
+      <h3 className="text-sm font-semibold text-gray-500">{t('Alternative Suggestions')}</h3>
       <div className="flex flex-wrap gap-2">
         {suggestions.map((suggestion, index) => (
           <Button

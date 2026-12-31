@@ -3,12 +3,13 @@ import { createPool } from 'slonik';
 import { createConnectionString } from './connection-string.js';
 import { env } from './environment.js';
 import { warnIfRemoteDatabase } from './local-db-guard.js';
+import { withMigrationsLock } from './migrations-lock.js';
 import { runPGMigrations } from './run-pg-migrations.js';
 
 async function migrations() {
-  // Warning rather than a hard stop: production deploys are believed to apply migrations
-  // during the build, but that is unconfirmed for the Azure production path, so refusing
-  // by default could break a deploy. Set ENFORCE_LOCAL_DB=1 locally for the strict form.
+  // Warning rather than a hard stop, because deploys run this: staging while it builds, production
+  // when a new version starts (docker/start-server.sh). Set ENFORCE_LOCAL_DB=1 locally for the
+  // strict form.
   warnIfRemoteDatabase({ ...env.postgres }, 'migration:run');
 
   const slonik = await createPool(createConnectionString(env.postgres), {
@@ -22,7 +23,7 @@ async function migrations() {
   console.log('Running the UP migrations');
 
   try {
-    await runPGMigrations({ slonik });
+    await withMigrationsLock(slonik, () => runPGMigrations({ slonik }));
     process.exit(0);
   } catch (error) {
     console.error(error);

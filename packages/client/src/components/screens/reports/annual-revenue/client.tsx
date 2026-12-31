@@ -2,18 +2,18 @@
 
 import { useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import {
-  AnnualRevenueReportClientFragmentDoc,
-  Currency,
-  type AnnualRevenueReportClientFragment,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import { Currency } from '@/gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
+import type {
+  Client_annualRevenueClient$data,
+  Client_annualRevenueClient$key,
+} from '../../../../relay/__generated__/Client_annualRevenueClient.graphql.js';
 import { AnnualRevenueRecord } from './record.js';
 import { formatCurrency } from './utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment AnnualRevenueReportClient on AnnualRevenueReportCountryClient {
+const annualRevenueClientFragment = graphql`
+  fragment Client_annualRevenueClient on AnnualRevenueReportCountryClient {
     id
     name
     revenueLocal {
@@ -29,7 +29,7 @@ import { formatCurrency } from './utils.js';
     records {
       id
       date
-      ...AnnualRevenueReportRecord
+      ...Record_annualRevenueRecord
     }
   }
 `;
@@ -41,11 +41,11 @@ type Client = {
   revenueUSD: number;
   records: Array<{
     id: string;
-    data: AnnualRevenueReportClientFragment['records'][number];
+    data: Client_annualRevenueClient$data['records'][number];
   }>;
 };
 
-function clientFromFragment(fragment: AnnualRevenueReportClientFragment): Client {
+function clientFromFragment(fragment: Client_annualRevenueClient$data): Client {
   return {
     id: fragment.id,
     name: fragment.name,
@@ -61,11 +61,11 @@ function clientFromFragment(fragment: AnnualRevenueReportClientFragment): Client
 export const AnnualRevenueClient = ({
   clientData,
 }: {
-  clientData: FragmentType<typeof AnnualRevenueReportClientFragmentDoc>;
+  clientData: Client_annualRevenueClient$key;
 }): ReactElement => {
   const [expanded, setExpanded] = useState<boolean>(false);
 
-  const clientFragment = getFragmentData(AnnualRevenueReportClientFragmentDoc, clientData);
+  const clientFragment = useFragment(annualRevenueClientFragment, clientData);
   const client = clientFromFragment(clientFragment);
 
   const toggleClient = () => {
@@ -87,43 +87,44 @@ export const AnnualRevenueClient = ({
           {expanded ? (
             <ChevronDown className="size-4 text-muted-foreground flex-shrink-0" />
           ) : (
-            <ChevronRight className="size-4 text-muted-foreground flex-shrink-0" />
+            <ChevronRight className="size-4 text-muted-foreground flex-shrink-0 rtl:rotate-180" />
           )}
-          <div className="text-left">
+          <div className="text-start">
             <p className="font-medium text-foreground text-sm">{client.name}</p>
             <p className="text-xs text-muted-foreground">
-              {client.records?.length || 0} record
-              {client.records?.length === 1 ? '' : 's'}
+              {client.records?.length === 1
+                ? t('1 record')
+                : t('{count} records', { count: client.records?.length || 0 })}
             </p>
           </div>
         </div>
 
-        <div className="hidden md:grid grid-cols-2 gap-4 text-right flex-shrink-0">
+        <div className="hidden md:grid grid-cols-2 gap-4 text-end flex-shrink-0">
           <div>
             <p className="text-xs text-muted-foreground">
-              {formatCurrency(client.revenueILS, Currency.Ils)}
+              <bdi dir="ltr">{formatCurrency(client.revenueILS, Currency.Ils)}</bdi>
             </p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">
-              {formatCurrency(client.revenueUSD, Currency.Usd)}
+              <bdi dir="ltr">{formatCurrency(client.revenueUSD, Currency.Usd)}</bdi>
             </p>
           </div>
         </div>
 
-        <div className="md:hidden ml-4 text-right">
+        <div className="md:hidden ms-4 text-end">
           <p className="text-xs font-medium text-foreground">
-            {formatCurrency(client.revenueILS, Currency.Ils)}
+            <bdi dir="ltr">{formatCurrency(client.revenueILS, Currency.Ils)}</bdi>
           </p>
           <p className="text-xs text-muted-foreground">
-            {formatCurrency(client.revenueUSD, Currency.Usd)}
+            <bdi dir="ltr">{formatCurrency(client.revenueUSD, Currency.Usd)}</bdi>
           </p>
         </div>
       </button>
 
       {/* Expanded Records */}
       {expanded && sortedRecords && (
-        <div className="mt-3 ml-2 space-y-3 border-l-2 border-border/50 pl-2">
+        <div className="mt-3 ms-2 space-y-3 border-s-2 border-border/50 ps-2">
           {sortedRecords.map(record => (
             <AnnualRevenueRecord key={record.id} recordData={record.data} />
           ))}

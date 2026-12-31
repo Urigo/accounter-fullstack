@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateAmountConfidence } from '../helpers/amount-confidence.helper.js';
+import { calculateAmountConfidence, calculateConvertedAmountConfidence } from '../helpers/amount-confidence.helper.js';
 
 describe('calculateAmountConfidence', () => {
   describe('exact matches', () => {
@@ -256,5 +256,33 @@ describe('calculateAmountConfidence', () => {
       expect(calculateAmountConfidence(50, 60)).toBe(calculateAmountConfidence(60, 50));
       expect(calculateAmountConfidence(100, 101)).toBe(calculateAmountConfidence(101, 100));
     });
+  });
+});
+
+describe('calculateConvertedAmountConfidence', () => {
+  it('scores 0.9 within 1% of the document amount', () => {
+    expect(calculateConvertedAmountConfidence(100, 100)).toBe(0.9);
+    expect(calculateConvertedAmountConfidence(100.9, 100)).toBe(0.9);
+    expect(calculateConvertedAmountConfidence(-99.1, 100)).toBe(0.9);
+  });
+
+  it('falls from 0.9 to 0.5 between 1% and 5%', () => {
+    expect(calculateConvertedAmountConfidence(103, 100)).toBe(0.7);
+    expect(calculateConvertedAmountConfidence(105, 100)).toBe(0.5);
+    expect(calculateConvertedAmountConfidence(95, -100)).toBe(0.5);
+  });
+
+  it('scores nothing beyond 5%', () => {
+    expect(calculateConvertedAmountConfidence(106, 100)).toBe(0);
+    expect(calculateConvertedAmountConfidence(50, 100)).toBe(0);
+  });
+
+  it('scores nothing for a zero amount', () => {
+    expect(calculateConvertedAmountConfidence(0, 100)).toBe(0);
+    expect(calculateConvertedAmountConfidence(100, 0)).toBe(0);
+  });
+
+  it('never reaches 1.0', () => {
+    expect(calculateConvertedAmountConfidence(100, 100)).toBeLessThan(1);
   });
 });

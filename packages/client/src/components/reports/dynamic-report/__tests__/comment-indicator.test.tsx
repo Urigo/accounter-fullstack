@@ -1,11 +1,12 @@
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountantStatus } from '../../../../gql/graphql.js';
 import { CommentIndicator, type RowComments } from '../comment-indicator.js';
 import { RowTrailing, type RowAnnotations } from '../row-trailing.js';
 import { TreeNodeRow } from '../tree-node.js';
 import { buildNodeStats, type CustomData, type FlatNode } from '../utils/types.js';
+import { createRouterRoot } from '../test-utils/router-root.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -15,7 +16,7 @@ let root: Root;
 beforeEach(() => {
   container = document.createElement('div');
   document.body.append(container);
-  root = createRoot(container);
+  root = createRouterRoot(container);
 });
 
 afterEach(() => {
@@ -46,6 +47,18 @@ describe('CommentIndicator', () => {
     expect(button?.className).toContain('text-sky-700');
     expect(button?.getAttribute('aria-label')).toBe('Open discussion on Acme Ltd, 3 messages');
     expect(button?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('marks a row with a comment that was not sent, or with one below it', () => {
+    const mark = () => container.querySelector('[data-comment-unsent]');
+    renderIndicator(comments());
+    expect(mark()).toBeNull();
+    const button = renderIndicator(comments({ unsent: 'here' }));
+    expect(mark()?.getAttribute('aria-label')).toBe('A comment not sent yet');
+    // Visible without hovering the row
+    expect(button?.className).not.toContain('opacity-0');
+    renderIndicator(comments({ own: OPEN, unsent: 'below' }));
+    expect(mark()?.getAttribute('aria-label')).toBe('A comment not sent yet below');
   });
 
   it('mutes a resolved thread', () => {
@@ -186,7 +199,7 @@ describe('comments slot', () => {
   it('comes just before the approval slot on report leaves and branches', () => {
     renderRow(leafNode, 'report', withComments);
     expect(slots()).toEqual(['comments', 'approval']);
-    const end = container.querySelector('.ml-auto');
+    const end = container.querySelector('.ms-auto');
     expect(end?.lastElementChild?.getAttribute('data-row-slot')).toBe('approval');
     expect(
       container.querySelector('[data-row-slot="comments"] [data-comment-indicator="open"]'),

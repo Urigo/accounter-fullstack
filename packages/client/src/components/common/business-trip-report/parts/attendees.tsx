@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { BusinessTripReportAttendeesFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Table,
   TableBody,
@@ -10,12 +11,16 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 import { AddAttendee } from '../buttons/add-attendee.js';
-import { AttendeeRow } from './attendee-row.js';
+import { ATTENDEE_COLUMNS, AttendeeRow } from './attendee-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportAttendeesFields on BusinessTrip {
     id
+    dates {
+      start
+      end
+    }
     attendees {
       id
       name
@@ -30,7 +35,10 @@ interface Props {
 }
 
 export const Attendees = ({ data, onChange }: Props): ReactElement => {
-  const { attendees, id } = getFragmentData(BusinessTripReportAttendeesFieldsFragmentDoc, data);
+  const { attendees, id, dates } = getFragmentData(
+    BusinessTripReportAttendeesFieldsFragmentDoc,
+    data,
+  );
 
   if (!attendees?.length) {
     return <AddAttendee businessTripId={id} onAdd={onChange} />;
@@ -41,15 +49,18 @@ export const Attendees = ({ data, onChange }: Props): ReactElement => {
       <Table className="border">
         <TableHeader>
           <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Arrival Date</TableHead>
-            <TableHead>Departure Date</TableHead>
+            <TableHead>{t('Name')}</TableHead>
+            <TableHead>{t('Number of the trip')}</TableHead>
+            <TableHead>{t('First day')}</TableHead>
+            <TableHead>{t('Last day')}</TableHead>
+            <TableHead className="text-end rtl:text-start">{t('Cost')}</TableHead>
+            <TableHead className="text-end rtl:text-start">{t('Excess expenses')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
           {attendees
-            .sort((a, b) => (a.name.toLocaleLowerCase() > b.name.toLocaleLowerCase() ? 1 : -1))
+            .toSorted((a, b) => (a.name.toLocaleLowerCase() > b.name.toLocaleLowerCase() ? 1 : -1))
             .map(attendee => (
               <AttendeeRow
                 data={attendee}
@@ -59,8 +70,12 @@ export const Attendees = ({ data, onChange }: Props): ReactElement => {
               />
             ))}
           <TableRow>
-            <TableCell colSpan={4}>
-              <AddAttendee businessTripId={id} onAdd={onChange} />
+            <TableCell colSpan={ATTENDEE_COLUMNS}>
+              <AddAttendee
+                businessTripId={id}
+                tripDates={{ from: dates?.start ?? null, to: dates?.end ?? null }}
+                onAdd={onChange}
+              />
             </TableCell>
           </TableRow>
         </TableBody>

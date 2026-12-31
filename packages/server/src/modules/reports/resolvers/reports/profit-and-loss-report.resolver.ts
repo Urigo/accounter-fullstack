@@ -13,19 +13,15 @@ import {
   currentTenantYear,
   endOfTimelessYear,
   formatFinancialAmount,
-  getTimelessDateYear,
   startOfTimelessYear,
 } from '../../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
-import { IGetLedgerRecordsByDatesResult } from '../../../ledger/types.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import { amountByFinancialEntityIdAndSortCodeValidations } from '../../helpers/misc.helper.js';
-import {
-  decorateLedgerRecords,
-  getProfitLossReportAmounts,
-} from '../../helpers/profit-and-loss.helper.js';
+import { profitLossByYears } from '../../helpers/profit-and-loss.helper.js';
 
 export const profitAndLossReport: ResolverFn<
   ResolversTypes['ProfitAndLossReport'],
@@ -58,19 +54,13 @@ export const profitAndLossReport: ResolverFn<
 
   const financialEntitiesDict = new Map(financialEntities.map(entity => [entity.id, entity]));
 
-  const ledgerByYear = new Map<number, IGetLedgerRecordsByDatesResult[]>(
-    years.map(year => [year, []]),
-  );
-
-  ledgerRecords.map(record => {
-    const year = getTimelessDateYear(record.invoice_date);
-    ledgerByYear.get(year)?.push(record);
-  });
-
   const yearlyReports: ResolversParentTypes['ProfitAndLossReportYear'][] = [];
-  for (const [year, ledgerRecords] of ledgerByYear) {
-    const decoratedLedgerRecords = decorateLedgerRecords(ledgerRecords, financialEntitiesDict);
-
+  for (const [year, { decoratedLedgerRecords, amounts }] of profitLossByYears(
+    ledgerRecords,
+    financialEntitiesDict,
+    years,
+    await injector.get(ClassificationHistoryProvider).getTimeline(),
+  )) {
     const {
       revenue,
       costOfSales,
@@ -82,7 +72,7 @@ export const profitAndLossReport: ResolverFn<
       financialExpenses,
       otherIncome,
       profitBeforeTax,
-    } = getProfitLossReportAmounts(decoratedLedgerRecords);
+    } = amounts;
 
     const [incomeTaxAmount] = amountByFinancialEntityIdAndSortCodeValidations(
       decoratedLedgerRecords,
@@ -109,7 +99,8 @@ export const profitAndLossReport: ResolverFn<
   }
 
   return {
-    id: `profit-and-loss-${reportYear}`,
+    // The reference years are part of what the report holds.
+    id: ['profit-and-loss', reportYear, ...referenceYears].join('-'),
     report: yearlyReports.find(report => report.year === reportYear)!,
     reference: yearlyReports.filter(report => report.year !== reportYear),
   };

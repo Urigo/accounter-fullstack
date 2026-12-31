@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { DiscussionsList } from '../discussions-list.js';
@@ -84,6 +84,25 @@ const buttonNamed = (name: string): HTMLButtonElement | undefined =>
     button => button.textContent?.trim() === name || button.getAttribute('aria-label') === name,
   );
 
+/** Holds the edits, as the layer does */
+function WithEdits(props: ThreadViewProps) {
+  const [edits, setEdits] = useState(props.edits);
+  return (
+    <ThreadView
+      {...props}
+      edits={edits}
+      onEditChange={(id, edit) =>
+        setEdits(prev => {
+          const next = new Map(prev);
+          if (edit) next.set(id, edit);
+          else next.delete(id);
+          return next;
+        })
+      }
+    />
+  );
+}
+
 function renderThread(props: Partial<ThreadViewProps> = {}): ThreadViewProps {
   const full: ThreadViewProps = {
     label: 'Acme Ltd',
@@ -96,9 +115,11 @@ function renderThread(props: Partial<ThreadViewProps> = {}): ThreadViewProps {
     onEdit: vi.fn<(id: string, content: string) => Promise<boolean>>(async () => true),
     onDelete: vi.fn<(id: string) => Promise<boolean>>(async () => true),
     onResolvedChange: vi.fn<(resolved: boolean) => void>(),
+    edits: new Map(),
+    onEditChange: vi.fn<ThreadViewProps['onEditChange']>(),
     ...props,
   };
-  act(() => root.render(<ThreadView {...full} />));
+  act(() => root.render(<WithEdits {...full} />));
   return full;
 }
 
@@ -222,6 +243,24 @@ describe('ThreadView messages', () => {
     expect(content?.className).toContain('whitespace-pre-wrap');
   });
 
+  it('renders http(s) URLs as links that open in a new tab', () => {
+    renderThread({
+      thread: thread('a', [
+        message('m1', { content: 'Invoice: https://example.com/inv/1.\njavascript:alert(1)' }),
+      ]),
+    });
+    const content = container.querySelector('[data-comment-content]');
+    expect(content?.textContent).toBe('Invoice: https://example.com/inv/1.\njavascript:alert(1)');
+    const links = content?.querySelectorAll<HTMLAnchorElement>('a') ?? [];
+    expect(links).toHaveLength(1);
+    const [link] = links;
+    expect(link.hasAttribute('data-comment-link')).toBe(true);
+    expect(link.getAttribute('href')).toBe('https://example.com/inv/1');
+    expect(link.textContent).toBe('https://example.com/inv/1');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
   it('shows a period chip only on messages from another period or owner', () => {
     renderThread({
       thread: thread('a', [
@@ -295,6 +334,20 @@ describe('ThreadView own-message actions', () => {
     expect(mine?.querySelector('[aria-label="Delete message"]')).not.toBeNull();
     expect(theirs?.querySelector('[aria-label="Edit message"]')).toBeNull();
     expect(theirs?.querySelector('[aria-label="Delete message"]')).toBeNull();
+  });
+
+  it('shows an unsaved edit of a message that was deleted elsewhere, until it is discarded', () => {
+    renderThread({
+      thread: thread('a', [
+        message('m1', { content: null, deletedAt: '2026-09-03T00:00:00.000Z', isMine: true }),
+      ]),
+      edits: new Map([['m1', { text: 'What I was typing', original: 'Before' }]]),
+    });
+    expect(container.querySelector('[data-orphan-edit]')?.textContent).toContain(
+      'What I was typing',
+    );
+    act(() => buttonNamed('Discard')?.click());
+    expect(container.querySelector('[data-orphan-edit]')).toBeNull();
   });
 
   it('edits inline and saves the new text', async () => {

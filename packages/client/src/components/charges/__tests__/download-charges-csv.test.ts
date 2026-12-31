@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ChargeForCsvExportFieldsFragment } from '../../../gql/graphql.js';
-import { convertChargesToCsv, escapeCsvField } from '../charges-csv.js';
+import { convertChargesToCsv, escapeCsvField, type ChargesForCsv } from '../charges-csv.js';
+
+type ChargeForCsv = ChargesForCsv[number];
 
 describe('escapeCsvField', () => {
   it('leaves plain values untouched', () => {
@@ -18,8 +19,8 @@ describe('escapeCsvField', () => {
 // Minimal charge fixture. `getFragmentData` is an identity function at runtime, so plain nested
 // objects for transactions/documents are read correctly by the flattening helpers.
 function makeCharge(
-  overrides: Partial<ChargeForCsvExportFieldsFragment> = {},
-): ChargeForCsvExportFieldsFragment {
+  overrides: Partial<ChargeForCsv> = {},
+): ChargeForCsv {
   return {
     __typename: 'CommonCharge',
     id: 'charge-1',
@@ -59,7 +60,7 @@ function makeCharge(
     ],
     additionalDocuments: [],
     ...overrides,
-  } as unknown as ChargeForCsvExportFieldsFragment;
+  } as unknown as ChargeForCsv;
 }
 
 describe('convertChargesToCsv', () => {

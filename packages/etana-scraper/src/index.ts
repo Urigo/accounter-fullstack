@@ -1,11 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { diary, enable as enableLogger } from 'diary';
-import { config as loadEnv } from 'dotenv';
 import { createEtana } from './etana.js';
 import { createAndConnectStore } from './store.js';
 import { ensureEnv } from './utils.js';
 
-loadEnv();
+if (existsSync('.env')) process.loadEnvFile('.env');
 enableLogger(ensureEnv('DEBUG_LOG', '*'));
 
 const logger = diary('main');

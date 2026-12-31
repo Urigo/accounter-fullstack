@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 import { CartesianGrid, Line, LineChart, ReferenceDot, XAxis, YAxis } from 'recharts';
-import type { PriceIndexCalculatorSeriesQuery } from '../../../gql/graphql.js';
 import { formatStringifyAmount } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
+import type { PriceIndexCalculatorSeriesQuery$data } from '../../../relay/__generated__/PriceIndexCalculatorSeriesQuery.graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../ui/card.js';
 import {
@@ -12,12 +13,12 @@ import {
 } from '../../ui/chart.js';
 import { formatPeriod, formatSignedPercent } from './helpers.js';
 
-type SeriesValue = PriceIndexCalculatorSeriesQuery['priceIndexValues'][number];
+type SeriesValue = PriceIndexCalculatorSeriesQuery$data['priceIndexValues'][number];
 
 const chartConfig = {
   valueInLatestBase: {
-    label: 'CPI',
-    color: 'hsl(var(--chart-2))',
+    label: t('CPI'),
+    color: 'var(--chart-2)',
   },
 } satisfies ChartConfig;
 
@@ -41,11 +42,15 @@ export function IndexTrendChart({ values, endpoints, fetching }: Props): ReactEl
   return (
     <Card>
       <CardHeader>
-        <CardTitle>CPI trend</CardTitle>
+        <CardTitle>{t('CPI trend')}</CardTitle>
         <CardDescription>
           {first && last && latestBase
-            ? `Monthly index, ${formatPeriod(first.period)} – ${formatPeriod(last.period)}, in base ${latestBase}`
-            : 'Monthly index'}
+            ? t('Monthly index, {from} – {to}, in base {base}', {
+                from: formatPeriod(first.period),
+                to: formatPeriod(last.period),
+                base: latestBase,
+              })
+            : t('Monthly index')}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -65,7 +70,7 @@ export function IndexTrendChart({ values, endpoints, fetching }: Props): ReactEl
                 axisLine={false}
                 tickMargin={8}
                 minTickGap={32}
-                tickFormatter={period => formatPeriod(String(period), "MMM ''yy")}
+                tickFormatter={period => formatPeriod(String(period), 'compact')}
               />
               <YAxis
                 domain={['auto', 'auto']}
@@ -86,24 +91,28 @@ export function IndexTrendChart({ values, endpoints, fetching }: Props): ReactEl
                       return (
                         <div className="flex w-full flex-col gap-0.5">
                           <div className="flex justify-between gap-4">
-                            <span className="text-muted-foreground">Index</span>
+                            <span className="text-muted-foreground">{t('Index')}</span>
                             <span className="font-mono font-medium tabular-nums">
-                              {formatStringifyAmount(Number(value), 2)}
+                              <bdi dir="ltr">{formatStringifyAmount(Number(value), 2)}</bdi>
                             </span>
                           </div>
                           {row.monthlyChangePercent != null && (
                             <div className="flex justify-between gap-4">
-                              <span className="text-muted-foreground">Monthly</span>
+                              <span className="text-muted-foreground">{t('Monthly')}</span>
                               <span className="font-mono tabular-nums">
-                                {formatSignedPercent(row.monthlyChangePercent, 1)}
+                                <bdi dir="ltr">
+                                  {formatSignedPercent(row.monthlyChangePercent, 1)}
+                                </bdi>
                               </span>
                             </div>
                           )}
                           {row.yearlyChangePercent != null && (
                             <div className="flex justify-between gap-4">
-                              <span className="text-muted-foreground">Yearly</span>
+                              <span className="text-muted-foreground">{t('Yearly')}</span>
                               <span className="font-mono tabular-nums">
-                                {formatSignedPercent(row.yearlyChangePercent, 1)}
+                                <bdi dir="ltr">
+                                  {formatSignedPercent(row.yearlyChangePercent, 1)}
+                                </bdi>
                               </span>
                             </div>
                           )}

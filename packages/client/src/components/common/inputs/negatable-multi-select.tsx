@@ -1,5 +1,6 @@
 import { useId, useMemo, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { Check, ChevronsUpDown, Loader2, Minus, Plus, X } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
 import { Badge } from '../../ui/badge.js';
@@ -82,9 +83,9 @@ export function NegatableMultiSelect({
   negatable = false,
   loading = false,
   disabled = false,
-  placeholder = 'Select options',
-  searchPlaceholder = 'Search options...',
-  emptyText = 'No options found.',
+  placeholder = t('Select options'),
+  searchPlaceholder = t('Search options...'),
+  emptyText = t('No options found.'),
   maxVisibleChips = DEFAULT_MAX_VISIBLE_CHIPS,
   groupBy,
   groupOrder,
@@ -192,10 +193,25 @@ export function NegatableMultiSelect({
     onExcludedChange?.(excludedValue.filter(v => v !== option));
   }
 
-  function selectAllVisible(): void {
-    const visible = filtered.map(option => option.value);
+  // Derived rather than stored, so it follows every change to the selection: it unchecks as
+  // soon as one visible option is unchecked, and checks once they are all selected, however that
+  // happened. "Selected" means included or excluded, matching each row's checkbox.
+  const allVisibleSelected =
+    filtered.length > 0 && filtered.every(option => isMember(option.value));
+
+  /**
+   * Selects every visible option, or deselects them all when they already are. Options hidden
+   * by the search keep their state either way.
+   */
+  function toggleAllVisible(): void {
+    const visible = new Set(filtered.map(option => option.value));
+    if (allVisibleSelected) {
+      onValueChange(value.filter(v => !visible.has(v)));
+      onExcludedChange?.(excludedValue.filter(v => !visible.has(v)));
+      return;
+    }
     onValueChange(Array.from(new Set([...value, ...visible])));
-    onExcludedChange?.(excludedValue.filter(v => !visible.includes(v)));
+    onExcludedChange?.(excludedValue.filter(v => !visible.has(v)));
   }
 
   function clearAll(): void {
@@ -265,7 +281,7 @@ export function NegatableMultiSelect({
             {loading ? (
               <span className="flex items-center gap-2 px-1 text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" />
-                Loading...
+                {t('Loading...')}
               </span>
             ) : selected.length === 0 ? (
               <span className="px-1 text-muted-foreground">{placeholder}</span>
@@ -288,7 +304,7 @@ export function NegatableMultiSelect({
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Badge variant="secondary" className="cursor-help">
-                        {`+ ${overflowChips.length} more`}
+                        {t('+ {count} more', { count: overflowChips.length })}
                       </Badge>
                     </TooltipTrigger>
                     <TooltipContent className="max-w-xs" container={portalContainer}>
@@ -326,10 +342,15 @@ export function NegatableMultiSelect({
             <CommandEmpty>{emptyText}</CommandEmpty>
 
             <CommandGroup>
-              <CommandItem onSelect={selectAllVisible} className="cursor-pointer gap-2">
-                <Checkbox checked={false} aria-hidden tabIndex={-1} className="opacity-70" />
+              <CommandItem onSelect={toggleAllVisible} className="cursor-pointer gap-2">
+                <Checkbox
+                  checked={allVisibleSelected}
+                  aria-hidden
+                  tabIndex={-1}
+                  className={cn(!allVisibleSelected && 'opacity-70')}
+                />
                 <span className="font-medium text-muted-foreground">
-                  {query ? '(Select all visible)' : '(Select All)'}
+                  {query ? t('(Select all visible)') : t('(Select All)')}
                 </span>
               </CommandItem>
             </CommandGroup>
@@ -374,10 +395,10 @@ export function NegatableMultiSelect({
           <CommandSeparator />
           <div className="flex items-center justify-between px-2 py-2">
             <Button type="button" variant="ghost" size="sm" onClick={clearAll}>
-              Clear
+              {t('Clear')}
             </Button>
             <Button type="button" variant="ghost" size="sm" onClick={(): void => setOpen(false)}>
-              Close
+              {t('Close')}
             </Button>
           </div>
         </Command>
@@ -426,7 +447,7 @@ function OptionRow({
             event.preventDefault();
             onFlip();
           }}
-          aria-label={excluded ? 'Switch to include' : 'Switch to exclude'}
+          aria-label={excluded ? t('Switch to include') : t('Switch to exclude')}
           className={cn(
             'flex size-5 items-center justify-center rounded-sm border',
             excluded
@@ -459,7 +480,7 @@ function Chip({
     <Badge
       variant="outline"
       className={cn(
-        'gap-1 py-1 pr-1',
+        'gap-1 py-1 pe-1',
         excluded
           ? 'border-destructive/40 bg-destructive/5 text-destructive'
           : 'border-border bg-secondary text-secondary-foreground',
@@ -475,7 +496,7 @@ function Chip({
             event.preventDefault();
             onFlip();
           }}
-          aria-label={excluded ? 'Switch to include' : 'Switch to exclude'}
+          aria-label={excluded ? t('Switch to include') : t('Switch to exclude')}
           className="flex items-center"
         >
           {excluded ? <Minus className="size-3" /> : <Plus className="size-3" />}
@@ -489,7 +510,7 @@ function Chip({
           event.preventDefault();
           onRemove();
         }}
-        aria-label={`Remove ${label}`}
+        aria-label={t('Remove {label}', { label })}
         className="flex items-center rounded-sm opacity-60 hover:opacity-100"
       >
         <X className="size-3" />

@@ -35,7 +35,11 @@ function transaction(index: number, errors: string[] = []) {
       account: { id: `acct-${index}`, name: `Isracard ••482${index}`, type: 'CREDIT_CARD' },
       sourceDescription: `AIRLINE TICKET ${index} / SFO`,
       referenceKey: `REF-00${index}`,
-      counterparty: { id: `cp-${index}`, name: 'United Airlines' },
+      counterparty: {
+        __typename: 'LtdFinancialEntity',
+        id: `cp-${index}`,
+        name: 'United Airlines',
+      },
       missingInfoSuggestions: null,
     },
     categorizedAmount: { raw: 0, formatted: '$0.00' },

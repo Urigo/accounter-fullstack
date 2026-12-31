@@ -14,9 +14,10 @@ import {
 } from '../../gql/graphql.js';
 import { FIAT_CURRENCIES } from '../../helpers/index.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
+import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { FiltersContext } from '../../providers/filters-context.js';
-import { AccounterTableRow, Tooltip } from '../common/index.js';
+import { AccounterTableRow, MoreInfoTableHead, Tooltip } from '../common/index.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
@@ -24,7 +25,7 @@ import { Table, TableBody, TableHead, TableHeader, TableRow } from '../ui/table.
 import { BusinessExtendedInfo } from './business-extended-info.js';
 import { BusinessLedgerRecordsFilters } from './business-ledger-filters.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BusinessLedgerRecordsSummery($filters: BusinessTransactionsFilter) {
     businessTransactionsSumFromLedgerRecords(filters: $filters) {
@@ -103,7 +104,7 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
     setFiltersContext(
       <div className="flex flex-row gap-x-5">
         <BusinessLedgerRecordsFilters filter={filter} setFilter={setFilter} />
-        <Tooltip content="Expand all accounts" asChild>
+        <Tooltip content={t('Expand all accounts')} asChild>
           <Button
             variant="outline"
             size="icon"
@@ -117,7 +118,7 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
             )}
           </Button>
         </Tooltip>
-        <Tooltip content="Expand all currencies" asChild>
+        <Tooltip content={t('Expand all currencies')} asChild>
           <Button
             variant="outline"
             size="icon"
@@ -153,25 +154,29 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
 
   const columns: Array<CellInfo> = [
     {
-      title: 'Business Name',
+      title: t('Business Name'),
       value: data => data.business.name,
     },
     {
-      title: 'Debit / Credit',
+      title: t('Debit / Credit'),
       value: data => (
         <div className="flex flex-col items-center">
           <p className="flex flex-row gap-2 whitespace-nowrap">
-            <span className="text-red-500">{data.debit.formatted}</span>
+            <span className="text-red-500">
+              <bdi dir="ltr">{data.debit.formatted}</bdi>
+            </span>
           </p>
           <p className="flex flex-row gap-2 whitespace-nowrap">
-            <span className="text-green-500">{data.credit.formatted}</span>
+            <span className="text-green-500">
+              <bdi dir="ltr">{data.credit.formatted}</bdi>
+            </span>
           </p>
         </div>
       ),
       style: { whiteSpace: 'nowrap' },
     },
     {
-      title: 'Total',
+      title: t('Total'),
       value: data => (
         <div
           className={cn(
@@ -183,7 +188,7 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
                 : undefined,
           )}
         >
-          {data.total.formatted}
+          <bdi dir="ltr">{data.total.formatted}</bdi>
         </div>
       ),
       style: { whiteSpace: 'nowrap' },
@@ -199,17 +204,20 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
   ];
 
   return (
-    <PageLayout title="Business Ledger Records" description="Business Ledger Records Summary">
+    <PageLayout
+      title={t('Business Ledger Records')}
+      description={t('Business Ledger Records Summary')}
+    >
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
       ) : (
         <Table className="[&>tbody>tr:nth-child(odd)]:bg-gray-50">
           <TableHeader className="sticky top-0 z-20">
             <TableRow className="tracking-wider font-medium text-gray-900 text-sm bg-gray-100">
+              <MoreInfoTableHead />
               {columns.map((c, index) =>
                 c.disabled ? null : <TableHead key={String(index)}>{c.title}</TableHead>,
               )}
-              <TableHead>More Info</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -219,7 +227,12 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
                 columns={columns}
                 item={item}
                 moreInfo={() => (
-                  <BusinessExtendedInfo businessID={item.business.id} filter={filter} />
+                  // the row is the period's movements, so its card has no opening balance
+                  <BusinessExtendedInfo
+                    businessID={item.business.id}
+                    filter={filter}
+                    showOpeningBalance={false}
+                  />
                 )}
                 isShowAll={isAllOpened}
               />
@@ -234,16 +247,20 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
 function getCurrencyCells(currency: Currency): CellInfo[] {
   return [
     {
-      title: `${currency} Debit / Credit`,
+      title: t('{currency} Debit / Credit', { currency }),
       value: (data): ReactNode => {
         const currencySum = data.foreignCurrenciesSum.find(c => c.currency === currency);
         return currencySum ? (
           <div className="flex flex-col items-center">
             <p className="flex flex-row gap-2 whitespace-nowrap">
-              <span className="text-red-500">{currencySum.debit.formatted}</span>
+              <span className="text-red-500">
+                <bdi dir="ltr">{currencySum.debit.formatted}</bdi>
+              </span>
             </p>
             <p className="flex flex-row gap-2 whitespace-nowrap">
-              <span className="text-green-500">{currencySum.credit.formatted}</span>
+              <span className="text-green-500">
+                <bdi dir="ltr">{currencySum.credit.formatted}</bdi>
+              </span>
             </p>
           </div>
         ) : null;
@@ -251,7 +268,7 @@ function getCurrencyCells(currency: Currency): CellInfo[] {
       style: { whiteSpace: 'nowrap' },
     },
     {
-      title: `${currency} Total`,
+      title: t('{currency} Total', { currency }),
       value: (data): ReactNode => {
         const currencySum = data.foreignCurrenciesSum.find(c => c.currency === currency);
 
@@ -259,10 +276,10 @@ function getCurrencyCells(currency: Currency): CellInfo[] {
           (currencySum.total.raw < -0.0001 || currencySum.total.raw > 0.0001) ? (
           // Mantine's `Mark` is a <mark> tinted with the colour's 2-shade.
           <mark className={currencySum.total.raw > 0 ? 'bg-green-200' : 'bg-red-200'}>
-            {currencySum.total.formatted}
+            <bdi dir="ltr">{currencySum.total.formatted}</bdi>
           </mark>
         ) : (
-          currencySum?.total?.formatted
+          <bdi dir="ltr">{currencySum?.total?.formatted}</bdi>
         );
       },
       style: { whiteSpace: 'nowrap' },

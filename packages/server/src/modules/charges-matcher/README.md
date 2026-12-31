@@ -147,7 +147,8 @@ isValidConfidenceScore(1.5) // false
 
 ### Unmatched Charge
 
-A charge is considered unmatched if it has:
+Only common and business-trip charges are matched (see "Which charges take part"). Such a charge is
+considered unmatched if it has:
 
 - ≥1 transactions AND 0 accounting documents, OR
 - 0 transactions AND ≥1 accounting documents
@@ -186,6 +187,68 @@ The date confidence uses "gentle scoring" for eligible client invoices:
 
 This ensures recurring client payments match to the earliest eligible open invoice.
 
+**Transfer details (SWIFT):**
+
+An incoming foreign transfer keeps its SWIFT details on its fee transaction: the fee is the amount
+the payer sent minus the amount the account received, and the description holds the transfer's
+remittance information. Fee transactions stay out of the aggregated amount, and feed two signals:
+
+- **Gross amount:** the amount is scored against both the amount received and the amount sent
+  (received plus fees), and the better score counts. An invoice for 5,000 matches a transfer that
+  arrived as 4,985 with a 15 fee.
+- **Reference match:** when the transactions' text names a document's serial number, the overall
+  score moves half of the way to 1.0 (`helpers/reference-match.helper.ts`). A serial number counts
+  when it has at least 4 significant characters and stands on its own in the text, not inside a
+  longer number or a date.
+
+**Payment in another currency:**
+
+A card payment in shekels for an invoice in dollars shares no currency with it, so the currency
+component stays 0. The amount is still compared: the transaction amount is converted to the
+document's currency at the rate of the transaction date, and scores 0.9 within 1% of the document
+amount, falling to 0.5 at 5% and to nothing beyond (`calculateConvertedAmountConfidence`). The
+bank's own rate and fees are why it never scores 1.0, and why such a pair is suggested and never
+merged automatically.
+
+**Document numbers:**
+
+The serial numbers looked for in the payment text are those of every accounting document of the
+charge, not only of the type that gives the charge its amount. A client usually quotes the proforma
+it was sent, and the charge may by then hold the invoice too.
+
+### What is suggested
+
+`findMatches` returns the five best candidates, and leaves out two kinds whatever their rank:
+
+- **The other direction.** Money received never matches a document of money owed, and money paid
+  never matches a document of money due. A credit invoice counts with its sign flipped, so a
+  supplier's credit matches a refund received.
+- **Too little in common.** A candidate scoring below `MIN_SUGGESTION_CONFIDENCE` (0.5) shares at
+  most a currency and a rough date with the charge. A list of five such candidates under every
+  charge teaches the user to stop reading the list.
+
+Each suggestion names what it has in common with the charge (`ChargeMatch.reasons`): the same
+amount, the same amount before bank fees, the same amount at the exchange rate, the same business, a
+document number in the payment details, close dates, or the other side of a transfer between the
+user's own accounts. The app shows them as badges next to the score.
+
+### Which charges take part
+
+A charge's stored `type` is empty for most charges; what a charge is follows from its businesses and
+accounts (`getChargeType`). Only common and business-trip charges are matched. A card company's
+monthly debit, a bank deposit, a securities trade, a transfer between the user's accounts, a
+conversion, a salary and the tax charges never wait for a document, and are neither queued nor
+offered as candidates (`helpers/matchable-charges.helper.ts`).
+
+The awaiting-match queue lists, as transaction-based, a charge with transactions and no document at
+all, unless it is flagged as needing none. A charge that already holds an invoice or a proforma is
+not queued: many suppliers never send a receipt. It is still a candidate for a receipt that arrives
+later.
+
+Candidates are picked by the counts the charges list already carries, then by type, before any
+transaction or document is loaded: a transaction charge loads only document-only charges and the
+other way round (`mayBeDocumentCandidate`, `mayBeTransactionCandidate`).
+
 ### Auto-Match Threshold
 
 Charges are automatically matched only when:
@@ -205,12 +268,13 @@ query findChargeMatches($chargeId: UUID!) {
     matches {
       chargeId
       confidenceScore
+      reasons
     }
   }
 }
 ```
 
-**Returns**: Up to 5 matches, ordered by confidence score (highest first)
+**Returns**: Up to 5 matches scoring 0.5 or more, ordered by confidence score (highest first)
 
 ### Mutation: autoMatchCharges
 

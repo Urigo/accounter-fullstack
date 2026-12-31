@@ -24,6 +24,7 @@ const FULL_FILTER: BusinessesPageFilter = {
   isClient: false,
   isActive: true,
   isAdmin: false,
+  usedInYear: 2025,
   unusedOnly: true,
 };
 
@@ -45,6 +46,9 @@ describe('decoding the businesses filter param', () => {
     expect(parseBusinessesFilterParam(encodeFilters({ sortCodes: ['abc'] }))).toEqual({});
     expect(parseBusinessesFilterParam(encodeFilters({ countries: ['Israel'] }))).toEqual({});
     expect(parseBusinessesFilterParam(encodeFilters({ taxCategoryIds: ['tc-1'] }))).toEqual({});
+    expect(parseBusinessesFilterParam(encodeFilters({ usedInYear: 2025.5 }))).toEqual({});
+    expect(parseBusinessesFilterParam(encodeFilters({ usedInYear: 0 }))).toEqual({});
+    expect(parseBusinessesFilterParam(encodeFilters({ usedInYear: '2025' }))).toEqual({});
   });
 
   it('ignores nulls and unknown keys', () => {
@@ -89,14 +93,28 @@ describe('form mapping', () => {
 
 describe('countActiveFilters', () => {
   it('counts each selected option and each set flag, but not the name search', () => {
-    // 2 tax categories + none, 2 sort codes + none, 1 country, 3 tri-states, unused only
-    expect(countActiveFilters(FULL_FILTER)).toBe(11);
+    // 2 tax categories + none, 2 sort codes + none, 1 country, 3 tri-states, year, unused only
+    expect(countActiveFilters(FULL_FILTER)).toBe(12);
     expect(countActiveFilters({ name: 'acme' })).toBe(0);
     expect(countActiveFilters({})).toBe(0);
   });
 
   it('counts a tri-state "No" as active', () => {
     expect(countActiveFilters({ isActive: false })).toBe(1);
+  });
+});
+
+describe('usedInYear', () => {
+  it('is what the annual audit links to, and survives the URL', () => {
+    expect(parseBusinessesFilterParam(encodeFilters({ usedInYear: 2025 }))).toEqual({
+      usedInYear: 2025,
+    });
+    expect(countActiveFilters({ usedInYear: 2025 })).toBe(1);
+  });
+
+  it('is sent to the server, and "any year" clears it', () => {
+    expect(toServerFilter({ usedInYear: 2025, unusedOnly: true })).toEqual({ usedInYear: 2025 });
+    expect(normalizeFilter(formValuesToFilter({ usedInYear: undefined }))).toEqual({});
   });
 });
 

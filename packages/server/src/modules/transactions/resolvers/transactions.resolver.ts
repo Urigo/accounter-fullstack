@@ -5,7 +5,10 @@ import { formatCurrency } from '../../../shared/helpers/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
-import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
+import {
+  deleteChargesIfEmpty,
+  refuseAgentMoveThatEmptiesCharge,
+} from '../../charges/helpers/delete-empty-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { effectiveDateSupplement } from '../helpers/effective-date.helper.js';
@@ -48,6 +51,12 @@ export const transactionsResolvers: TransactionsModule.Resolvers &
     },
     transactionsByFinancialEntity: async (_, { financialEntityID }, { injector }) => {
       const ownerIDs = await injector.get(ScopeProvider).getReadScope();
+      // An empty read scope would mean "no owner filter" to the provider.
+      if (ownerIDs.length === 0) {
+        return [];
+      }
+      // The provider primes its id loader with these rows, so resolving each
+      // transaction's fields reads nothing again.
       const transactions = await injector
         .get(TransactionsProvider)
         .getTransactionsByFilters({
@@ -90,7 +99,8 @@ export const transactionsResolvers: TransactionsModule.Resolvers &
     },
   },
   Mutation: {
-    updateTransaction: async (_, { transactionId, fields }, { injector }) => {
+    updateTransaction: async (_, { transactionId, fields }, context) => {
+      const { injector } = context;
       try {
         // capture the transaction's current charge so it too gets re-flagged
         // when the transaction moves to (or is unlinked to) a different charge
@@ -101,6 +111,15 @@ export const transactionsResolvers: TransactionsModule.Resolvers &
             transaction instanceof Error ? undefined : (transaction?.charge_id ?? undefined),
           )
           .catch(() => undefined);
+
+        if (fields.chargeId) {
+          await refuseAgentMoveThatEmptiesCharge(
+            context,
+            [formerChargeId],
+            { transactionIds: [transactionId] },
+            [fields.chargeId],
+          );
+        }
 
         const existingChargePromise = async () => {
           const charge = await injector
@@ -188,7 +207,8 @@ export const transactionsResolvers: TransactionsModule.Resolvers &
         };
       }
     },
-    updateTransactions: async (_, { transactionIds, fields }, { injector }) => {
+    updateTransactions: async (_, { transactionIds, fields }, context) => {
+      const { injector } = context;
       try {
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
@@ -203,6 +223,12 @@ export const transactionsResolvers: TransactionsModule.Resolvers &
             ),
           )
           .catch(() => [] as Array<string | null | undefined>);
+
+        if (fields.chargeId) {
+          await refuseAgentMoveThatEmptiesCharge(context, formerChargeIds, { transactionIds }, [
+            fields.chargeId,
+          ]);
+        }
 
         const existingChargePromise = async () => {
           // verify charge exists

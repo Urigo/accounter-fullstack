@@ -1,17 +1,19 @@
 import { useCallback } from 'react';
-import { UpdateTagDocument, type UpdateTagMutationVariables } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseUpdateTagMutation } from '../relay/__generated__/UseUpdateTagMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateTag($tagId: UUID!, $fields: UpdateTagFieldsInput!) {
+const mutation: MutationNode<UseUpdateTagMutation> = graphql`
+  mutation UseUpdateTagMutation($tagId: UUID!, $fields: UpdateTagFieldsInput!) {
     updateTag(id: $tagId, fields: $fields)
   }
 `;
 
 type UseUpdateTag = {
   fetching: boolean;
-  updateTag: (variables: UpdateTagMutationVariables) => Promise<boolean>;
+  updateTag: (variables: UseUpdateTagMutation['variables']) => Promise<boolean>;
 };
 
 const NOTIFICATION_ID = 'updateTag';
@@ -21,17 +23,17 @@ export const useUpdateTag = (): UseUpdateTag => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateTagDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.tagId}`,
-    loadingMessage: 'Updating Tag...',
-    errorMessage: variables => `Error updating tag ID [${variables.tagId}]`,
+    loadingMessage: t('Updating Tag...'),
+    errorMessage: variables => t('Error updating tag ID [{tagId}]', { tagId: variables.tagId }),
     commonErrorPath: 'updateTag',
     select: data => data.updateTag,
-    successToast: { description: 'Tag updated' },
+    successToast: { description: t('Tag updated') },
   });
 
   const updateTag = useCallback(
-    async (variables: UpdateTagMutationVariables) => (await execute(variables)) ?? false,
+    async (variables: UseUpdateTagMutation['variables']) => (await execute(variables)) ?? false,
     [execute],
   );
 

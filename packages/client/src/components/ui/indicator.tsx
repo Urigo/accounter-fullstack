@@ -3,7 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils.js';
 
 const indicatorDotVariants = cva(
-  'pointer-events-none absolute top-0 right-0 -translate-y-1/2 translate-x-1/2 rounded-full',
+  'pointer-events-none absolute top-0 end-0 -translate-y-1/2 translate-x-1/2 rtl:-translate-x-1/2 rounded-full',
   {
     variants: {
       color: {
@@ -39,8 +39,8 @@ type IndicatorProps = React.ComponentProps<'div'> &
   };
 
 /**
- * Wraps content with a small status dot in its top-right corner — a "this row has an
- * error" / "this filter is active" marker.
+ * Wraps content with a small status dot in its top corner, at the end of the line (the right in
+ * English, the left in Hebrew) — a "this row has an error" / "this filter is active" marker.
  *
  * There is no shadcn equivalent, so this is a first-class local primitive rather than a
  * compatibility shim, and it is what replaced Mantine's `Indicator` across the client.

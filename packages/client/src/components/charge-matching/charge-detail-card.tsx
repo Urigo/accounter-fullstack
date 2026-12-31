@@ -1,5 +1,7 @@
 import { type ReactElement } from 'react';
 import type { ChargeMatchCardFieldsFragment } from '../../gql/graphql.js';
+import { ltr, t } from '../../i18n/index.js';
+import { MatchReasons } from '../charge-matches/match-reasons.js';
 import { Score } from '../common/index.js';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.js';
@@ -9,6 +11,8 @@ type Props = {
   charge: ChargeMatchCardFieldsFragment;
   /** Match confidence (0..1). When provided, a score badge is rendered */
   confidenceScore?: number;
+  /** What the suggested charge has in common with the base charge, shown under the title */
+  reasons?: readonly string[];
   title: string;
 };
 
@@ -24,7 +28,12 @@ function Field({ label, value }: { label: string; value?: string | null }): Reac
   );
 }
 
-export const ChargeDetailCard = ({ charge, confidenceScore, title }: Props): ReactElement => {
+export const ChargeDetailCard = ({
+  charge,
+  confidenceScore,
+  reasons,
+  title,
+}: Props): ReactElement => {
   // Defensive fallbacks: keep the card robust even if a relation resolves empty/absent
   const additionalDocuments = charge.additionalDocuments ?? [];
   const transactions = charge.transactions ?? [];
@@ -43,21 +52,27 @@ export const ChargeDetailCard = ({ charge, confidenceScore, title }: Props): Rea
         {confidenceScore != null && (
           <div
             className="flex items-center gap-2"
-            aria-label={`Match confidence score: ${Math.round(confidenceScore * 100)}%`}
+            aria-label={t('Match confidence score: {score}%', {
+              score: Math.round(confidenceScore * 100),
+            })}
           >
             <Score value={Math.round(confidenceScore * 100)} size="sm" />
           </div>
         )}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {reasons && <MatchReasons reasons={reasons} />}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Date" value={chargeDate(charge)} />
+          <Field label={t('Date')} value={chargeDate(charge)} />
           {/* Exact server-formatted amount with its currency symbol, no conversion */}
-          <Field label="Amount" value={charge.totalAmount?.formatted} />
-          <Field label="Counterparty" value={charge.counterparty?.name} />
-          <Field label="Document type" value={documentTypes} />
+          <Field
+            label={t('Amount')}
+            value={charge.totalAmount && ltr(charge.totalAmount.formatted)}
+          />
+          <Field label={t('Counterparty')} value={charge.counterparty?.name} />
+          <Field label={t('Document type')} value={documentTypes} />
         </div>
-        <Field label="Description" value={charge.userDescription} />
+        <Field label={t('Description')} value={charge.userDescription} />
 
         {documentWithImage?.image ? (
           <a
@@ -67,22 +82,22 @@ export const ChargeDetailCard = ({ charge, confidenceScore, title }: Props): Rea
           >
             <img
               src={documentWithImage.image.toString()}
-              alt="Document preview"
+              alt={t('Document preview')}
               className="max-h-56 w-auto rounded-md border object-contain"
             />
           </a>
         ) : (
-          <p className="text-xs text-gray-400">No document preview</p>
+          <p className="text-xs text-gray-400">{t('No document preview')}</p>
         )}
 
         {hasExtensions && (
           <Accordion type="single" collapsible>
             <AccordionItem value="more-details">
-              <AccordionTrigger className="text-sm">More Details</AccordionTrigger>
+              <AccordionTrigger className="text-sm">{t('More Details')}</AccordionTrigger>
               <AccordionContent className="flex flex-col gap-3">
                 {transactions.length > 0 && (
                   <div className="flex flex-col gap-1">
-                    <span className="text-xs font-semibold text-gray-500">Transactions</span>
+                    <span className="text-xs font-semibold text-gray-500">{t('Transactions')}</span>
                     <ul className="flex flex-col gap-1">
                       {transactions.map(transaction => (
                         <li key={transaction.id} className="flex justify-between gap-2 text-sm">
@@ -90,7 +105,7 @@ export const ChargeDetailCard = ({ charge, confidenceScore, title }: Props): Rea
                             {transaction.eventDate} · {transaction.sourceDescription}
                           </span>
                           <span className="shrink-0 font-medium">
-                            {transaction.amount.formatted}
+                            <bdi dir="ltr">{transaction.amount.formatted}</bdi>
                           </span>
                         </li>
                       ))}
@@ -99,12 +114,18 @@ export const ChargeDetailCard = ({ charge, confidenceScore, title }: Props): Rea
                 )}
                 {miscExpenses.length > 0 && (
                   <div className="flex flex-col gap-1">
-                    <span className="text-xs font-semibold text-gray-500">Misc Expenses</span>
+                    <span className="text-xs font-semibold text-gray-500">
+                      {t('Misc Expenses')}
+                    </span>
                     <ul className="flex flex-col gap-1">
                       {miscExpenses.map(expense => (
                         <li key={expense.id} className="flex justify-between gap-2 text-sm">
-                          <span className="truncate">{expense.description ?? 'Misc expense'}</span>
-                          <span className="shrink-0 font-medium">{expense.amount.formatted}</span>
+                          <span className="truncate">
+                            {expense.description ?? t('Misc expense')}
+                          </span>
+                          <span className="shrink-0 font-medium">
+                            <bdi dir="ltr">{expense.amount.formatted}</bdi>
+                          </span>
                         </li>
                       ))}
                     </ul>

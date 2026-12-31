@@ -26,6 +26,7 @@ import type {
   PaymentType,
   ResolversTypes,
 } from '../../../__generated__/types.js';
+import { getLogger } from '../../../observability/log.js';
 import { CountryCode, Currency, DocumentType } from '../../../shared/enums.js';
 import {
   COUNTRY_CODE_TO_ALPHA2,
@@ -41,6 +42,8 @@ import { IssuedDocumentsProvider } from '../../documents/providers/issued-docume
 import type { document_status, IInsertDocumentsParams } from '../../documents/types.js';
 import { parseStoredClientIntegrations } from '../../financial-entities/helpers/clients.helper.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
+
+const { log } = getLogger(import.meta.url);
 
 export function normalizeGreenInvoiceDocumentType(
   rawType?: _DOLLAR_defs_DocumentType | _DOLLAR_defs_ExpenseDocumentType | number | null,
@@ -79,7 +82,7 @@ export function normalizeGreenInvoiceDocumentType(
       // קבלה על תרומה
       return DocumentType.Unprocessed;
     default:
-      console.log(`Got a new document type from Green Invoice: ${rawType}`);
+      log('warn', 'green-invoice-document-type-unknown', { rawType });
       return DocumentType.Unprocessed;
   }
 }
@@ -820,7 +823,9 @@ export async function insertNewDocumentFromGreenInvoice(
 
   try {
     // generate preview image via cloudinary
-    const imagePromise = injector.get(CloudinaryProvider).uploadInvoiceToCloudinary(fileUrl);
+    const imagePromise = injector
+      .get(CloudinaryProvider)
+      .uploadInvoiceToCloudinary(fileUrl, ownerId);
 
     // Get matching business
     const clientPromise = greenInvoiceDoc.client.id
@@ -957,9 +962,9 @@ export async function insertNewDocumentFromGreenInvoice(
 
     return newDocument;
   } catch (e) {
-    throw new GraphQLError(
-      `Error adding Green Invoice document: ${e}\n\n${JSON.stringify(greenInvoiceDoc, null, 2)}`,
-    );
+    // The document itself stays out of the message: the request log records it, and the document
+    // carries client details and amounts.
+    throw new GraphQLError(`Error adding Green Invoice document ${greenInvoiceDoc.id}: ${e}`);
   }
 }
 

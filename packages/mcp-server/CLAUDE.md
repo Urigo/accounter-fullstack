@@ -1,85 +1,61 @@
 # MCP Server Package
 
-Remote MCP server exposing a curated subset of Accounter to Claude clients. Every tool is a thin
-wrapper over one upstream GraphQL operation; the value is in the input validation, the result
-shaping and the prose the model reads. `README.md` is the long-form reference.
+Remote MCP server that gives AI assistants Accounter's GraphQL API through four tools:
+`accounter_search`, `accounter_query`, `accounter_mutate`, `accounter_feedback`. The design is in
+`docs/agent-api/README.md`; `README.md` is the long-form reference for this package.
+
+**There is no tool per capability, and there must not be one again.** A new capability is added to
+the GraphQL schema (and, if it is a common task, to the server's operation catalog in
+`packages/server/src/agent/catalog/`), and the four tools reach it without a change here. This
+server had 44 per-capability tools until they were removed; `docs/spec.md`, `docs/todo.md` and the
+other design docs that describe them are kept as history and say so at their top.
 
 ## Layout
 
-- `src/tools/<name>.ts` — one file per tool family; a `ToolDefinition` (zod input, policy, handler,
-  `observe`). Write tools end in `-write.ts`.
-- `src/tools/registry-instance.ts` — registration order **is** the order the model sees: reads
-  first, writes last.
-- `src/tools/__tests__/` — per-tool tests plus registry-wide contracts (`scope-forwarding`,
-  `usage-log`, `description-contract`, `schema-contract`, `mirroring-contract`,
-  `registry-instance`). Every new tool must be added to the fixtures in `scope-forwarding` and
-  `usage-log` (`ARGS_BY_TOOL` + the fake upstream's `dataFor`), and every write tool to
-  `description-contract`'s write-result table.
-- `src/__tests__/mcp-e2e.test.ts` — exposure checks (`WRITE_TOOLS` must list every mutating tool).
-- `src/gql/index.ts` — generated from the `/* GraphQL */` documents in `src/tools/**`; run
-  `yarn generate` from the repo root after adding or changing one. Fragment types are named
-  `<FragmentName>Fragment`, operations `<OperationName>Query` / `<OperationName>Mutation`.
+- `src/native/tools.ts` — the four tools and their registry (`nativeToolRegistry`).
+  `instructions.ts` builds the per-caller server instructions.
+- `src/native/upstream.ts` — the GraphQL server as the tools use it: search (`/graphql/schema`), the
+  operation catalog, execution with the `X-Agent-Client` header.
+- `src/native/document.ts` (parsing, `each`), `encode.ts` (compact text, the result budget),
+  `reduce.ts`, `files.ts` (files going in), `images.ts` (pictures coming out), `business.ts`,
+  `render.ts` (errors, previews, confirmations).
+- `src/tools/` — what runs around every tool: `execute.ts` (validation → business → policy → rate
+  limit → audit → handler, and the usage log), `policy.ts`, `registry.ts`, `allowlist.ts`.
+- `src/auth/verifier.ts` — which tokens are taken: those that the GraphQL server's authorization
+  server issues, and access tokens that a person made. The GraphQL server checks each one again.
+- `src/upstream/` — the membership lookup every authenticated request starts with
+  (`memberships.ts`), through a small read-only client (`graphql-client.ts`). `fetch.ts` adds the
+  secret that proves to the GraphQL server that a request comes from here: every call to it goes
+  through that.
+- `src/mcp/` — the transport: JSON-RPC dispatch for both protocol eras (`handler.ts`, `modern.ts`).
 
-## Before writing a new tool — reuse what exists
+## Rules
 
-Grep `src/tools/` before declaring anything. These already exist and must be imported, not
-re-declared:
-
-| Need                                   | Use                                                              |
-| -------------------------------------- | ---------------------------------------------------------------- |
-| `ChargeType` / `AccountantStatus` list | `charge-filters.ts` (`CHARGE_TYPES`, …)                          |
-| `DocumentType` list                    | `document-details.ts` (`DOCUMENT_TYPES`)                         |
-| charge `__typename` → `chargeType`     | `entity-shapes.ts` (`chargeTypeFromTypename`) — never a regex    |
-| `YYYY-MM-DD` input                     | `dates.ts` (`TIMELESS_DATE` + `parseCalendarDate` for validity)  |
-| ISO alpha-3 country                    | `country-codes.ts` (`countryCodeInput`, mirrors the server enum) |
-| scope inputs / description suffixes    | `scope-input.ts`                                                 |
-| write result envelope                  | `output.ts` (`shapeWriteResult`, `writeResultDescription`)       |
-
-`schema-contract.test.ts` pins the shared lists to `schema.graphql`; a private copy in a tool file
-goes stale silently.
-
-## Every claim in a description must be read off the resolver
-
-Tool descriptions and README prose are what the model acts on, so a wrong sentence is a bug, not a
-typo. Before describing what an upstream mutation does, read its resolver in
-`packages/server/src/modules/<module>/resolvers/` **end to end**, including the branches you are not
-calling. Things that have bitten before:
-
-- `UpdateChargeInput.counterpartyId` exists in the schema and is ignored by `updateCharge`; a
-  charge's counterparty is derived from its transactions and documents.
-- `updateTransactions` / `updateDocument` delete an emptied former charge on **any** `chargeId` move
-  and report it; the tools relay that report — never clean up client-side.
-- `EMPTY_UUID` on `updateTransactions` creates **one** new charge for all listed rows.
-- `mergeCharges` returns the base charge as loaded **before** `fields` are applied.
-- `updateDocument` takes the document currency from `amount` only; `vat.currency` is ignored.
-- `insertNewBusiness` is not transactional (entity first, business row second).
-- `CountryCode` is a scalar in the schema but an enum on the server (`shared/enums.ts`).
-
-When a schema input has more fields than the tool exposes, either expose them all (the default: the
-Accounter UI does) or say in the tool's doc comment why a field is left out.
-
-## Prose that counts tools
-
-Three places state how many tools there are and go stale on every addition:
-
-- `src/mcp/handler.ts` `MODERN_INSTRUCTIONS` ("plus N opt-in write tools") — the model reads it.
-- `src/tools/terminology.ts` header comment ("unlike the other N").
-- `README.md` — the tool list, the write-tools table and the "Phase 2" paragraph.
-
-## Write tools
-
-Every mutating tool: `policy.mutating: true` plus `requiredRoles: ['business_owner','accountant']`
-and `requiresBusinessScope: true` (pinned by `registry-instance.test.ts`); `memberBusinessId` via
-`writeTargetBusinessIdInput`; send only the fields the caller passed (upstream treats absent as
-"leave as is" and `null` as "clear"); refuse a no-op before any round trip with `ToolInputError`;
-map a `CommonError` member to a non-retryable `UpstreamError`; a GraphQL document on the write path
-must **start** with `mutation` (put fragments after the operation). A write may do reads around its
-mutation (`context.client.query`) — a pre-read to capture state, a re-read when the mutation's own
-return value is stale — but exactly one mutation per `mutate()` call.
+- **No rule here.** Which mutations an agent may call, dry runs, atomic batches, confirmations and
+  limits are enforced by the GraphQL server: the generic rules are the plugins of
+  `packages/yoga-plugin-agent-api`, and `packages/server` wires them to Accounter
+  (`packages/server/src/plugins/agent-plugins.ts`, `packages/server/src/agent/`,
+  `packages/server/src/modules/agent/`). If a change needs a safety rule, it goes there, where every
+  agent client is held to it.
+- **What a mutation does is told to agents by the server**: its schema descriptions and the
+  catalog's operations and notes. Read the resolver end to end before you write one of those (see
+  `packages/server/CLAUDE.md`, "Agent surface"); this package describes the tools, not the data.
+- **Connecting an assistant** is documented twice, and the two must agree:
+  `docs/agent-api/connect-your-ai-assistant.md` for users and `docs/connecting-clients.md` for
+  operators. The authorization server itself is `packages/server/src/auth/oauth/`.
+- The text these tools return is read by a model and parsed back by the benchmark
+  (`bench/agent/table.ts`): a change to `encode.ts` must keep both true. Run
+  `yarn workspace @accounter/mcp-server bench:agent` (see `bench/agent/README.md`) after changing
+  result shaping.
+- The four tool descriptions and the instructions are in a model's context for the whole session.
+  Keep them short: `native-surface.test.ts` holds the size of the four definitions, and
+  `instructions.test.ts` the lengths a client may cut the instructions at.
+- `tsconfig.json` leaves tests out, so `tsc --noEmit` does not see a broken test: run vitest.
 
 ## Before opening a PR
 
-1. `yarn generate`, `tsc --noEmit`, `eslint`, `prettier --check`, `vitest run` in this package.
+1. `tsc --noEmit` (and `tsc -p tsconfig.bench.json`), `oxlint`, `prettier --check`, `vitest run` in
+   this package.
 2. Add a changeset under `.changeset/` (`'@accounter/mcp-server': minor|patch`).
-3. Re-read every description you wrote against the resolver it describes (the list above is the kind
-   of thing a reviewer running an adversarial pass over the diff will find).
+3. Re-read every tool description and instruction you changed against what the tools and the server
+   actually do.

@@ -3,7 +3,7 @@ import { BusinessTripReportFlightsFieldsFragmentDoc } from '../../../../gql/grap
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { FlightsTable } from './flights-table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportFlightsFields on BusinessTrip {
     id

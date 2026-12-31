@@ -1,7 +1,10 @@
 import { GraphQLError } from 'graphql';
 import { formatFinancialAmount } from '../../../shared/helpers/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
-import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
+import {
+  deleteChargesIfEmpty,
+  refuseAgentMoveThatEmptiesCharge,
+} from '../../charges/helpers/delete-empty-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { MiscExpensesProvider } from '../providers/misc-expenses.provider.js';
@@ -67,15 +70,25 @@ export const miscExpensesLedgerEntriesResolvers: MiscExpensesModule.Resolvers = 
         throw new GraphQLError(message);
       }
     },
-    updateMiscExpense: async (_, { id, fields }, { injector }) => {
+    updateMiscExpense: async (_, { id, fields }, context) => {
+      const { injector } = context;
+      // capture the expense's current charge so it too gets re-flagged when
+      // the expense moves to a different charge
+      const formerChargeId = await injector
+        .get(MiscExpensesProvider)
+        .getExpensesByIdLoader.load(id)
+        .then(expense => expense?.charge_id ?? undefined)
+        .catch(() => undefined);
+      // Outside the try below, which answers every failure with one fixed message.
+      if (fields.chargeId) {
+        await refuseAgentMoveThatEmptiesCharge(
+          context,
+          [formerChargeId],
+          { miscExpenseIds: [id] },
+          [fields.chargeId],
+        );
+      }
       try {
-        // capture the expense's current charge so it too gets re-flagged when
-        // the expense moves to a different charge
-        const formerChargeId = await injector
-          .get(MiscExpensesProvider)
-          .getExpensesByIdLoader.load(id)
-          .then(expense => expense?.charge_id ?? undefined)
-          .catch(() => undefined);
         return await injector
           .get(MiscExpensesProvider)
           .updateExpense({ miscExpenseId: id, ...fields })

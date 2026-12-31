@@ -3,6 +3,7 @@ import { AccountantStatus } from '../../../gql/graphql.js';
 import { useUpdateBusinessTripAccountantApproval } from '../../../hooks/use-update-business-trip-accountant-approval.js';
 import { useUpdateChargeAccountantApproval } from '../../../hooks/use-update-charge-accountant-approval.js';
 import { AccountantStatusMenu } from './accountant-status-menu.js';
+import { AccountantStatusToggle } from './accountant-status-toggle.js';
 
 // Re-exported so existing imports from this module keep working.
 export { accountantApprovalOptions } from './accountant-status-menu.js';
@@ -13,6 +14,11 @@ export function UpdateAccountantStatus(props: {
   chargeId?: string;
   businessTripId?: string;
   value?: AccountantStatus;
+  /**
+   * `menu` (the default): an icon that opens a menu of the statuses. `segmented`: all three
+   * statuses side by side, the current one coloured, so any other is one click away.
+   */
+  variant?: 'menu' | 'segmented';
 }): ReactNode {
   const { onChange, onStatusChange: onStatusChangeProp, value } = props;
   const [status, setStatus] = useState(value ?? AccountantStatus.Unapproved);
@@ -60,6 +66,16 @@ export function UpdateAccountantStatus(props: {
   }, [value]);
 
   const isDisabled = !props.chargeId && !props.businessTripId;
+
+  if (props.variant === 'segmented') {
+    return (
+      <AccountantStatusToggle
+        value={status}
+        onChange={newStatus => void onStatusChange(newStatus)}
+        disabled={isDisabled}
+      />
+    );
+  }
 
   return (
     <AccountantStatusMenu

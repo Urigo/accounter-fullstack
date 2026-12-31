@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog.js';
+import { t } from '../../../../i18n/index.js';
 
 type Props = {
   open: boolean;
@@ -29,15 +30,16 @@ export function DiscardApprovalsConfirmation({ open, onConfirm, onCancel }: Prop
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Discard unsaved review statuses?</AlertDialogTitle>
+          <AlertDialogTitle>{t('Discard unsaved review statuses?')}</AlertDialogTitle>
           <AlertDialogDescription>
-            The review statuses you have not saved belong to the current period, owner and baseline.
-            Changing them will discard those statuses. Other unsaved changes are kept.
+            {t(
+              'The review statuses you have not saved belong to the current period, owner and baseline. Changing them will discard those statuses. Other unsaved changes are kept.',
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>Discard and continue</AlertDialogAction>
+          <AlertDialogCancel onClick={onCancel}>{t('Cancel')}</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>{t('Discard and continue')}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

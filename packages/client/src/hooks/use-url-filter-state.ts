@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import type { z } from 'zod';
 import { areFiltersEqual, decodeFilters, encodeFilters } from '@/router/routes.js';
 

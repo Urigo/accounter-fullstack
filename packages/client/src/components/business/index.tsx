@@ -1,4 +1,4 @@
-import { useContext, useEffect, type ReactElement } from 'react';
+import { Suspense, type ReactElement } from 'react';
 import {
   ArrowLeftRight,
   Building2,
@@ -11,33 +11,59 @@ import {
   Plug,
   Settings,
   Shield,
+  TrendingUp,
   Wallet,
-  //   TrendingUp,
 } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
-import { FiltersContext } from '@/providers/filters-context.js';
-import { BusinessPageFragmentDoc } from '../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import {
+  BUSINESS_DEFAULT_TAB,
+  BUSINESS_TAB_LABELS,
+  ROUTES,
+  type BusinessTab,
+} from '@/router/routes.js';
+import { t } from '../../i18n/index.js';
+import type { Business_entity$key } from '../../relay/__generated__/Business_entity.graphql.js';
+import {
+  EmailLogCard,
+  prefetchEmailLogCard,
+} from '../admin-settings/email-ingestion/email-log-card.js';
+import {
+  prefetchSenderTagRulesCard,
+  SenderTagRulesCard,
+} from '../admin-settings/email-ingestion/sender-tag-rules-card.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
+import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
+import { BalanceSection } from '../financial-entity/sections/balance-section.js';
+import { LazyEntityChargesSection } from '../financial-entity/sections/charges-section-loader.js';
+import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
+import { useEntityTabPrefetches } from '../financial-entity/use-entity-tab-prefetches.js';
+import { useOwnerScopeIds } from '../financial-entity/use-owner-scope-ids.js';
+import { prefetchAll } from '../financial-entity/use-prefetch-tabs.js';
+import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { AdminBusinessSection } from './admin/admin-business-section.js';
-import { FinancialAccountsSection } from './admin/financial-account-section.js';
-import { BalanceSection } from './balance-section.js';
+import { DepreciationCategoryAccountsSection } from './admin/depreciation-category-accounts-section.js';
+import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
+import { EquitySettingsSection } from './admin/equity-settings-section.js';
+import {
+  FinancialAccountsSection,
+  prefetchFinancialAccountsSection,
+} from './admin/financial-account-section.js';
+import { SecuritiesSettingsSection } from './admin/securities-settings-section.js';
+import { TaxIncentivesSection } from './admin/tax-incentives-section.js';
 import { BusinessHeader } from './business-header.js';
-import { ChargesSection } from './charges-section.js';
-import { ChartsSection } from './client/charts-section.js';
-import { ContractsSection } from './client/contracts-section.js';
+import { getBusinessRoles, isBusinessTabEnabled } from './business-tabs.js';
+import { ChartsSection, prefetchChartsSection } from './charts/charts-section.js';
+import { ContractsSection, prefetchContractsSection } from './client/contracts-section.js';
 import { IntegrationsSection } from './client/integrations-section.js';
 import { ConfigurationsSection } from './configurations-section.js';
 import { ContactInfoSection } from './contact-info-section.js';
-import { DocumentsSection } from './documents-section.js';
-import { LedgerSection } from './ledger-section.js';
-import { SecuritySection } from './security-section.js';
-import { TransactionsSection } from './transactions-section.js';
+import { DocumentsSection, prefetchDocumentsSection } from './documents-section.js';
+import { prefetchSecuritySection, SecuritySection } from './security-section.js';
+import { prefetchTransactionsSection, TransactionsSection } from './transactions-section.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment BusinessPage on Business {
+const entityFragment = graphql`
+  fragment Business_entity on Business {
+    __typename
     id
     ... on LtdFinancialEntity {
       clientInfo {
@@ -50,225 +76,170 @@ import { TransactionsSection } from './transactions-section.js';
         id
       }
     }
-    ...ClientIntegrationsSection
-    ...BusinessHeader
-    ...BusinessContactSection
-    ...BusinessConfigurationSection
-    ...BusinessAdminSection
+    # Null for a business that is not a company; the integrations tab is a client's, and every
+    # client is one.
+    ...IntegrationsSection_business @alias(as: "company")
+    ...BusinessHeader_business
+    ...ContactInfoSection_business
+    ...ConfigurationsSection_business
+    ...AdminBusinessSection_business
   }
 `;
 
 interface Props {
-  data?: FragmentType<typeof BusinessPageFragmentDoc>;
+  entity: Business_entity$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export default function Business({ data, refetchBusiness }: Props): ReactElement {
-  const business = getFragmentData(BusinessPageFragmentDoc, data);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { setFiltersContext } = useContext(FiltersContext);
+export default function Business({ entity, refetchBusiness }: Props): ReactElement {
+  const business = useFragment(entityFragment, entity);
 
-  useEffect(() => {
-    setFiltersContext(null);
-  }, [setFiltersContext]);
+  const roles = getBusinessRoles(business);
+  const ownerIds = useOwnerScopeIds();
+  const prefetch = useEntityTabPrefetches(business.id, 'all');
 
-  const activeTab = searchParams.get('tab') || 'contact';
-
-  const handleTabChange = (value: string) => {
-    setSearchParams({ tab: value });
-  };
-
-  if (!business) {
-    return <div>Business not found</div>;
-  }
-
-  const isClient = 'clientInfo' in business && !!business.clientInfo;
-  const isAdmin = 'adminInfo' in business && !!business.adminInfo;
-  const isSecurity = 'securityInfo' in business && !!business.securityInfo;
+  const tabs: EntityTab<BusinessTab>[] = [
+    {
+      value: 'contact',
+      label: BUSINESS_TAB_LABELS.contact,
+      icon: Building2,
+      content: <ContactInfoSection business={business} refetchBusiness={refetchBusiness} />,
+    },
+    {
+      value: 'config',
+      label: BUSINESS_TAB_LABELS.config,
+      icon: Settings,
+      content: <ConfigurationsSection business={business} refetchBusiness={refetchBusiness} />,
+    },
+    {
+      value: 'charges',
+      prefetch: prefetch.charges,
+      label: BUSINESS_TAB_LABELS.charges,
+      icon: DollarSign,
+      content: (
+        <Suspense fallback={<AccounterBarSpinner />}>
+          <LazyEntityChargesSection
+            entityId={business.id}
+            description={t('Recurring and one-time charges for this business')}
+          />
+        </Suspense>
+      ),
+    },
+    {
+      value: 'transactions',
+      prefetch: () => prefetchTransactionsSection(business.id),
+      label: BUSINESS_TAB_LABELS.transactions,
+      icon: ArrowLeftRight,
+      content: <TransactionsSection businessId={business.id} />,
+    },
+    {
+      value: 'documents',
+      prefetch: () => prefetchDocumentsSection(business.id),
+      label: BUSINESS_TAB_LABELS.documents,
+      icon: FileText,
+      content: <DocumentsSection businessId={business.id} />,
+    },
+    {
+      value: 'ledger',
+      prefetch: prefetch.ledger,
+      label: BUSINESS_TAB_LABELS.ledger,
+      icon: Notebook,
+      content: <LedgerSection entityId={business.id} defaultYear="all" />,
+    },
+    {
+      value: 'balance',
+      prefetch: prefetch.balance,
+      label: BUSINESS_TAB_LABELS.balance,
+      icon: ChartLine,
+      content: (
+        <BalanceSection
+          entityId={business.id}
+          fullscreenHref={ROUTES.BUSINESSES.DETAIL_LEDGER(business.id)}
+          defaultYear="all"
+          showChart
+        />
+      ),
+    },
+    {
+      value: 'charts',
+      prefetch: () => prefetchChartsSection(business.id, roles.has('client'), ownerIds),
+      label: BUSINESS_TAB_LABELS.charts,
+      icon: TrendingUp,
+      content: <ChartsSection businessId={business.id} isClient={roles.has('client')} />,
+    },
+    {
+      value: 'security',
+      prefetch: () => prefetchSecuritySection(business.id),
+      label: BUSINESS_TAB_LABELS.security,
+      icon: CandlestickChart,
+      enabled: isBusinessTabEnabled('security', roles),
+      // Keyed so another security starts from "All accounts", not this one's pick.
+      content: <SecuritySection key={business.id} businessId={business.id} />,
+    },
+    {
+      value: 'contracts',
+      prefetch: () => prefetchContractsSection(business.id),
+      label: BUSINESS_TAB_LABELS.contracts,
+      icon: FileCheck,
+      enabled: isBusinessTabEnabled('contracts', roles),
+      content: <ContractsSection clientId={business.id} />,
+    },
+    {
+      value: 'integrations',
+      label: BUSINESS_TAB_LABELS.integrations,
+      icon: Plug,
+      enabled: isBusinessTabEnabled('integrations', roles),
+      // Its fragment exists on companies only. The tab is enabled for clients, all of them companies.
+      content: business.company && (
+        <IntegrationsSection business={business.company} refetchBusiness={refetchBusiness} />
+      ),
+    },
+    {
+      value: 'accounts',
+      prefetch: () => prefetchFinancialAccountsSection(business.id),
+      label: BUSINESS_TAB_LABELS.accounts,
+      icon: Wallet,
+      enabled: isBusinessTabEnabled('accounts', roles),
+      content: <FinancialAccountsSection adminId={business.id} />,
+    },
+    {
+      value: 'admin',
+      label: BUSINESS_TAB_LABELS.admin,
+      icon: Shield,
+      enabled: isBusinessTabEnabled('admin', roles),
+      content: (
+        <div className="flex flex-col gap-4">
+          <AdminBusinessSection business={business} refetchBusiness={refetchBusiness} />
+          <SecuritiesSettingsSection adminBusinessId={business.id} />
+          <DepreciationSettingsSection adminBusinessId={business.id} />
+          <DepreciationCategoryAccountsSection adminBusinessId={business.id} />
+          <EquitySettingsSection adminBusinessId={business.id} />
+          <TaxIncentivesSection adminBusinessId={business.id} />
+        </div>
+      ),
+    },
+    {
+      value: 'admin-config',
+      prefetch: () =>
+        prefetchAll(prefetchSenderTagRulesCard(business.id), prefetchEmailLogCard(business.id)),
+      label: BUSINESS_TAB_LABELS['admin-config'],
+      icon: Shield,
+      enabled: isBusinessTabEnabled('admin-config', roles),
+      content: (
+        <div className="flex flex-col gap-4">
+          <ProviderIntegrations />
+          <SenderTagRulesCard businessId={business.id} />
+          <EmailLogCard businessId={business.id} />
+        </div>
+      ),
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-background">
-      <BusinessHeader data={business} />
-
-      <main className="container mx-auto px-4 py-6 md:px-6 lg:px-8 max-w-7xl">
-        <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-          <TabsList className="grid w-full lg:grid-cols-8 sm:grid-cols-4 grid-cols-8 mb-6 h-auto gap-1 bg-muted/50 p-1">
-            <TabsTrigger
-              value="contact"
-              className="flex items-center gap-2 data-[state=active]:bg-background"
-            >
-              <Building2 className="h-4 w-4" />
-              <span className="hidden sm:inline">Contact</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="config"
-              className="flex items-center gap-2 data-[state=active]:bg-background"
-            >
-              <Settings className="h-4 w-4" />
-              <span className="hidden sm:inline">Config</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="charges"
-              className="flex items-center gap-2 data-[state=active]:bg-background"
-            >
-              <DollarSign className="h-4 w-4" />
-              <span className="hidden sm:inline">Charges</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="transactions"
-              className="flex items-center gap-2 data-[state=active]:bg-background"
-            >
-              <ArrowLeftRight className="h-4 w-4" />
-              <span className="hidden sm:inline">Transactions</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="documents"
-              className="flex items-center gap-2 data-[state=active]:bg-background"
-            >
-              <FileText className="h-4 w-4" />
-              <span className="hidden sm:inline">Documents</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="ledger"
-              className="flex items-center gap-2 data-[state=active]:bg-background"
-            >
-              <Notebook className="h-4 w-4" />
-              <span className="hidden sm:inline">Ledger</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="balance"
-              className="flex items-center gap-2 data-[state=active]:bg-background"
-            >
-              <ChartLine className="h-4 w-4" />
-              <span className="hidden sm:inline">Balance</span>
-            </TabsTrigger>
-            {isSecurity && (
-              <TabsTrigger
-                value="security"
-                className="flex items-center gap-2 data-[state=active]:bg-background"
-              >
-                <CandlestickChart className="h-4 w-4" />
-                <span className="hidden sm:inline">Security</span>
-              </TabsTrigger>
-            )}
-            {isClient && (
-              <>
-                <TabsTrigger
-                  value="contracts"
-                  className="flex items-center gap-2 data-[state=active]:bg-background"
-                >
-                  <FileCheck className="h-4 w-4" />
-                  <span className="hidden sm:inline">Contracts</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="integrations"
-                  className="flex items-center gap-2 data-[state=active]:bg-background"
-                >
-                  <Plug className="h-4 w-4" />
-                  <span className="hidden sm:inline">Integrations</span>
-                </TabsTrigger>
-                {/* <TabsTrigger
-                  value="charts"
-                  className="flex items-center gap-2 data-[state=active]:bg-background"
-                >
-                  <TrendingUp className="h-4 w-4" />
-                  <span className="hidden sm:inline">Charts</span>
-                </TabsTrigger> */}
-              </>
-            )}
-            {isAdmin && (
-              <>
-                <TabsTrigger
-                  value="accounts"
-                  className="flex items-center gap-2 data-[state=active]:bg-background"
-                >
-                  <Wallet className="h-4 w-4" />
-                  <span className="hidden sm:inline">Accounts</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="admin"
-                  className="flex items-center gap-2 data-[state=active]:bg-background"
-                >
-                  <Shield className="h-4 w-4" />
-                  <span className="hidden sm:inline">Admin</span>
-                </TabsTrigger>
-
-                <TabsTrigger
-                  value="admin-config"
-                  className="flex items-center gap-2 data-[state=active]:bg-background"
-                >
-                  <Shield className="h-4 w-4" />
-                  <span className="hidden sm:inline">Admin Config</span>
-                </TabsTrigger>
-              </>
-            )}
-          </TabsList>
-
-          <TabsContent value="contact" className="mt-0">
-            <ContactInfoSection data={business} refetchBusiness={refetchBusiness} />
-          </TabsContent>
-
-          <TabsContent value="config" className="mt-0">
-            <ConfigurationsSection data={business} refetchBusiness={refetchBusiness} />
-          </TabsContent>
-
-          <TabsContent value="charges" className="mt-0">
-            <ChargesSection businessId={business.id} />
-          </TabsContent>
-
-          <TabsContent value="transactions" className="mt-0">
-            <TransactionsSection businessId={business.id} />
-          </TabsContent>
-
-          <TabsContent value="documents" className="mt-0">
-            <DocumentsSection businessId={business.id} />
-          </TabsContent>
-
-          <TabsContent value="ledger" className="mt-0">
-            <LedgerSection businessId={business.id} />
-          </TabsContent>
-
-          <TabsContent value="balance" className="mt-0">
-            <BalanceSection businessId={business.id} />
-          </TabsContent>
-
-          {isSecurity && (
-            <TabsContent value="security" className="mt-0">
-              <SecuritySection businessId={business.id} />
-            </TabsContent>
-          )}
-
-          {isClient && (
-            <>
-              <TabsContent value="contracts" className="mt-0">
-                <ContractsSection clientId={business.id} />
-              </TabsContent>
-
-              <TabsContent value="integrations" className="mt-0">
-                <IntegrationsSection data={business} />
-              </TabsContent>
-
-              <TabsContent value="charts" className="mt-0">
-                <ChartsSection />
-              </TabsContent>
-            </>
-          )}
-
-          {isAdmin && (
-            <>
-              <TabsContent value="accounts" className="mt-0">
-                <FinancialAccountsSection adminId={business.id} />
-              </TabsContent>
-              <TabsContent value="admin" className="mt-0">
-                <AdminBusinessSection data={business} />
-              </TabsContent>
-              <TabsContent value="admin-config" className="mt-0">
-                <ProviderIntegrations />
-              </TabsContent>
-            </>
-          )}
-        </Tabs>
-      </main>
-    </div>
+    <EntityPageLayout
+      header={<BusinessHeader business={business} />}
+      tabs={tabs}
+      defaultTab={BUSINESS_DEFAULT_TAB}
+    />
   );
 }

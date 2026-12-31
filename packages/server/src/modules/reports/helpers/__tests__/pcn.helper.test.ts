@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   ExtendedPCNTransaction,
   getEntryTypeByRecord,
@@ -9,9 +9,11 @@ import {
   getTotalVAT,
   getVatIdForTransaction,
   getVatReportSummaryRecords,
+  isSamePcn874Content,
   transactionsFromVatReportRecords,
 } from '../pcn.helper.js';
 import { EntryType, validatePcn874 } from '@accounter/pcn874-generator';
+import { setLogWriter } from '../../../../observability/log.js';
 import type { RawVatReportRecord } from '../vat-report.helper.js';
 import { Currency } from '../../../../shared/enums.js';
 import { getVatRecords } from '../../resolvers/get-vat-records.resolver.js';
@@ -26,6 +28,7 @@ type GetVatRecordsResponse = {
       missingInfo: Array<IGetChargesByIdsResult>;
       differentMonthDoc: Array<IGetChargesByIdsResult>;
       businessTrips: Array<IGetChargesByIdsResult>;
+      incompleteDocuments: [];
     };
 
 vi.mock('../../resolvers/get-vat-records.resolver.js', () => ({
@@ -732,6 +735,7 @@ describe('pcn.helper', () => {
         missingInfo: [],
         differentMonthDoc: [],
         businessTrips: [],
+        incompleteDocuments: [],
         filters,
       });
 
@@ -770,6 +774,7 @@ describe('pcn.helper', () => {
             missingInfo: [],
             differentMonthDoc: [],
             businessTrips: [],
+            incompleteDocuments: [],
           });
           const injector = createMockInjector();
 
@@ -792,6 +797,52 @@ describe('pcn.helper', () => {
         },
       );
     });
+
+    describe('documents missing an amount, currency or date (#4946)', () => {
+      const income = [createMockVatRecord({ localAmountBeforeVAT: 1000 })];
+      const incompleteDocuments = [
+        { documentId: 'doc-1', chargeId: 'charge-1', missingFields: ['currency' as const] },
+      ];
+
+      beforeEach(() => {
+        vi.mocked(getVatRecords).mockReset();
+        vi.mocked(getVatRecords).mockResolvedValue({
+          income,
+          expenses: [],
+          missingInfo: [],
+          differentMonthDoc: [],
+          businessTrips: [],
+          incompleteDocuments,
+        });
+      });
+
+      it('refuses to build a PCN874 file that would leave them out', async () => {
+        await expect(
+          getPcn874String(createMockInjector(), FIXED_BUSINESS_ID, FIXED_REPORT_MONTH),
+        ).rejects.toThrow('document ID=doc-1 (charge ID=charge-1) is missing currency');
+      });
+
+      it('skips them in a filtered summary, like the unfiltered report does', async () => {
+        const records = await getVatReportSummaryRecords(
+          {
+            income: [],
+            expenses: [],
+            missingInfo: [],
+            differentMonthDoc: [],
+            businessTrips: [],
+            incompleteDocuments: [],
+            filters: {
+              monthDate: FIXED_REPORT_MONTH,
+              financialEntityId: FIXED_BUSINESS_ID,
+              chargesType: 'INCOME',
+            },
+          },
+          createMockInjector(),
+        );
+
+        expect(records).toEqual(income);
+      });
+    });
   });
 
   describe('month handling west of UTC (TZ=America/New_York)', () => {
@@ -807,6 +858,7 @@ describe('pcn.helper', () => {
         missingInfo: [],
         differentMonthDoc: [],
         businessTrips: [],
+        incompleteDocuments: [],
       });
     });
 
@@ -840,6 +892,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
           filters: {
             monthDate: '2024-01-01',
             financialEntityId: FIXED_BUSINESS_ID,
@@ -899,6 +952,7 @@ describe('pcn.helper', () => {
             missingInfo: [],
             differentMonthDoc: [],
             businessTrips: [],
+            incompleteDocuments: [],
           } as GetVatRecordsResponse);
 
           const result = await getPcn874String(
@@ -949,6 +1003,7 @@ describe('pcn.helper', () => {
             missingInfo: [],
             differentMonthDoc: [],
             businessTrips: [],
+            incompleteDocuments: [],
           } as GetVatRecordsResponse);
 
           const result = await getPcn874String(
@@ -995,6 +1050,7 @@ describe('pcn.helper', () => {
             missingInfo: [],
             differentMonthDoc: [],
             businessTrips: [],
+            incompleteDocuments: [],
           } as GetVatRecordsResponse);
 
           const result = await getPcn874String(
@@ -1026,6 +1082,7 @@ describe('pcn.helper', () => {
             missingInfo: [],
             differentMonthDoc: [],
             businessTrips: [],
+            incompleteDocuments: [],
           } as GetVatRecordsResponse);
 
           const result = await getPcn874String(
@@ -1049,7 +1106,9 @@ describe('pcn.helper', () => {
           const business = createMockBusiness();
           const injector = createMockInjector({ business, vatRecords });
 
-          const consoleDebugSpy = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+          const logged: string[] = [];
+          setLogWriter(line => logged.push(line));
+          onTestFinished(() => setLogWriter());
 
           vi.mocked(getVatRecords).mockResolvedValue({
             income: vatRecords,
@@ -1057,6 +1116,7 @@ describe('pcn.helper', () => {
             missingInfo: [],
             differentMonthDoc: [],
             businessTrips: [],
+            incompleteDocuments: [],
           } as any);
 
           const result = await getPcn874String(
@@ -1070,9 +1130,7 @@ describe('pcn.helper', () => {
           const lines = result.reportContent.split('\n').filter((line) => line.length > 0);
           const transactionLines = lines.slice(1, -1);
           expect(transactionLines.length).toBe(1);
-          expect(consoleDebugSpy).toHaveBeenCalled();
-
-          consoleDebugSpy.mockRestore();
+          expect(logged.join('')).toContain('pcn-document-without-date-skipped');
         });
 
         it('should generate minimal report for empty records', async () => {
@@ -1087,6 +1145,7 @@ describe('pcn.helper', () => {
             missingInfo: [],
             differentMonthDoc: [],
             businessTrips: [],
+            incompleteDocuments: [],
           } as any);
 
           const result = await getPcn874String(
@@ -1132,6 +1191,7 @@ describe('pcn.helper', () => {
             missingInfo: [],
             differentMonthDoc: [],
             businessTrips: [],
+            incompleteDocuments: [],
           } as GetVatRecordsResponse);
 
           const result = await getPcn874String(injector, FIXED_BUSINESS_ID, '2024-1' as TimelessDateString);
@@ -1188,6 +1248,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
         } as GetVatRecordsResponse);
 
         const result = await getPcn874String(injector, FIXED_BUSINESS_ID, FIXED_REPORT_MONTH);
@@ -1222,6 +1283,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
         } as GetVatRecordsResponse);
 
         const result = await getPcn874String(injector, FIXED_BUSINESS_ID, FIXED_REPORT_MONTH);
@@ -1255,6 +1317,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
         } as GetVatRecordsResponse);
 
         const result = await getPcn874String(injector, FIXED_BUSINESS_ID, FIXED_REPORT_MONTH);
@@ -1295,6 +1358,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
         } as GetVatRecordsResponse);
 
         const result = await getPcn874String(injector, FIXED_BUSINESS_ID, FIXED_REPORT_MONTH);
@@ -1334,6 +1398,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
         } as GetVatRecordsResponse);
 
         const result = await getPcn874String(injector, FIXED_BUSINESS_ID, FIXED_REPORT_MONTH);
@@ -1431,6 +1496,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
         } as GetVatRecordsResponse);
 
         const result = await getPcn874String(injector, FIXED_BUSINESS_ID, FIXED_REPORT_MONTH);
@@ -1490,6 +1556,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
         } as GetVatRecordsResponse);
 
         const result = await getPcn874String(injector, FIXED_BUSINESS_ID, FIXED_REPORT_MONTH);
@@ -1549,6 +1616,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
         } as GetVatRecordsResponse);
 
         const result = await getPcn874String(injector, FIXED_BUSINESS_ID, FIXED_REPORT_MONTH);
@@ -1624,6 +1692,7 @@ describe('pcn.helper', () => {
           missingInfo: [],
           differentMonthDoc: [],
           businessTrips: [],
+          incompleteDocuments: [],
         } as GetVatRecordsResponse);
 
         const result = await getPcn874String(injector, FIXED_BUSINESS_ID, FIXED_REPORT_MONTH);
@@ -1636,5 +1705,58 @@ describe('pcn.helper', () => {
 
   it('should load test file', () => {
     expect(true).toBe(true);
+  });
+});
+
+describe('PCN874 record order', () => {
+  // Documents of one day, as a month often has: several suppliers, two of them with the same
+  // amount, and a sale. Each permutation stands for another order the tax adjustments finished in.
+  const sameDay = [
+    createMockVatRecord({ documentId: 'doc-a', isExpense: true, pcn874RecordType: EntryType.INPUT_REGULAR, vatNumber: '511111111', documentSerial: '100', localAmountBeforeVAT: 500 }),
+    createMockVatRecord({ documentId: 'doc-b', isExpense: true, pcn874RecordType: EntryType.INPUT_REGULAR, vatNumber: '511111111', documentSerial: '100', localAmountBeforeVAT: 500 }),
+    createMockVatRecord({ documentId: 'doc-c', isExpense: true, pcn874RecordType: EntryType.INPUT_REGULAR, vatNumber: '522222222', documentSerial: '7', localAmountBeforeVAT: 300 }),
+    createMockVatRecord({ documentId: 'doc-d', documentSerial: '42', localAmountBeforeVAT: 1000 }),
+  ];
+  const permutations = <T,>(items: T[]): T[][] =>
+    items.length <= 1
+      ? [items]
+      : items.flatMap((item, index) =>
+          permutations([...items.slice(0, index), ...items.slice(index + 1)]).map(rest => [item, ...rest]),
+        );
+
+  it('gives the same lines in the same order whatever order the records arrive in', () => {
+    const results = permutations(sameDay).map(records =>
+      JSON.stringify(transactionsFromVatReportRecords(records)),
+    );
+    expect(new Set(results).size).toBe(1);
+  });
+
+  it('still orders records by invoice date first', () => {
+    const transactions = transactionsFromVatReportRecords([
+      createMockVatRecord({ documentId: 'late', documentDate: '2024-01-20' }),
+      createMockVatRecord({ documentId: 'early', documentDate: '2024-01-03' }),
+    ]);
+    expect(transactions.map(t => t.invoiceDate)).toEqual(['20240103', '20240120']);
+  });
+});
+
+describe('isSamePcn874Content', () => {
+  const header = 'O123456789202401';
+  const file = (...lines: string[]) => [header, ...lines, 'X123456789'].join('\r\n');
+
+  it('treats the same lines in another order as the same file', () => {
+    expect(isSamePcn874Content(file('S1', 'T2', 'T3'), file('T3', 'S1', 'T2'))).toBe(true);
+  });
+
+  it('sees a changed, added or missing line', () => {
+    expect(isSamePcn874Content(file('S1', 'T2'), file('S1', 'T9'))).toBe(false);
+    expect(isSamePcn874Content(file('S1', 'T2'), file('S1', 'T2', 'T3'))).toBe(false);
+    expect(isSamePcn874Content(file('S1', 'T2', 'T2'), file('S1', 'T2', 'S1'))).toBe(false);
+  });
+
+  it('sees a changed header', () => {
+    expect(isSamePcn874Content(file('S1'), file('S1').replace(header, 'O123456789202402'))).toBe(
+      false,
+    );
   });
 });

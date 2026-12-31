@@ -37,7 +37,8 @@ jobs:
 
       - name: check pull request label
         if: contains(github.event.pull_request.labels.*.name, 'non-breaking')
-        run: echo "safeFlag=--forceSafe" >> $GITHUB_OUTPUT
+        # `--forceSafe` approves the failed check in Hive, and needs the target's slug to do it
+        run: echo "safeFlag=--forceSafe --target accounter/accounter/main" >> $GITHUB_OUTPUT
         id: pr-label-check
 
       - name: schema check

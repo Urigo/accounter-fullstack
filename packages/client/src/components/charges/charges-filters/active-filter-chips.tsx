@@ -1,10 +1,12 @@
 import { useMemo, type ReactElement } from 'react';
 import { Minus, X } from 'lucide-react';
-import { useFormContext, useWatch, type UseFormSetValue } from 'react-hook-form';
+import { useFormContext, useWatch } from 'react-hook-form';
 import { ChargeFilterType } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
+import { missingInfoOptions } from './constants.js';
 import { COMPLETENESS_KEYS } from './counts.js';
 import type { ChargeFilterFormValues } from './schema.js';
 
@@ -13,7 +15,13 @@ const MAX_VISIBLE_CHIPS = 8;
 
 type Option = { value: string; label: string };
 
-type Chip = {
+/** Sets one field of the filter, to remove a chip's value from it. */
+export type SetChipValue = <K extends keyof ChargeFilterFormValues>(
+  field: K,
+  value: ChargeFilterFormValues[K],
+) => void;
+
+export type Chip = {
   key: string;
   label: string;
   excluded?: boolean;
@@ -26,20 +34,24 @@ export type ChipLabelSources = {
   financialAccounts: Option[];
   tags: Option[];
   businessTrips: Option[];
+  tripTravellers: Option[];
   chargeTypes: Option[];
   accountantStatus: Option[];
 };
 
 const COMPLETENESS_LABELS: Record<(typeof COMPLETENESS_KEYS)[number], string> = {
-  withoutInvoice: 'Without invoice',
-  withoutReceipt: 'Without receipts',
-  withoutDocuments: 'Without documents',
-  withoutTransactions: 'Without transactions',
-  withoutLedger: 'Without ledger',
-  withoutTags: 'Without tags',
-  withOpenDocuments: 'With open documents',
-  withMissingCounterparty: 'Missing counterparty',
-  unbalanced: 'Unbalanced businesses',
+  withoutInvoice: t('Without invoice'),
+  withoutReceipt: t('Without receipts'),
+  withPaymentsAwaitingReceipt: t('Payments awaiting a receipt'),
+  withoutDocuments: t('Without documents'),
+  withoutTransactions: t('Without transactions'),
+  withoutLedger: t('Without ledger'),
+  withoutTags: t('Without tags'),
+  withOpenDocuments: t('With open documents'),
+  withOpenIssues: t('With open issues'),
+  withMissingCounterparty: t('Missing counterparty'),
+  withIncompleteTransfers: t('Transfers not completed'),
+  unbalanced: t('Unbalanced businesses'),
 };
 
 /**
@@ -48,13 +60,12 @@ const COMPLETENESS_LABELS: Record<(typeof COMPLETENESS_KEYS)[number], string> = 
  * bookmarked URL can hold a value that is no longer offered by its picker, and without
  * the fallback it would be invisible and unremovable.
  */
-function buildChips(
+export function buildChips(
   values: ChargeFilterFormValues,
   sources: ChipLabelSources,
-  setValue: UseFormSetValue<ChargeFilterFormValues>,
+  setValue: SetChipValue,
 ): Chip[] {
   const chips: Chip[] = [];
-  const opts = { shouldDirty: true, shouldValidate: true } as const;
   const labelOf = (options: Option[], value: string): string =>
     options.find(option => option.value === value)?.label ?? value;
 
@@ -68,8 +79,10 @@ function buildChips(
       | 'byTags'
       | 'excludedTags'
       | 'byBusinessTrips'
+      | 'byTripTravellers'
       | 'byChargeTypes'
-      | 'accountantStatus',
+      | 'accountantStatus'
+      | 'missingInfo',
     options: Option[],
     excluded = false,
   ): void => {
@@ -80,7 +93,7 @@ function buildChips(
         excluded,
         onRemove: (): void => {
           const next = (values[field] as string[]).filter(item => item !== value);
-          setValue(field, next.length > 0 ? (next as never) : undefined, opts);
+          setValue(field, next.length > 0 ? (next as never) : undefined);
         },
       });
     }
@@ -90,7 +103,7 @@ function buildChips(
     chips.push({
       key: 'freeText',
       label: `"${values.freeText}"`,
-      onRemove: (): void => setValue('freeText', undefined, opts),
+      onRemove: (): void => setValue('freeText', undefined),
     });
   }
   if (values.excludedFreeText) {
@@ -98,21 +111,21 @@ function buildChips(
       key: 'excludedFreeText',
       label: `"${values.excludedFreeText}"`,
       excluded: true,
-      onRemove: (): void => setValue('excludedFreeText', undefined, opts),
+      onRemove: (): void => setValue('excludedFreeText', undefined),
     });
   }
   if (values.fromAnyDate) {
     chips.push({
       key: 'fromAnyDate',
-      label: `From ${values.fromAnyDate}`,
-      onRemove: (): void => setValue('fromAnyDate', undefined, opts),
+      label: t('From {date}', { date: values.fromAnyDate }),
+      onRemove: (): void => setValue('fromAnyDate', undefined),
     });
   }
   if (values.toAnyDate) {
     chips.push({
       key: 'toAnyDate',
-      label: `To ${values.toAnyDate}`,
-      onRemove: (): void => setValue('toAnyDate', undefined, opts),
+      label: t('To {date}', { date: values.toAnyDate }),
+      onRemove: (): void => setValue('toAnyDate', undefined),
     });
   }
 
@@ -124,12 +137,13 @@ function buildChips(
   addList('byTags', sources.tags);
   addList('excludedTags', sources.tags, true);
   addList('byBusinessTrips', sources.businessTrips);
+  addList('byTripTravellers', sources.tripTravellers);
 
   if (values.chargesType && values.chargesType !== ChargeFilterType.All) {
     chips.push({
       key: 'chargesType',
-      label: values.chargesType === ChargeFilterType.Income ? 'Income' : 'Expense',
-      onRemove: (): void => setValue('chargesType', ChargeFilterType.All, opts),
+      label: values.chargesType === ChargeFilterType.Income ? t('Income') : t('Expense'),
+      onRemove: (): void => setValue('chargesType', ChargeFilterType.All),
     });
   }
 
@@ -141,10 +155,17 @@ function buildChips(
       chips.push({
         key,
         label: COMPLETENESS_LABELS[key],
-        onRemove: (): void => setValue(key, undefined, opts),
+        onRemove: (): void => setValue(key, undefined),
       });
     }
   }
+  addList(
+    'missingInfo',
+    missingInfoOptions.map(option => ({
+      ...option,
+      label: t('Missing {label}', { label: option.label }),
+    })),
+  );
 
   return chips;
 }
@@ -159,8 +180,27 @@ export function ActiveFilterChips({
   const { setValue } = useFormContext<ChargeFilterFormValues>();
   const values = useWatch<ChargeFilterFormValues>() as ChargeFilterFormValues;
 
-  const chips = useMemo(() => buildChips(values, sources, setValue), [values, sources, setValue]);
+  const chips = useMemo(
+    () =>
+      buildChips(values, sources, (field, value) =>
+        setValue(field, value as never, { shouldDirty: true, shouldValidate: true }),
+      ),
+    [values, sources, setValue],
+  );
 
+  return <FilterChipList chips={chips} onClearAll={onClearAll} clearLabel={t('Clear all')} />;
+}
+
+/** The chips, one per filter value, and a button that clears them all. */
+export function FilterChipList({
+  chips,
+  onClearAll,
+  clearLabel,
+}: {
+  chips: Chip[];
+  onClearAll: () => void;
+  clearLabel: string;
+}): ReactElement | null {
   if (chips.length === 0) return null;
 
   // The header is shrink-0 and sits outside the scrollable body, so an unbounded chip
@@ -176,7 +216,7 @@ export function ActiveFilterChips({
           key={chip.key}
           variant="outline"
           className={cn(
-            'gap-1 py-1 pr-1',
+            'gap-1 py-1 pe-1',
             chip.excluded
               ? 'border-destructive/40 bg-destructive/5 text-destructive'
               : 'border-border bg-secondary text-secondary-foreground',
@@ -187,7 +227,7 @@ export function ActiveFilterChips({
           <button
             type="button"
             onClick={chip.onRemove}
-            aria-label={`Remove ${chip.label}`}
+            aria-label={t('Remove {label}', { label: chip.label })}
             className="flex items-center rounded-sm opacity-60 hover:opacity-100"
           >
             <X className="size-3" />
@@ -198,7 +238,7 @@ export function ActiveFilterChips({
         // Always plural: at the cap everything is shown, so the smallest possible
         // overflow is 2 (9 chips -> 7 visible).
         <Badge variant="secondary" className="py-1 font-normal text-muted-foreground">
-          {`${hiddenCount} more filters`}
+          {t('{count} more filters', { count: hiddenCount })}
         </Badge>
       )}
       <Button
@@ -208,7 +248,7 @@ export function ActiveFilterChips({
         onClick={onClearAll}
         className="h-6 px-2 text-xs text-muted-foreground"
       >
-        Clear all
+        {clearLabel}
       </Button>
     </div>
   );

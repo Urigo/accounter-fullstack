@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useMediaQuery } from '@/hooks/use-media-query.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 
 /**
  * A bead sliding along one of the abacus rods.
@@ -38,7 +39,7 @@ type SpinnerProps = Omit<React.ComponentProps<'svg'>, 'viewBox' | 'children'>;
 
 const svgProps = {
   role: 'status',
-  'aria-label': 'Loading',
+  'aria-label': t('Loading'),
   shapeRendering: 'geometricPrecision',
 } as const;
 

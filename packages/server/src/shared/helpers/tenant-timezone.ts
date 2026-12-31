@@ -23,20 +23,20 @@ export function getTenantTimeZone(): string {
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 function wallClockFormatter(timeZone: string): Intl.DateTimeFormat {
-  let formatter = formatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    });
-    formatters.set(timeZone, formatter);
-  }
+  const formatter = formatters.getOrInsertComputed(
+    timeZone,
+    () =>
+      new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+      }),
+  );
   return formatter;
 }
 
@@ -65,6 +65,13 @@ export function instantToTimelessDate(
 ): TimelessDateString {
   const { year, month, day } = wallClock(instant, timeZone);
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` as TimelessDateString;
+}
+
+/** What the tenant's clock shows at `instant`: `YYYY-MM-DDTHH:MM:SS`, without an offset. */
+export function instantToLocalDateTime(instant: Date, timeZone: string = TENANT_TIMEZONE): string {
+  const { hour, minute, second } = wallClock(instant, timeZone);
+  const time = [hour, minute, second].map(part => String(part).padStart(2, '0')).join(':');
+  return `${instantToTimelessDate(instant, timeZone)}T${time}`;
 }
 
 /** The tenant's current calendar day. */

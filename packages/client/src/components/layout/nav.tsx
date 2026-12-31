@@ -1,6 +1,7 @@
 import { type JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
+import { direction } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { Button, buttonVariants } from '../ui/button.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.js';
@@ -16,10 +17,15 @@ import { ScrollArea } from '../ui/scroll-area.js';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip.js';
 import type { SideLink } from './sidelinks.js';
 
+/** Tooltips and menus open away from the sidebar, which sits at the inline start. */
+const OUTER_SIDE = direction === 'rtl' ? 'left' : 'right';
+
 interface NavProps extends React.HTMLAttributes<HTMLDivElement> {
   isCollapsed: boolean;
   links: SideLink[];
-  closeNav: () => void;
+  /** Called after a link is followed. The mobile sheet closes itself with it; the desktop sidebar
+   * passes nothing, so it stays as it is until its own toggle is clicked. */
+  closeNav?: () => void;
 }
 
 export function Nav({ links, isCollapsed, closeNav }: NavProps): JSX.Element {
@@ -45,7 +51,7 @@ export function Nav({ links, isCollapsed, closeNav }: NavProps): JSX.Element {
 
 interface NavLinkProps extends SideLink {
   subLink?: boolean;
-  closeNav: () => void;
+  closeNav?: () => void;
 }
 
 function NavLink({
@@ -63,7 +69,7 @@ function NavLink({
       <button
         onClick={() => {
           action();
-          closeNav();
+          closeNav?.();
         }}
         className={cn(
           buttonVariants({
@@ -71,13 +77,13 @@ function NavLink({
             size: 'sm',
           }),
           'h-12 font-semibold tracking-tight justify-start text-wrap rounded-none px-6 w-full',
-          subLink && 'h-10 w-full border-l border-l-slate-500 px-2',
+          subLink && 'h-10 w-full border-s border-s-slate-500 px-2',
         )}
       >
-        <div className="mr-2">{icon}</div>
+        <div className="me-2">{icon}</div>
         {title}
         {label && (
-          <div className="ml-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
+          <div className="ms-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
             {label}
           </div>
         )}
@@ -96,14 +102,14 @@ function NavLink({
           size: 'sm',
         }),
         'h-12 font-semibold tracking-tight justify-start text-wrap rounded-none px-6',
-        subLink && 'h-10 w-full border-l border-l-slate-500 px-2',
+        subLink && 'h-10 w-full border-s border-s-slate-500 px-2',
       )}
       aria-current="page"
     >
-      <div className="mr-2">{icon}</div>
+      <div className="me-2">{icon}</div>
       {title}
       {label && (
-        <div className="ml-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
+        <div className="ms-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
           {label}
         </div>
       )}
@@ -124,21 +130,21 @@ function NavLinkDropdown({ title, icon, label, sub, closeNav }: NavLinkProps): J
           'group h-12 w-full justify-start rounded-none px-6',
         )}
       >
-        <div className="mr-2">{icon}</div>
+        <div className="me-2">{icon}</div>
         <div className="font-semibold tracking-tight">{title}</div>
         {label && (
-          <div className="ml-2  rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
+          <div className="ms-2  rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
             {label}
           </div>
         )}
-        <span className={cn('ml-auto transition-all group-data-[state="open"]:-rotate-180')}>
+        <span className={cn('ms-auto transition-all group-data-[state="open"]:-rotate-180')}>
           <ChevronDown />
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent className="collapsibleDropdown" asChild>
         <ul>
           {sub!.map(sublink => (
-            <li key={sublink.title} className="my-1 ml-8">
+            <li key={sublink.title} className="my-1 ms-8">
               <NavLink {...sublink} subLink closeNav={closeNav} />
             </li>
           ))}
@@ -148,13 +154,26 @@ function NavLinkDropdown({ title, icon, label, sub, closeNav }: NavLinkProps): J
   );
 }
 
+/** A collapsed link's label (a count), on the icon itself: the tooltip shows it only on hover. */
+function IconLabel({ label }: { label?: string }): JSX.Element | null {
+  if (!label) {
+    return null;
+  }
+  return (
+    <span className="absolute end-1 top-1 rounded-lg bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
+      {label}
+    </span>
+  );
+}
+
 function NavLinkIcon({ title, icon, label, href, action }: NavLinkProps): JSX.Element {
   return (
     <Tooltip delayDuration={0}>
       <TooltipTrigger asChild>
         {action ? (
-          <Button variant="ghost" size="icon" className="h-12 w-12" onClick={action}>
+          <Button variant="ghost" size="icon" className="relative h-12 w-12" onClick={action}>
             {icon}
+            <IconLabel label={label} />
             <span className="sr-only">{title}</span>
           </Button>
         ) : (
@@ -165,17 +184,21 @@ function NavLinkIcon({ title, icon, label, href, action }: NavLinkProps): JSX.El
                 variant: 'ghost',
                 size: 'icon',
               }),
-              'h-12 w-12',
+              'relative h-12 w-12',
             )}
           >
             {icon}
+            <IconLabel label={label} />
             <span className="sr-only">{title}</span>
           </Link>
         )}
       </TooltipTrigger>
-      <TooltipContent side="right" className="flex font-semibold tracking-tight items-center gap-4">
+      <TooltipContent
+        side={OUTER_SIDE}
+        className="flex font-semibold tracking-tight items-center gap-4"
+      >
         {title}
-        {label && <span className="ml-auto text-muted-foreground">{label}</span>}
+        {label && <span className="ms-auto text-muted-foreground">{label}</span>}
       </TooltipContent>
     </Tooltip>
   );
@@ -201,14 +224,14 @@ function NavLinkIconDropdown({ title, icon, label, sub }: NavLinkProps): JSX.Ele
           </DropdownMenuTrigger>
         </TooltipTrigger>
         <TooltipContent
-          side="right"
+          side={OUTER_SIDE}
           className="flex font-semibold tracking-tight items-center gap-4"
         >
-          {title} {label && <span className="ml-auto text-muted-foreground">{label}</span>}
-          <ChevronDown size={18} className="-rotate-90 text-muted-foreground" />
+          {title} {label && <span className="ms-auto text-muted-foreground">{label}</span>}
+          <ChevronDown size={18} className="-rotate-90 text-muted-foreground rtl:rotate-90" />
         </TooltipContent>
       </Tooltip>
-      <DropdownMenuContent side="right" align="start" sideOffset={4}>
+      <DropdownMenuContent side={OUTER_SIDE} align="start" sideOffset={4}>
         <DropdownMenuLabel>
           {title} {label ? `(${label})` : ''}
         </DropdownMenuLabel>
@@ -227,10 +250,10 @@ function NavLinkIconDropdown({ title, icon, label, sub }: NavLinkProps): JSX.Ele
                 )}
               >
                 {icon}{' '}
-                <span className="ml-2 max-w-52 text-wrap font-semibold tracking-tight">
+                <span className="ms-2 max-w-52 text-wrap font-semibold tracking-tight">
                   {title}
                 </span>
-                {label && <span className="ml-auto text-xs">{label}</span>}
+                {label && <span className="ms-auto text-xs">{label}</span>}
               </button>
             ) : (
               <Link
@@ -244,10 +267,10 @@ function NavLinkIconDropdown({ title, icon, label, sub }: NavLinkProps): JSX.Ele
                 )}
               >
                 {icon}{' '}
-                <span className="ml-2 max-w-52 text-wrap font-semibold tracking-tight">
+                <span className="ms-2 max-w-52 text-wrap font-semibold tracking-tight">
                   {title}
                 </span>
-                {label && <span className="ml-auto text-xs">{label}</span>}
+                {label && <span className="ms-auto text-xs">{label}</span>}
               </Link>
             )}
           </DropdownMenuItem>

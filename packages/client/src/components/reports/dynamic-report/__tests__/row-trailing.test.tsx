@@ -1,10 +1,11 @@
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AccountantStatus } from '../../../../gql/graphql.js';
 import { RowTrailing, type RowAnnotations } from '../row-trailing.js';
 import { TreeNodeRow } from '../tree-node.js';
 import { buildNodeStats, formatCurrency, type CustomData, type FlatNode } from '../utils/types.js';
+import { createRouterRoot } from '../test-utils/router-root.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -14,7 +15,7 @@ let root: Root;
 beforeEach(() => {
   container = document.createElement('div');
   document.body.append(container);
-  root = createRoot(container);
+  root = createRouterRoot(container);
 });
 
 afterEach(() => {
@@ -68,7 +69,7 @@ const branchAnnotations: RowAnnotations = {
  * `diff` markers, the `value` badge, the row's own controls, then each `slot:<layer>`.
  */
 function trailing(): string[] {
-  const end = container.querySelector('.ml-auto');
+  const end = container.querySelector('.ms-auto');
   if (!end) throw new Error('no trailing end rendered');
   return [...end.children].map(child => {
     const slot = child.getAttribute('data-row-slot');
@@ -184,7 +185,7 @@ describe('RowTrailing', () => {
       'control:button',
       'slot:approval',
     ]);
-    expect(container.querySelector('.ml-auto > .font-mono')?.className).toContain('bg-red-100');
+    expect(container.querySelector('.ms-auto > .font-mono')?.className).toContain('bg-red-100');
   });
 
   it('renders only the value when there is nothing else', () => {

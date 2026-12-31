@@ -1,5 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { Filter } from 'lucide-react';
+import { useReportYearBounds } from '../../../hooks/use-report-year-bounds.js';
+import { t } from '../../../i18n/index.js';
 import { PopUpModal } from '../../common/index.js';
 import { YearPickerInput } from '../../common/inputs/year-picker-input.js';
 import { Button } from '../../ui/button.js';
@@ -18,29 +20,30 @@ export function TaxReportFilter({
   setReferenceYears,
 }: TaxReportFilterProps): ReactElement {
   const [opened, setOpened] = useState(false);
+  const { minDate, maxDate } = useReportYearBounds({ keepYears: [year, ...referenceYears] });
 
   return (
     <>
       <PopUpModal opened={opened} onClose={(): void => setOpened(false)} withCloseButton>
         <>
           <YearPickerInput
-            label="Change report year"
+            label={t('Change report year')}
             value={new Date(year, 0, 1)}
             onChange={date => date && setYear(date?.getFullYear())}
-            minDate={new Date(2010, 0, 1)}
-            maxDate={new Date()}
+            minDate={minDate}
+            maxDate={maxDate}
           />
           <YearPickerInput
             type="multiple"
-            label="Pick reference years"
+            label={t('Pick reference years')}
             value={referenceYears?.map(year => new Date(year, 0, 1))}
             onChange={date =>
               setReferenceYears(
                 date.map(date => date.getFullYear()).filter(refYear => year !== refYear),
               )
             }
-            minDate={new Date(2010, 0, 1)}
-            maxDate={new Date()}
+            minDate={minDate}
+            maxDate={maxDate}
           />
         </>
       </PopUpModal>

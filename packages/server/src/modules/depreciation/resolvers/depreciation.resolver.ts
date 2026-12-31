@@ -2,11 +2,27 @@ import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
 import { formatFinancialAmount } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { calculateTotalAmount } from '../../charges/helpers/common.helper.js';
+import {
+  calculateTotalAmount,
+  isEnrichedFilteredCharge,
+} from '../../charges/helpers/common.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
+import { resolveAssetLocalCost } from '../helpers/asset-cost.helper.js';
+import { form6111CodesOfAssetClass } from '../helpers/depreciation-asset-class.helper.js';
 import { DepreciationCategoriesProvider } from '../providers/depreciation-categories.provider.js';
 import { DepreciationProvider } from '../providers/depreciation.provider.js';
 import type { DepreciationModule } from '../types.js';
+
+/*
+ * The depreciation categories are the statutory rate list, and every business depreciates by the
+ * same rows: depreciation is computed from a category's current rate, for every year, so a rate
+ * one business changed would change the reports of all the others, past years included, and a row
+ * one business added or deleted would appear or vanish for all. The list changes only through a
+ * migration (packages/migrations/src/data/official-depreciation-rates.ts).
+ */
+const DEPRECIATION_CATEGORIES_ARE_FIXED =
+  'Depreciation categories cannot be added, changed or deleted here: they are one list of rates shared by all businesses. Ask for a missing category to be added to the list.';
 
 export const depreciationResolvers: DepreciationModule.Resolvers &
   Pick<
@@ -31,7 +47,15 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
       try {
         const depreciationRecords = await injector
           .get(DepreciationProvider)
-          .updateDepreciationRecord(input);
+          .updateDepreciationRecord({
+            ...input,
+            // null clears the local cost override; leaving it out keeps the stored one
+            localAmount: input.localAmount ?? null,
+            clearLocalAmount: input.localAmount === null,
+            // null clears the asset account; leaving it out keeps the stored one
+            assetTaxCategoryId: input.assetTaxCategoryId ?? null,
+            clearAssetTaxCategoryId: input.assetTaxCategoryId === null,
+          });
 
         if (!depreciationRecords || depreciationRecords.length === 0) {
           return {
@@ -100,60 +124,18 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
         };
       }
     },
-    updateDepreciationCategory: (_, { input }, { injector }) => {
-      try {
-        return injector
-          .get(DepreciationCategoriesProvider)
-          .updateDepreciationCategory(input)
-          .then(depreciationCategories => {
-            if (!depreciationCategories || depreciationCategories.length === 0) {
-              return {
-                __typename: 'CommonError',
-                message: 'Error updating depreciation category',
-              };
-            }
-            return depreciationCategories[0];
-          });
-      } catch (e) {
-        console.error(e);
-        return {
-          __typename: 'CommonError',
-          message: 'Error updating depreciation category',
-        };
-      }
-    },
-    insertDepreciationCategory: (_, { input }, { injector }) => {
-      try {
-        return injector
-          .get(DepreciationCategoriesProvider)
-          .insertDepreciationCategory(input)
-          .then(depreciationCategories => {
-            if (!depreciationCategories || depreciationCategories.length === 0) {
-              return {
-                __typename: 'CommonError',
-                message: 'Error inserting depreciation category',
-              };
-            }
-            return depreciationCategories[0];
-          });
-      } catch (e) {
-        console.error(e);
-        return {
-          __typename: 'CommonError',
-          message: 'Error inserting depreciation category',
-        };
-      }
-    },
-    deleteDepreciationCategory: (_, { depreciationCategoryId }, { injector }) => {
-      try {
-        return injector
-          .get(DepreciationCategoriesProvider)
-          .deleteDepreciationCategory({ depreciationCategoryId })
-          .then(() => true);
-      } catch (e) {
-        console.error(e);
-        return false;
-      }
+    // The categories are one list shared by all businesses, so no business changes it: see
+    // DEPRECIATION_CATEGORIES_ARE_FIXED.
+    updateDepreciationCategory: () => ({
+      __typename: 'CommonError',
+      message: DEPRECIATION_CATEGORIES_ARE_FIXED,
+    }),
+    insertDepreciationCategory: () => ({
+      __typename: 'CommonError',
+      message: DEPRECIATION_CATEGORIES_ARE_FIXED,
+    }),
+    deleteDepreciationCategory: () => {
+      throw new GraphQLError(DEPRECIATION_CATEGORIES_ARE_FIXED);
     },
   },
   InsertDepreciationRecordResult: {
@@ -193,6 +175,10 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
   },
   ChargeMetadata: {
     depreciationRecordsCount: async (dbCharge, _, { injector }) => {
+      // A charge from the charges list carries the count.
+      if (isEnrichedFilteredCharge(dbCharge)) {
+        return Number(dbCharge.depreciation_records_count ?? 0);
+      }
       return injector
         .get(DepreciationProvider)
         .getDepreciationRecordsByChargeIdLoader.load(dbCharge.id)
@@ -233,6 +219,33 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
       }
       return formatFinancialAmount(amount.raw * -1, amount.currency);
     },
+    localAmount: async (dbDepreciationRecord, _, { injector }) => {
+      const [{ cost }, { defaultLocalCurrency }] = await Promise.all([
+        resolveAssetLocalCost(injector, dbDepreciationRecord),
+        injector.get(AdminContextProvider).getVerifiedAdminContext(),
+      ]);
+      return cost == null ? null : formatFinancialAmount(cost, defaultLocalCurrency);
+    },
+    assetTaxCategory: async (dbDepreciationRecord, _, { injector }) => {
+      if (!dbDepreciationRecord.asset_tax_category_id) {
+        return null;
+      }
+      const taxCategory = await injector
+        .get(TaxCategoriesProvider)
+        .taxCategoryByIdLoader.load(dbDepreciationRecord.asset_tax_category_id);
+      if (!taxCategory) {
+        throw new GraphQLError(
+          `Tax category with id ${dbDepreciationRecord.asset_tax_category_id} not found`,
+        );
+      }
+      return taxCategory;
+    },
+    localAmountOverride: dbDepreciationRecord =>
+      dbDepreciationRecord.local_amount == null ? null : Number(dbDepreciationRecord.local_amount),
+    exchangeRate: async (dbDepreciationRecord, _, { injector }) =>
+      (await resolveAssetLocalCost(injector, dbDepreciationRecord)).rate,
+    exchangeRateDate: async (dbDepreciationRecord, _, { injector }) =>
+      (await resolveAssetLocalCost(injector, dbDepreciationRecord)).rateDate,
     activationDate: dbDepreciationRecord => dbDepreciationRecord.activation_date,
     category: async (dbDepreciationRecord, _, { injector }) => {
       return injector
@@ -253,5 +266,17 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
     id: dbCategory => dbCategory.id,
     name: dbCategory => dbCategory.name,
     percentage: dbCategory => Number(dbCategory.percentage),
+    nameHe: dbCategory => dbCategory.name_he,
+    isSystem: dbCategory => dbCategory.is_system,
+    legalReference: dbCategory => dbCategory.legal_reference,
+    notes: dbCategory => dbCategory.notes,
+    assetClass: dbCategory => dbCategory.asset_class,
+    form6111CostCode: dbCategory => form6111CodesOfAssetClass(dbCategory.asset_class).cost,
+    form6111AccumulatedDepreciationCode: dbCategory =>
+      form6111CodesOfAssetClass(dbCategory.asset_class).accumulatedDepreciation,
+    inUse: async (dbCategory, _, { injector }) => {
+      const used = await injector.get(DepreciationProvider).getUsedCategoryIds();
+      return used.has(dbCategory.id);
+    },
   },
 };

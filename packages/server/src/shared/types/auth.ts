@@ -1,4 +1,14 @@
-export type AuthType = 'jwt' | 'apiKey' | 'system' | 'devBypass' | 'gatewayControlPlane';
+export type AuthType =
+  /** Someone signed in, by the session cookie of their browser. */
+  | 'session'
+  /** A program of someone's, by an access token they made for it. */
+  | 'accessToken'
+  /** An AI assistant someone connected, through the MCP server. */
+  | 'mcp'
+  | 'apiKey'
+  | 'system'
+  | 'devBypass'
+  | 'gatewayControlPlane';
 
 export interface AuthUser {
   userId: string;
@@ -7,7 +17,6 @@ export interface AuthUser {
   permissions: string[];
   emailVerified: boolean;
   permissionsVersion: number;
-  auth0UserId?: string | null;
 }
 
 export interface TenantContext {
@@ -65,5 +74,6 @@ export interface AuthContext {
    * migration; populated once scope plumbing lands.
    */
   activeReadScope?: AuthorizedReadScope;
-  accessTokenExpiresAt?: number;
+  /** The credentials allow only reading, so every mutation is refused. */
+  readOnly?: boolean;
 }

@@ -2,6 +2,7 @@ import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
 import { mergeChargesExecutor } from '../../helpers/merge-charges.helper.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../types.js';
 import { chargesResolvers } from '../charges.resolver.js';
@@ -52,6 +53,9 @@ function context({ goneAfterMerge = false }: { goneAfterMerge?: boolean } = {}) 
     get: (token: unknown) => {
       if (token === ChargesProvider) {
         return chargesProvider;
+      }
+      if (token === TenantAwareDBClient) {
+        return { transaction: async (fn: (client: unknown) => Promise<unknown>) => fn({}) };
       }
       throw new Error('unexpected provider requested');
     },

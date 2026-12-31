@@ -1,24 +1,66 @@
 import { GraphQLError } from 'graphql';
 import { Injector } from 'graphql-modules';
 import type { UpdateBusinessInput } from '../../../__generated__/types.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { updateGreenInvoiceClient } from '../../green-invoice/helpers/green-invoice-clients.helper.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../providers/tax-categories.provider.js';
 import type {
   IGetBusinessesByIdsResult,
+  IInsertBusinessTaxCategoryParams,
   IUpdateBusinessParams,
-  IUpdateBusinessTaxCategoryParams,
 } from '../types.js';
 import type { SuggestionData } from './business-suggestion-data-schema.helper.js';
 import { updateSuggestions } from './businesses.helper.js';
-import { hasFinancialEntitiesCoreProperties } from './financial-entities.helper.js';
+import {
+  hasFinancialEntitiesCoreProperties,
+  irsCodeUpdateParams,
+} from './financial-entities.helper.js';
+
+/**
+ * The Part D columns of an update. The enums name "no value" (`UNRELATED`, `DEFAULT`), which the
+ * column stores as null, so each carries a flag that says the column is being set: the update
+ * keeps a column its flag does not set. The flags are `true` or null, never `false`, because
+ * `updateSingleBusiness` skips the update when every param is null.
+ */
+/** The `related_party_relation` column for a GraphQL relation: `UNRELATED`, null and omitted are NULL. */
+export function relationColumn(
+  value: UpdateBusinessInput['relatedPartyRelation'],
+): IUpdateBusinessParams['relatedPartyRelation'] {
+  return value == null || value === 'UNRELATED' ? null : value;
+}
+
+/** The `rnd_role` column for a GraphQL role: `DEFAULT`, null and omitted are NULL. */
+export function roleColumn(
+  value: UpdateBusinessInput['rndRole'],
+): IUpdateBusinessParams['rndRole'] {
+  return value == null || value === 'DEFAULT' ? null : value;
+}
+
+export function relatedPartyParams(
+  fields: Pick<UpdateBusinessInput, 'relatedPartyRelation' | 'rndRole'>,
+): Pick<
+  IUpdateBusinessParams,
+  'relatedPartyRelation' | 'rndRole' | 'setRelatedPartyRelation' | 'setRndRole'
+> {
+  const { relatedPartyRelation, rndRole } = fields;
+  return {
+    setRelatedPartyRelation: relatedPartyRelation == null ? null : true,
+    relatedPartyRelation: relationColumn(relatedPartyRelation),
+    setRndRole: rndRole == null ? null : true,
+    rndRole: roleColumn(rndRole),
+  };
+}
 
 /**
  * Update a single business' core financial-entity fields, business fields, suggestions and
  * tax-category match, then sync the green-invoice client. Throws on failure; returns the
  * refreshed business on success. Shared by the `updateBusiness` and `batchUpdateBusinesses`
  * mutations.
+ *
+ * The entity fields are written first: a change of classification that the locked period does
+ * not allow (`LockedPeriodClassificationError`) is refused before anything else is written.
  */
 export async function updateSingleBusiness(
   injector: Injector,
@@ -27,12 +69,16 @@ export async function updateSingleBusiness(
   fields: UpdateBusinessInput,
 ): Promise<IGetBusinessesByIdsResult> {
   if (hasFinancialEntitiesCoreProperties(fields)) {
-    await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
-      ...fields,
-      financialEntityId: businessId,
-      irsCode: fields.irsCode ?? null,
-      isActive: fields.isActive ?? null,
-    });
+    await injector.get(FinancialEntitiesProvider).updateFinancialEntity(
+      {
+        ...fields,
+        financialEntityId: businessId,
+        ...irsCodeUpdateParams(fields),
+        fromYear: fields.classificationFromYear,
+        isActive: fields.isActive ?? null,
+      },
+      { userId: await getActingUserId(injector) },
+    );
   }
 
   let suggestionData: SuggestionData | null = null;
@@ -62,6 +108,7 @@ export async function updateSingleBusiness(
     country: fields.country,
     suggestionData,
     pcn874RecordTypeOverride: fields.pcn874RecordType,
+    ...relatedPartyParams(fields),
   };
 
   if (Object.values(adjustedFields).some(field => field != null)) {
@@ -79,7 +126,7 @@ export async function updateSingleBusiness(
   }
 
   if (fields.taxCategory) {
-    const taxCategoryParams: IUpdateBusinessTaxCategoryParams = {
+    const taxCategoryParams: IInsertBusinessTaxCategoryParams = {
       businessId,
       ownerId,
       taxCategoryId: fields.taxCategory,

@@ -237,6 +237,43 @@ describe('fetchAllExecutions', () => {
     expect(result.executions).toEqual([]);
     expect(result.truncated).toBeUndefined();
   });
+
+  it('reads a later page with nothing but its cursor as one with no executions', async () => {
+    const warn = vi.fn();
+    const fetchPage = vi
+      .fn()
+      .mockResolvedValueOnce(page([execution('1', '2024-06-01')], 'cursor-1'))
+      .mockResolvedValueOnce({ Account: { PageState: null } });
+
+    const result = await fetchAllExecutions({ ...window, fetchPage, warn });
+
+    expect(result.executions).toHaveLength(1);
+    expect(result.truncated).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is not a list', { Account: { PageState: null, Execution: 'x' } }],
+    ['was renamed', { Account: { PageState: null, Executions: [execution('2', '2024-06-02')] } }],
+    ['has no account', { Account: null }],
+  ])(
+    "marks the window truncated when a later page's execution list %s",
+    async (_label, unreadable) => {
+      const warn = vi.fn();
+      const fetchPage = vi
+        .fn()
+        .mockResolvedValueOnce(page([execution('1', '2024-06-01')], 'cursor-1'))
+        .mockResolvedValueOnce(unreadable);
+
+      const result = await fetchAllExecutions({ ...window, fetchPage, warn });
+
+      expect(result.executions).toHaveLength(1);
+      expect(result.truncated).toBe(
+        'Securities executions for the account stopped after round 1: the executions of round 2 could not be read, as their list is not a list or was renamed (stopped at 1 executions).',
+      );
+      expect(warn).toHaveBeenCalledWith(result.truncated);
+    },
+  );
 });
 
 describe('executionIdentity', () => {

@@ -1,4 +1,6 @@
+import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
+import { assertValidUsedInYear } from '../helpers/used-in-year.helper.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../providers/tax-categories.provider.js';
@@ -13,15 +15,20 @@ export const financialEntitiesResolvers: FinancialEntitiesModule.Resolvers &
         .get(FinancialEntitiesProvider)
         .getFinancialEntityByIdLoader.load(id);
       if (!dbFe) {
-        throw new Error(`Financial entity ID="${id}" not found`);
+        // A GraphQLError reaches the client as is; a plain Error is masked as `Unexpected error.`
+        throw new GraphQLError(`Financial entity ID="${id}" not found`, {
+          extensions: { code: 'NOT_FOUND' },
+        });
       }
 
       return dbFe;
     },
-    allFinancialEntities: async (_, { page, limit }, { injector }) => {
-      const financialEntities = await injector
-        .get(FinancialEntitiesProvider)
-        .getAllFinancialEntities();
+    allFinancialEntities: async (_, { page, limit, usedInYear }, { injector }) => {
+      assertValidUsedInYear(usedInYear);
+      const provider = injector.get(FinancialEntitiesProvider);
+      const financialEntities = await (usedInYear == null
+        ? provider.getAllFinancialEntities()
+        : provider.getFinancialEntitiesUsedInYear(usedInYear));
 
       page ??= 1;
       let pageFinancialEntities = financialEntities.sort((a, b) =>
@@ -104,6 +111,13 @@ export const financialEntitiesResolvers: FinancialEntitiesModule.Resolvers &
     ...commonDocumentsFields,
   },
   LedgerRecord: {
+    creditAccount1: ledgerCounterparty('CreditAccount1'),
+    creditAccount2: ledgerCounterparty('CreditAccount2'),
+    debitAccount1: ledgerCounterparty('DebitAccount1'),
+    debitAccount2: ledgerCounterparty('DebitAccount2'),
+  },
+  // A proposed record is the same row shape as a stored one, so its accounts resolve alike.
+  ProposedLedgerRecord: {
     creditAccount1: ledgerCounterparty('CreditAccount1'),
     creditAccount2: ledgerCounterparty('CreditAccount2'),
     debitAccount1: ledgerCounterparty('DebitAccount1'),

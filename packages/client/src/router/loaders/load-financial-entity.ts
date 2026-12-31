@@ -1,0 +1,44 @@
+import type { GraphQLTaggedNode, OperationType } from 'relay-runtime';
+
+type GraphQLError = { path?: readonly (string | number)[]; extensions?: { code?: unknown } };
+
+/** The server's answer for an id that matches no financial entity (and only that: not a nested miss) */
+const isEntityNotFound = ({ extensions, path }: GraphQLError): boolean =>
+  extensions?.code === 'NOT_FOUND' && path?.length === 1 && path[0] === 'financialEntity';
+
+/** Relay fails a response without data with an error that carries the response's errors. */
+const responseErrorsOf = (error: unknown): GraphQLError[] =>
+  (error as { source?: { errors?: GraphQLError[] | null } } | null)?.source?.errors ?? [];
+
+/**
+ * Runs a detail screen's `financialEntity(id)` query through Relay for its route loader, and
+ * returns the result once there is an entity in it. The screen then reads it from Relay's store.
+ *
+ * A miss is a 404 page and a failure with no entity reaches the error boundary, so neither raises
+ * the error toast on top. A failure beside an entity is reported with a toast, by the network layer.
+ *
+ * Relay is imported here, not with the router: the router is in the first chunk of every screen.
+ */
+export async function loadFinancialEntity<
+  TQuery extends OperationType & { response: { financialEntity?: unknown } },
+>(query: GraphQLTaggedNode, variables: TQuery['variables']): Promise<TQuery['response']> {
+  const [{ fetchSectionQuery }, { FAILURE_REPORTED_BY_CALLER }] = await Promise.all([
+    import('../../relay/section-query.js'),
+    import('../../relay/network.js'),
+  ]);
+
+  let data: TQuery['response'] | null | undefined;
+  try {
+    data = await fetchSectionQuery<TQuery>(query, variables, FAILURE_REPORTED_BY_CALLER);
+  } catch (error) {
+    // A failed request is not a missing entity: let the error boundary report it as an error.
+    // The server reports an unknown id as NOT_FOUND, which is a 404 like any other miss.
+    if (!responseErrorsOf(error).some(isEntityNotFound)) {
+      throw error;
+    }
+  }
+  if (!data?.financialEntity) {
+    throw new Response('Financial entity not found', { status: 404 });
+  }
+  return data;
+}
