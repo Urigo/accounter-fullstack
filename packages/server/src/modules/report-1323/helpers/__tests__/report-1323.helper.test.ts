@@ -21,7 +21,9 @@ const books = booksOf({
 const computationOf = (
   dividend: { income?: number; foreignTax?: number; credited?: number } = {},
   capitalLossOffset = 0,
+  creditsAllWithheldTax = false,
 ): TaxComputation => ({
+  creditsAllWithheldTax,
   securitiesIncomeForeignTax: [
     {
       kind: 'DIVIDEND',
@@ -232,19 +234,33 @@ describe('the foreign tax credit', () => {
     });
   });
 
-  it('names Israeli tax and tax of no income that the computation counts', () => {
+  it('names Israeli tax and tax of no income that the computation of a locked year counts', () => {
     const report = build({
       input: { israeliTax: { DIVIDEND: 80, INTEREST: 0 } },
-      taxComputation: computationOf({ foreignTax: 330, credited: 230 }),
+      taxComputation: computationOf({ foreignTax: 330, credited: 230 }, 0, true),
     });
     expect(checkOf(report, 'foreign-tax-credit')).toMatchObject({
       status: 'FAIL',
       details: [
         'Dividends: the books have foreign tax of 150, and the tax computation counts 330',
-        'Dividends: the tax computation counts Israeli tax of 80 as foreign tax',
-        expect.stringContaining('Dividends: 100 is booked on the withholding tax category'),
+        expect.stringContaining(
+          'Dividends: the tax computation counts Israeli tax of 80 as foreign tax',
+        ),
+        expect.stringContaining('Dividends: 100 on the withholding tax category'),
       ],
     });
+  });
+
+  it('does not take tax booked by hand in an open year for Israeli tax', () => {
+    const report = build({
+      input: { israeliTax: { DIVIDEND: 80, INTEREST: 0 } },
+      taxComputation: computationOf({ foreignTax: 180, credited: 180 }),
+    });
+    expect(report.foreignTaxCredit?.[0]).toMatchObject({ israeliTax: 0, otherTax: 30 });
+    expect(checkOf(report, 'foreign-tax-credit')?.details).toEqual([
+      'Dividends: the books have foreign tax of 150, and the tax computation counts 180',
+      expect.stringContaining('Dividends: 30 on the withholding tax category'),
+    ]);
   });
 
   it('tells of tax a person typed, and fails nothing for it', () => {

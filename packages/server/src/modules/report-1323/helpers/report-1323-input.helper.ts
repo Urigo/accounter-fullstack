@@ -9,6 +9,7 @@ import {
   type Report1322Company,
 } from '../../report-1322/helpers/report-1322.helper.js';
 import { Report1322Provider } from '../../report-1322/providers/report-1322.provider.js';
+import { isForeignTaxAlone } from '../../reports/helpers/foreign-tax-withheld.helper.js';
 import {
   collectHalfSecuritiesIncome,
   type SemiAnnualIncomeItem,
@@ -80,6 +81,8 @@ export async function loadReport1323Source(
       ownerId,
       period: { fromDate: `${year}-01-01` as const, toDate: `${year}-12-31` as const },
       adminContext,
+      // as the foreign tax credit reads such a line, which the form is compared with
+      isForeignTaxAlone,
     }),
     loadReport1322Data(injector, { ownerId, year }),
     injector.get(Report1322Provider).getSettings(ownerId, year),

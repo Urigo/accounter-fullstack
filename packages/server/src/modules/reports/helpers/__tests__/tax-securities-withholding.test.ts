@@ -767,6 +767,19 @@ describe('a year whose ledger is locked', () => {
     payments: [payment('dividend', 1000, { israeli: 230 }), disposal('sale', 1000, 2000)],
   };
 
+  it('counts all the withheld tax, and an open year the foreign tax alone', async () => {
+    const counted = async (ledgerLock?: Books['ledgerLock']) => {
+      const { securitiesIncomeForeignTax, creditsAllWithheldTax } = await yearTax({
+        ...books,
+        ...(ledgerLock ? { ledgerLock } : {}),
+      });
+      const dividends = securitiesIncomeForeignTax.find(({ kind }) => kind === 'DIVIDEND');
+      return { tax: Math.round(dividends?.foreignTax ?? NaN), creditsAllWithheldTax };
+    };
+    expect(await counted()).toEqual({ tax: 0, creditsAllWithheldTax: false });
+    expect(await counted('2025-12-31')).toEqual({ tax: 805, creditsAllWithheldTax: true });
+  });
+
   it('stays as it was reported, and says what it would be', async () => {
     const result = await yearTax({ ...books, ledgerLock: '2025-12-31' });
 

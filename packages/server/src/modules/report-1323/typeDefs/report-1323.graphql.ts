@@ -164,9 +164,9 @@ export default gql`
     taxOnForm: Float!
     " the tax the tax computation takes as foreign tax "
     taxCounted: Float!
-    " Israeli tax withheld on the same income, which the tax computation takes as foreign tax "
+    " Israeli tax withheld on the same income that the tax computation takes as foreign tax: only in a year whose ledger is locked, which stays as it was reported "
     israeliTax: Float!
-    " tax booked on the same tax category that is of no dividend or interest, such as tax withheld on a redemption "
+    " tax booked on the same tax category that is of no dividend or interest: booked by hand, or withheld on a redemption in a year whose ledger is locked "
     otherTax: Float!
     " the foreign tax withheld on the income in the year, as the books have it "
     taxInBooks: Float!

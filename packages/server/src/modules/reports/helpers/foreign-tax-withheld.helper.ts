@@ -173,6 +173,23 @@ function israeliPart(
 }
 
 /**
+ * Whether a withholding line holds the foreign tax alone although the bank withheld Israeli tax too:
+ * someone edited the Israeli tax out of it. Form 1323 reads such a line as the tax credit does.
+ */
+export function isForeignTaxAlone(
+  record: DecoratedLedgerRecord,
+  execution: SecurityExecutionRow,
+  withholdingTaxCategoryId: string,
+  withheld: number,
+): boolean {
+  if (getWithheldTaxParts(execution).israeli === 0) {
+    return false;
+  }
+  const { israeli, doubt } = israeliPart(record, execution, withholdingTaxCategoryId, withheld);
+  return israeli === 0 && doubt === null;
+}
+
+/**
  * The tax withheld on the foreign dividends and bond interest of the year, by kind and by who
  * withheld it. `records` are the year's, without the ones that settle a foreign tax credit.
  *

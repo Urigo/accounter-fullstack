@@ -383,9 +383,11 @@ prints it.
   typed beside the year's own amount, and are not carried by themselves.
 - **Form 1214** takes its codes 290 and 299 from the form's two totals. An amount set by hand in the
   1214 profile wins, with a warning when it differs.
-- **The foreign tax credit** of the tax computation reads the books in another way: it takes all the
-  tax booked with dividends and interest, Israeli tax included. The form does not change it. Checks
-  fail when the two count different tax or income, and the Checks tab names each cause.
+- **The foreign tax credit** of the tax computation counts the same foreign tax as the form, and
+  records booked by hand on the withholding tax categories too. In a year whose ledger is locked it
+  still counts all the tax booked there, Israeli tax included, as the year was reported. The form
+  does not change it. Checks fail when the two count different tax or income, and the Checks tab
+  names each cause.
 - Typed values, the locked year, finalizing and agents work as in forms 1322 and 1325.
 
 The accountant is still to confirm these assumptions, each marked `TODO` in `form-1323.helper.ts`:

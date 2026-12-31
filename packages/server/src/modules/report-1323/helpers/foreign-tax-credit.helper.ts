@@ -6,16 +6,20 @@ import type { Report1323Input } from './report-1323-input.helper.js';
 
 /*
  * How the foreign tax of form 1323 meets the foreign tax credit of the tax computation
- * (`calculateTaxAmounts`). The two read the books in different ways: the form splits the tax
- * withheld on each payment into foreign and Israeli, and the computation takes all that is booked
- * on the withholding tax category as foreign. The computation is not changed here; every
- * difference is shown, with its cause.
+ * (`calculateTaxAmounts`). Both count the foreign tax withheld on dividends and interest, by the
+ * bank's executions, and not the Israeli tax. Two things still set them apart. The computation also
+ * counts records booked by hand on the withholding tax category. And it keeps a year whose ledger is
+ * locked as it was reported, with all that is booked on that category credited as foreign tax:
+ * Israeli tax and tax on redemptions included. Every difference is shown, with its cause.
  */
 
 /** The part of the year's tax computation the form is compared with */
 export type TaxComputation = Pick<
   Awaited<ReturnType<typeof calculateTaxAmounts>>,
-  'securitiesIncomeForeignTax' | 'foreignTaxCreditByTaxCategory' | 'capitalLossOffset'
+  | 'securitiesIncomeForeignTax'
+  | 'creditsAllWithheldTax'
+  | 'foreignTaxCreditByTaxCategory'
+  | 'capitalLossOffset'
 >;
 
 /** One kind of income, in whole shekels */
@@ -29,9 +33,9 @@ export type ForeignTaxCreditRow = {
   taxOnForm: number;
   /** The tax the tax computation takes as foreign */
   taxCounted: number;
-  /** Israeli tax withheld on the same income, as far as the tax computation takes it as foreign */
+  /** Israeli tax withheld on the same income, as far as the computation of a locked year counts it */
   israeliTax: number;
-  /** Tax on the same tax category that is of no dividend or interest: of a redemption, say */
+  /** Any other tax the computation counts: booked by hand, or of a redemption in a locked year */
   otherTax: number;
   /** The foreign tax of the year in the books, which the tax computation should count */
   taxInBooks: number;
@@ -83,7 +87,9 @@ export function compareForeignTaxCredit(
     const taxCounted = counted?.foreignTax ?? 0;
     // only what the computation counts beyond the foreign tax can be Israeli tax it took as foreign
     const beyondForeignTax = taxCounted - foreignTax;
-    const israeliTaxCounted = Math.max(0, Math.min(israeliTax[kind], beyondForeignTax));
+    const israeliTaxCounted = computation.creditsAllWithheldTax
+      ? Math.max(0, Math.min(israeliTax[kind], beyondForeignTax))
+      : 0;
     return {
       kind,
       income: whole(gross),

@@ -532,9 +532,7 @@ export async function calculateTaxAmounts(
       foreignTax: foreignTaxOf(income),
       withholdingTaxCategoryId: income.withholdingTaxCategoryId,
     }));
-  const currentTaxWith = (
-    securitiesIncomeForeignTax: ReturnType<typeof securitiesIncomeWith>,
-  ) =>
+  const currentTaxWith = (securitiesIncomeForeignTax: ReturnType<typeof securitiesIncomeWith>) =>
     computeCurrentTax({
       taxableIncomeAmount,
       taxRate,
@@ -597,6 +595,8 @@ export async function calculateTaxAmounts(
     ...currentTax,
     /** The foreign securities income by kind, with the tax on it that the foreign tax credit counts */
     securitiesIncomeForeignTax,
+    /** Whether that tax is all that is booked on the withholding categories, Israeli tax included */
+    creditsAllWithheldTax: yearLocked,
     /** The year's tax after the credit for donations; before the foreign tax credit */
     currentTaxExpense: currentTax.currentTaxExpense - donationsTaxCredit.credit,
     donationsTaxCredit,

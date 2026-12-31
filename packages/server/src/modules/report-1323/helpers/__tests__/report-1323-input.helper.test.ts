@@ -4,6 +4,7 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { loadReport1322Data } from '../../../report-1322/helpers/report-1322-data.helper.js';
 import { buildReport1322 } from '../../../report-1322/helpers/report-1322.helper.js';
 import { Report1322Provider } from '../../../report-1322/providers/report-1322.provider.js';
+import { isForeignTaxAlone } from '../../../reports/helpers/foreign-tax-withheld.helper.js';
 import { collectHalfSecuritiesIncome } from '../../../reports/helpers/securities-semi-annual-report-data.helper.js';
 import { loadReport1323Source } from '../report-1323-input.helper.js';
 
@@ -119,7 +120,10 @@ describe('loadReport1323Source', () => {
     expect(input.incomeIssues).toEqual(['An issue']);
     expect(collectHalfSecuritiesIncome).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ period: { fromDate: '2025-01-01', toDate: '2025-12-31' } }),
+      expect.objectContaining({
+        period: { fromDate: '2025-01-01', toDate: '2025-12-31' },
+        isForeignTaxAlone,
+      }),
     );
   });
 

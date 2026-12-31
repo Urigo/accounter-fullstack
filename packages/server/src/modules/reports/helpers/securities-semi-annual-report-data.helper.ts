@@ -39,6 +39,7 @@ import {
   WITHHOLDING_TAX_CATEGORY_KEYS,
 } from '../../ledger/helpers/foreign-securities-ledger.helper.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
+import type { IGetLedgerRecordsByFiltersResult } from '../../ledger/types.js';
 import { PriceIndexNotAvailableError } from '../../price-indexes/helpers/price-index.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
@@ -342,9 +343,19 @@ export async function collectHalfSecuritiesIncome(
     // form 1323 passes a whole year
     period: Pick<SemiAnnualPeriod, 'fromDate' | 'toDate'>;
     adminContext: AdminContext;
+    /**
+     * Tells a withholding line that holds the foreign tax alone although its execution has Israeli tax
+     * too: it is then all foreign tax. Without it, every line is split by the execution's shares.
+     */
+    isForeignTaxAlone?: (
+      record: IGetLedgerRecordsByFiltersResult,
+      execution: SecurityExecutionRow,
+      withholdingTaxCategoryId: string,
+      withheld: number,
+    ) => boolean;
   },
 ): Promise<{ income: SemiAnnualIncomeItem[]; issues: SemiAnnualIssue[] }> {
-  const { ownerId, period, adminContext } = params;
+  const { ownerId, period, adminContext, isForeignTaxAlone } = params;
   const { taxCategories } = adminContext.foreignSecurities;
   const issues: SemiAnnualIssue[] = [];
 
@@ -412,12 +423,19 @@ export async function collectHalfSecuritiesIncome(
       tracedExecutionIds.add(execution.id);
     }
 
-    const split = splitIncomeWithholding({
-      locality: bucket.locality,
-      withheld,
-      parts: execution ? getWithheldTaxParts(execution) : null,
-      rate: ledgerRecordRate(record, bucket.incomeId),
-    });
+    const foreignTaxAlone =
+      bucket.locality === 'FOREIGN' &&
+      !!bucket.withholdingId &&
+      !!execution &&
+      !!isForeignTaxAlone?.(record, execution, bucket.withholdingId, withheld);
+    const split = foreignTaxAlone
+      ? { foreign: withheld, israeli: 0, matched: true, mismatch: 0 }
+      : splitIncomeWithholding({
+          locality: bucket.locality,
+          withheld,
+          parts: execution ? getWithheldTaxParts(execution) : null,
+          rate: ledgerRecordRate(record, bucket.incomeId),
+        });
     const label = `${INCOME_KIND_LABEL[bucket.kind]} booked on ${record.invoice_date}`;
     if (!split.matched && withheld !== 0) {
       issues.push({
