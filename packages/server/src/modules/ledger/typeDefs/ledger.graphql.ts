@@ -219,8 +219,10 @@ export default gql`
 
   " The ledger of one charge: its ledger records, their balance and their validation "
   type Ledger {
-    " as Charge.ledger: the stored records of the charge. As a regenerateLedgerRecords result: the stored records when nothing changed, otherwise only the records that were replaced or added "
+    " the stored records of the charge; as a regenerateLedgerRecords result, the records as stored after the regeneration "
     records: [LedgerRecord!]!
+    " the charge the ledger belongs to "
+    charge: Charge!
     " balance of the charge's ledger as generating it again works it out; null when the generation fails "
     balance: LedgerBalanceInfo
     " compares the stored records with a fresh generation of the charge's ledger. Costly. To store the generated ledger of a charge that has none, ask for Charge.ledger(generateIfMissing: true) "

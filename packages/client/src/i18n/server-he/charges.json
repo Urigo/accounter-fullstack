@@ -137,6 +137,8 @@
   "Multiple destination currencies in Kraken conversion": "נמצאו כמה מטבעות יעד בהמרת Kraken",
   "Multiple source currencies in Kraken conversion": "נמצאו כמה מטבעות מקור בהמרת Kraken",
   "Failed to fetch charge by ID": "טעינת החיוב לפי מזהה נכשלה",
+  "Failed to fetch charge for transaction": "טעינת החיוב של התנועה נכשלה",
+  "Failed to fetch charge for deleted document": "טעינת החיוב של המסמך שנמחק נכשלה",
   "Couldn't find any charges": "לא נמצאו חיובים",
   "Failed to fetch charges by IDs": "טעינת החיובים לפי מזהים נכשלה",
   "Failed to fetch node by ID": "טעינת הפריט לפי מזהה נכשלה",

@@ -321,8 +321,13 @@ async function regenerateSingleChargeLedgerRecords(
 
     const degradedCharges = await degradeChargesAccountantApproval(injector, [chargeId]);
 
+    // Respond with the charge's records as stored now. `outcome.records` holds only the changed ones,
+    // with the id of the stored record each replaced (deleted above) or an all-zero id, so a client
+    // that updates its records by id from this result would point at rows that no longer exist.
+    const storedRecords = await ledgerProvider.getLedgerRecordsByChargesIdLoader.load(chargeId);
+
     return {
-      records: outcome.records,
+      records: [...storedRecords].sort((a, b) => (a.invoice_date < b.invoice_date ? 1 : -1)),
       charge: degradedCharges.get(chargeId) ?? charge,
       balance: generated.balance,
       errors: generated.errors,
@@ -631,6 +636,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
   },
   Ledger: {
     records: parent => parent.records,
+    charge: parent => parent.charge,
     exchangeRateGaps: ({ charge }, _, { injector }) => getInvoicePaymentRateGaps(charge, injector),
     balance: async (parent, _, context, info) => {
       if (parent.balance) {

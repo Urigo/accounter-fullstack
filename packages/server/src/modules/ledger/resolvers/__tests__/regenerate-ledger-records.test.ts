@@ -83,7 +83,11 @@ function contextWith(ledgerProvider: Partial<LedgerProvider>, ledgerLock: string
     ],
     [ChargesProvider, { getChargeByIdLoader: { load: async () => ({ id: chargeId }) } }],
     [TenantAwareDBClient, { transaction: (fn: (client: unknown) => unknown) => fn({}) }],
-    [LedgerProvider, ledgerProvider],
+    [
+      LedgerProvider,
+      // after a write the resolver answers with the charge's records as stored then
+      { getLedgerRecordsByChargesIdLoader: { load: async () => [] }, ...ledgerProvider },
+    ],
   ]);
   return {
     injector: { get: (token: unknown) => providers.get(token) },
@@ -244,6 +248,45 @@ describe('regenerateLedgerRecords', () => {
     expect(result?.__typename).toBeUndefined();
     expect(deleteLedgerRecordsOnClient).toHaveBeenCalledWith([stale], expect.anything());
     expect(insertLedgerRecords).toHaveBeenCalledWith({ ledgerRecords: [] }, expect.anything());
+  });
+
+  // The changed records carry the id of the stored record each replaced, which is deleted, or an
+  // all-zero id. A client that updates records by id from the result needs the ones now stored.
+  it("answers with the charge's records as stored after the write, not the changed ones", async () => {
+    const replaced = { ...generatedRecord, id: '00000000-0000-4000-8000-0000000000e2' };
+    vi.mocked(generateChargeLedger).mockResolvedValue({
+      records: [{ ...generatedRecord, credit_local_amount1: '150', debit_local_amount1: '150' }],
+      charge: { id: chargeId },
+      balance: BALANCED,
+      errors: [],
+    } as never);
+    let stored: IGetLedgerRecordsByChargesIdsResult[] = [replaced];
+    const older = { ...generatedRecord, id: '00000000-0000-4000-8000-0000000000e3' };
+    const newer = {
+      ...generatedRecord,
+      id: '00000000-0000-4000-8000-0000000000e4',
+      invoice_date: '2024-04-01',
+    } as unknown as IGetLedgerRecordsByChargesIdsResult;
+    const context = contextWith({
+      lockChargeLedger: async () => stored,
+      deleteLedgerRecordsOnClient: async () => {},
+      insertLedgerRecords: vi.fn(async () => {
+        stored = [older, newer];
+        return [];
+      }),
+      clearCache: () => {},
+      getLedgerRecordsByChargesIdLoader: {
+        load: async () => [...stored],
+      } as unknown as LedgerProvider['getLedgerRecordsByChargesIdLoader'],
+    });
+
+    const [result] = (await regenerate({}, { chargeIds: [chargeId] }, context, info)) as Array<{
+      records: IGetLedgerRecordsByChargesIdsResult[];
+    }>;
+
+    // newest first, as Charge.ledger lists them
+    expect(result.records.map(({ id }) => id)).toEqual([newer.id, older.id]);
+    expect(result.records.map(({ id }) => id)).not.toContain(replaced.id);
   });
 
   it('changes nothing when the generation still produces the frozen records', async () => {
