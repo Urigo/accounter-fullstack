@@ -7,9 +7,7 @@ and the picker lists read through Relay instead of urql, and the rest is moving 
 
 ## Directory Structure
 
-- `src/components/` — UI components (shadcn/ui components in `src/components/ui/`). The scraper app
-  compiles some of them from here (`packages/scraper-app/src/ui/components/accounter.ts`): after
-  changing one, also run `yarn workspace @accounter/scraper-app typecheck`
+- `src/components/` — UI components (shadcn/ui components in `src/components/ui/`)
 - `src/hooks/` — custom React hooks (including GraphQL mutation hooks)
 - `src/providers/` — React context providers
 - `src/router/` — routing configuration
