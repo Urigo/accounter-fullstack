@@ -258,7 +258,7 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
 
     expect(unbookedLossesWarnings).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ year: 2024, savedByAsset: 20_000 }),
+      expect.objectContaining({ ownerId: OWNER, year: 2024, savedByAsset: 20_000 }),
     );
     expect(result.warnings).toEqual(['A loss is not booked']);
     expect(result.errors).toEqual([]);

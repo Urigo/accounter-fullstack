@@ -23,12 +23,16 @@ import { calculateYearTax, type TaxBasket } from './tax.helper.js';
 export async function unbookedLossesWarnings(
   injector: Injector,
   {
+    ownerId,
     adminContext,
     year,
     taxBaskets,
     savedByAsset,
     decoratedLedgerByYear,
   }: {
+    /** The business of the charge */
+    ownerId: string;
+    /** The settings of that business */
     adminContext: AdminContext;
     year: number;
     taxBaskets: TaxBasket[];
@@ -43,7 +47,7 @@ export async function unbookedLossesWarnings(
     injector.get(LedgerProvider).getLedgerRecordsByDates({
       fromDate: timelessDateFromParts(1990, 1, 1),
       toDate: endOfTimelessYear(Math.min(...decoratedLedgerByYear.keys()) - 1),
-      ownerId: adminContext.ownerId,
+      ownerId,
     }),
     injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
     injector.get(ClassificationHistoryProvider).getTimeline(),

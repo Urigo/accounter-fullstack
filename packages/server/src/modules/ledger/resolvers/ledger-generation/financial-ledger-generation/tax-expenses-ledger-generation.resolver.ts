@@ -222,6 +222,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     if (taxBeforeCredits > 0) {
       warnings.push(
         ...(await unbookedLossesWarnings(injector, {
+          ownerId: charge.owner_id,
           adminContext,
           year,
           taxBaskets,
