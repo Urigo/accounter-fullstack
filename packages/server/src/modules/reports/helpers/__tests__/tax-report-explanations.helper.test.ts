@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TaxReportLine } from '../../../../__generated__/types.js';
 import type { AdminContext } from '../../../admin-context/types.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
+import { BusinessTripExpensesProvider } from '../../../business-trips/providers/business-trips-expenses.provider.js';
+import { ChargePriorPeriodProvider } from '../../../charges/providers/charge-prior-period.provider.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
@@ -51,6 +53,14 @@ const ADMIN_CONTEXT = {
 
 function mockInjector(taxRate: number): Injector {
   const providers = new Map<unknown, unknown>([
+    [
+      ChargePriorPeriodProvider,
+      { getYearsByOwnerIdLoader: { load: async () => new Map([[LATE_CHARGE, YEAR - 1]]) } },
+    ],
+    [
+      BusinessTripExpensesProvider,
+      { getBusinessTripExtendedExpensesByBusinessTripId: async () => ({}) },
+    ],
     // no record is traced to a payment of the bank: withheld tax is foreign tax, as it is booked
     [ForeignSecuritiesProvider, { executionsByChargeIdLoader: { load: async () => [] } }],
     [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
@@ -97,15 +107,24 @@ function mockInjector(taxRate: number): Injector {
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
 
+/** A charge marked as belonging to the year before */
+const LATE_CHARGE = 'late-charge';
+
 let recordId = 0;
 /** An expense (positive) or an income (negative) of an account, against the bank */
-function booked(account: string, sortCode: number, amount: number): DecoratedLedgerRecord {
+function booked(
+  account: string,
+  sortCode: number,
+  amount: number,
+  chargeId = 'charge',
+): DecoratedLedgerRecord {
   const [debit, credit] =
     amount >= 0
       ? [{ id: account, sortCode }, { id: 'bank', sortCode: 100 }]
       : [{ id: 'bank', sortCode: 100 }, { id: account, sortCode }];
   return {
     id: `record-${++recordId}`,
+    charge_id: chargeId,
     debit_entity1: debit.id,
     debit_entity_sort_code1: debit.sortCode,
     debit_local_amount1: String(Math.abs(amount)),
@@ -126,6 +145,9 @@ const ADJUSTMENTS = [
   booked('vacation-reserve', 931, 4000),
   booked('fair-value', 990, -1500),
   booked('deposit-interest', 991, -8000),
+  // of the year before: in no other line, nor in the R&D spread
+  booked('rnd', 930, 1200.4, LATE_CHARGE),
+  booked('revenue', 800, -350, LATE_CHARGE),
 ];
 
 type Scenario = { revenue: number; securitiesSale: number; dividends: number; donations: number;
@@ -223,6 +245,7 @@ describe('the explanations of the tax report', () => {
       reserves: yearTax.reserves,
       nontaxableLinkage: yearTax.nontaxableLinkage,
       donations: yearTax.donations,
+      priorPeriodAdjustments: yearTax.priorPeriodAdjustments,
       securitiesFairValue: yearTax.securitiesFairValue,
       specialTaxableIncome: yearTax.specialTaxableIncome,
     };
@@ -234,6 +257,18 @@ describe('the explanations of the tax report', () => {
       expect(sortCodes, line).toBeCloseTo(amount, 6);
       expect(accounts, line).toBeCloseTo(amount, 6);
     }
+  });
+
+  it('takes what belongs to an earlier year out once, on a component of its own', async () => {
+    const { yearTax, componentsOf } = await yearOf(SCENARIOS['a profit']!, 23);
+    const amountOf = (line: TaxReportLine, kind: string, year?: number) =>
+      componentsOf(line).find(part => part.kind === kind && part.year === year)?.amount;
+    expect(yearTax.priorPeriodAdjustments.amount).toBeCloseTo(850.4, 6);
+    expect(amountOf('ADJUSTED_PROFIT', 'PRIOR_PERIOD')).toBe(850.4);
+    expect(amountOf('ADJUSTED_PROFIT', 'RESEARCH_AND_DEVELOPMENT')).toBe(60_700.1);
+    expect(
+      amountOf('RESEARCH_AND_DEVELOPMENT_FOR_TAX', 'RESEARCH_AND_DEVELOPMENT_THIRD', YEAR),
+    ).toBe(-20_233.37);
   });
 
   it('covers every line with an amount in at least one of the cases', async () => {
