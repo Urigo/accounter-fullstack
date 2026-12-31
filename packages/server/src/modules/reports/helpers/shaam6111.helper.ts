@@ -1571,8 +1571,9 @@ export function convertLocalReportDataToShaam6111ReportData(
         ? ifrsReportingOptionSafeParser(localReportData.header.ifrsReportingOption)
         : undefined,
       softwareRegistrationNumber: localReportData.header.softwareRegistrationNumber || undefined,
-      partnershipCount: localReportData.header.partnershipCount || undefined,
-      partnershipProfitShare: localReportData.header.partnershipProfitShare || undefined,
+      // unset for a company that is not a partner; a 0 of one that is goes into the file as 0
+      partnershipCount: localReportData.header.partnershipCount ?? undefined,
+      partnershipProfitShare: localReportData.header.partnershipProfitShare ?? undefined,
       currencyType: currencyTypeSafeParser(localReportData.header.currencyType),
       auditOpinionType: auditOpinionTypeSafeParser(localReportData.header.auditOpinionType),
       amountsInThousands: yesNoSafeParser(localReportData.header.amountsInThousands),
