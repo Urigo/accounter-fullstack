@@ -51,6 +51,9 @@ describe('resolveCompanyIdentity', () => {
       name: 'Acme Ltd',
       hebrewName: 'אקמי בע"מ',
       fileNumber: '514000009',
+      street: 'רחוב הרצל 1',
+      city: 'תל אביב',
+      zipCode: '6100000',
       booksAddress: 'רחוב הרצל 1, תל אביב 6100000',
       businessAddressOverride: undefined,
       address: 'רחוב הרצל 1, תל אביב 6100000',
@@ -114,6 +117,27 @@ describe('resolveCompanyIdentity', () => {
     expect(
       address({ address: null, address_hebrew: null, city: null, zip_code: null }),
     ).toBeUndefined();
+  });
+
+  it('gives the parts of the books address, never those of the 1214 profile', () => {
+    const parts = (business: Partial<CompanyIdentityBusiness>) => {
+      const { street, city, zipCode } = resolveCompanyIdentity({
+        business: { ...BUSINESS, ...business },
+        adminBusiness: null,
+        profile1214: { businessAddress: 'דרך בגין 2, חיפה' },
+      });
+      return { street, city, zipCode };
+    };
+    expect(parts({ city: ' תל אביב ' })).toEqual({
+      street: 'רחוב הרצל 1',
+      city: 'תל אביב',
+      zipCode: '6100000',
+    });
+    expect(parts({ address_hebrew: ' ', city: ' ', zip_code: null })).toEqual({
+      street: 'Herzl 1',
+      city: undefined,
+      zipCode: undefined,
+    });
   });
 
   it('trims the text facts and leaves the unset ones undefined', () => {

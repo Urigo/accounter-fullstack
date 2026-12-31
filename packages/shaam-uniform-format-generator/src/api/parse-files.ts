@@ -276,6 +276,8 @@ function convertToStructuredData(
       businessId: a000.primaryIdentifier,
       name: a000.businessName || 'Unknown Business',
       taxId: a000.vatId,
+      companyRegistrarNumber: a000.companyRegId || undefined,
+      withholdingFileNumber: a000.withholdingFileNum || undefined,
       reportingPeriod: {
         startDate,
         endDate,

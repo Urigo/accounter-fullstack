@@ -6,6 +6,7 @@ import {
   type ReportOutput,
 } from '@accounter/shaam-uniform-format-generator';
 import { getLogger } from '../../../../observability/log.js';
+import { ENVIRONMENT } from '../../../../shared/tokens.js';
 import {
   accountsForUniformFormat,
   businessForUniformFormat,
@@ -70,6 +71,7 @@ export const uniformFormat: NonNullable<ReportsModule.QueryResolvers['uniformFor
   info,
 ) => {
   const { injector } = context;
+  const { software } = injector.get(ENVIRONMENT);
   const [ledgerAccounts, mainBusiness, journal] = await Promise.all([
     accountsForUniformFormat(context, info, fromDate, toDate).catch(error => {
       throw stepError(
@@ -116,6 +118,7 @@ export const uniformFormat: NonNullable<ReportsModule.QueryResolvers['uniformFor
     business: mainBusiness.business,
     documents: [],
     inventory: [],
+    software,
   });
 
   const warnings = [...reconciled.warnings, ...ledgerAccounts.warnings];
@@ -123,6 +126,12 @@ export const uniformFormat: NonNullable<ReportsModule.QueryResolvers['uniformFor
     const noRecordsMessage =
       'The business has no ledger records in the period, so the files have no journal entries. They hold only the accounts that have an opening balance, if there are any';
     warnings.unshift(noRecordsMessage);
+  }
+  // about the files as a whole, so it comes before what is said of their lines
+  if (!software.registrationNumber) {
+    const notRegisteredMessage =
+      'The software is not registered with the Israeli Tax Authority as bookkeeping software, so these files are not official files to hand in. Its registration number is written in them as zeros';
+    warnings.unshift(notRegisteredMessage);
   }
 
   return { ini: report.iniText, bkmvdata: report.dataText, warnings };

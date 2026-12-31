@@ -152,6 +152,7 @@ interface ReportInput {
   journalEntries: JournalEntry[]
   accounts: Account[]
   inventory: InventoryItem[]
+  software?: SoftwareDetails
 }
 ```
 
@@ -162,12 +163,42 @@ interface BusinessMetadata {
   businessId: string
   name: string
   taxId: string
+  address?: {
+    street?: string
+    houseNumber?: string
+    city?: string
+    zip?: string
+  }
+  companyRegistrarNumber?: string // Up to 9 digits: number at the Registrar of Companies
+  withholdingFileNumber?: string // Up to 9 digits: withholding tax file number
   reportingPeriod: {
     startDate: string // YYYY-MM-DD format
     endDate: string // YYYY-MM-DD format
   }
 }
 ```
+
+#### `SoftwareDetails`
+
+The software that produces the files, as the header of `INI.TXT` names it (fields 1006 to 1010).
+
+```typescript
+interface SoftwareDetails {
+  registrationNumber?: string // Up to 8 digits: registration at the Israeli Tax Authority
+  name?: string // Up to 20 characters
+  version?: string // Up to 20 characters
+  vendorVatNumber?: string // Up to 9 digits
+  vendorName?: string // Up to 20 characters
+}
+```
+
+These are statements to the Tax Authority about your software, so the package does not fill them in
+for you. The header cannot leave them blank: a number you leave out is written as zeros, and a text
+as `unknown`. Without the registration number of a registered software, do not present the files as
+official ones. A value that is too long is refused, not cut.
+
+`parseUniformFormatFiles` does not return `software`: the files name the software that produced
+them, and files you generate from the parsed data are produced by yours.
 
 #### `Document`
 

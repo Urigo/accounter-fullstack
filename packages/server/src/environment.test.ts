@@ -460,3 +460,101 @@ describe('graphql operation limits', () => {
     expect(documented).toEqual(DEFAULT_OPERATION_LIMITS);
   });
 });
+
+describe('the software of the uniform format files', () => {
+  const VARIABLES = [
+    'SOFTWARE_REGISTRATION_NUMBER',
+    'SOFTWARE_NAME',
+    'SOFTWARE_VERSION',
+    'SOFTWARE_VENDOR_VAT_NUMBER',
+    'SOFTWARE_VENDOR_NAME',
+    'RELEASE',
+    'RENDER_GIT_COMMIT',
+  ];
+  let original: NodeJS.ProcessEnv;
+
+  beforeEach(() => {
+    original = { ...process.env };
+    for (const key of VARIABLES) {
+      delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    process.env = original;
+    vi.resetModules();
+  });
+
+  it('has no numbers of its own by default, also when the variables are empty', async () => {
+    const defaults = {
+      registrationNumber: undefined,
+      name: 'Accounter',
+      version: 'unknown',
+      vendorVatNumber: undefined,
+      vendorName: 'Accounter',
+    };
+    expect((await loadEnv(REQUIRED)).software).toEqual(defaults);
+    const empty = Object.fromEntries(VARIABLES.map(name => [name, '']));
+    expect((await loadEnv({ ...REQUIRED, ...empty })).software).toEqual(defaults);
+  });
+
+  it('takes the version from the release, cut to its field, unless one is set', async () => {
+    const sha = '0123456789abcdef0123456789abcdef01234567';
+    const deployed = { ...REQUIRED, RENDER_GIT_COMMIT: sha };
+    expect((await loadEnv(deployed)).software.version).toBe('0123456789abcdef0123');
+    expect((await loadEnv({ ...deployed, RELEASE: 'v3' })).software.version).toBe('v3');
+    expect((await loadEnv({ ...deployed, SOFTWARE_VERSION: '4.0' })).software.version).toBe('4.0');
+  });
+
+  it('takes the details of a registered software', async () => {
+    const env = await loadEnv({
+      ...REQUIRED,
+      SOFTWARE_REGISTRATION_NUMBER: ' 87654321 ',
+      SOFTWARE_NAME: 'Example books',
+      SOFTWARE_VENDOR_VAT_NUMBER: '000000034',
+      SOFTWARE_VENDOR_NAME: 'Example vendor',
+    });
+    expect(env.software).toMatchObject({
+      registrationNumber: '87654321',
+      name: 'Example books',
+      vendorVatNumber: '000000034',
+      vendorName: 'Example vendor',
+    });
+  });
+
+  it.each([
+    ['SOFTWARE_REGISTRATION_NUMBER', '123456789'],
+    ['SOFTWARE_REGISTRATION_NUMBER', '12-34'],
+    ['SOFTWARE_REGISTRATION_NUMBER', '00000000'],
+    // what form 6111 writes when there is no registration number
+    ['SOFTWARE_REGISTRATION_NUMBER', '99999999'],
+    ['SOFTWARE_VENDOR_VAT_NUMBER', '34'],
+    ['SOFTWARE_VENDOR_VAT_NUMBER', '000000000'],
+    ['SOFTWARE_NAME', 'x'.repeat(21)],
+    ['SOFTWARE_VERSION', 'x'.repeat(21)],
+    ['SOFTWARE_VENDOR_NAME', 'x'.repeat(21)],
+  ])('refuses to start with %s=%s', async (name, value) => {
+    await expect(
+      loadEnv({
+        ...REQUIRED,
+        SOFTWARE_VENDOR_VAT_NUMBER: '000000034',
+        SOFTWARE_VENDOR_NAME: 'Example vendor',
+        [name]: value,
+      }),
+    ).rejects.toBeDefined();
+  });
+
+  it.each(['SOFTWARE_VENDOR_VAT_NUMBER', 'SOFTWARE_VENDOR_NAME'])(
+    'refuses a registration number without %s',
+    async missing => {
+      const settings: Record<string, string> = {
+        ...REQUIRED,
+        SOFTWARE_REGISTRATION_NUMBER: '87654321',
+        SOFTWARE_VENDOR_VAT_NUMBER: '000000034',
+        SOFTWARE_VENDOR_NAME: 'Example vendor',
+      };
+      delete settings[missing];
+      await expect(loadEnv(settings)).rejects.toBeDefined();
+    },
+  );
+});

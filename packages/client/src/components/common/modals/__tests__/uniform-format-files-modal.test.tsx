@@ -106,6 +106,7 @@ describe('UniformFormatFilesDownloadModal', () => {
 
   it('downloads the files and stays open to list their warnings', async () => {
     const warnings = [
+      'The software is not registered with the Israeli Tax Authority as bookkeeping software, so these files are not official files to hand in. Its registration number is written in them as zeros',
       'The journal lines of the period add up to debit 117.00 and credit 1117.00, because 1 of its charges have ledger records dated outside it',
       'Charge charge-2 (/charges/charge-2) has ledger records dated outside the period, so its journal lines in the period do not balance: debit 0.00, credit 1000.00',
     ];

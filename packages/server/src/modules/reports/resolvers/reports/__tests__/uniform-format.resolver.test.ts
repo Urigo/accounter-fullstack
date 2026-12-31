@@ -1,6 +1,9 @@
 import { GraphQLError } from 'graphql';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseA000 } from '@accounter/shaam-uniform-format-generator';
 import { Currency } from '../../../../../shared/enums.js';
+import { ENVIRONMENT } from '../../../../../shared/tokens.js';
+import type { Environment } from '../../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
 import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../../financial-entities/helpers/classification-history.helper.js';
 import { ClassificationHistoryProvider } from '../../../../financial-entities/providers/classification-history.provider.js';
@@ -17,8 +20,35 @@ import { reportsResolvers } from '../../reports.resolver.js';
  * to be one. All data is invented.
  */
 
+type Software = Environment['software'];
+
+/** An invented software that is registered: the export has nothing to say about it */
+const REGISTERED: Software = {
+  registrationNumber: '87654321',
+  name: 'Example books',
+  version: '2.5',
+  vendorVatNumber: '000000034',
+  vendorName: 'Example vendor',
+};
+
 type Books = {
-  owner: { id: string; name: string; vat_number: string | null } | undefined;
+  owner:
+    | {
+        id: string;
+        name: string;
+        vat_number: string | null;
+        company_tax_id?: string | null;
+        tax_nikuim_pinkas_number?: string | null;
+      }
+    | undefined;
+  /** The address of the owner in the books */
+  address: {
+    address?: string | null;
+    address_hebrew?: string | null;
+    city?: string | null;
+    zip_code?: string | null;
+  };
+  software: Software;
   retainedEarnings: string | null;
   accounts: Record<string, { name: string; sort_code: number | null }>;
   sortCodes: Record<number, string>;
@@ -59,6 +89,8 @@ function goodBooks(): Books {
   recordCount = 0;
   return {
     owner: { id: 'owner', name: 'Example Ltd', vat_number: '000000018' },
+    address: {},
+    software: REGISTERED,
     retainedEarnings: 'retained',
     accounts: {
       bank: { name: 'Example bank', sort_code: 100 },
@@ -84,6 +116,7 @@ function goodBooks(): Books {
 function contextOf(books: Books) {
   const accounts = Object.entries(books.accounts).map(([id, account]) => ({ id, ...account }));
   const providers = new Map<unknown, unknown>([
+    [ENVIRONMENT, { software: books.software }],
     [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
@@ -139,6 +172,7 @@ function contextOf(books: Books) {
       BusinessesProvider,
       {
         getBusinessByIdLoader: {
+          load: async (id: string) => (id === 'owner' ? { id, ...books.address } : undefined),
           loadMany: async (ids: string[]) =>
             ids.map(id => (books.businesses[id] ? { id, ...books.businesses[id] } : undefined)),
         },
@@ -220,6 +254,124 @@ describe('uniformFormat: the tax number of the business', () => {
     const { bkmvdata, ini } = await exportOf(books);
     expect(bkmvdata.slice(13, 22)).toBe(written);
     expect(ini.slice(24, 33)).toBe(written);
+  });
+});
+
+/** The header of the files: the first line of INI.TXT */
+const headerOf = ({ ini }: Files) => parseA000(ini.split('\r\n')[0]);
+
+describe('uniformFormat: the software in the header', () => {
+  const NOT_REGISTERED =
+    'The software is not registered with the Israeli Tax Authority as bookkeeping software, so these files are not official files to hand in. Its registration number is written in them as zeros';
+
+  it('names the software the server is set to, and does not warn when it is registered', async () => {
+    const files = await exportOf(goodBooks());
+    expect(headerOf(files)).toMatchObject({
+      softwareRegNumber: '87654321',
+      softwareName: 'Example books',
+      softwareVersion: '2.5',
+      vendorVatId: '34',
+      vendorName: 'Example vendor',
+    });
+    expect(files.warnings).toEqual([]);
+  });
+
+  it('writes zeros and warns, but gives the files, with no registration number', async () => {
+    const books = goodBooks();
+    books.software = {
+      registrationNumber: undefined,
+      name: 'Accounter',
+      version: 'unknown',
+      vendorVatNumber: undefined,
+      vendorName: 'Accounter',
+    };
+    const files = await exportOf(books);
+    expect(files.ini.slice(56, 64)).toBe('0'.repeat(8));
+    expect(files.ini.slice(104, 113)).toBe('0'.repeat(9));
+    expect(headerOf(files)).toMatchObject({
+      softwareName: 'Accounter',
+      softwareVersion: 'unknown',
+      vendorName: 'Accounter',
+    });
+    expect(files.warnings).toEqual([NOT_REGISTERED]);
+  });
+
+  it('warns also when only the vendor is known, before the other warnings', async () => {
+    const books = goodBooks();
+    books.software = { ...REGISTERED, registrationNumber: undefined };
+    const files = await exportOf({ ...books, records: [] });
+    expect(headerOf(files).vendorVatId).toBe('34');
+    expect(files.warnings).toEqual([
+      NOT_REGISTERED,
+      expect.stringContaining('The business has no ledger records in the period'),
+    ]);
+  });
+});
+
+describe('uniformFormat: the business in the header', () => {
+  async function headerWith(owner: Partial<NonNullable<Books['owner']>>, address = {}) {
+    const books = goodBooks();
+    Object.assign(books.owner!, owner);
+    books.address = address;
+    return headerOf(await exportOf(books));
+  }
+
+  it('writes the address, the company number and the withholding file', async () => {
+    const header = await headerWith(
+      { vat_number: '51-000000-8', company_tax_id: '900000001' },
+      {
+        address: 'Example 12',
+        address_hebrew: 'רחוב הדוגמה 12',
+        city: 'עיר לדוגמה',
+        zip_code: '1234567',
+      },
+    );
+    expect(header).toMatchObject({
+      vatId: '510000008',
+      companyRegId: '510000008',
+      withholdingFileNum: '900000001',
+      // one text in the books: it is not split into a street and a house number
+      businessStreet: 'רחוב הדוגמה 12',
+      businessHouseNum: '',
+      businessCity: 'עיר לדוגמה',
+      businessZip: '1234567',
+    });
+  });
+
+  it('leaves out what the books do not hold, and does not refuse the export for it', async () => {
+    expect(await headerWith({})).toMatchObject({
+      companyRegId: '',
+      withholdingFileNum: '',
+      businessStreet: '',
+      businessHouseNum: '',
+      businessCity: '',
+      businessZip: '',
+    });
+  });
+
+  it.each([
+    ['a person or a licensed dealer', '000000018'],
+    ['a partnership', '540000005'],
+    ['a non-profit', '580000003'],
+  ])('writes no number at the Registrar of Companies for %s', async (_, vat_number) => {
+    expect((await headerWith({ vat_number })).companyRegId).toBe('');
+  });
+
+  it("does not take the business's own number for its withholding file", async () => {
+    const header = await headerWith({ vat_number: '51-000000-8', company_tax_id: '510000008' });
+    expect(header.withholdingFileNum).toBe('');
+  });
+
+  it('cuts a text to its field, keeps it on one line, and never cuts a zip code', async () => {
+    const header = await headerWith(
+      {},
+      { address: `First line\r\n${'x'.repeat(60)}`, city: 'y'.repeat(40), zip_code: '123456789' },
+    );
+    expect(header).toMatchObject({
+      businessStreet: `First line ${'x'.repeat(39)}`,
+      businessCity: 'y'.repeat(30),
+      businessZip: '',
+    });
   });
 });
 

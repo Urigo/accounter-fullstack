@@ -423,6 +423,56 @@ const EmailModel = zod
     }
   });
 
+/** What form 6111 writes for a software with no registration number, so it cannot be one. */
+const NO_REGISTRATION_NUMBER = '99999999';
+
+/** A text of the uniform format's header, whose field holds 20 characters. */
+const softwareText = emptyString(zod.string().trim().min(1).max(20).optional());
+
+/**
+ * The software and its vendor, as the header of the uniform format files names them. Accounter has
+ * no registration number until the Tax Authority registers it, and the files then say so.
+ */
+const SoftwareModel = zod
+  .object({
+    SOFTWARE_REGISTRATION_NUMBER: emptyString(
+      zod
+        .string()
+        .trim()
+        .regex(/^\d{1,8}$/, 'Must be 1 to 8 digits')
+        .refine(
+          number => !/^0+$/.test(number) && number !== NO_REGISTRATION_NUMBER,
+          'Stands for a software that is not registered. Leave the variable unset instead',
+        )
+        .optional(),
+    ),
+    SOFTWARE_NAME: softwareText,
+    SOFTWARE_VERSION: softwareText,
+    SOFTWARE_VENDOR_VAT_NUMBER: emptyString(
+      zod
+        .string()
+        .trim()
+        .regex(/^(?!0+$)\d{9}$/, 'Must be 9 digits')
+        .optional(),
+    ),
+    SOFTWARE_VENDOR_NAME: softwareText,
+  })
+  .superRefine((data, ctx) => {
+    if (!data.SOFTWARE_REGISTRATION_NUMBER) {
+      return;
+    }
+    // files with a registration number are official ones, so they name the vendor in full
+    for (const name of ['SOFTWARE_VENDOR_VAT_NUMBER', 'SOFTWARE_VENDOR_NAME'] as const) {
+      if (!data[name]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [name],
+          message: `${name} is required when SOFTWARE_REGISTRATION_NUMBER is set`,
+        });
+      }
+    }
+  });
+
 const models = {
   postgres: PostgresModel,
   cloudinary: CloudinaryModel,
@@ -440,6 +490,7 @@ const models = {
   eodhd: EodhdModel,
   logging: LoggingModel,
   graphqlLimits: GraphQLLimitsModel,
+  software: SoftwareModel,
 };
 
 /** The variable names a model declares; a union contributes the keys of each object option. */
@@ -478,6 +529,7 @@ const configs = {
   eodhd: models.eodhd.safeParse(process.env),
   logging: models.logging.safeParse(process.env),
   graphqlLimits: models.graphqlLimits.safeParse(process.env),
+  software: models.software.safeParse(process.env),
 };
 
 const environmentErrors: Array<string> = [];
@@ -526,6 +578,8 @@ const exchangeRatesSync = extractConfig(configs.exchangeRatesSync);
 const eodhd = extractConfig(configs.eodhd);
 const logging = extractConfig(configs.logging);
 const graphqlLimits = extractConfig(configs.graphqlLimits);
+const software = extractConfig(configs.software);
+const release = logging.RELEASE ?? logging.RENDER_GIT_COMMIT;
 
 export const env = {
   postgres: {
@@ -627,13 +681,22 @@ export const env = {
   logging: {
     level: logging.SERVER_LOG_LEVEL,
     moduleLevels: logging.SERVER_LOG_LEVEL_OVERRIDES,
-    release: logging.RELEASE ?? logging.RENDER_GIT_COMMIT,
+    release,
   },
   graphqlLimits: {
     depth: graphqlLimits.GRAPHQL_MAX_DEPTH,
     aliases: graphqlLimits.GRAPHQL_MAX_ALIASES,
     rootFields: graphqlLimits.GRAPHQL_MAX_ROOT_FIELDS,
     fields: graphqlLimits.GRAPHQL_MAX_FIELDS,
+  },
+  software: {
+    /** Unset: the software is not registered with the Tax Authority, and its files are not official. */
+    registrationNumber: software.SOFTWARE_REGISTRATION_NUMBER,
+    name: software.SOFTWARE_NAME ?? 'Accounter',
+    // the field holds 20 characters, and a git sha has 40
+    version: software.SOFTWARE_VERSION ?? (release?.trim().slice(0, 20) || 'unknown'),
+    vendorVatNumber: software.SOFTWARE_VENDOR_VAT_NUMBER,
+    vendorName: software.SOFTWARE_VENDOR_NAME ?? 'Accounter',
   },
 } as const;
 

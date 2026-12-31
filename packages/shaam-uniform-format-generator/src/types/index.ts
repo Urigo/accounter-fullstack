@@ -22,10 +22,48 @@ export const BusinessMetadataSchema = z.object({
       zip: z.string().optional(),
     })
     .optional(),
+  companyRegistrarNumber: z
+    .string()
+    .regex(/^\d{1,9}$/, 'Company registrar number must be 1 to 9 digits')
+    .optional()
+    .describe('Number at the Registrar of Companies (field 1015)'),
+  withholdingFileNumber: z
+    .string()
+    .regex(/^\d{1,9}$/, 'Withholding file number must be 1 to 9 digits')
+    .optional()
+    .describe('Withholding tax file number (field 1016)'),
   reportingPeriod: z.object({
     startDate: z.string().min(1, 'Start date is required'),
     endDate: z.string().min(1, 'End date is required'),
   }),
+});
+
+/** A text of the software details: one line, not blank, and no longer than its field. */
+const softwareText = (label: string) =>
+  z
+    .string()
+    .max(20, `${label} must be at most 20 characters`)
+    .regex(/^[^\r\n]*\S[^\r\n]*$/, `${label} must be one line that is not blank`)
+    .optional();
+
+/**
+ * The software that produces the files (fields 1006-1010). Only the caller knows it, so nothing is
+ * assumed: a number that is left out is written as zeros, and a text as `unknown`.
+ */
+export const SoftwareDetailsSchema = z.object({
+  registrationNumber: z
+    .string()
+    .regex(/^\d{1,8}$/, 'Software registration number must be 1 to 8 digits')
+    .optional()
+    .describe('Registration number of the software at the Israeli Tax Authority (field 1006)'),
+  name: softwareText('Software name').describe('Software name (field 1007)'),
+  version: softwareText('Software version').describe('Software version (field 1008)'),
+  vendorVatNumber: z
+    .string()
+    .regex(/^\d{1,9}$/, 'Software vendor VAT number must be 1 to 9 digits')
+    .optional()
+    .describe('VAT number of the software vendor (field 1009)'),
+  vendorName: softwareText('Software vendor name').describe('Software vendor name (field 1010)'),
 });
 
 // Document schema
@@ -111,6 +149,7 @@ export const ReportInputSchema = z.object({
   journalEntries: z.array(JournalEntrySchema),
   accounts: z.array(AccountSchema),
   inventory: z.array(InventoryItemSchema),
+  software: SoftwareDetailsSchema.optional(),
 });
 
 // Output schema
@@ -138,6 +177,7 @@ export const ReportOutputSchema = z.object({
 // TypeScript types
 export type DocumentType = z.infer<typeof DocumentTypeEnum>;
 export type BusinessMetadata = z.infer<typeof BusinessMetadataSchema>;
+export type SoftwareDetails = z.infer<typeof SoftwareDetailsSchema>;
 export type Document = z.infer<typeof DocumentSchema>;
 export type JournalEntry = z.infer<typeof JournalEntrySchema>;
 export type Account = z.infer<typeof AccountSchema>;

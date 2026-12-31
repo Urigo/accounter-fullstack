@@ -30,6 +30,14 @@ import { ShaamFormatError } from '../validation/errors.js';
 import { validateInput } from '../validation/validate-input.js';
 
 /**
+ * What the header says of a software detail the caller did not give. The header must hold these
+ * fields, so they cannot be blank, and a made-up value would be a false statement to the Tax
+ * Authority. Zeros are how the format writes a number that is not there.
+ */
+const NO_NUMBER = '0';
+const NO_TEXT = 'unknown';
+
+/**
  * Generates SHAAM uniform format report files (INI.TXT and BKMVDATA.TXT)
  * from a high-level JSON input object.
  *
@@ -86,17 +94,17 @@ export function generateUniformFormatReport(
   const fileHeaderRecord: A000Input = {
     totalRecords: expectedDataRecordCount.toString(), // Actual count of BKMVDATA records
     vatId: input.business.taxId,
-    softwareRegNumber: '12345678', // TODO: Use actual software registration number
-    softwareName: 'SHAAM Generator',
-    softwareVersion: '1.0.0',
-    vendorVatId: '123456782', // TODO: Use actual vendor VAT ID
-    vendorName: 'Accounter',
+    softwareRegNumber: input.software?.registrationNumber ?? NO_NUMBER,
+    softwareName: input.software?.name ?? NO_TEXT,
+    softwareVersion: input.software?.version ?? NO_TEXT,
+    vendorVatId: input.software?.vendorVatNumber ?? NO_NUMBER,
+    vendorName: input.software?.vendorName ?? NO_TEXT,
     softwareType: '2', // Multi-year software
     fileOutputPath: options.fileNameBase || `C:\\OPENFRMT\\${input.business.taxId}.`,
     accountingType: '2', // Double-entry accounting
     balanceRequired: '2',
-    companyRegId: '',
-    withholdingFileNum: '',
+    companyRegId: input.business.companyRegistrarNumber ?? '',
+    withholdingFileNum: input.business.withholdingFileNumber ?? '',
     businessName: input.business.name,
     businessStreet: input.business.address?.street ?? '',
     businessHouseNum: input.business.address?.houseNumber ?? '',

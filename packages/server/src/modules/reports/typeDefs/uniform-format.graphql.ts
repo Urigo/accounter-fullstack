@@ -17,7 +17,7 @@ export default gql`
     bkmvdata: FileScalar!
     " content of the INI.TXT file that describes the export "
     ini: FileScalar!
-    " what to know about files that were produced, in English, one sentence each. That the period has no ledger records. How many charges have a ledger that is partly dated outside the period (a transfer that left one account before the period's end and reached the other after it), so that their journal lines in the period, and with them the period's, do not balance, and then every one of them. Each foreign customer or supplier whose tax number was left empty, because the field holds an Israeli number, and each customer or supplier whose number is longer than 9 digits and was cut to 9. Empty when there is nothing to say "
+    " what to know about files that were produced, in English, each a text of its own. That the software is not registered with the Israeli Tax Authority, so the files are not official files to hand in: it comes first, on every export, until the server is given a registration number. That the period has no ledger records. How many charges have a ledger that is partly dated outside the period (a transfer that left one account before the period's end and reached the other after it), so that their journal lines in the period, and with them the period's, do not balance, and then every one of them. Each foreign customer or supplier whose tax number was left empty, because the field holds an Israeli number, and each customer or supplier whose number is longer than 9 digits and was cut to 9. Empty when there is nothing to say "
     warnings: [String!]!
   }
 `;

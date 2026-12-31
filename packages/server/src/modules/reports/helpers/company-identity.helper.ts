@@ -78,6 +78,15 @@ export interface CompanyIdentity {
   hebrewName?: string;
   /** The file number: `businesses.vat_number` (trimmed). */
   fileNumber?: string;
+  /**
+   * The street line of the books: the Hebrew address, else the address (trimmed). Street and house
+   * number are one text there, and nothing marks where one ends and the other starts.
+   */
+  street?: string;
+  /** `businesses.city` (trimmed). */
+  city?: string;
+  /** `businesses.zip_code` (trimmed). */
+  zipCode?: string;
   /** The address of the books: the Hebrew address, else the address, with the city and zip code. */
   booksAddress?: string;
   /** The 1214 profile's business address (trimmed), as set; see `address`. */
@@ -142,19 +151,19 @@ export function resolveCompanyIdentity({
   // The overrides are trimmed. Blank ones cannot be stored (`normalizeCompanyOverrides` trims on
   // write and drops empty values), so trimming here is no behaviour change for stored profiles.
   const hebrewName = text(business?.hebrew_name);
-  const booksAddress = business
-    ? composeAddress(
-        text(business.address_hebrew) ?? text(business.address),
-        business.city,
-        business.zip_code,
-      )
-    : undefined;
+  const street = text(business?.address_hebrew) ?? text(business?.address);
+  const city = text(business?.city);
+  const zipCode = text(business?.zip_code);
+  const booksAddress = composeAddress(street, city, zipCode);
   const businessAddressOverride = text(profile1214?.businessAddress);
   return {
     companyName: text(profile1214?.registeredName) ?? hebrewName ?? text(business?.name),
     name: business?.name,
     hebrewName,
     fileNumber: text(business?.vat_number),
+    street,
+    city,
+    zipCode,
     booksAddress,
     businessAddressOverride,
     address: businessAddressOverride ?? booksAddress,

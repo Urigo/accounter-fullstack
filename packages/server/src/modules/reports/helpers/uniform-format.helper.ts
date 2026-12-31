@@ -13,6 +13,7 @@ import type {
   TimelessDateString,
 } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { corporationKindForNumber } from '../../app-providers/israeli-corporations-registry.js';
 import { isCryptoCurrency } from '../../exchange-rates/helpers/exchange.helper.js';
 import {
   closeProfitLossBalances,
@@ -27,6 +28,11 @@ import { businessTransactionsSumFromLedgerRecords } from '../../financial-entiti
 import type { IGetBusinessesByIdsResult } from '../../financial-entities/types.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
+import { loadCompanyIdentity, type CompanyIdentity } from './company-identity.helper.js';
+import { selectWithholdingTaxFileNumber } from './shaam6111-computation.helper.js';
+
+/** The length of the zip code field in the header (1022) */
+const ZIP_CODE_LENGTH = 8;
 
 /**
  * The nine digits of an Israeli tax number that may be stored with spaces or dashes between them,
@@ -38,8 +44,31 @@ function nineDigitTaxNumber(stored: string): string | null {
 }
 
 /**
+ * The address of the business in the header of the files. All of it is optional there. The books
+ * keep street and house number as one text, so the whole of it goes in the field of the street and
+ * the house number stays empty. A record is one line, so a line break becomes a space. A street or
+ * a city longer than its field is cut there, as the name of the business is; a zip code is not,
+ * because a cut one is another one.
+ */
+function addressForUniformFormat({
+  street,
+  city,
+  zipCode,
+}: CompanyIdentity): BusinessMetadata['address'] {
+  const oneLine = (value: string | undefined) => value?.replace(/\s+/g, ' ');
+  const zip = oneLine(zipCode);
+  return {
+    street: oneLine(street),
+    city: oneLine(city),
+    zip: zip && zip.length <= ZIP_CODE_LENGTH ? zip : undefined,
+  };
+}
+
+/**
  * The business the files are of. What is missing of its details is listed in `problems`, and stands
- * as an empty text in `business`: a file is not to be produced from it then.
+ * as an empty text in `business`: a file is not to be produced from it then. The address, the
+ * number at the Registrar of Companies and the withholding file are optional in the format: one
+ * that the books do not hold is left empty, and is no problem.
  */
 export async function businessForUniformFormat(
   injector: Injector,
@@ -48,9 +77,13 @@ export async function businessForUniformFormat(
 ): Promise<{ business: BusinessMetadata; problems: string[] }> {
   const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-  const adminBusiness = await injector
-    .get(AdminBusinessesProvider)
-    .getAdminBusinessByIdLoader.load(ownerId);
+  const [adminBusiness, identity] = await Promise.all([
+    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
+    // the details as the books hold them, not as one year's form 1214 states them
+    loadCompanyIdentity(injector, ownerId, reportYearOfPeriod(toDate), {
+      apply1214Profile: false,
+    }),
+  ]);
 
   if (!adminBusiness) {
     throw new GraphQLError('Admin business not found');
@@ -76,6 +109,11 @@ export async function businessForUniformFormat(
       businessId: adminBusiness.id,
       name: adminBusiness.name,
       taxId: taxId ?? '',
+      address: addressForUniformFormat(identity),
+      // a company's tax number is its number at the Registrar of Companies
+      companyRegistrarNumber:
+        taxId && corporationKindForNumber(taxId) === 'COMPANY' ? taxId : undefined,
+      withholdingFileNumber: selectWithholdingTaxFileNumber(adminBusiness, taxId),
       reportingPeriod: {
         startDate: fromDate,
         endDate: toDate,
