@@ -100,6 +100,9 @@ export type UniformFormatJournal = {
 /** Plain comparison of codes, for a fixed order: no locale takes part in it */
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** What the matching field of a journal line (field 1371) has room for */
+const MATCHING_FIELD_LENGTH = 10;
+
 type LedgerRecord = Awaited<ReturnType<LedgerProvider['getLedgerRecordsByEntities']>>[number];
 
 /**
@@ -183,6 +186,8 @@ function ledgerSides(records: readonly LedgerRecord[]): Sides {
  *   largest line of the charge (the first of them, when several are as large), so the lines
  *   balance as written. A line that this leaves at zero is not written.
  * - The counter account is the first account of the other side.
+ * - The matching field (field 1371) is the end of the charge id, for a person to find the charge by.
+ *   A version 7 id starts with the time it was made, so charges imported together share its start.
  * - A journal entry is the ledger of one charge, the unit that balances. Its lines share a
  *   transaction number (field 1353, which by explanation 7 of the instructions links the lines of
  *   an entry), and are numbered 1, 2, 3 across all its ledger records (field 1354).
@@ -234,7 +239,7 @@ export function journalFromLedgerRecords(
         amount: agorot / 100,
         foreignCurrencyAmount:
           slot.foreignAmount !== 0 && !isCrypto ? slot.foreignAmount : undefined,
-        matchingField1: record.charge_id,
+        matchingField1: record.charge_id.slice(-MATCHING_FIELD_LENGTH),
         matchingField2: undefined,
         entryDate: dateToTimelessDateString(record.created_at),
       });

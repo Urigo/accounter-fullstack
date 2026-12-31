@@ -565,6 +565,7 @@ async function fileOf(records: IGetLedgerRecordsByChargesIdsResult[], period: Pe
       // field 1368, as written
       amountField: row.slice(206, 221),
       amount: monetary(row.slice(206, 221)),
+      matchingField: row.slice(248, 258),
     }));
   const totals = Object.fromEntries(
     rows
@@ -780,6 +781,25 @@ describe('uniform format export: transaction numbers and line numbers', () => {
       '0000000003',
       '0000000004',
       '0000000004',
+    ]);
+  });
+
+  it('tells charges made at the same moment apart by the end of their ids', async () => {
+    // version 7 ids start with the time they were made: these two share all but their last 12 digits
+    const chargeIds = [
+      '01900000-0000-7000-8000-0123456789ab',
+      '01900000-0000-7000-8000-ba9876543210',
+    ];
+    const { lines } = await fileOf(
+      chargeIds.map((chargeId, index) =>
+        recordOf(chargeId, `record-${index}`, '2025-02-01', [['supplier', 10]], [['expense', 10]]),
+      ),
+    );
+    expect(lines.map(line => line.matchingField)).toEqual([
+      '23456789ab',
+      '23456789ab',
+      '9876543210',
+      '9876543210',
     ]);
   });
 
