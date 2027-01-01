@@ -14,7 +14,7 @@ FROM node:26.15.1-bookworm-slim AS node
 # --- Dependencies and source ---
 # Postgres is the base because the server's SQL types are generated from a migrated database. The
 # build starts its own, so it never connects to a deployed one.
-FROM postgres:18-bookworm AS workspace
+FROM postgres:19-bookworm AS workspace
 # Node links against libatomic, which the Postgres image does not have.
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
