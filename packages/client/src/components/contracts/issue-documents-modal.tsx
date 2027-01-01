@@ -1,25 +1,18 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { format, subMonths } from 'date-fns';
 import { X } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import {
-  AccounterLoader,
-  convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
-  type PreviewDocumentInput,
-} from '@/components/common/index.js';
-import { NewDocumentDraftFragmentDoc } from '@/gql/graphql.js';
-import { getFragmentData } from '@/gql/index.js';
+import { AccounterLoader, type PreviewDocumentInput } from '@/components/common/index.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { getDocumentNameFromType } from '@/helpers/documents.js';
-import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
 import { ROUTES } from '@/router/routes.js';
 import { t } from '../../i18n/index.js';
 import type { IssueDocumentsModalQuery } from '../../relay/__generated__/IssueDocumentsModalQuery.graphql.js';
 import { useSectionQuery } from '../../relay/section-query.js';
-import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
-import { ConfirmationModal } from '../common/index.js';
+import { IssueReviewDialog } from '../common/documents/issue-review/issue-review-dialog.js';
+import { convertNewDocumentDraftFragmentIntoPreviewDocumentInput } from '../common/forms/issue-document/document-draft.js';
 import { MonthPickerInput } from '../common/inputs/month-picker-input.js';
 import { EditIssueDocumentModal } from '../screens/documents/issue-documents/edit-issue-document-modal.js';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
@@ -33,14 +26,13 @@ import {
 } from '../ui/dialog.js';
 import { Form } from '../ui/form.js';
 import { Label } from '../ui/label.js';
-import { Spinner } from '../ui/spinner.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 
 const issueDocumentsModalQuery = graphql`
   query IssueDocumentsModalQuery($issueMonth: TimelessDate!, $contractIds: [UUID!]!) {
     periodicalDocumentDraftsByContracts(issueMonth: $issueMonth, contractIds: $contractIds) {
-      ...sharedFragments_NewDocumentDraft @relay(mask: false)
+      ...DocumentDraft_draft @relay(mask: false)
     }
   }
 `;
@@ -56,7 +48,7 @@ export const IssueDocumentsModal = ({ contractIds, onClose }: Props): ReactEleme
     format(subMonths(new Date(), 1), 'yyyy-MM-dd') as TimelessDateString,
   );
   const [documentDrafts, setDocumentDrafts] = useState<PreviewDocumentInput[]>([]);
-  const { issueDocuments, fetching: issuing } = useIssueMonthlyDocuments();
+  const [reviewed, setReviewed] = useState<PreviewDocumentInput[] | null>(null);
 
   const [{ data, fetching, error }] = useSectionQuery<IssueDocumentsModalQuery>(
     issueDocumentsModalQuery,
@@ -66,9 +58,7 @@ export const IssueDocumentsModal = ({ contractIds, onClose }: Props): ReactEleme
     if (data?.periodicalDocumentDraftsByContracts) {
       setDocumentDrafts(
         data.periodicalDocumentDraftsByContracts.map(draft =>
-          convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
-            getFragmentData(NewDocumentDraftFragmentDoc, asUrqlFragment(draft)),
-          ),
+          convertNewDocumentDraftFragmentIntoPreviewDocumentInput(draft),
         ),
       );
     }
@@ -79,16 +69,6 @@ export const IssueDocumentsModal = ({ contractIds, onClose }: Props): ReactEleme
       drafts: documentDrafts,
     },
   });
-
-  const onSubmit = useCallback(
-    async (data: { drafts: PreviewDocumentInput[] }) => {
-      await issueDocuments({
-        generateDocumentsInfo: data.drafts,
-      });
-      onClose();
-    },
-    [issueDocuments, onClose],
-  );
 
   const { fields, remove, update } = useFieldArray({
     control: form.control,
@@ -125,8 +105,8 @@ export const IssueDocumentsModal = ({ contractIds, onClose }: Props): ReactEleme
           </Alert>
         ) : (
           <Form {...form}>
-            {/* Issuing runs only from the confirmation dialog; a native submit (e.g. Enter in a
-                field) must not bypass it. */}
+            {/* Issuing runs only from the review dialog; a native submit (e.g. Enter in a field) must
+                not bypass it. */}
             <form onSubmit={event => event.preventDefault()} className="min-w-5xl w-full">
               {/* date input for issueMonth */}
               <div className="flex gap-2 items-center mb-4">
@@ -228,20 +208,25 @@ export const IssueDocumentsModal = ({ contractIds, onClose }: Props): ReactEleme
                 </TableBody>
               </Table>
               <div className="flex justify-between items-center mt-4">
-                <ConfirmationModal
-                  onConfirm={form.handleSubmit(onSubmit)}
-                  title={t('Are you sure you want to issue {count} documents?', {
-                    count: controlledFields.length,
-                  })}
+                <Button
+                  type="button"
+                  disabled={controlledFields.length === 0}
+                  onClick={() => setReviewed(form.getValues('drafts'))}
                 >
-                  <Button disabled={issuing || controlledFields.length === 0}>
-                    {issuing && <Spinner />}
-                    {t('Issue')}
-                  </Button>
-                </ConfirmationModal>
+                  {controlledFields.length === 1
+                    ? t('Review 1 document')
+                    : t('Review {count} documents', { count: controlledFields.length })}
+                </Button>
               </div>
             </form>
           </Form>
+        )}
+        {reviewed && (
+          <IssueReviewDialog
+            documents={reviewed}
+            onClose={() => setReviewed(null)}
+            onSent={onClose}
+          />
         )}
       </DialogContent>
     </Dialog>

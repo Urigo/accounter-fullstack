@@ -308,3 +308,51 @@ describe('GreenInvoiceClientProvider documentLoader', () => {
     expect(results.map(r => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
   });
 });
+
+describe('GreenInvoiceClientProvider listNewestDocuments', () => {
+  const setup = (answer: unknown) => {
+    const searchDocuments_query = vi.fn(async (_args: unknown) => ({ searchDocuments: answer }));
+    createGreenInvoiceSdkMock.mockReturnValue({ searchDocuments_query });
+    const provider = new GreenInvoiceClientProvider(
+      {} as AdminContextProvider,
+      {
+        getGreenInvoiceCredentials: async () => ({ id: 'gi-id', secret: 'gi-secret' }),
+      } as unknown as ProviderCredentialsProvider,
+      new GreenInvoiceTokenCacheProvider(),
+    );
+    return { provider, searchDocuments_query };
+  };
+  const created = (creationDate: number) => ({ id: `d${creationDate}`, creationDate });
+
+  it('gives a page, and whether there are more', async () => {
+    const few = setup({ items: [created(3), null, created(2)] });
+    await expect(few.provider.listNewestDocuments()).resolves.toEqual({
+      documents: [created(3), created(2)],
+      isLastPage: true,
+    });
+
+    // Full, though one of them could not be read
+    const full = setup({ items: [null, ...Array.from({ length: 99 }, () => created(1))] });
+    const page = await full.provider.listNewestDocuments(2);
+    expect(page.isLastPage).toBe(false);
+    expect(page.documents).toHaveLength(99);
+    expect(full.searchDocuments_query).toHaveBeenCalledExactlyOnceWith({
+      input: { pageSize: 100, sort: 'creationDate', page: 2 },
+    });
+  });
+
+  it.each([
+    ['an error in place of the documents', { errorCode: 1, errorMessage: 'No' }, 'did not list'],
+    ['nothing', null, 'did not list its documents'],
+    ['the oldest first', { items: [created(1), created(2)] }, 'newest first'],
+  ])('fails for %s', async (_, answer, message) => {
+    await expect(setup(answer).provider.listNewestDocuments()).rejects.toThrow(message);
+  });
+
+  it('asks for the newest ones once in an operation', async () => {
+    const { provider, searchDocuments_query } = setup({ items: [created(1)] });
+    await Promise.all([provider.getNewestDocuments(), provider.getNewestDocuments()]);
+    await expect(provider.getNewestDocuments()).resolves.toEqual([created(1)]);
+    expect(searchDocuments_query).toHaveBeenCalledTimes(1);
+  });
+});

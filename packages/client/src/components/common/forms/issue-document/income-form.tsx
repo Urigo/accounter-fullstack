@@ -1,7 +1,7 @@
 'use client';
 
 import { Plus, Receipt, Trash2 } from 'lucide-react';
-import { DocumentVatType, type Currency } from '../../../../gql/graphql.js';
+import { DocumentVatType, type Currency } from '../../../../gql/schema-types.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';

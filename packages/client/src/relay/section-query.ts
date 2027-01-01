@@ -201,10 +201,14 @@ export function useSectionQuery<TQuery extends OperationType>(
     }
     const { operation } = current;
     const hold = environment.retain(operation);
+    // Another query can bring an object this one reads too, without the fields its fragments need,
+    // which `isMissingData` does not see. Until its own answer is in, only the whole of it counts.
+    let answered = current.stored !== undefined;
     const updates = asAnswered
       ? null
       : environment.subscribe(environment.lookup(operation.fragment), snapshot => {
-          if (!snapshot.isMissingData) {
+          answered ||= environment.check(operation).status !== 'missing';
+          if (answered && !snapshot.isMissingData) {
             setOwn(previous => ({ ...resultOf(previous, operation), data: snapshot.data }));
           }
         });
@@ -237,6 +241,7 @@ export function useSectionQuery<TQuery extends OperationType>(
               hasNext: true,
             })),
           next: () => {
+            answered = true;
             const { data } = environment.lookup(operation.fragment);
             setOwn(previous => ({
               ...resultOf(previous, operation),

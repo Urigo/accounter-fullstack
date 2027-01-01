@@ -120,17 +120,9 @@ export function UserNav(): JSX.Element {
               {t('Add Balance Charge')}
             </Button>
           </DropdownMenuItem>
-          <DropdownMenuItem>
-            <Tooltip content={t('Pull Green Invoice Documents')}>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7.5"
-                onClick={() => showModal('pull-documents')}
-              >
-                <FileDown className="size-5" />
-              </Button>
-            </Tooltip>
+          <DropdownMenuItem onSelect={() => showModal('pull-documents')}>
+            <FileDown className="size-4" />
+            {t('Pull Green Invoice Documents')}
           </DropdownMenuItem>
           {canRunManualAutomations(userContext?.context) && (
             <Tooltip

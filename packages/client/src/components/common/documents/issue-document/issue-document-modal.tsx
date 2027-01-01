@@ -1,10 +1,5 @@
-'use client';
-
-import type React from 'react';
-import { useState } from 'react';
-import { Loader2, Mail, Send } from 'lucide-react';
-import { DocumentType } from '../../../../gql/graphql.js';
-import { getDocumentNameFromType } from '../../../../helpers/index.js';
+import { useId, useState, type ReactElement } from 'react';
+import { Send } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Checkbox } from '../../../ui/checkbox.js';
@@ -17,170 +12,118 @@ import {
   DialogTitle,
 } from '../../../ui/dialog.js';
 import { Label } from '../../../ui/label.js';
+import { Spinner } from '../../../ui/spinner.js';
 import { Textarea } from '../../../ui/textarea.js';
+import type { PreviewDocumentInput } from '../../forms/issue-document/types/document.js';
+import { focusDialogItself } from '../issue-review/issue-review-dialog.js';
+import { ReviewedDocuments } from '../issue-review/reviewed-documents.js';
+import { useIssueReview } from '../issue-review/use-issue-review.js';
 
-export interface IssueDocumentData {
-  emailContent: string;
-  attachment: boolean;
+export type EmailChoice = {
   sendEmail: boolean;
-}
+  /** A message for the client, above the link to the document. */
+  emailContent?: string;
+  /** Whether the document is attached to the email. */
+  attachment?: boolean;
+};
 
-interface IssueDocumentModalProps {
-  isOpen: boolean;
+type Props = {
+  document: PreviewDocumentInput;
   onClose: () => void;
-  onIssue: (issueData: IssueDocumentData) => Promise<void>;
-  clientName?: string;
-  clientEmails?: string[];
-  documentType?: DocumentType;
-}
+  /** Resolves to whether the document was issued. */
+  onIssue: (document: PreviewDocumentInput, email: EmailChoice) => Promise<boolean>;
+};
 
-export function IssueDocumentModal({
-  isOpen,
-  onClose,
-  onIssue,
-  clientName,
-  clientEmails = [],
-  documentType = DocumentType.Unprocessed,
-}: IssueDocumentModalProps) {
-  const [issueData, setIssueData] = useState<IssueDocumentData>({
-    emailContent: '',
-    attachment: true,
-    sendEmail: false,
-  });
-  const [isSubmitting, setIsSubmitting] = useState(false);
+/**
+ * The last step before one document is issued: what the server found about it, and whether the
+ * client is emailed. Mounted is open, and it stays open when the document was not issued.
+ */
+export function IssueDocumentModal({ document, onClose, onIssue }: Props): ReactElement {
+  const id = useId();
+  const [sendEmail, setSendEmail] = useState(false);
+  const [emailContent, setEmailContent] = useState('');
+  const [attachment, setAttachment] = useState(true);
+  const [isIssuing, setIsIssuing] = useState(false);
+  const review = useIssueReview([document], { sendEmail });
 
-  const updateIssueData = <T extends keyof IssueDocumentData>(
-    field: T,
-    value: IssueDocumentData[T],
-  ) => {
-    setIssueData(prev => ({
-      ...prev,
-      [field]: value,
-    }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-
-    try {
-      await onIssue(issueData);
-      onClose();
-      // Reset form after successful submission
-      setIssueData({
-        emailContent: '',
-        attachment: true,
-        sendEmail: false,
-      });
-    } catch (error) {
-      console.error('Failed to issue document:', error);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleClose = () => {
-    if (!isSubmitting) {
-      onClose();
-    }
-  };
+  const send = () =>
+    review.sendOnce(async ([checked]) => {
+      setIsIssuing(true);
+      const isIssued = await onIssue(
+        checked,
+        sendEmail ? { sendEmail, emailContent, attachment } : { sendEmail },
+      );
+      setIsIssuing(false);
+      if (!isIssued) {
+        // A notification says why. Whether it can be tried again is for the server to say.
+        void review.recheck();
+      }
+      return { mayRetry: !isIssued };
+    });
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-[500px]">
+    <Dialog open onOpenChange={open => !open && !isIssuing && onClose()}>
+      <DialogContent
+        className="flex max-h-[90vh] flex-col outline-none sm:max-w-xl"
+        showCloseButton={!isIssuing}
+        onOpenAutoFocus={focusDialogItself}
+        onPointerDownOutside={event => event.preventDefault()}
+      >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Mail className="w-5 h-5" />
-            {t('Issue Document')}
-          </DialogTitle>
+          <DialogTitle>{t('Issue Document')}</DialogTitle>
           <DialogDescription>
-            {t('Configure email settings before sending the {document} to the client.', {
-              document: getDocumentNameFromType(documentType),
-            })}
+            {t('Once issued it cannot be taken back, only credited.')}
           </DialogDescription>
         </DialogHeader>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Send Email Switch */}
-          <div className="flex items-center space-x-2">
-            <Checkbox
-              id="sendEmail"
-              checked={issueData.sendEmail}
-              onCheckedChange={checked => updateIssueData('sendEmail', checked === true)}
-              disabled={isSubmitting}
-            />
-            <Label htmlFor="sendEmail" className="text-sm font-medium">
-              {t('Send email to client')}
-            </Label>
-          </div>
-          <div className="text-xs text-gray-500 ms-6">
-            {t('When disabled, email will not be sent to the client.')}
-          </div>
-
-          {/* Client Information Display */}
-          {clientName && (
-            <div className="bg-gray-50 p-3 rounded-lg">
-              <div className="text-sm font-medium text-gray-700">{t('Sending to:')}</div>
-              <div className="text-sm text-gray-900">{clientName}</div>
-              {clientEmails.length > 0 && (
-                <div className="text-xs text-gray-600 mt-1">{clientEmails.join(', ')}</div>
+        <div className="min-h-0 space-y-4 overflow-y-auto">
+          <ReviewedDocuments review={review} />
+          {review.leftOut.length === 0 && (
+            <fieldset disabled={isIssuing} className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={`${id}-send`}
+                  checked={sendEmail}
+                  onCheckedChange={checked => setSendEmail(checked === true)}
+                />
+                <Label htmlFor={`${id}-send`}>{t('Email it to the client')}</Label>
+              </div>
+              {sendEmail && (
+                <div className="space-y-3 ps-6">
+                  <Label htmlFor={`${id}-message`}>{t('Message (optional)')}</Label>
+                  <Textarea
+                    id={`${id}-message`}
+                    dir="auto"
+                    value={emailContent}
+                    onChange={event => setEmailContent(event.target.value)}
+                  />
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id={`${id}-attachment`}
+                      checked={attachment}
+                      onCheckedChange={checked => setAttachment(checked === true)}
+                    />
+                    <Label htmlFor={`${id}-attachment`}>{t('Attach document to email')}</Label>
+                  </div>
+                </div>
               )}
-            </div>
+            </fieldset>
           )}
-
-          {/* Email Content */}
-          <div className="space-y-2">
-            <Label htmlFor="emailContent">{t('Email Message')}</Label>
-            <Textarea
-              id="emailContent"
-              value={issueData.emailContent}
-              onChange={e => updateIssueData('emailContent', e.target.value)}
-              placeholder={t('Add a custom message to include in the email (optional)')}
-              className="min-h-[100px]"
-              disabled={isSubmitting || !issueData.sendEmail}
-            />
-            <div className="text-xs text-gray-500">
-              {t(
-                'This message will be included in the email sent to the client along with the document.',
-              )}
-            </div>
-          </div>
-
-          {/* Attachment Option */}
-          <div className="flex items-center space-x-2">
-            <Checkbox
-              id="attachment"
-              checked={issueData.attachment}
-              onCheckedChange={checked => updateIssueData('attachment', checked === true)}
-              disabled={isSubmitting || !issueData.sendEmail}
-            />
-            <Label htmlFor="attachment" className="text-sm font-medium">
-              {t('Attach document to email')}
-            </Label>
-          </div>
-          <div className="text-xs text-gray-500 ms-6">
-            {t('When enabled, the PDF document will be attached to the email sent to the client.')}
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>
-              {t('Cancel')}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="secondary" disabled={isIssuing} onClick={onClose}>
+            {t('Cancel')}
+          </Button>
+          {review.leftOut.length === 0 && (
+            <Button
+              type="button"
+              disabled={!review.canSend || isIssuing}
+              onClick={() => void send()}
+            >
+              {isIssuing ? <Spinner /> : <Send />}
+              {sendEmail ? t('Issue and email') : t('Issue without emailing')}
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 me-2 animate-spin" />
-                  {t('Issuing...')}
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4 me-2" />
-                  {t('Issue Document')}
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </form>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

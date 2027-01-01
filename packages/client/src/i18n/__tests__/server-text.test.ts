@@ -174,6 +174,12 @@ describe('createServerTranslator', () => {
     expect(plain(translate('Row 7: Tax category not found'))).toBe('Row 7: קטגוריית המס לא נמצאה');
   });
 
+  it('translates a message after a name whole, though it holds a colon too', () => {
+    expect(
+      plain(translate('ACME: Deposit "12-34": Tax category not found\nBETA: Failed to sync')),
+    ).toBe('ACME: פיקדון "12-34": קטגוריית המס לא נמצאה\nBETA: הפעולה sync נכשלה');
+  });
+
   it('takes the name of a thing for a value, not for a whole message', () => {
     expect(plain(translate('Failed to book Business ACME on 2026-01-15'))).toBe(
       'רישום עסק ACME בתאריך 2026-01-15 נכשל',

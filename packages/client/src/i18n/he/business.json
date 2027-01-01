@@ -413,7 +413,6 @@
   "Document": "מסמך",
   "Recipients": "נמענים",
   "Remove document": "הסרת מסמך",
-  "Are you sure you want to issue {count} documents?": "האם להפיק {count} מסמכים?",
   "Issue": "הפקה",
   "Business not found": "העסק לא נמצא",
   "Clear the business": "ניקוי העסק",
@@ -701,5 +700,6 @@
   "Cost per unit held": "עלות ליחידה מוחזקת",
   "Price per unit. A trade is marked at what a unit was traded for, before commissions.": "מחיר ליחידה. כל עסקה מסומנת במחיר שבו נסחרה יחידה, לפני עמלות.",
   "No market prices are stored for this security, so only its trades are shown.": "אין מחירי שוק שמורים לנייר ערך זה, ולכן מוצגות רק העסקאות בו.",
-  "Price and trades": "מחיר ועסקאות"
+  "Price and trades": "מחיר ועסקאות",
+  "Review and issue": "בדיקה והפקה"
 }

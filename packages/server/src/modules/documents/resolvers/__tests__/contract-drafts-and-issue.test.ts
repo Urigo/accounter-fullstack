@@ -3,11 +3,12 @@ import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { GreenInvoiceClientProvider } from '../../../app-providers/green-invoice-client.js';
+import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { ContractsProvider } from '../../../contracts/providers/contracts.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { ClientsProvider } from '../../../financial-entities/providers/clients.provider.js';
 import { convertDocumentInputIntoGreenInvoiceInput } from '../../../green-invoice/helpers/green-invoice.helper.js';
-import { executeDocumentIssue } from '../../helpers/issue-document.helper.js';
+import { issueOnce } from '../../helpers/issue-once.helper.js';
 import { documentsIssuingResolvers } from '../documents-issuing.resolver.js';
 
 /**
@@ -25,9 +26,10 @@ vi.mock('../../../green-invoice/helpers/green-invoice.helper.js', async importOr
   convertDocumentInputIntoGreenInvoiceInput: vi.fn(async () => ({ converted: true })),
 }));
 
-vi.mock('../../helpers/issue-document.helper.js', async importOriginal => ({
+// What issuing one document takes is in `issue-once.integration.test.ts`
+vi.mock('../../helpers/issue-once.helper.js', async importOriginal => ({
   ...(await importOriginal<object>()),
-  executeDocumentIssue: vi.fn(),
+  issueOnce: vi.fn(),
 }));
 
 const OWNER = 'bb000000-0000-4000-8000-0000000000aa';
@@ -67,7 +69,7 @@ const previewDocuments = vi.fn();
 beforeEach(() => {
   contracts = [];
   previewDocuments.mockReset();
-  vi.mocked(executeDocumentIssue).mockReset();
+  vi.mocked(issueOnce).mockReset();
 });
 
 function context(): GraphQLModules.Context {
@@ -101,6 +103,7 @@ function context(): GraphQLModules.Context {
         },
       },
     ],
+    [ChargesProvider, { getChargeByIdLoader: { load: async (id: string) => ({ id }) } }],
     [GreenInvoiceClientProvider, { previewDocuments }],
   ]);
   const injector = {
@@ -208,45 +211,64 @@ describe('clientMonthlyChargeDraft', () => {
 });
 
 describe('issueGreenInvoiceDocuments', () => {
-  it('issues every document, sending each by email, and lists the ones that failed by client', async () => {
-    vi.mocked(executeDocumentIssue).mockImplementation(async (_injector, _owner, input) => {
-      if ((input as { client?: { name?: string } }).client?.name === 'Failing Ltd') {
-        throw new Error('Green Invoice refused it');
-      }
-      return undefined as never;
-    });
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const result = await mutation.issueGreenInvoiceDocuments(
+  const issueTo = (...names: string[]) =>
+    mutation.issueGreenInvoiceDocuments(
       {},
-      {
-        generateDocumentsInfo: [
-          { client: { id: 'c-1', name: 'Good Ltd' } },
-          { client: { id: 'c-2', name: 'Failing Ltd' } },
-          { client: { id: 'c-3', name: 'Other Ltd' } },
-        ],
-      },
+      { generateDocumentsInfo: names.map(name => ({ client: { id: `id of ${name}`, name } })) },
       context(),
     );
 
-    expect(executeDocumentIssue).toHaveBeenCalledTimes(3);
-    // Issued for the owner, with an attachment, no charge to attach to, and the email sent
-    expect(vi.mocked(executeDocumentIssue).mock.calls[0]).toEqual([
-      expect.anything(),
-      OWNER,
-      { client: { id: 'c-1', name: 'Good Ltd' } },
-      undefined,
-      true,
-      undefined,
-      true,
-    ]);
-    expect(result).toEqual({ success: true, errors: ['Failing Ltd: Green Invoice refused it'] });
+  it('issues every document, sending each by email, and lists the ones that failed by client', async () => {
+    vi.mocked(issueOnce).mockImplementation(async (_injector, _owner, { input }) => {
+      if (input.client?.name === 'Failing Ltd') {
+        throw new GraphQLError('Green Invoice refused the document: no address');
+      }
+      if (input.client?.name === 'Broken Ltd') {
+        throw new Error('what only the log should say');
+      }
+      return {} as never;
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await issueTo('Good Ltd', 'Failing Ltd', 'Broken Ltd', 'Other Ltd');
+
+    expect(vi.mocked(issueOnce).mock.calls.map(([, owner, request]) => [owner, request])).toEqual(
+      ['Good Ltd', 'Failing Ltd', 'Broken Ltd', 'Other Ltd'].map(name => [
+        OWNER,
+        { input: { client: { id: `id of ${name}`, name } }, sendEmail: true },
+      ]),
+    );
+    expect(result).toEqual({
+      success: true,
+      errors: [
+        'Failing Ltd: Green Invoice refused the document: no address',
+        'Broken Ltd: Error issuing document',
+      ],
+      unconfirmedCount: 0,
+    });
+  });
+
+  it('issues a few at a time', async () => {
+    let underWay = 0;
+    let most = 0;
+    vi.mocked(issueOnce).mockImplementation(async () => {
+      underWay += 1;
+      most = Math.max(most, underWay);
+      await new Promise(resolve => setTimeout(resolve, 1));
+      underWay -= 1;
+      return {} as never;
+    });
+
+    await issueTo('a', 'b', 'c', 'd', 'e', 'f', 'g');
+
+    expect(issueOnce).toHaveBeenCalledTimes(7);
+    expect(most).toBe(3);
   });
 });
 
 describe('issueGreenInvoiceDocument', () => {
   it('issues the document onto the charge and returns the charge', async () => {
-    vi.mocked(executeDocumentIssue).mockResolvedValue({ id: 'charge-1' } as never);
+    vi.mocked(issueOnce).mockResolvedValue({ charge_id: 'charge-1' } as never);
 
     await expect(
       mutation.issueGreenInvoiceDocument(
@@ -256,23 +278,26 @@ describe('issueGreenInvoiceDocument', () => {
       ),
     ).resolves.toEqual({ id: 'charge-1' });
     // Sends no email unless asked to
-    expect(vi.mocked(executeDocumentIssue).mock.calls[0]).toEqual([
+    expect(vi.mocked(issueOnce).mock.calls[0]).toEqual([
       expect.anything(),
       OWNER,
-      { type: 'RECEIPT' },
-      'Thanks',
-      undefined,
-      'charge-1',
-      false,
+      {
+        input: { type: 'RECEIPT' },
+        chargeId: 'charge-1',
+        emailContent: 'Thanks',
+        attachment: undefined,
+        sendEmail: false,
+      },
     ]);
   });
 
-  it('fails when no charge comes back', async () => {
-    vi.mocked(executeDocumentIssue).mockResolvedValue(undefined as never);
+  it('says that the document was issued when only its charge is missing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(issueOnce).mockResolvedValue({ charge_id: null } as never);
 
     await expect(
       mutation.issueGreenInvoiceDocument({}, { input: { type: 'RECEIPT' } }, context()),
-    ).rejects.toThrow('Failed to issue document');
+    ).rejects.toThrow('The document was issued, but its charge was not found');
   });
 });
 

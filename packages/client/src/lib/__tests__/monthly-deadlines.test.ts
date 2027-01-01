@@ -82,3 +82,48 @@ describe('daysUntil', () => {
     expect(describeDaysUntil(9)).toBe('in 9 days');
   });
 });
+
+describe('the documents that bill clients', () => {
+  const listed = (today: string, outstanding: number, due = 5) =>
+    upcomingDeadlines(day(today), 8, { clientDocuments: { outstanding, due } })
+      .filter(({ title }) => title.startsWith('Client documents'))
+      .map(({ title, dueDate, href }) => [title, dueDate.getMonth() + 1, dueDate.getDate(), href]);
+
+  it('are due on the 1st, for the month before, ahead of the salaries of that day', () => {
+    const [first, second] = upcomingDeadlines(day('2027-01-01'), 2, {
+      clientDocuments: { outstanding: 14, due: 15 },
+    });
+    expect(first).toMatchObject({
+      title: 'Client documents for Dec 2026: 14 to issue',
+      href: '/documents/issue-documents?month=2026-12',
+    });
+    expect(second.title).toBe('Israeli salaries for Dec 2026');
+    expect(daysUntil(first.dueDate, day('2027-01-01'))).toBe(0);
+  });
+
+  it('stay listed first after the 1st, until all of them are issued', () => {
+    expect(listed('2027-01-20', 2)[0]).toEqual([
+      'Client documents for Dec 2026: 2 to issue',
+      1,
+      1,
+      '/documents/issue-documents?month=2026-12',
+    ]);
+    expect(listed('2027-01-20', 0)[0]).toEqual([
+      'Client documents for Jan 2027',
+      2,
+      1,
+      '/documents/issue-documents?month=2027-01',
+    ]);
+  });
+
+  it('are not listed for a business with no contracts to bill, nor before that is known', () => {
+    expect(listed('2027-01-20', 0, 0)).toEqual([]);
+    expect(
+      upcomingDeadlines(day('2027-01-20'), 8).filter(({ title }) => title.includes('documents')),
+    ).toEqual([]);
+  });
+});
+
+it('describes a day that has passed', () => {
+  expect([0, -1, -4].map(describeDaysUntil)).toEqual(['today', 'yesterday', '4 days ago']);
+});

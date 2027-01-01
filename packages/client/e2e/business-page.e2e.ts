@@ -239,6 +239,14 @@ test("the header's reads wait for the page's own", async ({ page }) => {
     `a header read (${header.map(entry => entry.name).join(', ')}) left before the page's ` +
       `requests (${own.map(entry => entry.name).join(', ')}) were answered`,
   ).toBeGreaterThanOrEqual(pageDone);
+  // The header is on every page, so one more read here is one more request on each of them. A new
+  // count belongs in a query it already sends.
+  expect(header.map(entry => entry.name).toSorted(), 'what the header reads').toEqual([
+    'AttentionBadgeQuery',
+    'SyncStatusQuery',
+    'UseDocumentsToIssueQuery',
+    'UseOpenIssuesCountQuery',
+  ]);
 });
 
 test("the landing tab's data leaves while the page query is still out", async ({ page }) => {

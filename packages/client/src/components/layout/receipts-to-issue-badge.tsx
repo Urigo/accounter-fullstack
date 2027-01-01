@@ -1,25 +1,10 @@
-import { useContext, useMemo, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { ReceiptText } from 'lucide-react';
-import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import { formatTimelessDateString } from '../../helpers/dates.js';
-import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
-import { useOnDocumentIssued } from '../../hooks/use-on-document-issued.js';
+import { useDocumentsToIssue } from '../../hooks/use-documents-to-issue.js';
 import { t } from '../../i18n/index.js';
-import { UserContext } from '../../providers/index.js';
-import type { ReceiptsToIssueBadgeQuery } from '../../relay/__generated__/ReceiptsToIssueBadgeQuery.graphql.js';
-import { useSectionQuery } from '../../relay/section-query.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
-import { receiptsToIssueFilter } from '../documents/receipts-to-issue/receipts-to-issue.js';
-
-const query = graphql`
-  query ReceiptsToIssueBadgeQuery($filters: ChargeFilter) {
-    charges(filters: $filters, first: 0) {
-      totalCount
-    }
-  }
-`;
 
 /** The badge itself: how many payments wait for a receipt, opening the oldest one's preview. */
 export function ReceiptsToIssueBadgeView({ count }: { count: number }): ReactElement | null {
@@ -55,17 +40,5 @@ export function ReceiptsToIssueBadgeView({ count }: { count: number }): ReactEle
  * is issued. Hidden when there are none, like the badges beside it.
  */
 export function ReceiptsToIssueBadge(): ReactElement | null {
-  const { userContext } = useContext(UserContext);
-  const ledgerLock = userContext?.context.ledgerLock;
-  const filters = useMemo(
-    () => receiptsToIssueFilter(ledgerLock, formatTimelessDateString(new Date())),
-    [ledgerLock],
-  );
-  const [{ data }, refetch] = useSectionQuery<ReceiptsToIssueBadgeQuery>(
-    query,
-    { filters },
-    { pause: !useAfterPageLoad(), quiet: true },
-  );
-  useOnDocumentIssued(() => void refetch());
-  return <ReceiptsToIssueBadgeView count={data?.charges.totalCount ?? 0} />;
+  return <ReceiptsToIssueBadgeView count={useDocumentsToIssue()?.receipts ?? 0} />;
 }

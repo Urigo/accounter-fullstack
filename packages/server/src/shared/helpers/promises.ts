@@ -28,3 +28,21 @@ export async function allSettledOrThrow(values: Iterable<unknown>): Promise<unkn
   }
   return results;
 }
+
+export const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * The result of `call`, or an error when it takes longer than `ms`. That stops the waiting only:
+ * the call itself goes on, and may still do what it was asked to.
+ */
+export async function withTimeout<T>(call: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`No answer within ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([call, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

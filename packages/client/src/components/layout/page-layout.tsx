@@ -20,7 +20,12 @@ export function PageLayout({
 }: PageLayoutProps): JSX.Element {
   return (
     <div className="flex flex-col gap-5" id="main-page">
-      <div className={cn('flex justify-between items-center', hideHeaderInPrint && 'print:hidden')}>
+      <div
+        className={cn(
+          'flex justify-between items-center max-sm:flex-wrap max-sm:gap-3',
+          hideHeaderInPrint && 'print:hidden',
+        )}
+      >
         <div>
           <h2 className="w-full hc-voice-display">{title}</h2>
           {description && <p className="mt-2 text-hc-fg-2">{description}</p>}

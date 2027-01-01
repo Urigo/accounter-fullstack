@@ -23,8 +23,8 @@ interface Template {
 }
 
 const PLACEHOLDER = /\{(\d+)\}/g;
-/** What the server joins messages with into one string. */
-const SEPARATORS = ['\n', '; ', ': '];
+/** What the server puts between the name of what a message is about, and the message. */
+const AFTER_NAME = ': ';
 /** A value can be a message, with a value that is a message: "Failed to …: Deposit "…": …". */
 const MAX_DEPTH = 4;
 /**
@@ -74,18 +74,34 @@ export function createServerTranslator(dictionary: ServerDictionary): (message: 
     return translateJoined(text, depth);
   }
 
-  /** Several messages in one string: each on its own, and only if one of them is known. */
-  function translateJoined(text: string, depth: number): string | null {
-    for (const separator of SEPARATORS) {
-      const parts = text.split(separator);
-      if (parts.length > 1) {
-        const translated = parts.map(part => translate(part, depth + 1));
-        if (translated.some(part => part !== null)) {
-          return translated.map((part, index) => part ?? isolate(parts[index])).join(separator);
-        }
-      }
+  /** `Acme: The contract was already billed: 60001`: a name, and a message with a colon in it. */
+  function translateNamed(text: string, depth: number): string | null {
+    const end = text.indexOf(AFTER_NAME);
+    const message = end < 0 ? null : translate(text.slice(end + AFTER_NAME.length), depth + 1);
+    if (message === null) {
+      return null;
     }
-    return null;
+    const name = text.slice(0, end);
+    return `${translate(name, depth + 1) ?? isolate(name)}${AFTER_NAME}${message}`;
+  }
+
+  /** What a separator joins: each part on its own, and only if one of them is known. */
+  function translateParts(text: string, separator: string, depth: number): string | null {
+    const parts = text.split(separator);
+    const translated = parts.map(part => (parts.length > 1 ? translate(part, depth + 1) : null));
+    return translated.some(part => part !== null)
+      ? translated.map((part, index) => part ?? isolate(parts[index])).join(separator)
+      : null;
+  }
+
+  /** Several messages in one string, in the ways the server joins them. */
+  function translateJoined(text: string, depth: number): string | null {
+    return (
+      translateParts(text, '\n', depth) ??
+      translateNamed(text, depth) ??
+      translateParts(text, '; ', depth) ??
+      translateParts(text, AFTER_NAME, depth)
+    );
   }
 
   return message => translate(message, 0) ?? message;

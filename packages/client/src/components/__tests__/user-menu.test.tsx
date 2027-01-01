@@ -268,14 +268,15 @@ describe.each(['balance-charge', 'pull-documents'] as const)('the %s modal', mod
     vi.clearAllMocks();
   });
 
-  // The menu item a user picks to open this modal. The pull-documents one is an icon button.
+  // What a user picks in the menu to open this modal.
   async function pickModal(container: HTMLElement): Promise<void> {
-    const button =
+    const [selector, label] =
       modal === 'balance-charge'
-        ? [...container.querySelectorAll('button')].find(
-            element => element.textContent?.trim() === 'Add Balance Charge',
-          )
-        : container.querySelector('svg.lucide-file-down')?.closest('button');
+        ? ['button', 'Add Balance Charge']
+        : ['[role="menuitem"]', 'Pull Green Invoice Documents'];
+    const button = [...container.querySelectorAll<HTMLElement>(selector)].find(
+      element => element.textContent?.trim() === label,
+    );
     expect(button, `${modal} menu item`).toBeTruthy();
     await act(async () => {
       button?.click();
