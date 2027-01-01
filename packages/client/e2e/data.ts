@@ -59,6 +59,7 @@ const numbered = (prefix: string, count: number, width: number): string[] =>
 export const MEMBERS = {
   link: 'link@e2e.example',
   passkey: 'passkey@e2e.example',
+  secondStep: 'second-step@e2e.example',
   tabs: 'tabs@e2e.example',
   expiry: 'expiry@e2e.example',
   assistant: 'assistant@e2e.example',

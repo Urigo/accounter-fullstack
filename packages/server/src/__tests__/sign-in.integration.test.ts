@@ -3,10 +3,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { AuthRateLimitsProvider } from '../modules/auth/providers/auth-rate-limits.provider.js';
 import { EmailProvider } from '../modules/auth/providers/email.provider.js';
-import {
-  GoogleSignInProvider,
-  type GoogleProfile,
-} from '../modules/auth/providers/google-sign-in.provider.js';
 import { setLogWriter } from '../observability/log.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { PasskeyAuthenticator } from './helpers/passkey-authenticator.js';
@@ -15,10 +11,12 @@ import {
   APP_URL,
   createSignInApp,
   deleteTestAccounts,
+  googleSays,
   newEmail,
   readLink,
   requestLink,
   signInByEmail,
+  throughGoogle,
   userIdOf,
   type SignInApp,
   type TestBrowser,
@@ -90,32 +88,6 @@ async function removeMethod(browser: TestBrowser, which: string) {
 
 const noticesTo = (email: string) =>
   app.outbox.filter(({ to, text }) => to === email && !text.includes('#token=')).length;
-
-/** Makes Google answer the next sign-in with this profile. */
-function googleSays(profile: Partial<GoogleProfile> & { subject: string; email: string }) {
-  vi.spyOn(GoogleSignInProvider.prototype, 'start').mockImplementation(async state => ({
-    url: `https://accounts.google.test/authorize?state=${state}`,
-    codeVerifier: 'verifier',
-    nonce: 'nonce',
-  }));
-  vi.spyOn(GoogleSignInProvider.prototype, 'finish').mockResolvedValue({
-    displayName: 'Dana Levi',
-    vouchesForEmail: true,
-    ...profile,
-  });
-}
-
-/** Signs in with Google in this browser, and returns the page it ends on. */
-async function throughGoogle(
-  browser: TestBrowser,
-  options: { returnTo?: string; add?: boolean } = {},
-): Promise<string> {
-  const { body } = await browser.post('/auth/google/start', options);
-  const state = new URL(body.url).searchParams.get('state');
-  const response = await browser.request(`/auth/google/callback?code=code&state=${state}`);
-  expect(response.status).toBe(303);
-  return response.headers.get('location')!.replace(APP_URL, '');
-}
 
 beforeAll(async () => {
   db = new TestDatabase();

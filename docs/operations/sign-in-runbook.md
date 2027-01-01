@@ -35,6 +35,14 @@ UNION ALL
 SELECT 'PASSKEY', name, created_at, last_used_at, NULL
 FROM accounter_schema.user_passkeys
 WHERE user_id = '<user id>';
+
+-- Their authenticator app. With one, signing in also takes a code
+SELECT a.created_at, a.last_used_at, (
+  SELECT COUNT(*) FROM accounter_schema.user_recovery_codes c
+  WHERE c.user_id = a.user_id AND c.used_at IS NULL
+) AS recovery_codes_left
+FROM accounter_schema.user_authenticator_apps a
+WHERE a.user_id = '<user id>';
 ```
 
 ## Ending someone's access
@@ -68,7 +76,9 @@ For a lost laptop or a mailbox that someone broke into. The person does this on 
 with a way to sign in that is still only theirs:
 
 1. **Ways to sign in:** remove the one that the other person has. That ends every other session too.
-2. **Access tokens** and **Connected apps:** end the ones that they do not know. Removing a way to
+2. **Two-step sign-in:** replace the authenticator app, if the other person may have had the phone
+   or the recovery codes.
+3. **Access tokens** and **Connected apps:** end the ones that they do not know. Removing a way to
    sign in leaves these as they are.
 
 If they cannot get in, end everything for them:
@@ -125,23 +135,64 @@ COMMIT;
 ```
 
 If that leaves them no way in, go on with [Someone lost every way in](#someone-lost-every-way-in).
+If signing in asks them for the code of an app that is not theirs, whoever was in the account set it
+up: [remove it](#someone-lost-their-phone).
 
 ## Someone cannot sign in
 
-| What they see                                                     | What it means                                                                                                  | What to do                                                                                                                                                      |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No email arrives                                                  | It is in their spam folder, or the provider did not deliver it                                                 | Look for the message in the provider's own log. If it never got there, see [Emails are not sent](#emails-are-not-sent)                                          |
-| "This link was already used or has expired"                       | A link works once, for 15 minutes                                                                              | They ask for a new one                                                                                                                                          |
-| "Too many attempts"                                               | In 15 minutes, 20 links from one network, 5 of them to one address, or 15 links to one address from everywhere | They wait, or use another way to sign in. See [Too many attempts](#too-many-attempts)                                                                           |
-| "Google did not confirm who you are"                              | Google refused, or could not be reached                                                                        | They try again. If that fails too, see [Google refuses a sign-in](#google-refuses-a-sign-in)                                                                    |
-| "This way to sign in was removed from the account"                | They removed it on their account page. Or the address was removed by whoever had it before them                | They sign in another way and add it back there. For an address that is new to them, see [An address passed to someone else](#an-address-passed-to-someone-else) |
-| "This passkey belongs to no Accounter account"                    | It was removed, or `PASSKEY_RP_ID` was changed, which makes every passkey useless                              | They sign in another way and add a new one                                                                                                                      |
-| After Google, a page asks them to open a link in their email      | The address was not proven yet: Google does not run its mailbox                                                | They open the link once, in the same browser. After that, Google alone will do                                                                                  |
-| "Accounter cannot send email here", after Google                  | The same, but email is not set up                                                                              | They sign in with a passkey. Or set up email                                                                                                                    |
-| They are signed in, but see no business                           | They signed in with another address than the one that was invited. The page names the address                  | They sign in with the right one. Or an owner invites this one. Or, once they are in with the right one, they add this one under "Ways to sign in"               |
-| The same, with the right address                                  | They joined with a password at Auth0, and the address was never proven here                                    | [Connect it to their account](moving-off-auth0.md#after-the-update)                                                                                             |
-| Connecting an app asks them to sign in, though they are signed in | It needs a sign-in in the last 15 minutes                                                                      | They sign in, and come back to the same question                                                                                                                |
-| They are asked to sign in again on every page                     | The browser leaves the cookie out                                                                              | Look for `sign-in-across-sites` in the server's log: the API and the web app have to be on one site                                                             |
+| What they see                                                     | What it means                                                                                                  | What to do                                                                                                                                                                        |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No email arrives                                                  | It is in their spam folder, or the provider did not deliver it                                                 | Look for the message in the provider's own log. If it never got there, see [Emails are not sent](#emails-are-not-sent)                                                            |
+| "This link was already used or has expired"                       | A link works once, for 15 minutes                                                                              | They ask for a new one                                                                                                                                                            |
+| "Too many attempts"                                               | In 15 minutes, 20 links from one network, 5 of them to one address, or 15 links to one address from everywhere | They wait, or use another way to sign in. See [Too many attempts](#too-many-attempts)                                                                                             |
+| "Google did not confirm who you are"                              | Google refused, or could not be reached                                                                        | They try again. If that fails too, see [Google refuses a sign-in](#google-refuses-a-sign-in)                                                                                      |
+| "This way to sign in was removed from the account"                | They removed it on their account page. Or the address was removed by whoever had it before them                | They sign in another way and add it back there. For an address that is new to them, see [An address passed to someone else](#an-address-passed-to-someone-else)                   |
+| "This passkey belongs to no Accounter account"                    | It was removed, or `PASSKEY_RP_ID` was changed, which makes every passkey useless                              | They sign in another way and add a new one                                                                                                                                        |
+| "This code is wrong, or it was used before"                       | The app shows the code of another account, or the clock of their phone is more than half a minute off          | They set the phone to get its time from the network, and enter the next code. Or use a recovery code                                                                              |
+| "Too many codes were tried for this account today"                | 30 codes were tried within a day                                                                               | They sign in with a recovery code or a passkey. If the tries were not theirs, somebody has their login: see [Someone else is in their account](#someone-else-is-in-their-account) |
+| "The codes of your authenticator app cannot be checked any more"  | `CREDENTIALS_ENCRYPTION_KEY` was changed, so the server cannot read what the app makes its codes from          | They sign in with a recovery code or a passkey, and replace the app on their account page. Without either, see [Someone lost their phone](#someone-lost-their-phone)              |
+| After Google, a page asks them to open a link in their email      | The address was not proven yet: Google does not run its mailbox                                                | They open the link once, in the same browser. After that, Google alone will do                                                                                                    |
+| "Accounter cannot send email here", after Google                  | The same, but email is not set up                                                                              | They sign in with a passkey. Or set up email                                                                                                                                      |
+| They are signed in, but see no business                           | They signed in with another address than the one that was invited. The page names the address                  | They sign in with the right one. Or an owner invites this one. Or, once they are in with the right one, they add this one under "Ways to sign in"                                 |
+| The same, with the right address                                  | They joined with a password at Auth0, and the address was never proven here                                    | [Connect it to their account](moving-off-auth0.md#after-the-update)                                                                                                               |
+| Connecting an app asks them to sign in, though they are signed in | It needs a sign-in in the last 15 minutes                                                                      | They sign in, and come back to the same question                                                                                                                                  |
+| They are asked to sign in again on every page                     | The browser leaves the cookie out                                                                              | Look for `sign-in-across-sites` in the server's log: the API and the web app have to be on one site                                                                               |
+
+## Someone lost their phone
+
+The phone had their authenticator app, and signing in asks for its code.
+
+**With a recovery code or a passkey** they sign in, and replace the app on their account page under
+**Two-step sign-in**.
+
+**Without either**, an operator removes the app. Their login alone then opens the account, so first
+make sure who is asking, in a way that does not depend on their mailbox or on what they wrote to
+you.
+
+```sql
+BEGIN;
+
+DELETE FROM accounter_schema.user_authenticator_apps
+WHERE user_id = '<user id>';
+
+DELETE FROM accounter_schema.user_recovery_codes
+WHERE user_id = '<user id>';
+
+-- The phone may still be signed in
+UPDATE accounter_schema.user_sessions
+SET revoked_at = NOW()
+WHERE user_id = '<user id>' AND revoked_at IS NULL;
+
+INSERT INTO accounter_schema.audit_logs (user_id, action, entity, entity_id, details)
+VALUES (
+  '<user id>', 'AUTHENTICATOR_APP_REMOVED', 'UserAccount', '<user id>',
+  '{"reason": "removed_by_operator"}'
+);
+
+COMMIT;
+```
+
+They sign in as before, and set up an app again on their account page.
 
 ## Someone lost every way in
 
@@ -180,7 +231,8 @@ COMMIT;
 
 Then end their sessions, tokens and connected apps with the SQL in
 [Someone else is in their account](#someone-else-is-in-their-account). They ask for a sign-in link
-to the new address.
+to the new address. If it asks for a code that they cannot give either, see
+[Someone lost their phone](#someone-lost-their-phone).
 
 ## An address passed to someone else
 
@@ -262,8 +314,8 @@ are made without an email.
 ## Too many attempts
 
 The limits are in the database, so all instances of the server count together. A count ends with its
-window: 5 or 15 minutes, an hour for apps that register, a day for invitations. To let everyone try
-again now:
+window: 5 or 15 minutes, an hour for apps that register, a day for invitations and for the codes of
+an authenticator app. To let everyone try again now:
 
 ```sql
 DELETE FROM accounter_schema.auth_rate_limits;
@@ -278,13 +330,13 @@ apps). If everyone hits it at once, the server does not see their own addresses:
 
 ## Changing secrets
 
-| Secret                            | How to change it                                                   | What people notice                                                                                                                                                        |
-| --------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EMAIL_API_KEY`                   | Set the new value, restart, then delete the old key                | Nothing                                                                                                                                                                   |
-| `GOOGLE_SIGN_IN_CLIENT_SECRET`    | Add a second secret at Google, set it, restart, delete the old one | Nothing                                                                                                                                                                   |
-| `MCP_SERVER_SECRET`               | Set the new value on both servers                                  | Assistants fail until both servers have it                                                                                                                                |
-| Keys that sign assistants' tokens | The SQL below, then restart every instance                         | Nothing. Assistants renew their tokens by themselves                                                                                                                      |
-| `CREDENTIALS_ENCRYPTION_KEY`      | Set the new value, restart                                         | Assistants renew their tokens. The credentials of connected services, such as Green Invoice and Deel, cannot be read any more: **every business has to enter them again** |
+| Secret                            | How to change it                                                   | What people notice                                                                                                                                                                                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_API_KEY`                   | Set the new value, restart, then delete the old key                | Nothing                                                                                                                                                                                                                                                                                     |
+| `GOOGLE_SIGN_IN_CLIENT_SECRET`    | Add a second secret at Google, set it, restart, delete the old one | Nothing                                                                                                                                                                                                                                                                                     |
+| `MCP_SERVER_SECRET`               | Set the new value on both servers                                  | Assistants fail until both servers have it                                                                                                                                                                                                                                                  |
+| Keys that sign assistants' tokens | The SQL below, then restart every instance                         | Nothing. Assistants renew their tokens by themselves                                                                                                                                                                                                                                        |
+| `CREDENTIALS_ENCRYPTION_KEY`      | Set the new value, restart                                         | Assistants renew their tokens. The credentials of connected services, such as Green Invoice and Deel, cannot be read any more: **every business has to enter them again**. Nor can authenticator apps be checked: **people sign in with a recovery code or a passkey, and replace the app** |
 
 ```sql
 DELETE FROM accounter_schema.oauth_signing_keys;
@@ -334,6 +386,7 @@ LIMIT 50;
 | `sign-in-configured`, `sign-in-not-configured`            | At startup: whether people can sign in here, and with what                                                                                                                                                          |
 | `sign-in-across-sites`                                    | At startup: the API and the web app are not on one site, so nobody stays signed in                                                                                                                                  |
 | `sign-in-refused`                                         | Someone was not let in, and `code` says why. A warning with an `error` when Google, a passkey or the email provider failed. `UNAUTHENTICATED` and `REAUTH_REQUIRED` are normal: the page asks the person to sign in |
+| `second-step-asked`                                       | Someone did the first step of signing in, and the account also asks for a code. When nothing follows, it can be somebody else who has the login                                                                     |
 | `access-event`                                            | Someone signed in or out, or who may come in changed. `action` says what, as in the audit trail                                                                                                                     |
 | `credentials-refused`                                     | A session, token or key that opens nothing (any more) came with a request                                                                                                                                           |
 | `sign-in-failed`, `auth-check-failed`                     | Something of ours is down, usually the database. People were told to try again, and stay signed in                                                                                                                  |

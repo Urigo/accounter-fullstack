@@ -252,6 +252,8 @@ describe('an access token', () => {
     'generateApiKey(name: "Key", roleId: "scraper") { apiKey }',
     `changeBusinessUserRole(userId: "${WORKER_ID}", roleId: "business_owner") { id }`,
     `removeBusinessUser(userId: "${WORKER_ID}")`,
+    'removeAuthenticatorApp { id }',
+    'createRecoveryCodes { codes }',
   ])('cannot change who has access: %s', async field => {
     const { browser } = await openMember();
     const { token } = await createToken(browser, { access: 'READ_WRITE' });

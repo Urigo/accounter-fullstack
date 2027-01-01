@@ -10,6 +10,7 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { AccessTokensCard } from './access-tokens-card.js';
 import { ConnectedAppsCard } from './connected-apps-card.js';
+import { SecondStepCard } from './second-step-card.js';
 import { SessionsCard } from './sessions-card.js';
 import { SignInMethodsCard } from './sign-in-methods-card.js';
 
@@ -18,6 +19,7 @@ const accountQuery = graphql`
     myAccount {
       id
       ...SignInMethodsCard_account
+      ...SecondStepCard_account
       ...SessionsCard_account
       ...AccessTokensCard_account
       ...ConnectedAppsCard_account
@@ -40,6 +42,7 @@ export function AccountScreen(): ReactElement {
         <RelayProvider>
           <div className="flex max-w-4xl flex-col gap-5">
             <SignInMethodsCard account={data.myAccount} onAdded={() => void refetch()} />
+            <SecondStepCard account={data.myAccount} onAdded={() => void refetch()} />
             <SessionsCard account={data.myAccount} />
             <ConnectedAppsCard account={data.myAccount} />
             <AccessTokensCard account={data.myAccount} />

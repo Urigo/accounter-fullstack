@@ -16,7 +16,10 @@ import { graphqlUrlFor } from '../helpers/graphql-url.js';
 export type SignInMethods = Record<'google' | 'email' | 'passkey', boolean>;
 
 /** `ADDED` is a new way into the account that was already signed in. */
-export type SignInOutcome = { status: 'SIGNED_IN' | 'ADDED'; returnTo: string };
+export type SignedIn = { status: 'SIGNED_IN' | 'ADDED'; returnTo: string };
+
+/** `SECOND_STEP` means that the account also asks for a code, which `ROUTES.SECOND_STEP` takes. */
+export type SignInOutcome = SignedIn | { status: 'SECOND_STEP' };
 
 /**
  * Why a call failed: the server's code (`sign-in-error.ts` there), or `UNREACHABLE` when it gave
@@ -98,13 +101,46 @@ export const passkeyCreationOptions = (): Promise<PublicKeyCredentialCreationOpt
 export const signInWithPasskeyResponse = (passkey: {
   response: AuthenticationResponseJSON;
   returnTo: string;
-}): Promise<SignInOutcome> => post('/auth/passkey/sign-in', passkey);
+}): Promise<SignedIn> => post('/auth/passkey/sign-in', passkey);
 
 export async function addPasskeyResponse(passkey: {
   response: RegistrationResponseJSON;
   name: string;
 }): Promise<void> {
   await post('/auth/passkey/add', passkey);
+}
+
+/** A sign-in that waits for its second step in this browser. */
+export type WaitingSignIn = {
+  /** The address of the login that was used. */
+  email: string;
+  returnTo: string;
+  /** Whether the person has a passkey, which signs in without a code. */
+  passkey: boolean;
+};
+
+export const fetchWaitingSignIn = (): Promise<WaitingSignIn> => get('/auth/second-step');
+
+/** Finishes that sign-in, with a code from the authenticator app or a recovery code. */
+export const sendSecondStep = (code: string): Promise<SignedIn> =>
+  post('/auth/second-step', { code });
+
+/** What an authenticator app needs to make the codes of an account. */
+export type NewAuthenticatorApp = {
+  /** Goes back with the first code. */
+  token: string;
+  /** What to type into the app. */
+  secret: string;
+  /** What the QR code says. */
+  address: string;
+};
+
+export const startAuthenticatorApp = (): Promise<NewAuthenticatorApp> =>
+  post('/auth/authenticator/start');
+
+/** From then on, signing in takes a code. Returns the recovery codes, which are not shown again. */
+export async function addAuthenticatorApp(app: { token: string; code: string }): Promise<string[]> {
+  return (await post<{ recoveryCodes: string[] }>('/auth/authenticator/add', app)).recoveryCodes;
 }
 
 export async function endThisSession(): Promise<void> {

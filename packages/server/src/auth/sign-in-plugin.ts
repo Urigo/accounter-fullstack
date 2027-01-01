@@ -14,6 +14,7 @@ import {
   cookieHeader,
   googleCookieName,
   readCookie,
+  secondStepCookieName,
   sessionCookieName,
 } from './cookies.js';
 import { json, notFound, pageCalls, readBody, report, withCookies } from './http.js';
@@ -36,7 +37,19 @@ const bodies = {
   passkeyOptions: zod.object({ add: zod.boolean().default(false) }),
   passkeySignIn: zod.object({ response: credential, returnTo: zod.string().optional() }),
   passkeyAdd: zod.object({ response: credential, name: zod.string().trim().min(1).max(60) }),
+  secondStep: zod.object({ code: zod.string().max(100) }),
+  authenticatorAdd: zod.object({
+    token: zod.string().min(20).max(200),
+    code: zod.string().max(100),
+  }),
 };
+
+/** The cookie that the secret of each outcome goes into. */
+const OUTCOME_COOKIES = {
+  SIGNED_IN: sessionCookieName,
+  SECOND_STEP: secondStepCookieName,
+  CONFIRM_EMAIL: googleCookieName,
+} satisfies Record<Exclude<SignInOutcome['kind'], 'ADDED'>, unknown>;
 
 type Call = { request: Request; url: URL; browser: Browser };
 type Handler = (call: Call) => Promise<Response>;
@@ -49,6 +62,8 @@ type Handler = (call: Call) => Promise<Response>;
  * - `POST /auth/google/start`, then Google, then `GET /auth/google/callback`.
  * - `POST /auth/email/start` sends a link; the page it opens calls `POST /auth/email/finish`.
  * - `POST /auth/passkey/options`, then `/auth/passkey/sign-in` or `/auth/passkey/add`.
+ * - `GET /auth/second-step`, then `POST` there, when the account asks for a second step.
+ * - `POST /auth/authenticator/start`, then `/auth/authenticator/add`, to set that up.
  * - `POST /auth/sign-out`.
  *
  * {@link pageCalls} says which requests it accepts.
@@ -58,23 +73,46 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
   const call = pageCalls(config, injector);
   const returnTo = (path: string | undefined) => safeReturnTo(path, config.frontendUrl);
 
+  /** The secret of the sign-in that waits for its second step in this browser. */
+  const waitingToken = (request: Request) => readCookie(request, secondStepCookieName(config));
+  const nothingWaits = clearedCookieHeader(config, secondStepCookieName(config));
+
   /** The secret of an outcome goes only into a cookie, where no script can read it. */
   const outcomeCookies = (outcome: SignInOutcome): string[] => {
     if (outcome.kind === 'ADDED') {
       return [];
     }
-    const cookieName = outcome.kind === 'SIGNED_IN' ? sessionCookieName : googleCookieName;
-    return [cookieHeader(config, cookieName(config), outcome.secret, outcome.maxAgeSeconds)];
+    const name = OUTCOME_COOKIES[outcome.kind](config);
+    return [
+      cookieHeader(config, name, outcome.secret, outcome.maxAgeSeconds),
+      ...(outcome.kind === 'SIGNED_IN' ? [nothingWaits] : []),
+    ];
   };
 
   /** The outcome for a page that called with `fetch`. */
-  const answer = (outcome: SignInOutcome): Response =>
-    json(
-      outcome.kind === 'CONFIRM_EMAIL'
-        ? { status: outcome.kind, email: outcome.email }
-        : { status: outcome.kind, returnTo: outcome.returnTo },
-      { cookies: outcomeCookies(outcome) },
-    );
+  const answer = (outcome: SignInOutcome): Response => {
+    const cookies = outcomeCookies(outcome);
+    switch (outcome.kind) {
+      case 'CONFIRM_EMAIL':
+        return json({ status: outcome.kind, email: outcome.email }, { cookies });
+      case 'SECOND_STEP':
+        return json({ status: outcome.kind }, { cookies });
+      default:
+        return json({ status: outcome.kind, returnTo: outcome.returnTo }, { cookies });
+    }
+  };
+
+  /** The page of the web app that a browser goes on to. */
+  const pageAfter = (outcome: SignInOutcome): string => {
+    switch (outcome.kind) {
+      case 'CONFIRM_EMAIL':
+        return `/login#${new URLSearchParams({ confirm: outcome.email })}`;
+      case 'SECOND_STEP':
+        return '/login#second-step';
+      default:
+        return outcome.returnTo;
+    }
+  };
 
   const routes: Record<string, Handler> = {
     'POST /auth/google/start': async ({ request, browser }) => {
@@ -102,10 +140,7 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
           ...(outcome.kind === 'CONFIRM_EMAIL' ? [] : cookies),
           ...outcomeCookies(outcome),
         ];
-        page =
-          outcome.kind === 'CONFIRM_EMAIL'
-            ? `/login#${new URLSearchParams({ confirm: outcome.email })}`
-            : outcome.returnTo;
+        page = pageAfter(outcome);
       } catch (error) {
         // A person is looking at this response, so it leads back to a page that can explain.
         const { code } = report(error, browser);
@@ -144,6 +179,7 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
         await signIn.signInWithPasskey({
           response: body.response as unknown as AuthenticationResponseJSON,
           returnTo: returnTo(body.returnTo),
+          token: waitingToken(request),
           browser,
         }),
       );
@@ -159,11 +195,29 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
       return json({ status: 'ADDED' });
     },
 
+    'GET /auth/second-step': async ({ request }) =>
+      json(await signIn.getSecondStep(waitingToken(request))),
+
+    'POST /auth/second-step': async ({ request, browser }) => {
+      const { code } = await readBody(request, bodies.secondStep);
+      const token = waitingToken(request);
+      return answer(await signIn.finishSecondStep({ token, code, browser }));
+    },
+
+    'POST /auth/authenticator/start': async ({ browser }) =>
+      json(await signIn.startAuthenticatorApp(browser)),
+
+    'POST /auth/authenticator/add': async ({ request, browser }) => {
+      const body = await readBody(request, bodies.authenticatorAdd);
+      const recoveryCodes = await signIn.addAuthenticatorApp({ ...body, browser });
+      return json({ status: 'ADDED', recoveryCodes });
+    },
+
     'POST /auth/sign-out': async ({ browser }) => {
       await signIn.signOut(browser);
       return json(
         { status: 'SIGNED_OUT' },
-        { cookies: [clearedCookieHeader(config, sessionCookieName(config))] },
+        { cookies: [clearedCookieHeader(config, sessionCookieName(config)), nothingWaits] },
       );
     },
   };

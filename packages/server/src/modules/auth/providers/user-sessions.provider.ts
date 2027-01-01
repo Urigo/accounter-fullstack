@@ -5,15 +5,18 @@ import type { ClientInfo } from '../../../auth/client-info.js';
 import { hashSecret, newSecret } from '../../../auth/secrets.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
+  IAddSecondStepQuery,
   IDeleteEndedSessionsQuery,
   IEndOtherSessionsQuery,
   IEndSessionByTokenQuery,
   IEndSessionQuery,
   IGetSessionByTokenQuery,
   IInsertSessionQuery,
+  IIsSessionOpenQuery,
   IListOpenSessionsQuery,
   ITouchSessionQuery,
 } from '../types.js';
+import type { SecondStep } from './second-step.provider.js';
 
 /** A session ends this long after the sign-in, however much it is used. */
 export const SESSION_MAX_AGE_DAYS = 30;
@@ -22,11 +25,12 @@ const RECENT_SIGN_IN_MS = 15 * 60 * 1000;
 
 const insertSession = sql<IInsertSessionQuery>`
   INSERT INTO accounter_schema.user_sessions
-    (token_hash, user_id, method, expires_at, ip_address, user_agent)
+    (token_hash, user_id, method, second_step, expires_at, ip_address, user_agent)
   VALUES (
     $tokenHash!,
     $userId!,
     $method!,
+    $secondStep,
     NOW() + $maxAgeDays!::int * INTERVAL '1 day',
     $ipAddress,
     $userAgent
@@ -36,7 +40,11 @@ const insertSession = sql<IInsertSessionQuery>`
 
 // Signed out on the server too after a week without a request.
 const getSessionByToken = sql<IGetSessionByTokenQuery>`
-  SELECT s.id, s.user_id, s.method, s.created_at, s.last_seen_at, s.expires_at, ua.email
+  SELECT s.id, s.user_id, s.method, s.second_step, s.created_at, s.last_seen_at, s.expires_at,
+    ua.email,
+    EXISTS (
+      SELECT FROM accounter_schema.user_authenticator_apps app WHERE app.user_id = s.user_id
+    ) AS "has_app!"
   FROM accounter_schema.user_sessions s
   JOIN accounter_schema.user_accounts ua ON ua.id = s.user_id
   WHERE s.token_hash = $tokenHash!
@@ -52,13 +60,29 @@ const touchSession = sql<ITouchSessionQuery>`
 `;
 
 const listOpenSessions = sql<IListOpenSessionsQuery>`
-  SELECT id, method, created_at, last_seen_at, expires_at, ip_address, user_agent
-  FROM accounter_schema.user_sessions
-  WHERE user_id = $userId!
-    AND revoked_at IS NULL
-    AND expires_at > NOW()
-    AND last_seen_at > NOW() - INTERVAL '7 days'
-  ORDER BY last_seen_at DESC;
+  SELECT s.id, s.method, s.second_step, s.created_at, s.last_seen_at, s.expires_at, s.ip_address,
+    s.user_agent,
+    EXISTS (
+      SELECT FROM accounter_schema.user_authenticator_apps app WHERE app.user_id = s.user_id
+    ) AS "has_app!"
+  FROM accounter_schema.user_sessions s
+  WHERE s.user_id = $userId!
+    AND s.revoked_at IS NULL
+    AND s.expires_at > NOW()
+    AND s.last_seen_at > NOW() - INTERVAL '7 days'
+  ORDER BY s.last_seen_at DESC;
+`;
+
+const isSessionOpen = sql<IIsSessionOpenQuery>`
+  SELECT EXISTS (
+    SELECT FROM accounter_schema.user_sessions WHERE id = $id! AND revoked_at IS NULL
+  ) AS "open!";
+`;
+
+const addSecondStep = sql<IAddSecondStepQuery>`
+  UPDATE accounter_schema.user_sessions
+  SET second_step = COALESCE(second_step, $secondStep!)
+  WHERE id = $id!;
 `;
 
 const endSession = sql<IEndSessionQuery>`
@@ -109,6 +133,15 @@ export type UserSession = {
 
 const TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 
+type Steps = { method: string; second_step: string | null; has_app: boolean };
+
+/** A passkey takes the device and its owner, so it is two steps in one. */
+const tookTwoSteps = ({ method, second_step }: Steps) =>
+  method === 'PASSKEY' || second_step !== null;
+
+/** False for a session that began with a login alone, when the account has an app by now. */
+const counts = (session: Steps) => tookTwoSteps(session) || !session.has_app;
+
 @Injectable({
   scope: Scope.Singleton,
   global: true,
@@ -118,7 +151,12 @@ export class UserSessionsProvider {
 
   /** Signs a browser in. The secret is returned once, for the cookie; the database has its hash. */
   public async start(
-    params: { userId: string; method: SignInMethod; from: ClientInfo },
+    params: {
+      userId: string;
+      method: SignInMethod;
+      secondStep?: SecondStep | null;
+      from: ClientInfo;
+    },
     client?: PoolClient,
   ): Promise<{ id: string; secret: string; maxAgeSeconds: number }> {
     const secret = newSecret();
@@ -127,6 +165,7 @@ export class UserSessionsProvider {
         tokenHash: hashSecret(secret),
         userId: params.userId,
         method: params.method,
+        secondStep: params.secondStep ?? null,
         maxAgeDays: SESSION_MAX_AGE_DAYS,
         ipAddress: params.from.ipAddress,
         userAgent: params.from.userAgent,
@@ -145,6 +184,11 @@ export class UserSessionsProvider {
     if (!row) {
       return null;
     }
+    if (!counts(row)) {
+      // For good, so that it does not come back when the person removes the app.
+      await this.end(row.user_id, row.id);
+      return null;
+    }
     // At most once an hour: a write on every request would buy nothing.
     if (Date.now() - row.last_seen_at.getTime() > TOUCH_INTERVAL_MS) {
       await touchSession.run({ id: row.id }, this.db.pool);
@@ -159,8 +203,24 @@ export class UserSessionsProvider {
     };
   }
 
-  public listOpen(userId: string) {
-    return listOpenSessions.run({ userId }, this.db.pool);
+  public async listOpen(userId: string) {
+    const sessions = await listOpenSessions.run({ userId }, this.db.pool);
+    return sessions.filter(counts);
+  }
+
+  /** Whether nobody ended the session meanwhile, for a change that waited for another one. */
+  public async isOpen(id: string, client: PoolClient): Promise<boolean> {
+    const [{ open }] = await isSessionOpen.run({ id }, client);
+    return open;
+  }
+
+  /** The person in the session showed a second step after all, by setting it up. */
+  public async addSecondStep(
+    id: string,
+    secondStep: SecondStep,
+    client: PoolClient,
+  ): Promise<void> {
+    await addSecondStep.run({ id, secondStep }, client);
   }
 
   /** Ends one of the person's own sessions. False when there is no such open session. */

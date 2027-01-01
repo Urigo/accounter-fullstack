@@ -10,13 +10,12 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import type { ClientInfo } from '../../../auth/client-info.js';
 import type { SignInConfig } from '../../../auth/config.js';
 import { SignInError } from '../../../auth/sign-in-error.js';
 import { ENVIRONMENT } from '../../../shared/tokens.js';
 import type { Environment } from '../../../shared/types/index.js';
 import { AuthFlowsProvider } from './auth-flows.provider.js';
-import { UserAccountsProvider } from './user-accounts.provider.js';
+import { UserAccountsProvider, type NewPasskey } from './user-accounts.provider.js';
 
 const CHALLENGE_TTL_SECONDS = 5 * 60;
 
@@ -111,12 +110,12 @@ export class PasskeysProvider {
     return options;
   }
 
-  public async register(params: {
+  /** The passkey that a browser has just made. {@link UserAccountsProvider.addPasskey} saves it. */
+  public async verifyNew(params: {
     userId: string;
     response: RegistrationResponseJSON;
     name: string;
-    client: ClientInfo;
-  }): Promise<void> {
+  }): Promise<NewPasskey> {
     const { credential, credentialBackedUp } = await this.verified(async () => {
       const { verified, registrationInfo } = await verifyRegistrationResponse({
         response: params.response,
@@ -130,18 +129,15 @@ export class PasskeysProvider {
       });
       return verified ? registrationInfo : null;
     });
-    await this.accounts.addPasskey(
-      {
-        userId: params.userId,
-        credentialId: credential.id,
-        publicKey: credential.publicKey,
-        counter: credential.counter,
-        transports: credential.transports ?? [],
-        name: params.name,
-        synced: credentialBackedUp,
-      },
-      params.client,
-    );
+    return {
+      userId: params.userId,
+      credentialId: credential.id,
+      publicKey: credential.publicKey,
+      counter: credential.counter,
+      transports: credential.transports ?? [],
+      name: params.name,
+      synced: credentialBackedUp,
+    };
   }
 
   /** The library throws for a malformed answer and says `verified: false` for a wrong signature. */

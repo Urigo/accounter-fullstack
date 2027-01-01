@@ -175,6 +175,49 @@ export function invitationEmail(params: {
   });
 }
 
+/** What to say about the authenticator app of an account, in both languages. */
+const APP_CHANGES = {
+  added: {
+    subject: 'Signing in to Accounter now takes a code · הכניסה ל-Accounter דורשת עכשיו קוד',
+    en: 'From now on, signing in to your Accounter account also takes a code from your authenticator app. Every other browser was signed out.',
+    he: 'מעכשיו הכניסה לחשבון Accounter שלך דורשת גם קוד מאפליקציית האימות. החשבון נותק בכל שאר הדפדפנים.',
+  },
+  replaced: {
+    subject: 'Your authenticator app was replaced · אפליקציית האימות שלך הוחלפה',
+    en: 'Another authenticator app now makes the codes for your Accounter account. The earlier app and the earlier recovery codes no longer work, and every other browser was signed out.',
+    he: 'אפליקציית אימות אחרת יוצרת עכשיו את הקודים לחשבון Accounter שלך. האפליקציה הקודמת וקודי השחזור הקודמים כבר לא עובדים, והחשבון נותק בכל שאר הדפדפנים.',
+  },
+  removed: {
+    subject: 'Signing in to Accounter no longer takes a code · הכניסה ל-Accounter כבר לא דורשת קוד',
+    en: 'Signing in to your Accounter account no longer takes a code from your authenticator app.',
+    he: 'הכניסה לחשבון Accounter שלך כבר לא דורשת קוד מאפליקציית האימות.',
+  },
+};
+
+/** Tells the owner of an account that the codes it takes to sign in to it have changed. */
+export function authenticatorAppChangedEmail(params: {
+  to: string;
+  change: keyof typeof APP_CHANGES;
+  accountUrl: string;
+}): EmailMessage {
+  const { to, change, accountUrl } = params;
+  const { subject, en, he } = APP_CHANGES[change];
+  return accountNotice({ to, subject, accountUrl, en, he });
+}
+
+/** Tells the owner of an account that somebody has made new recovery codes for it. */
+export function recoveryCodesCreatedEmail(params: {
+  to: string;
+  accountUrl: string;
+}): EmailMessage {
+  return accountNotice({
+    ...params,
+    subject: 'New recovery codes for Accounter · קודי שחזור חדשים ל-Accounter',
+    en: 'New recovery codes were made for your Accounter account. The earlier ones no longer work.',
+    he: 'נוצרו קודי שחזור חדשים לחשבון Accounter שלך. הקודמים כבר לא עובדים.',
+  });
+}
+
 /** Tells the owner of an account that the ways to sign in to it changed. */
 export function signInMethodsChangedEmail(params: {
   to: string;
@@ -184,28 +227,40 @@ export function signInMethodsChangedEmail(params: {
 }): EmailMessage {
   const { to, change, method, accountUrl } = params;
   const added = change === 'added';
-  return compose({
+  return accountNotice({
     to,
     subject: added
       ? 'New way to sign in to Accounter · דרך כניסה חדשה ל-Accounter'
       : 'A way to sign in to Accounter was removed · הוסרה דרך כניסה ל-Accounter',
+    accountUrl,
+    en: added
+      ? `From now on, ${method.en} signs in to your Accounter account.`
+      : `${method.en} no longer signs in to your Accounter account.`,
+    he: added
+      ? `מעכשיו אפשר להיכנס לחשבון Accounter שלך גם עם ${method.he}.`
+      : `כבר אי אפשר להיכנס לחשבון Accounter שלך עם ${method.he}.`,
+  });
+}
+
+/** Something that changed in an account, and what its owner does when it was not them. */
+function accountNotice(params: {
+  to: string;
+  subject: string;
+  accountUrl: string;
+  en: string;
+  he: string;
+}): EmailMessage {
+  const { to, subject, accountUrl, en, he } = params;
+  return compose({
+    to,
+    subject,
     link: accountUrl,
     en: {
-      paragraphs: [
-        added
-          ? `From now on, ${method.en} signs in to your Accounter account.`
-          : `${method.en} no longer signs in to your Accounter account.`,
-        'If you did not do this, check your account now.',
-      ],
+      paragraphs: [en, 'If you did not do this, check your account now.'],
       button: 'Open your account',
     },
     he: {
-      paragraphs: [
-        added
-          ? `מעכשיו אפשר להיכנס לחשבון Accounter שלך גם עם ${method.he}.`
-          : `כבר אי אפשר להיכנס לחשבון Accounter שלך עם ${method.he}.`,
-        'אם זה לא היה ביוזמתך, כדאי לבדוק את החשבון עכשיו.',
-      ],
+      paragraphs: [he, 'אם זה לא היה ביוזמתך, כדאי לבדוק את החשבון עכשיו.'],
       button: 'פתיחת החשבון',
     },
   });
