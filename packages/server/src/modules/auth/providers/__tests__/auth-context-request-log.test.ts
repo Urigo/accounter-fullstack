@@ -125,6 +125,26 @@ describe('credentials that open nothing', () => {
     },
   );
 
+  it.each(['mcp', 'unknown'] as const)(
+    'are in the log once when they are a token that nobody can use here: %s',
+    async refusedToken => {
+      const provider = providerFor({ authType: null, token: null, refusedToken });
+
+      const contexts = [provider.getAuthContext(), provider.getAuthContext()];
+
+      // It is refused as before: the request has no credentials.
+      expect(await Promise.all(contexts)).toEqual([null, null]);
+      expect(lines).toMatchObject([
+        {
+          msg: 'credentials-refused',
+          level: 'info',
+          authType: refusedToken,
+          ipAddress: '192.0.2.1',
+        },
+      ]);
+    },
+  );
+
   it('are not in the log when they work, or when there are none', async () => {
     const key = { id: 'key-1', business_id: 'business-1', role_id: 'scraper' };
     await providerFor({ authType: 'apiKey', token: 'a-key' }, [key]).getAuthContext();

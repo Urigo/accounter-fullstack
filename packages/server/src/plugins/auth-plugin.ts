@@ -18,6 +18,12 @@ export interface RawAuth {
   /** The token, key or session secret as it was sent. */
   token: string | null;
   /**
+   * The request had a bearer token that nobody can use here, so it counts as one without
+   * credentials. This is only for the log. `mcp`: it looks like an assistant's token, but did not
+   * come through the MCP server. `unknown`: Accounter did not give it out.
+   */
+  refusedToken?: 'mcp' | 'unknown';
+  /**
    * Parsed `X-Business-Scope` header, present only when the header was sent.
    * Auth context validates it against the user's memberships.
    */
@@ -163,7 +169,7 @@ function bearerAuth(
   token: string,
   request: Request,
   signIn: Pick<SignInConfig, 'mcp' | 'publicUrl'> | null,
-): Pick<RawAuth, 'authType' | 'token'> {
+): Pick<RawAuth, 'authType' | 'token' | 'refusedToken'> {
   if (token.startsWith(ACCESS_TOKEN_PREFIX)) {
     return { authType: 'accessToken', token };
   }
@@ -175,8 +181,9 @@ function bearerAuth(
     if (isFromMcpServer && agentClientOf(request)) {
       return { authType: 'mcp', token };
     }
+    return { authType: null, token: null, refusedToken: 'mcp' };
   }
-  return { authType: null, token: null };
+  return { authType: null, token: null, refusedToken: 'unknown' };
 }
 
 function issuerOf(token: string): string | undefined {
