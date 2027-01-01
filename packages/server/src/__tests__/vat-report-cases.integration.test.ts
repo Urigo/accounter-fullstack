@@ -780,7 +780,7 @@ let db: TestDatabase;
 let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
 const createdVatRateDates: string[] = [];
 /** The USD rate stored on `RATE_DATE` before the suite set its own (undefined: no row) */
-let previousUsdRate: { usd: string | null } | undefined;
+let previousUsdRate: { rate: string; source: string } | undefined;
 let usdRateTouched = false;
 
 async function execute<T>(query: string, variables: Record<string, unknown>): Promise<T> {
@@ -893,12 +893,14 @@ async function restoreGlobalRows() {
     if (usdRateTouched) {
       if (previousUsdRate) {
         await client.query(
-          `UPDATE ${qualifyTable('exchange_rates')} SET usd = $2 WHERE exchange_date = $1`,
-          [RATE_DATE, previousUsdRate.usd],
+          `UPDATE ${qualifyTable('fiat_exchange_rates')} SET rate = $2, source = $3
+           WHERE exchange_date = $1 AND currency = 'USD'`,
+          [RATE_DATE, previousUsdRate.rate, previousUsdRate.source],
         );
       } else {
         await client.query(
-          `DELETE FROM ${qualifyTable('exchange_rates')} WHERE exchange_date = $1`,
+          `DELETE FROM ${qualifyTable('fiat_exchange_rates')}
+           WHERE exchange_date = $1 AND currency = 'USD'`,
           [RATE_DATE],
         );
       }
@@ -975,14 +977,16 @@ async function seed() {
       }
     }
 
-    const existingRate = await client.query<{ usd: string | null }>(
-      `SELECT usd FROM ${qualifyTable('exchange_rates')} WHERE exchange_date = $1`,
+    const existingRate = await client.query<{ rate: string; source: string }>(
+      `SELECT rate, source FROM ${qualifyTable('fiat_exchange_rates')}
+       WHERE exchange_date = $1 AND currency = 'USD'`,
       [RATE_DATE],
     );
     previousUsdRate = existingRate.rows[0];
     await client.query(
-      `INSERT INTO ${qualifyTable('exchange_rates')} (exchange_date, usd) VALUES ($1, $2)
-       ON CONFLICT (exchange_date) DO UPDATE SET usd = EXCLUDED.usd`,
+      `INSERT INTO ${qualifyTable('fiat_exchange_rates')} (exchange_date, currency, rate, source)
+       VALUES ($1, 'USD', $2, 'UPLOAD')
+       ON CONFLICT (exchange_date, currency) DO UPDATE SET rate = EXCLUDED.rate`,
       [RATE_DATE, USD_RATE],
     );
     usdRateTouched = true;

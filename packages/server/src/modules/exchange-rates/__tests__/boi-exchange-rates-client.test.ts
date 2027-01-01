@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BoiExchangeRatesClient,
+  divideByPowerOfTen,
+  normalizeDecimal,
   parseBoiExchangeRatesCsv,
 } from '../../app-providers/boi-exchange-rates-client.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
@@ -13,22 +15,47 @@ const HEADER = FIXTURE.split('\n')[0];
 const csvResponse = (body: string, status = 200, contentType = 'text/csv;charset=UTF-8') =>
   new Response(body, { status, headers: { 'Content-Type': contentType } });
 
+describe('normalizeDecimal / divideByPowerOfTen', () => {
+  it('normalizes decimal strings', () => {
+    expect(normalizeDecimal('004.5600')).toBe('4.56');
+    expect(normalizeDecimal('3.000')).toBe('3');
+    expect(normalizeDecimal('0.0200')).toBe('0.02');
+    expect(normalizeDecimal('0')).toBe('0');
+  });
+
+  it('divides exactly, without floating-point noise', () => {
+    expect(divideByPowerOfTen('2.0436', 2)).toBe('0.020436');
+    expect(divideByPowerOfTen('0.0004', 1)).toBe('0.00004');
+    expect(divideByPowerOfTen('123.45', 2)).toBe('1.2345');
+    expect(divideByPowerOfTen('3.291', 0)).toBe('3.291');
+    expect(divideByPowerOfTen('100', 2)).toBe('1');
+  });
+});
+
 describe('parseBoiExchangeRatesCsv', () => {
   it('parses every currency of a captured response', () => {
     const rates = parseBoiExchangeRatesCsv(FIXTURE);
     expect(rates).toHaveLength(21);
-    expect(rates).toContainEqual({ date: '2026-12-04', currency: 'USD', rate: 3.291 });
-    expect(rates).toContainEqual({ date: '2026-12-08', currency: 'SEK', rate: 0.3157 });
+    expect(rates).toContainEqual({
+      date: '2026-12-04',
+      currency: 'USD',
+      rate: '3.291',
+      series: 'RER_USD_ILS',
+      unitMult: 0,
+    });
+    expect(rates).toContainEqual(
+      expect.objectContaining({ date: '2026-12-08', currency: 'SEK', rate: '0.3157' }),
+    );
     expect(new Set(rates.map(rate => rate.currency))).toEqual(
       new Set(['USD', 'EUR', 'GBP', 'CAD', 'JPY', 'AUD', 'SEK']),
     );
   });
 
-  it('divides per-100 quotes (JPY, UNIT_MULT 2) into a one-unit rate', () => {
+  it('divides per-100 quotes (JPY, UNIT_MULT 2) into an exact one-unit rate', () => {
     const jpy = parseBoiExchangeRatesCsv(FIXTURE).find(
       rate => rate.currency === 'JPY' && rate.date === '2026-12-04',
     );
-    expect(jpy?.rate).toBeCloseTo(0.020_436, 12);
+    expect(jpy).toMatchObject({ rate: '0.020436', series: 'RER_JPY_ILS', unitMult: 2 });
   });
 
   it('reads a header that starts with a byte order mark', () => {
@@ -48,7 +75,7 @@ describe('parseBoiExchangeRatesCsv', () => {
       'RER_EUR_ILS,D,EUR,ILS,ILS,OF00,BOI_MRKT,V,F,Y,0,"a comment, quoted",2026-12-04,3.5587,YP',
     ].join('\r\n');
     expect(parseBoiExchangeRatesCsv(csv)).toEqual([
-      { date: '2026-12-04', currency: 'EUR', rate: 3.5587 },
+      { date: '2026-12-04', currency: 'EUR', rate: '3.5587', series: 'RER_EUR_ILS', unitMult: 0 },
     ]);
   });
 

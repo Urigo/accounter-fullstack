@@ -90,8 +90,6 @@
   "Conversion charges must have a base and a quote transactions": "בחיובי המרה חייבות להיות תנועת בסיס ותנועת ציטוט",
   "Conversion transactions must have matching value dates": "בתנועות המרה תאריכי הערך חייבים להיות זהים",
   "Exchange rates for date {0}, currency {1} not found": "לא נמצאו שערי חליפין לתאריך {0}, מטבע {1}",
-  "New account currency {0}": "מטבע חשבון חדש {0}",
-  "No exchange rate for date {0}": "אין שער חליפין לתאריך {0}",
   "No data found for crypto currency {0}": "לא נמצאו נתונים למטבע הקריפטו {0}",
   "No CoinMarketCap id found for crypto currency {0}": "לא נמצא מזהה CoinMarketCap למטבע הקריפטו {0}",
   "No suitable rate of {0} found in CoinMarketCap": "לא נמצא ב-CoinMarketCap שער מתאים של {0}",

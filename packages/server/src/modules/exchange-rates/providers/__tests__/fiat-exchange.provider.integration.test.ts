@@ -18,17 +18,21 @@ beforeAll(async () => {
   pool = await connectTestDb();
   await runMigrationsIfNeeded(pool);
   await pool.query(
-    `INSERT INTO accounter_schema.exchange_rates (exchange_date, usd)
-     VALUES ($1, 3.5)
-     ON CONFLICT (exchange_date) DO NOTHING`,
+    `INSERT INTO accounter_schema.fiat_exchange_rates (exchange_date, currency, rate, source)
+     VALUES ($1, 'USD', 3.5, 'LEGACY')
+     ON CONFLICT (exchange_date, currency) DO NOTHING`,
     [RATE_DATE],
   );
 });
 
 afterAll(async () => {
-  await pool.query(`DELETE FROM accounter_schema.exchange_rates WHERE exchange_date = $1`, [
+  await pool.query(`DELETE FROM accounter_schema.fiat_exchange_rates WHERE exchange_date = $1`, [
     RATE_DATE,
   ]);
+  await pool.query(
+    `DELETE FROM accounter_schema.fiat_exchange_rate_revisions WHERE exchange_date = $1`,
+    [RATE_DATE],
+  );
   await closeTestDb();
 });
 
@@ -43,5 +47,41 @@ describe('FiatExchangeProvider rates by dates (DB)', () => {
 
     expect(early).toBeNull();
     expect(late).toMatchObject({ exchange_date: RATE_DATE });
+  });
+
+  it('reports a currency missing on a day other currencies have a rate', async () => {
+    // 1902: apart from every other suite. CHF has no rate on the 4th; NOK's history ends on the 3rd,
+    // so it is not missing after that; nothing is stored on the 5th, so that day is not reported.
+    const rows: [string, string][] = [
+      ['1902-03-03', 'USD'],
+      ['1902-03-03', 'CHF'],
+      ['1902-03-03', 'NOK'],
+      ['1902-03-04', 'USD'],
+      ['1902-03-06', 'USD'],
+      ['1902-03-06', 'CHF'],
+    ];
+    await pool.query(
+      `DELETE FROM accounter_schema.fiat_exchange_rates WHERE exchange_date BETWEEN '1902-01-01' AND '1902-12-31'`,
+    );
+    for (const [date, currency] of rows) {
+      await pool.query(
+        `INSERT INTO accounter_schema.fiat_exchange_rates (exchange_date, currency, rate, source)
+         VALUES ($1, $2, 1, 'LEGACY')`,
+        [date, currency],
+      );
+    }
+    try {
+      const provider = new FiatExchangeProvider(new DBProvider(pool));
+      await expect(
+        provider.getMissingRates('1902-03-01' as TimelessDateString, '1902-03-31' as TimelessDateString),
+      ).resolves.toEqual([{ date: '1902-03-04', currency: 'CHF' }]);
+    } finally {
+      await pool.query(
+        `DELETE FROM accounter_schema.fiat_exchange_rates WHERE exchange_date BETWEEN '1902-01-01' AND '1902-12-31'`,
+      );
+      await pool.query(
+        `DELETE FROM accounter_schema.fiat_exchange_rate_revisions WHERE exchange_date BETWEEN '1902-01-01' AND '1902-12-31'`,
+      );
+    }
   });
 });

@@ -13,7 +13,7 @@ import {
   getRateForCurrency,
   UnsupportedCurrencyError,
 } from '../../exchange-rates/helpers/exchange.helper.js';
-import type { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
+import type { FiatExchangeRates } from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import type { IGetAccountBalancesAtDatesResult } from '../../financial-accounts/types.js';
 import type {
   BalanceReportAccountBalanceProto,
@@ -175,7 +175,7 @@ export type AccountBalanceRow = Pick<
 >;
 
 /** How many dollars one unit of a currency was worth, or null when no rate says. */
-function usdRate(currency: Currency, rates: IGetExchangeRatesByDatesResult | null): number | null {
+function usdRate(currency: Currency, rates: FiatExchangeRates | null): number | null {
   if (currency === Currency.Usd) {
     return 1;
   }
@@ -202,7 +202,7 @@ function usdRate(currency: Currency, rates: IGetExchangeRatesByDatesResult | nul
 /** Adds up what each account held in each currency on one day. Null when no bank reported any. */
 export function sumBankBalances(
   rows: readonly AccountBalanceRow[],
-  rates: IGetExchangeRatesByDatesResult | null,
+  rates: FiatExchangeRates | null,
 ): BalanceReportBankBalanceProto | null {
   if (rows.length === 0) {
     return null;
@@ -345,7 +345,7 @@ export function explainBankBalanceChange({
   /** What moved on the bank accounts, by the day the bank booked it */
   movements: readonly BankMovementRow[];
   kinds: ReadonlyMap<string, BalanceReportOwnAccountKind>;
-  ratesOf: (date: TimelessDateString) => IGetExchangeRatesByDatesResult | null;
+  ratesOf: (date: TimelessDateString) => FiatExchangeRates | null;
 }): BalanceReportBankBalanceChangeProto {
   let net = 0;
   let netOnBankAccounts = 0;

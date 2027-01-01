@@ -13,7 +13,7 @@ import {
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { FiatExchangeProvider } from '../../exchange-rates/providers/fiat-exchange.provider.js';
-import type { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
+import type { FiatExchangeRates } from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
@@ -82,7 +82,7 @@ function largestFirst(
 async function getRates(
   injector: Injector,
   dates: readonly TimelessDateString[],
-): Promise<Map<TimelessDateString, IGetExchangeRatesByDatesResult | null>> {
+): Promise<Map<TimelessDateString, FiatExchangeRates | null>> {
   const rates = await injector
     .get(FiatExchangeProvider)
     .getExchangeRatesByDatesLoader.loadMany(dates);

@@ -91,10 +91,24 @@ function context(): GraphQLModules.Context {
       FiatExchangeProvider,
       {
         getExchangeRatesByDatesLoader: {
-          load: async (date: string) =>
-            data.rates
+          load: async (date: string) => {
+            const row = data.rates
               .filter(rate => rate.exchange_date <= date)
-              .sort((a, b) => b.exchange_date.localeCompare(a.exchange_date))[0] ?? null,
+              .sort((a, b) => b.exchange_date.localeCompare(a.exchange_date))[0];
+            if (!row) {
+              return null;
+            }
+            const { exchange_date, ...byCurrency } = row;
+            return {
+              exchange_date,
+              rates: new Map(
+                Object.entries(byCurrency).map(([currency, rate]) => [
+                  currency.toUpperCase(),
+                  Number(rate),
+                ]),
+              ),
+            };
+          },
         },
       },
     ],
