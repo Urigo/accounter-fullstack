@@ -1,6 +1,7 @@
 import { useCallback, useContext, useMemo, type ReactElement } from 'react';
 import { Printer } from 'lucide-react';
 import { graphql } from 'react-relay';
+import { SecuritiesCapitalLossOffsetRule } from '../../../../gql/schema-types.js';
 import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
@@ -18,10 +19,12 @@ import { Button } from '../../../ui/button.js';
 import { AnnualTurnover } from './annual-turnover.js';
 import { DeclarationDocument } from './declaration-document.js';
 import {
+  capitalLossOffsetInput,
   defaultSemiAnnualFilter,
   SECURITIES_SEMI_ANNUAL_PARAM,
   semiAnnualFileName,
   semiAnnualFilterSchema,
+  toggleLossOffsetItem,
   type SemiAnnualFilter,
 } from './helpers.js';
 import { IncomeAppendix } from './income-appendix.js';
@@ -35,12 +38,14 @@ const securitiesSemiAnnualReportQuery = graphql`
     $half: YearHalf!
     $priorYearsLosses: Float
     $businessId: UUID
+    $capitalLossOffset: SecuritiesCapitalLossOffsetInput
   ) {
     securitiesSemiAnnualReport(
       year: $year
       half: $half
       priorYearsLosses: $priorYearsLosses
       businessId: $businessId
+      capitalLossOffset: $capitalLossOffset
     ) {
       id
       year
@@ -98,6 +103,7 @@ function SecuritiesSemiAnnualReportScreen(): ReactElement {
       half: filter.half,
       priorYearsLosses: filter.priorYearsLosses ?? null,
       businessId: businessId || null,
+      capitalLossOffset: capitalLossOffsetInput(filter),
     },
     { keepPreviousData: true },
   );
@@ -160,7 +166,15 @@ function SecuritiesSemiAnnualReportScreen(): ReactElement {
                   issueCount={report.issues.length}
                 />
                 <SalesAppendix data={report} />
-                <IncomeAppendix data={report} />
+                <IncomeAppendix
+                  data={report}
+                  onToggleLossOffset={
+                    filter.lossOffsetRule === SecuritiesCapitalLossOffsetRule.SelectedItems
+                      ? (item, selected, unmatchedIds) =>
+                          onFilterChange(toggleLossOffsetItem(filter, item, selected, unmatchedIds))
+                      : undefined
+                  }
+                />
               </div>
             </div>
           </>
