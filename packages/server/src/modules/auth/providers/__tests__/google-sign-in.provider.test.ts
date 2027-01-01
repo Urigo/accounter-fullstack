@@ -130,7 +130,7 @@ async function loggedRefusal(change?: Parameters<typeof signIn>[0]) {
   const lines: string[] = [];
   setLogWriter(line => void lines.push(line));
   try {
-    report(refusal);
+    report(refusal, { client: { ipAddress: '192.0.2.1', userAgent: null }, session: null });
   } finally {
     setLogWriter();
   }
@@ -200,6 +200,7 @@ describe('GoogleSignInProvider', () => {
       level: 'warn',
       msg: 'sign-in-refused',
       code: 'GOOGLE_FAILED',
+      ipAddress: '192.0.2.1',
       error: {
         message:
           'Google answered with status 401, invalid_client: The provided client secret is invalid.',

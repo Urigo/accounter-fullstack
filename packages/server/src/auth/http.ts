@@ -31,12 +31,15 @@ export function pageCalls(config: SignInConfig, injector: Pick<Injector, 'get'>)
   const rateLimits = injector.get(AuthRateLimitsProvider);
 
   return async (request, serverContext, run) => {
+    const client = clientInfoOf(request, serverContext);
+    let browser: Browser = { client, session: null };
     const origin = request.headers.get('origin') ?? '';
     if (request.method === 'POST' && !config.allowedOrigins.has(origin)) {
+      const code = 'FORBIDDEN_ORIGIN';
+      logRefusal(code, browser);
       const message = 'This request does not come from a page of Accounter.';
-      return json({ error: { code: 'FORBIDDEN_ORIGIN', message } }, 403);
+      return json({ error: { code, message } }, 403);
     }
-    const client = clientInfoOf(request, serverContext);
     try {
       // Generous, since an office shares one address. Emails have a tighter limit of their own.
       const allowed = await rateLimits.allow([
@@ -46,9 +49,10 @@ export function pageCalls(config: SignInConfig, injector: Pick<Injector, 'get'>)
         throw new SignInError('RATE_LIMITED');
       }
       const secret = readCookie(request, sessionCookieName(config));
-      return await run({ client, session: secret ? await sessions.find(secret) : null });
+      browser = { client, session: secret ? await sessions.find(secret) : null };
+      return await run(browser);
     } catch (error) {
-      const { code, message, status } = report(error);
+      const { code, message, status } = report(error, browser);
       return json({ error: { code, message } }, status);
     }
   };
@@ -70,17 +74,28 @@ export async function readBody<Schema extends zod.ZodType>(
   return body.data;
 }
 
-/** What to tell the caller about a failure. Ours to fix is logged; a refusal is not a failure. */
-export function report(error: unknown): { code: string; message: string; status: number } {
+/** What to tell the caller about a refusal or a failure of ours. Both are logged. */
+export function report(
+  error: unknown,
+  browser: Browser,
+): { code: string; message: string; status: number } {
   if (error instanceof SignInError) {
-    if (error.cause) {
-      log('warn', 'sign-in-refused', { code: error.code, error: serializeError(error.cause) });
-    }
+    logRefusal(error.code, browser, error.cause);
     return error;
   }
   log('error', 'sign-in-failed', { error: serializeError(error) });
   const message = 'Signing in is not possible right now. Try again in a minute.';
   return { code: 'UNAVAILABLE', message, status: 503 };
+}
+
+/** The record of who was not let in. It is a warning when something other than the person failed. */
+function logRefusal(code: string, { client, session }: Browser, cause?: unknown): void {
+  log(cause ? 'warn' : 'info', 'sign-in-refused', {
+    code,
+    userId: session?.userId,
+    ipAddress: client.ipAddress,
+    ...(cause ? { error: serializeError(cause) } : {}),
+  });
 }
 
 export function json(body: unknown, init: number | { cookies: string[] } = 200): Response {

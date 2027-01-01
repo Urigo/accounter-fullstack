@@ -5,6 +5,7 @@ import Provider, { errors, type KoaContextWithOIDC } from 'oidc-provider';
 import type { OAuthRecordsProvider } from '../../modules/auth/providers/oauth-records.provider.js';
 import type { UserAccountsProvider } from '../../modules/auth/providers/user-accounts.provider.js';
 import { getLogger, serializeError } from '../../observability/log.js';
+import { clientInfoOfNodeRequest } from '../client-info.js';
 import type { McpConfig } from '../config.js';
 import { hashSecret } from '../secrets.js';
 import { oauthAdapter } from './adapter.js';
@@ -184,6 +185,7 @@ export function createProvider(params: {
       route: ctx.oidc?.route,
       code: error.error,
       reason: error.error_detail ?? error.error_description,
+      ipAddress: clientInfoOfNodeRequest(ctx.req).ipAddress,
     });
   provider.on('authorization.error', (ctx, error) => {
     ctx.state['refusal'] = error;

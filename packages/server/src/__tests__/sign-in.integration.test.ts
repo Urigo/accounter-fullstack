@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { AuthRateLimitsProvider } from '../modules/auth/providers/auth-rate-limits.provider.js';
 import { EmailProvider } from '../modules/auth/providers/email.provider.js';
@@ -7,6 +7,7 @@ import {
   GoogleSignInProvider,
   type GoogleProfile,
 } from '../modules/auth/providers/google-sign-in.provider.js';
+import { setLogWriter } from '../observability/log.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { PasskeyAuthenticator } from './helpers/passkey-authenticator.js';
 import {
@@ -274,6 +275,57 @@ describe('the session cookie', () => {
       [await userIdOf(pool(), email)],
     );
     expect(await viewerOf(browser)).toBeNull();
+  });
+});
+
+describe("the server's log", () => {
+  let lines: Record<string, unknown>[];
+
+  beforeEach(() => {
+    lines = [];
+    setLogWriter(line => void lines.push(JSON.parse(line)));
+  });
+
+  afterEach(() => setLogWriter());
+
+  /** What it says about this browser, the only one with its address. */
+  const linesOf = ({ ipAddress }: TestBrowser) =>
+    lines
+      .filter(line => line['ipAddress'] === ipAddress)
+      .map(({ msg, action, code, authType, userId }) => ({
+        msg,
+        what: action ?? code ?? authType,
+        userId,
+      }));
+
+  it('says who came in and who was refused, and from where', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    await browser.post('/auth/email/finish', { token: randomUUID(), email });
+    await signInByEmail(app, browser, email);
+    const userId = await userIdOf(pool(), email);
+    await ageSessions(pool(), userId, 60);
+    await browser.post('/auth/passkey/options', { add: true });
+
+    const copies = [app.openBrowser(), app.openBrowser('https://evil.example')];
+    for (const copy of copies) {
+      for (const [key, cookie] of browser.cookies) {
+        copy.cookies.set(key, cookie);
+      }
+    }
+    await browser.post('/auth/sign-out');
+    await viewerOf(copies[0]);
+    await copies[1].post('/auth/sign-out');
+
+    expect(linesOf(browser)).toEqual([
+      { msg: 'sign-in-refused', what: 'LINK_EXPIRED' },
+      { msg: 'access-event', what: 'USER_LOGIN', userId },
+      { msg: 'sign-in-refused', what: 'REAUTH_REQUIRED', userId },
+      { msg: 'access-event', what: 'USER_LOGOUT', userId },
+    ]);
+    expect(linesOf(copies[0])).toEqual([{ msg: 'credentials-refused', what: 'session' }]);
+    expect(linesOf(copies[1])).toEqual([{ msg: 'sign-in-refused', what: 'FORBIDDEN_ORIGIN' }]);
+    expect(JSON.stringify(lines)).not.toContain(email);
   });
 });
 
