@@ -5,7 +5,7 @@ import type { ClientInfo } from '../../../auth/client-info.js';
 import { SignInError } from '../../../auth/sign-in-error.js';
 import type { BusinessMembership } from '../../../shared/types/auth.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
-import { insertAuditLog } from '../../common/providers/insert-audit-log.provider.js';
+import { writeAuditEntry } from '../../common/providers/insert-audit-log.provider.js';
 import type { AuditAction } from '../../common/types/audit-events.js';
 import type {
   IAddImpliedLoginsQuery,
@@ -36,7 +36,7 @@ import type {
   IUsePasskeyQuery,
 } from '../types.js';
 
-type Queryable = Parameters<typeof insertAuditLog.run>[1];
+type Queryable = Parameters<typeof writeAuditEntry>[1];
 
 /**
  * An account from when people signed in with Auth0 has the id that Auth0 gave them. For a login with
@@ -749,7 +749,7 @@ export class UserAccountsProvider {
     userId: string,
     event: { client?: ClientInfo; entityId?: string; details?: Record<string, unknown> },
   ): Promise<void> {
-    await insertAuditLog.run(
+    await writeAuditEntry(
       {
         ownerId: null,
         userId,

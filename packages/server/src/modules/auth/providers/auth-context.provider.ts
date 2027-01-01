@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
+import { clientInfoOf } from '../../../auth/client-info.js';
 import { hashSecret, isSameSecret } from '../../../auth/secrets.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import type { RawAuth } from '../../../plugins/auth-plugin.js';
@@ -122,7 +123,9 @@ export class AuthContextProvider {
     @Inject(RAW_AUTH) private rawAuth: RawAuth,
     @Inject(DBProvider) private db: DBProvider,
     // Optional: absent when the provider is built directly (tests, scripts).
-    @Optional() @Inject(CONTEXT) private requestContext?: GraphQLModules.GlobalContext,
+    @Optional()
+    @Inject(CONTEXT)
+    private requestContext?: GraphQLModules.GlobalContext & { request?: Request },
     // The same, and shared between operations because it keeps the keys it verifies with.
     @Optional() @Inject(McpTokensProvider) private mcpTokens?: McpTokensProvider,
   ) {
@@ -224,6 +227,7 @@ export class AuthContextProvider {
    */
   private async resolveTokenContext(use: AccessTokenUse | null): Promise<AuthContext> {
     if (!use) {
+      this.logRefused();
       throw tokenEnded();
     }
     const { userId, email, access, businessIds } = use;
@@ -273,10 +277,24 @@ export class AuthContextProvider {
   private async resolveSessionPerson(secret: string): Promise<Person | null> {
     const session = await this.sessions.find(secret);
     if (!session) {
+      this.logRefused();
       return null;
     }
     const { userId, email } = session;
     return { userId, email, memberships: await this.accounts.listMemberships(userId), session };
+  }
+
+  /** The record of credentials that open nothing: unknown ones, or ones that ended. */
+  private logRefused(): void {
+    log('info', 'credentials-refused', {
+      authType: this.rawAuth.authType,
+      ipAddress: this.ipAddress(),
+    });
+  }
+
+  private ipAddress(): string | null {
+    const request = this.requestContext?.request;
+    return request ? clientInfoOf(request, this.requestContext).ipAddress : null;
   }
 
   /** Runs a check of the credentials, and tells a check that failed apart from bad credentials. */
@@ -337,6 +355,7 @@ export class AuthContextProvider {
         requested: requested.businessIds,
         allowed: memberships.map(m => m.businessId),
         userId: context.user?.userId,
+        ipAddress: this.ipAddress(),
       });
       throw new GraphQLError('X-Business-Scope contains businesses outside your membership', {
         extensions: { code: 'FORBIDDEN' },
@@ -398,6 +417,7 @@ export class AuthContextProvider {
     );
 
     if (!rows.length) {
+      this.logRefused();
       return null;
     }
 
@@ -446,6 +466,7 @@ export class AuthContextProvider {
       return null;
     }
     if (!isSameSecret(token, expectedToken)) {
+      this.logRefused();
       return null;
     }
     return {

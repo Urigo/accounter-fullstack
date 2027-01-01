@@ -276,8 +276,10 @@ database cannot be reached, a request fails with `AUTH_UNAVAILABLE` (on `/auth/*
 | Programs           | `ACCESS_TOKEN_CREATED`, `ACCESS_TOKEN_REVOKED`, `APP_CONNECTED`, `APP_DISCONNECTED`, `API_KEY_CREATED`, `API_KEY_REVOKED`                     |
 
 What a person does to their own account belongs to no business (`business_id` is null). An entry
-stays when the person leaves the business. When Google, a passkey or the email provider fails, the
-reason is in the server's log (`sign-in-refused`).
+stays when the person leaves the business.
+
+These entries are in the server's log too, without their details, and so is everyone who was
+refused, with the reason and the address: see [Who came in](../operations/logging.md#who-came-in).
 
 ## What can go wrong
 

@@ -1,6 +1,6 @@
 import { DBProvider } from '../modules/app-providers/db.provider.js';
 import { deletePlaceholder } from '../modules/auth/providers/placeholder-accounts.provider.js';
-import { insertAuditLog } from '../modules/common/providers/insert-audit-log.provider.js';
+import { writeAuditEntry } from '../modules/common/providers/insert-audit-log.provider.js';
 
 export interface Logger {
   info(message: string, meta?: unknown): void;
@@ -23,7 +23,7 @@ function deleteExpired(db: DBProvider, invitationId: string): Promise<boolean> {
     }
     const { user_id: userId, business_id: businessId } = rows[0];
     await deletePlaceholder(client, { userId, businessId });
-    await insertAuditLog.run(
+    await writeAuditEntry(
       {
         ownerId: businessId,
         userId: null,

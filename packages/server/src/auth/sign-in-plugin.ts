@@ -108,7 +108,7 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
             : outcome.returnTo;
       } catch (error) {
         // A person is looking at this response, so it leads back to a page that can explain.
-        const { code } = report(error);
+        const { code } = report(error, browser);
         page = `${browser.session ? '/account' : '/login'}?${new URLSearchParams({ error: code })}`;
       }
       return withCookies(
