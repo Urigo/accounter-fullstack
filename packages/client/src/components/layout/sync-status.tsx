@@ -101,6 +101,7 @@ export function SyncStatus(): ReactElement | null {
   if (!summary.latest) {
     return null;
   }
+  const synced = t('Synced {ago}', { ago: formatAgo(summary.latest, now) });
 
   return (
     <DropdownMenu>
@@ -112,13 +113,11 @@ export function SyncStatus(): ReactElement | null {
             'h-8 gap-1.5 px-2 font-normal',
             summary.stale ? 'text-amber-700' : 'text-muted-foreground',
           )}
-          title={t('When bank and card transactions last came in')}
+          title={`${synced}\n${t('When bank and card transactions last came in')}`}
           data-slot="sync-status"
         >
           <RefreshCw className="size-4" />
-          <span className="hidden xl:inline">
-            {t('Synced {ago}', { ago: formatAgo(summary.latest, now) })}
-          </span>
+          <span className="hidden min-[1720px]:inline">{synced}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80">

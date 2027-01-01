@@ -40,11 +40,12 @@ export function CommandPalette(): ReactElement {
         size="sm"
         className="h-8 gap-2 px-2 font-normal text-muted-foreground"
         onClick={show}
+        aria-label={t('Search')}
         data-slot="command-palette-trigger"
       >
         <Search className="size-4" />
-        <span className="hidden xl:inline">{t('Search')}</span>
-        <kbd className="hidden rounded border bg-muted px-1 text-xs xl:inline">
+        <span className="hidden 2xl:inline">{t('Search')}</span>
+        <kbd dir="ltr" className="hidden rounded border bg-muted px-1 text-xs 2xl:inline">
           {isMac ? '⌘K' : 'Ctrl K'}
         </kbd>
       </Button>

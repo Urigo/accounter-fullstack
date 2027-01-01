@@ -23,17 +23,28 @@ export type Attention =
   /** It bills nothing. */
   | { kind: 'zero' };
 
-export type ContractItem = {
-  contract: Contract;
+/** What tells whether a contract needs attention: all that the header reads of one. */
+export type ContractTerms = Pick<
+  Contract,
+  'id' | 'isActive' | 'product' | 'startDate' | 'endDate' | 'issueBlocker'
+> & {
+  readonly client: Pick<Contract['client'], 'id'>;
+  readonly amount: Pick<Contract['amount'], 'raw'>;
+};
+
+export type DescribedContract<C extends ContractTerms> = {
+  contract: C;
   /** Where today is in the term; a retired contract is `inactive` whatever its dates. */
   stage: 'inactive' | 'upcoming' | 'running' | 'ended';
   /** The contract that takes over when this one ends. */
-  renewal: Contract | undefined;
+  renewal: C | undefined;
   attention: Attention[];
 };
 
+export type ContractItem = DescribedContract<Contract>;
+
 /** Of the same client and product, it starts later and runs longer: the one that takes over. */
-function renewalOf(contract: Contract, contracts: readonly Contract[]): Contract | undefined {
+function renewalOf<C extends ContractTerms>(contract: C, contracts: readonly C[]): C | undefined {
   return contracts
     .filter(
       other =>
@@ -47,7 +58,11 @@ function renewalOf(contract: Contract, contracts: readonly Contract[]): Contract
     .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
 }
 
-export function describeContracts(contracts: readonly Contract[], today: string): ContractItem[] {
+/** Each contract, judged against the others: pass all the active ones of the business. */
+export function describeContracts<C extends ContractTerms>(
+  contracts: readonly C[],
+  today: string,
+): DescribedContract<C>[] {
   return contracts.map(contract => {
     if (!contract.isActive) {
       return { contract, stage: 'inactive', renewal: undefined, attention: [] };

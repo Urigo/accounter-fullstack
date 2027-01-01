@@ -3,6 +3,7 @@ import { t } from '../i18n/index.js';
 import type { UseUpdateClientMutation } from '../relay/__generated__/UseUpdateClientMutation.graphql.js';
 import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
+import { notifyContractsChanged } from './use-on-contracts-changed.js';
 
 const mutation: MutationNode<UseUpdateClientMutation> = graphql`
   mutation UseUpdateClientMutation($businessId: UUID!, $fields: ClientUpdateInput!) {
@@ -43,6 +44,8 @@ export const useUpdateClient = (): UseUpdateClient => {
     commonErrorPath: 'updateClient',
     select: data => data.updateClient,
     successToast: { description: t('Client updated') },
+    // Without a Green Invoice id, none of the client's contracts can be billed.
+    onSuccess: notifyContractsChanged,
   });
 
   return {

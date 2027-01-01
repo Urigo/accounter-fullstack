@@ -29,13 +29,8 @@ import {
 } from '../ui/dropdown-menu.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 import type { ContractFormTarget } from './contract-form-panel.js';
-import {
-  daysBetween,
-  type Attention,
-  type Contract,
-  type ContractItem,
-  type SortKey,
-} from './contracts-model.js';
+import type { Contract, ContractItem, SortKey } from './contracts-model.js';
+import { attentionText, termNote } from './contracts-text.js';
 import { wholeAmount } from './contracts-totals.js';
 import { ISSUE_BLOCKER_TEXT } from './issue-blocker-text.js';
 
@@ -46,38 +41,6 @@ const LATE = 'text-hc-warning';
 
 const day = (date: string): string => formatTimelessDate(date as TimelessDateString);
 
-function termNote({ contract, stage }: ContractItem, today: string): string {
-  if (stage === 'inactive') {
-    return '';
-  }
-  if (stage === 'upcoming') {
-    return t('Starts in {days} days', { days: daysBetween(today, contract.startDate) });
-  }
-  const left = daysBetween(today, contract.endDate);
-  if (left === 0) {
-    return t('Ends today');
-  }
-  return left > 0
-    ? t('{days} days left', { days: left })
-    : t('Ended {days} days ago', { days: -left });
-}
-
-function attentionLabel(attention: Attention): { label: string; reason: string } {
-  switch (attention.kind) {
-    case 'ended':
-      return {
-        label: t('Past its end'),
-        reason: t('It ended and is still active, so it can still be billed'),
-      };
-    case 'ending':
-      return { label: t('Renew soon'), reason: t('It ends soon and nothing follows it') };
-    case 'blocked':
-      return { label: t("Can't be billed"), reason: ISSUE_BLOCKER_TEXT[attention.blocker] };
-    case 'zero':
-      return { label: t('No amount'), reason: t('Its amount is zero') };
-  }
-}
-
 function Status({ item: { stage, attention, renewal } }: { item: ContractItem }): ReactElement {
   if (stage === 'inactive') {
     return <Badge variant="secondary">{t('Inactive')}</Badge>;
@@ -85,7 +48,7 @@ function Status({ item: { stage, attention, renewal } }: { item: ContractItem })
   return (
     <div className="flex flex-wrap gap-1">
       {attention.map(entry => {
-        const { label, reason } = attentionLabel(entry);
+        const { label, reason } = attentionText(entry);
         return (
           <Badge
             key={entry.kind}
@@ -462,7 +425,7 @@ function ContractDetails({
         {attention.length > 0 && (
           <ul className="space-y-1 text-hc-warning">
             {attention.map(entry => (
-              <li key={entry.kind}>{attentionLabel(entry).reason}</li>
+              <li key={entry.kind}>{attentionText(entry).reason}</li>
             ))}
           </ul>
         )}

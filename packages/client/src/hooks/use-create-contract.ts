@@ -5,6 +5,7 @@ import { t } from '../i18n/index.js';
 import type { UseCreateContractMutation } from '../relay/__generated__/UseCreateContractMutation.graphql.js';
 import type { MutationNode, WithVariables } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
+import { notifyContractsChanged } from './use-on-contracts-changed.js';
 
 type Variables = { input: CreateContractInput };
 
@@ -46,6 +47,7 @@ export const useCreateContract = (): UseCreateContract => {
         name: contract.client.originalBusiness.name,
       }),
     }),
+    onSuccess: notifyContractsChanged,
   });
 
   return {

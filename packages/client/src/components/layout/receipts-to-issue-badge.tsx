@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { ReceiptText } from 'lucide-react';
 import { Link } from 'react-router';
-import { useDocumentsToIssue } from '../../hooks/use-documents-to-issue.js';
+import { useHeaderTasks } from '../../hooks/use-header-tasks.js';
 import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
@@ -29,7 +29,7 @@ export function ReceiptsToIssueBadgeView({ count }: { count: number }): ReactEle
       >
         <ReceiptText className="size-4" />
         <span>{count.toLocaleString()}</span>
-        <span className="hidden xl:inline">{t('to issue')}</span>
+        <span className="hidden 2xl:inline">{t('to issue')}</span>
       </Link>
     </Tooltip>
   );
@@ -40,5 +40,5 @@ export function ReceiptsToIssueBadgeView({ count }: { count: number }): ReactEle
  * is issued. Hidden when there are none, like the badges beside it.
  */
 export function ReceiptsToIssueBadge(): ReactElement | null {
-  return <ReceiptsToIssueBadgeView count={useDocumentsToIssue()?.receipts ?? 0} />;
+  return <ReceiptsToIssueBadgeView count={useHeaderTasks()?.receipts ?? 0} />;
 }
