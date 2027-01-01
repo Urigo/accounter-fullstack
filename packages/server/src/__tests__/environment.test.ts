@@ -4,7 +4,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // or picking up a real .env file that might confuse things
 vi.mock('../shared/helpers/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
-const SIGN_IN = ['AUTH_PUBLIC_URL', 'FRONTEND_URL', 'GOOGLE_SIGN_IN_CLIENT_ID'];
+const SIGN_IN = [
+  'AUTH_PUBLIC_URL',
+  'FRONTEND_URL',
+  'GOOGLE_SIGN_IN_CLIENT_ID',
+  'SECOND_STEP_REQUIRED_FROM',
+];
 
 describe('Environment Configuration', () => {
   const originalEnv = { ...process.env };
@@ -38,6 +43,19 @@ describe('Environment Configuration', () => {
       publicUrl: 'https://api.example.com',
       frontendUrl: 'https://app.example.com',
     });
+  });
+
+  it.each([
+    ['', null],
+    ['2030-01-31', new Date('2030-01-31T00:00:00.000Z')],
+  ])('requires a second step from the day it is given: %j', async (day, from) => {
+    process.env.AUTH_PUBLIC_URL = 'https://api.example.com';
+    process.env.FRONTEND_URL = 'https://app.example.com';
+    process.env.SECOND_STEP_REQUIRED_FROM = day;
+
+    const { env } = await import('../environment.js');
+
+    expect(env.signIn?.secondStepRequiredFrom).toEqual(from);
   });
 
   it('starts without it, for programs with an API key', async () => {

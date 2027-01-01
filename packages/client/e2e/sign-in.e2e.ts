@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { totpCode, totpStepAt } from '../../server/src/auth/totp.js';
 import { MEMBERS } from './data.js';
 import {
   E2E_USER_ID,
@@ -123,6 +124,59 @@ test('a passkey added to the account signs in to it', async ({ page, context }) 
   await expect(page.getByRole('listitem').filter({ hasText: 'Test device' })).toContainText(
     'Last used',
   );
+});
+
+/** What an authenticator app that was given `key` shows, `ahead` codes from now. */
+function codeOf(key: string, ahead = 0): string {
+  const bits = Array.from(key, character =>
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(character).toString(2).padStart(5, '0'),
+  ).join('');
+  const secret = Uint8Array.from(bits.match(/.{8}/g)!, byte => Number.parseInt(byte, 2));
+  return totpCode(secret, totpStepAt(Date.now()) + ahead);
+}
+
+test('an authenticator app makes signing in take a code too', async ({ page, context }) => {
+  await page.goto('/account');
+  await signInByEmail(page, MEMBERS.secondStep);
+  await page.getByRole('button', { name: 'Set up an authenticator app' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('img', { name: 'QR code for your authenticator app' }),
+  ).toBeVisible();
+  const key = await dialog.getByLabel('Key for the app').inputValue();
+  const firstCode = codeOf(key);
+  await dialog.getByLabel('Code from the app').fill(firstCode);
+  await dialog.getByRole('button', { name: 'Turn on' }).click();
+  const recoveryCodes = dialog.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem');
+  await expect(recoveryCodes).toHaveCount(10);
+  const [recoveryCode] = await recoveryCodes.allTextContents();
+  await dialog.getByRole('button', { name: 'I kept them' }).click();
+  const left = page.getByRole('listitem').filter({ hasText: 'Recovery codes' });
+  await expect(left).toContainText('10 codes left');
+
+  await signOut(page);
+  await page.goto('/account');
+  await signInByEmail(page, MEMBERS.secondStep);
+  await expect(page).toHaveURL('/login#second-step');
+  expect(await sessionCookies(context)).toEqual([]);
+  const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
+  // Each code works once, and this one has set the app up.
+  await page.getByLabel('Code from the app').fill(firstCode);
+  await signIn.click();
+  await expect(page.getByText('This code is wrong, or it was used before.')).toBeVisible();
+  // The clock of a phone may be a little ahead.
+  await page.getByLabel('Code from the app').fill(codeOf(key, 1));
+  await signIn.click();
+  await expect(page).toHaveURL('/account');
+
+  // Without the phone.
+  await signOut(page);
+  await page.goto('/account');
+  await signInByEmail(page, MEMBERS.secondStep);
+  await page.getByRole('button', { name: 'Use a recovery code' }).click();
+  await page.getByLabel('Recovery code').fill(recoveryCode!.toLowerCase());
+  await signIn.click();
+  await expect(left).toContainText('9 codes left');
 });
 
 async function signOut(page: Page): Promise<void> {

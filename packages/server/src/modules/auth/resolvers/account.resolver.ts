@@ -16,6 +16,17 @@ export const accountResolvers: AuthModule.Resolvers = {
       await provider.renamePasskey(id, name);
       return provider.get();
     },
+    removeAuthenticatorApp: async (_, __, { injector }) => {
+      const provider = injector.get(MyAccountProvider);
+      await provider.removeAuthenticatorApp();
+      return provider.get();
+    },
+    createRecoveryCodes: async (_, __, { injector }) => {
+      const provider = injector.get(MyAccountProvider);
+      // First, because nothing may fail after the codes were made: they cannot be read again.
+      const account = await provider.get();
+      return { codes: await provider.createRecoveryCodes(), account };
+    },
     endSession: async (_, { id }, { injector }) => {
       const provider = injector.get(MyAccountProvider);
       await provider.endSession(id);
@@ -46,6 +57,12 @@ export const accountResolvers: AuthModule.Resolvers = {
     id: ({ userId }) => `account:${userId}`,
     signInMethods: (account, _, { injector }) =>
       injector.get(MyAccountProvider).listSignInMethods(account),
+    secondStepRequiredFrom: (_, __, { injector }) =>
+      injector.get(MyAccountProvider).secondStepRequiredFrom,
+    authenticatorApp: (account, _, { injector }) =>
+      injector.get(MyAccountProvider).getAuthenticatorApp(account),
+    recoveryCodesLeft: (account, _, { injector }) =>
+      injector.get(MyAccountProvider).countRecoveryCodes(account),
     sessions: (account, _, { injector }) => injector.get(MyAccountProvider).listSessions(account),
     recentSignIns: (account, _, { injector }) =>
       injector.get(MyAccountProvider).listRecentSignIns(account),

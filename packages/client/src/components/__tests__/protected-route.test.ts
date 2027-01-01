@@ -67,13 +67,17 @@ async function renderProtectedPath(
         element: React.createElement('div', null, 'Welcome Page'),
       },
       {
-        path: ROUTES.CHARGES.ROOT,
+        path: ROUTES.WELCOME_ACCOUNT,
+        element: React.createElement('div', null, 'Account Page'),
+      },
+      ...[ROUTES.CHARGES.ROOT, ROUTES.ACCOUNT].map(path => ({
+        path,
         element: React.createElement(
           ProtectedRoute,
           null,
           React.createElement('div', null, 'Charges Page'),
         ),
-      },
+      })),
     ],
     { initialEntries: [pathname] },
   );
@@ -164,6 +168,21 @@ describe('OnboardingGuard', () => {
     });
 
     expect(router.state.location.pathname).toBe(ROUTES.WELCOME);
+    await cleanup();
+  });
+
+  it('keeps their account within reach of a user with no workspace', async () => {
+    const { router, cleanup } = await renderProtectedPath(`${ROUTES.ACCOUNT}?error=METHOD_IN_USE`, {
+      fetching: false,
+      error: undefined,
+      viewer: { email: 'new@example.com', emailVerified: true, status: 'NO_WORKSPACE' },
+    });
+
+    expect(router.state.location).toMatchObject({
+      pathname: ROUTES.WELCOME_ACCOUNT,
+      // Why something was refused, on the way back from Google.
+      search: '?error=METHOD_IN_USE',
+    });
     await cleanup();
   });
 

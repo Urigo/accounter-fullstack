@@ -84,7 +84,7 @@ export function ChargeActionsMenu({
   const [uploadDocumentsOpen, setUploadDocumentsOpen] = useState(false);
 
   const onCopyLink = useCallback((): void => {
-    writeToClipboard(`${window.location.origin}${ROUTES.CHARGES.DETAIL(chargeId)}`);
+    void writeToClipboard(`${window.location.origin}${ROUTES.CHARGES.DETAIL(chargeId)}`);
   }, [chargeId]);
 
   const handleDeleted = useCallback((): void => {

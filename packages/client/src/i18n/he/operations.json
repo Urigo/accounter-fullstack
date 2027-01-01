@@ -15,6 +15,7 @@
   "Revoke \"{name}\"? This cannot be undone and any client using it will lose access.": "לבטל את \"{name}\"? לא ניתן לבטל פעולה זו, וכל לקוח שמשתמש במפתח יאבד גישה.",
   "Generate New Key": "יצירת מפתח חדש",
   "Copied": "הועתק",
+  "Not copied: the browser did not allow it.": "לא הועתק: הדפדפן לא אפשר זאת.",
   "API Key Created": "מפתח API נוצר",
   "Copy your key now — it will not be shown again.": "העתיקו את המפתח עכשיו — הוא לא יוצג שוב.",
   "Save this key immediately": "שמרו את המפתח מיד",

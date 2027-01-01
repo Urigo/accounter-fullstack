@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AuthApiError, authErrorCode } from '../lib/auth-api.js';
 
-type AuthAttempt = {
+export type AuthAttempt = {
   /** The name of the call under way. */
   pending: string | null;
   /** The code of the last refusal, which `authErrorText` words. */

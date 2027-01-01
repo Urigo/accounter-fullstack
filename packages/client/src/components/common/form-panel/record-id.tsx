@@ -19,7 +19,7 @@ export function RecordId({ id, link }: { id: string; link?: string }): ReactElem
         className="size-6"
         aria-label={label}
         title={label}
-        onClick={() => writeToClipboard(link ?? id)}
+        onClick={() => void writeToClipboard(link ?? id)}
       >
         {link ? <Link className="size-3.5" /> : <Copy className="size-3.5" />}
       </Button>

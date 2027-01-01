@@ -26,7 +26,7 @@ vi.mock('../../../lib/passkeys.js', () => passkeys);
 const EVERY_WAY: SignInMethods = { google: true, email: true, passkey: true };
 const EMAIL_ALONE: SignInMethods = { google: false, email: true, passkey: false };
 
-const assign = vi.fn<(address: string) => void>();
+const leave = vi.fn<(address: string) => void>();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -35,7 +35,9 @@ beforeEach(() => {
   api.fetchSignInMethods.mockResolvedValue(EVERY_WAY);
   api.sendSignInLink.mockResolvedValue(undefined);
   passkeys.supportsPasskeys.mockReturnValue(true);
-  vi.spyOn(window.location, 'assign').mockImplementation(address => assign(String(address)));
+  for (const way of ['assign', 'replace'] as const) {
+    vi.spyOn(window.location, way).mockImplementation(address => leave(String(address)));
+  }
 });
 
 afterEach(() => {
@@ -152,7 +154,7 @@ describe('the other ways', () => {
 
     await clickOn(container, 'Continue with Google');
 
-    expect(assign).toHaveBeenCalledExactlyOnceWith('https://accounts.example/auth');
+    expect(leave).toHaveBeenCalledExactlyOnceWith('https://accounts.example/auth');
     expect(keptReturnTo()).toBe('/reports/vat');
     expect(control(container, 'Sign in with a passkey')).toHaveProperty('disabled', true);
   });
@@ -163,7 +165,7 @@ describe('the other ways', () => {
 
     await clickOn(container, 'Sign in with a passkey');
 
-    expect(assign).toHaveBeenCalledExactlyOnceWith('/reports/vat');
+    expect(leave).toHaveBeenCalledExactlyOnceWith('/reports/vat');
   });
 
   it('stay when no passkey was picked', async () => {
@@ -173,7 +175,7 @@ describe('the other ways', () => {
     await clickOn(container, 'Sign in with a passkey');
 
     expect(alert(container)).toBe('No passkey was used.');
-    expect(assign).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
   });
 });
 
@@ -221,5 +223,5 @@ it('goes on by itself once the person has signed in in another tab', async () =>
     window.dispatchEvent(new StorageEvent('storage', { key: 'accounter:session' }));
   });
 
-  expect(assign).toHaveBeenCalledExactlyOnceWith('/reports/vat');
+  expect(leave).toHaveBeenCalledExactlyOnceWith('/reports/vat');
 });

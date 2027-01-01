@@ -323,6 +323,7 @@ import migration_2026_12_31T13_00_00_netsuite_two_way_sync from './actions/2026-
 import migration_2026_12_31T13_10_00_employee_expense_charges_complete from './actions/2026-12-31T13-10-00.employee-expense-charges-complete.js';
 import migration_2026_12_31T14_30_00_charge_prior_period_adjustments from './actions/2026-12-31T14-30-00.charge-prior-period-adjustments.js';
 import migration_2027_01_01T16_00_00_index_documents_duplicate_keys from './actions/2027-01-01T16-00-00.index-documents-duplicate-keys.js';
+import migration_2027_01_01T17_00_00_second_step from './actions/2027-01-01T17-00-00.second-step.js';
 import migration_2027_01_01T18_00_00_document_issue_attempts from './actions/2027-01-01T18-00-00.document-issue-attempts.js';
 import { runMigrations } from './pg-migrator.js';
 
@@ -651,6 +652,7 @@ export const MIGRATIONS = [
   migration_2026_12_31T13_10_00_employee_expense_charges_complete,
   migration_2026_12_31T14_30_00_charge_prior_period_adjustments,
   migration_2027_01_01T16_00_00_index_documents_duplicate_keys,
+  migration_2027_01_01T17_00_00_second_step,
   migration_2027_01_01T18_00_00_document_issue_attempts,
 ] as const;
 

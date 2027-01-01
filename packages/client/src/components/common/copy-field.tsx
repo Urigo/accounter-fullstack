@@ -30,10 +30,7 @@ export function CopyField({
       <Button
         type="button"
         variant="outline"
-        onClick={() => {
-          writeToClipboard(value);
-          setIsCopied(true);
-        }}
+        onClick={async () => setIsCopied(await writeToClipboard(value))}
       >
         {isCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
         {isCopied ? t('Copied') : copyLabel}

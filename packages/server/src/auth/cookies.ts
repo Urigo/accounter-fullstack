@@ -14,6 +14,8 @@ const cookieName = (config: CookieConfig, name: string) =>
 export const sessionCookieName = (config: CookieConfig) => cookieName(config, 'session');
 /** Ties a sign-in with Google to the browser that started it, until its address is confirmed. */
 export const googleCookieName = (config: CookieConfig) => cookieName(config, 'google');
+/** Shows that the browser proved a login of an account that asks for a second step. */
+export const secondStepCookieName = (config: CookieConfig) => cookieName(config, 'second_step');
 
 export function readCookie(request: Request, name: string): string | null {
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {

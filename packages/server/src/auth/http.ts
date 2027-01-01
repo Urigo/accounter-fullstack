@@ -80,7 +80,7 @@ export function report(
   browser: Browser,
 ): { code: string; message: string; status: number } {
   if (error instanceof SignInError) {
-    logRefusal(error.code, browser, error.cause);
+    logRefusal(error.code, browser, error);
     return error;
   }
   log('error', 'sign-in-failed', { error: serializeError(error) });
@@ -89,10 +89,14 @@ export function report(
 }
 
 /** The record of who was not let in. It is a warning when something other than the person failed. */
-function logRefusal(code: string, { client, session }: Browser, cause?: unknown): void {
+function logRefusal(
+  code: string,
+  { client, session }: Browser,
+  { cause, userId }: { cause?: unknown; userId?: string } = {},
+): void {
   log(cause ? 'warn' : 'info', 'sign-in-refused', {
     code,
-    userId: session?.userId,
+    userId: userId ?? session?.userId,
     ipAddress: client.ipAddress,
     ...(cause ? { error: serializeError(cause) } : {}),
   });

@@ -60,8 +60,9 @@ export function SignInMethodsCard({
 
   const remove = async (id: string): Promise<void> => {
     setRefusal(null);
-    if ((await removeSignInMethod(id)) === 'REAUTH_REQUIRED') {
-      setRefusal('REAUTH_REQUIRED');
+    const result = await removeSignInMethod(id);
+    if (result && result !== 'DONE') {
+      setRefusal(result);
     }
   };
 
