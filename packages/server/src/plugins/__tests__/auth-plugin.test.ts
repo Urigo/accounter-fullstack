@@ -307,33 +307,40 @@ describe('authPlugin', () => {
       expect(await rawAuthOf(token)).toEqual({ authType: 'accessToken', token });
     });
 
+    // Nobody can use these here. The request counts as one without credentials, and the log gets to
+    // know that it had a token.
+    const UNKNOWN = { authType: null, token: null, refusedToken: 'unknown' };
+    const NOT_FROM_MCP_SERVER = { authType: null, token: null, refusedToken: 'mcp' };
+
     it('one that somebody else gave out, which is nobody here', async () => {
-      const nobody = { authType: null, token: null };
       for (const token of [jwtFrom('https://login.example.com/'), jwtFrom(''), 'not a token']) {
-        expect(await rawAuthOf(token)).toEqual(nobody);
-        expect(await rawAuthOf(token, FROM_MCP_SERVER)).toEqual(nobody);
+        expect(await rawAuthOf(token)).toEqual(UNKNOWN);
+        expect(await rawAuthOf(token, FROM_MCP_SERVER)).toEqual(UNKNOWN);
         // Nor does it fall back to other credentials of the request.
-        expect(await rawAuthOf(token, { 'X-API-Key': 'key' })).toEqual(nobody);
+        expect(await rawAuthOf(token, { 'X-API-Key': 'key' })).toEqual(UNKNOWN);
       }
     });
 
     it("an assistant's token on a server without the MCP server, which is nobody either", async () => {
       expect(
         await rawAuthOf(OURS, FROM_MCP_SERVER, { signIn: { ...signIn, mcp: null } }),
-      ).toEqual({ authType: null, token: null });
+      ).toEqual(UNKNOWN);
     });
 
     it("an assistant's token, only from the MCP server and only as an agent", async () => {
       expect(await rawAuthOf(OURS, FROM_MCP_SERVER)).toEqual({ authType: 'mcp', token: OURS });
 
-      const nobody = { authType: null, token: null };
       const { 'X-MCP-Server-Secret': secret, ...asAgent } = FROM_MCP_SERVER;
-      expect(await rawAuthOf(OURS, asAgent)).toEqual(nobody);
+      expect(await rawAuthOf(OURS, asAgent)).toEqual(NOT_FROM_MCP_SERVER);
       for (const wrong of ['', secret.slice(1), secret.replace('s', 'x')]) {
-        expect(await rawAuthOf(OURS, { ...asAgent, 'X-MCP-Server-Secret': wrong })).toEqual(nobody);
+        expect(await rawAuthOf(OURS, { ...asAgent, 'X-MCP-Server-Secret': wrong })).toEqual(
+          NOT_FROM_MCP_SERVER,
+        );
       }
       // Without the header that puts it under the rules for agents.
-      expect(await rawAuthOf(OURS, { 'X-MCP-Server-Secret': secret })).toEqual(nobody);
+      expect(await rawAuthOf(OURS, { 'X-MCP-Server-Secret': secret })).toEqual(
+        NOT_FROM_MCP_SERVER,
+      );
     });
   });
 });

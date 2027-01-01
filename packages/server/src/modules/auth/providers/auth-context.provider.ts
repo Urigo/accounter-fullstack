@@ -177,8 +177,11 @@ export class AuthContextProvider {
   }
 
   private async authenticate(): Promise<AuthContext | null> {
-    const { authType, token } = this.rawAuth;
+    const { authType, token, refusedToken } = this.rawAuth;
     if (!authType || !token) {
+      if (refusedToken) {
+        this.logRefused(refusedToken);
+      }
       return null;
     }
     switch (authType) {
@@ -285,9 +288,11 @@ export class AuthContextProvider {
   }
 
   /** The record of credentials that open nothing: unknown ones, or ones that ended. */
-  private logRefused(): void {
+  private logRefused(
+    authType: RawAuth['authType'] | RawAuth['refusedToken'] = this.rawAuth.authType,
+  ): void {
     log('info', 'credentials-refused', {
-      authType: this.rawAuth.authType,
+      authType,
       ipAddress: this.ipAddress(),
     });
   }
