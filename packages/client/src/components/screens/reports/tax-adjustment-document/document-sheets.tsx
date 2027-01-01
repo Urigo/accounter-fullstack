@@ -68,8 +68,9 @@ type RowLook = { row: string; label: string; figure: string };
 
 /**
  * How a row of the table looks by its kind: the profit and the taxable income are bold, the
- * taxable income over a double rule; a group's total has one rule over its figure; the rows of a
- * group, and the parts of the split, are set in from their caption.
+ * taxable income over a double rule, as is each kind of income that is a bottom line of its own; a
+ * group's total has one rule over its figure; the rows of a group, the parts of the split and a loss
+ * carried forward are set in from their caption.
  */
 function rowLook(kind: string): RowLook {
   switch (kind) {
@@ -79,9 +80,11 @@ function rowLook(kind: string): RowLook {
       return { row: 'font-bold', label: 'pt-4 underline underline-offset-4', figure: '' };
     case 'ITEM':
     case 'SPLIT':
+    case 'CARRIED':
       return { row: '', label: 'ps-6', figure: '' };
     case 'SUBTOTAL':
       return { row: '', label: 'ps-6', figure: 'border-t border-gray-900' };
+    case 'BASKET':
     case 'TOTAL':
       return {
         row: 'font-bold',

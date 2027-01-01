@@ -88,7 +88,7 @@ export default gql`
   enum TaxAdjustmentDocumentRowKind {
     " the first line: the profit or loss of the profit and loss statement "
     OPENING
-    " a caption with no amount: add, deduct, or the caption of the split by tax rate "
+    " a caption with no amount: add, deduct, or the caption of the split by tax rate or by kind of income "
     HEADING
     " an adjustment, under add or under deduct; a deduction prints as a positive amount "
     ITEM
@@ -96,8 +96,12 @@ export default gql`
     SUBTOTAL
     " the taxable income, or the loss for tax "
     TOTAL
-    " a part of the taxable income that is taxed at one rate "
+    " a part of the taxable income, or of the loss for tax, that is taxed at one rate "
     SPLIT
+    " the result of one kind of income, a taxable income or a loss for tax: the bottom lines of a year in which a loss stands beside another kind of income or loss, instead of a TOTAL and its SPLIT "
+    BASKET
+    " the loss of the year that is carried to the next years, of the kind the line names, as a positive amount; it is part of no total "
+    CARRIED
   }
 
   " The settings of a year's printed tax adjustment report, and what a year with no settings would start from "
@@ -108,7 +112,7 @@ export default gql`
     ownerId: UUID!
     " the tax year of the report "
     year: Int!
-    " The saved settings as a JSON string; null when nothing is saved for the year (start them with initializeTaxAdjustmentDocumentSettings). An object with: version (1); letter { title, addressee (who the letter is to, one line per line of text), body (paragraphs separated by a blank line), signerName, signerTitle, date as yyyy-mm-dd or null, reviewed (true once a person read the letter, the table's title and its captions for this year) }; table { title (empty prints the standard caption), labels: an object of captions that replace the standard ones, by the keys of defaultLabels; one left out prints the standard }; signature { date as yyyy-mm-dd or null, signatories [{ name, title (the role, such as director) }] }. The texts may use the variables {{company}}, {{year}}, {{priorYear}}, {{periodEnd}}, {{priorPeriodEnd}} and {{letterDate}}; the labels incomeAtTaxRate and incomeAtSpecialTaxRate may also use {{rate}}. Write a variable rather than a year or a date, so a text copied to the next year follows it "
+    " The saved settings as a JSON string; null when nothing is saved for the year (start them with initializeTaxAdjustmentDocumentSettings). An object with: version (1); letter { title, addressee (who the letter is to, one line per line of text), body (paragraphs separated by a blank line), signerName, signerTitle, date as yyyy-mm-dd or null, reviewed (true once a person read the letter, the table's title and its captions for this year) }; table { title (empty prints the standard caption), labels: an object of captions that replace the standard ones, by the keys of defaultLabels; one left out prints the standard }; signature { date as yyyy-mm-dd or null, signatories [{ name, title (the role, such as director) }] }. The texts may use the variables {{company}}, {{year}}, {{priorYear}}, {{periodEnd}}, {{priorPeriodEnd}} and {{letterDate}}; the labels incomeAtTaxRate, incomeAtSpecialTaxRate, lossAtTaxRate and lossAtSpecialTaxRate may also use {{rate}}. Write a variable rather than a year or a date, so a text copied to the next year follows it "
     settings: String
     " the latest earlier year that has saved settings: the year initializeTaxAdjustmentDocumentSettings copies from when no fromYear is given. Null when no earlier year has any "
     inheritFromYear: Int
@@ -156,7 +160,7 @@ export default gql`
     table: TaxAdjustmentDocumentTable!
     " who signs under the table, and when "
     signature: TaxAdjustmentDocumentSignature!
-    " the checks of the document: letter-reviewed (a person reviewed the letter and the table's captions for this year), letter-text (the letter has a text and every variable has a value), stale-dates (no text names a year or a date that is not the report's), signing (the signer of the letter, the signatories and both dates are set), company (the company has a name), report-warnings (the tax report has no warnings for the year), loss-presentation (no capital loss, and no loss at one tax rate beside income at the other, which this page would net although the tax is not computed on them together), form-6111 (the printed profit and taxable income are lines 100 and 500 of the year's form 6111, which rounds its lines its own way and may hold manual amounts), adds-up (the profit with the printed adjustments comes to the tax report's taxable income) and shown-sums (every printed total equals the sum of the printed figures that make it up). A FAIL is something to fix before the document is signed "
+    " the checks of the document: letter-reviewed (a person reviewed the letter and the table's captions for this year), letter-text (the letter has a text and every variable has a value), stale-dates (no text names a year or a date that is not the report's), signing (the signer of the letter, the signatories and both dates are set), company (the company has a name), report-warnings (the tax report has no warnings for the year), loss-presentation (every kind of income or loss the tax is computed on apart prints on a line of its own, and no printed total nets a loss against anything else), form-1344 (each loss, and what is carried forward of it, is what the year's form 1344 reports; it fails when a loss is printed and nobody entered the losses of earlier years, row 1 of form 1344: type them there, or 0 when there are none; INFO in a year with no loss printed when form 1344 could not be computed, or when there are losses of earlier years, on form 1344 or known only from the books, that this document does not show), form-6111 (the printed profit is line 100 of the year's form 6111, and the printed taxable income, or the incomes and losses together, is line 500; the form rounds its lines its own way and may hold manual amounts; INFO when the incomes and losses differ from line 500 by rounding alone), adds-up (the profit with the printed adjustments comes to the tax report's taxable income) and shown-sums (every printed total equals the sum of the printed figures that make it up; INFO when the incomes and losses differ from the rows above them by rounding alone, because a loss always prints as form 1344 has it). A FAIL is something to fix before the document is signed "
     checks: [TaxAdjustmentDocumentCheck!]!
   }
 
@@ -198,7 +202,7 @@ export default gql`
 
   " A line of the tax adjustment table "
   type TaxAdjustmentDocumentRow {
-    " the line's key, the same every year: profit, addHeading, deductHeading, an adjustment (rndByRecords, rndForTax, fines, untaxableGifts, businessTripsExcess, salaryExcess, reserves, nontaxableLinkage, donations, priorPeriodAdjustments, securitiesFairValue), addTotal, deductTotal, taxableIncome, splitHeading, incomeAtTaxRate or incomeAtSpecialTaxRate "
+    " the line's key, the same every year: profit, addHeading, deductHeading, an adjustment (rndByRecords, rndForTax, fines, untaxableGifts, businessTripsExcess, salaryExcess, reserves, nontaxableLinkage, donations, priorPeriodAdjustments, securitiesFairValue), addTotal, deductTotal, taxableIncome, splitHeading, incomeAtTaxRate or incomeAtSpecialTaxRate (also when they are a loss), basketsHeading, capitalLoss, businessLossCarried, regularRateLossCarried or capitalLossCarried "
     key: String!
     " what kind of line it is "
     kind: TaxAdjustmentDocumentRowKind!

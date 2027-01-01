@@ -42,13 +42,21 @@ export const LABEL_KEYS = [
   'splitHeading',
   'incomeAtTaxRate',
   'incomeAtSpecialTaxRate',
+  'splitHeadingWhenLoss',
+  'basketsHeading',
+  'lossAtTaxRate',
+  'lossAtSpecialTaxRate',
+  'capitalLoss',
+  'businessLossCarried',
+  'regularRateLossCarried',
+  'capitalLossCarried',
   'currency',
 ] as const;
 export type LabelKey = (typeof LABEL_KEYS)[number];
 
 /**
- * The standard Hebrew captions, the same in both interface languages, like the tax forms. The two
- * income rows of the split may name their rate as `{{rate}}`.
+ * The standard Hebrew captions, the same in both interface languages, like the tax forms. The rows
+ * of the income or loss at a tax rate may name the rate as `{{rate}}`.
  */
 export const DEFAULT_LABELS: Readonly<Record<LabelKey, string>> = {
   profit: 'רווח לפי דוח רווח והפסד',
@@ -73,6 +81,14 @@ export const DEFAULT_LABELS: Readonly<Record<LabelKey, string>> = {
   splitHeading: 'ההכנסה החייבת מורכבת מ:',
   incomeAtTaxRate: 'הכנסה חייבת בשיעור מס של {{rate}}%',
   incomeAtSpecialTaxRate: 'הכנסה חייבת בשיעור מס של {{rate}}%',
+  splitHeadingWhenLoss: 'ההפסד לצורכי מס מורכב מ:',
+  basketsHeading: 'התוצאה לצורכי מס לפי סוגי הכנסה:',
+  lossAtTaxRate: 'הפסד לצורכי מס בשיעור מס של {{rate}}%',
+  lossAtSpecialTaxRate: 'הפסד לצורכי מס בשיעור מס של {{rate}}%',
+  capitalLoss: 'הפסד לצורכי מס: הפסד הון לאחר קיזוז בשנה',
+  businessLossCarried: 'הפסד עסקי מועבר לשנים הבאות',
+  regularRateLossCarried: 'הפסד בשיעור המס הרגיל מועבר לשנים הבאות',
+  capitalLossCarried: 'הפסד הון מועבר לשנים הבאות',
   currency: 'ש"ח',
 };
 

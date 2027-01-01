@@ -86,6 +86,16 @@ export type Form1344Sources = {
   profileRow: Parameters<typeof mapReport1344ProfileRow>[0];
 };
 
+/** Whether a technology regime is in force in the year, which decides the column of a loss. */
+export function hasTechnologyRegime(
+  regimeRows: Form1344Sources['regimeRows'],
+  year: number,
+): boolean {
+  return taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year).activeRegimes.some(
+    isTechnologyRegime,
+  );
+}
+
 /**
  * Form 1344 of the year of `annualTaxData`. Rows 2 to 5 need only the sources; `otherForms` adds
  * what row 1 is offered and what form 1214 is compared with. Pure.
@@ -96,12 +106,8 @@ export function form1344Of(
     Pick<Form1344Books, 'lastYearCarried' | 'lastYear1214Amounts' | 'form1214Amounts'>
   > = {},
 ): Form1344Result {
-  const { activeRegimes } = taxIncentivesForYear(
-    regimeRows.map(mapTaxIncentiveRegimeRow),
-    annualTaxData.year,
-  );
   const books = form1344BooksOf(annualTaxData.taxAmounts, {
-    technologyEnterprise: activeRegimes.some(isTechnologyRegime),
+    technologyEnterprise: hasTechnologyRegime(regimeRows, annualTaxData.year),
     deferredTaxAssetCarriedIn: hasDeferredTaxAssetCarriedIn(
       annualTaxData,
       adminContext?.authorities.deferredTaxAssetTaxCategoryId,

@@ -291,6 +291,7 @@ describe('buildDocument: donations', () => {
       ['taxableIncome', 'total', '(7,500)'],
       ['splitHeading', 'heading', null],
       ['incomeAtTaxRate', 'split', '(7,500)'],
+      ['businessLossCarried', 'carried', '7,500'],
     ]);
     expect(model.table.rows.find(row => row.key === 'taxableIncome')?.label).toBe('הפסד לצורכי מס');
     expect(failing(model)).toEqual([]);
@@ -307,30 +308,22 @@ describe('buildDocument: donations', () => {
     expect(failing(model)).toEqual([]);
   });
 
-  it('decides the loss check on the income after them, the one the tax is computed on', () => {
-    const lossCheck = (donations: number) =>
-      check(
-        buildDocument(
-          documentInput({
-            amounts: {
-              ...NO_AMOUNTS,
-              profitBeforeTax: 500,
-              donations,
-              taxableIncome: -500 + donations,
-              taxRate: 0.075,
-              specialTaxableIncome: 1000,
-            },
-          }),
-        ),
-        'loss-presentation',
-      );
-    expect(lossCheck(600).status).toBe('PASS');
-    expect(lossCheck(200)).toMatchObject({
-      status: 'FAIL',
-      details: [
-        'The income at one tax rate is a loss (-300.00) while the income at the other is a profit (1,000.00).',
-      ],
-    });
+  it('decides whether a basket is a loss on the income after them', () => {
+    const kinds = (donations: number) =>
+      buildDocument(
+        documentInput({
+          amounts: {
+            ...NO_AMOUNTS,
+            profitBeforeTax: 500,
+            donations,
+            taxableIncome: -500 + donations,
+            taxRate: 0.075,
+            specialTaxableIncome: 1000,
+          },
+        }),
+      ).table.rows.map(row => row.kind);
+    expect(kinds(600)).not.toContain('basket');
+    expect(kinds(200)).toContain('basket');
   });
 });
 
@@ -363,6 +356,7 @@ describe('buildDocument: the checks', () => {
       ['company', 'PASS'],
       ['report-warnings', 'PASS'],
       ['loss-presentation', 'PASS'],
+      ['form-1344', 'PASS'],
       ['form-6111', 'PASS'],
       ['adds-up', 'PASS'],
       ['shown-sums', 'PASS'],
@@ -457,70 +451,6 @@ describe('buildDocument: the checks', () => {
     expect(check(model, 'report-warnings')).toMatchObject({ status: 'FAIL', details: [warning] });
   });
 
-  describe('losses the tax is not computed together with', () => {
-    const lossCheck = (amounts: Partial<typeof NO_AMOUNTS>) =>
-      check(
-        buildDocument(documentInput({ amounts: { ...NO_AMOUNTS, ...amounts } })),
-        'loss-presentation',
-      );
-
-    it('fails on a capital loss, at one rate as well', () => {
-      expect(
-        lossCheck({
-          profitBeforeTax: 500,
-          taxableIncome: 1000,
-          specialTaxableIncome: -500,
-          capitalResult: -500,
-        }),
-      ).toMatchObject({
-        status: 'FAIL',
-        message:
-          'The taxable income printed here nets a loss against income the tax is not computed together with; the accountant has to decide how the losses are presented on this page.',
-        details: [
-          'The year has a capital loss of 500.00, which is set off against capital gains and securities income only.',
-        ],
-      });
-    });
-
-    it('fails on a loss at one rate beside income at the other', () => {
-      expect(
-        lossCheck({
-          profitBeforeTax: 500,
-          taxableIncome: -500,
-          taxRate: 0.075,
-          specialTaxableIncome: 1000,
-        }),
-      ).toMatchObject({
-        status: 'FAIL',
-        details: [
-          'The income at one tax rate is a loss (-500.00) while the income at the other is a profit (1,000.00).',
-        ],
-      });
-    });
-
-    it('passes a loss beside income at the same rate, a capital gain, and losses at both rates', () => {
-      expect(
-        lossCheck({ profitBeforeTax: 500, taxableIncome: -500, specialTaxableIncome: 1000 }).status,
-      ).toBe('PASS');
-      expect(
-        lossCheck({
-          profitBeforeTax: 1500,
-          taxableIncome: 1000,
-          specialTaxableIncome: 500,
-          capitalResult: 500,
-        }).status,
-      ).toBe('PASS');
-      expect(
-        lossCheck({
-          profitBeforeTax: -1500,
-          taxableIncome: -1000,
-          taxRate: 0.075,
-          specialTaxableIncome: -500,
-        }).status,
-      ).toBe('PASS');
-    });
-  });
-
   describe('the same figures as form 6111', () => {
     const amounts = { ...NO_AMOUNTS, profitBeforeTax: 1000.4, fines: 0.4, taxableIncome: 1000.8 };
 
@@ -556,21 +486,6 @@ describe('buildDocument: the checks', () => {
         ],
       });
     });
-  });
-
-  it('decides a loss on whole shekels', () => {
-    const model = buildDocument(
-      documentInput({
-        amounts: {
-          ...NO_AMOUNTS,
-          profitBeforeTax: 1000,
-          taxableIncome: -0.3,
-          taxRate: 0.075,
-          specialTaxableIncome: 1000.3,
-        },
-      }),
-    );
-    expect(check(model, 'loss-presentation').status).toBe('PASS');
   });
 
   it('fails when the tax report has an adjustment the table does not print', () => {
@@ -712,22 +627,6 @@ describe('buildDocument: the checks', () => {
       expect(check(model, 'shown-sums').status).toBe('PASS');
     });
 
-    it('shares out a split whose parts have opposite signs', () => {
-      const model = rowsOf({
-        profitBeforeTax: 799.6,
-        taxableIncome: 1000.4,
-        taxRate: 0.075,
-        specialTaxableIncome: -200.8,
-      });
-      // on their own the parts would print 1,000 and (201), which is 799 against 800
-      expect(shownOf(model)).toMatchObject({
-        taxableIncome: 800,
-        incomeAtTaxRate: 1001,
-        incomeAtSpecialTaxRate: -201,
-      });
-      expect(check(model, 'shown-sums').status).toBe('PASS');
-    });
-
     it('rounds a half below zero up, as form 6111 does', () => {
       const model = rowsOf({ profitBeforeTax: -100.5, taxableIncome: -100.5 });
       expect(shownOf(model)).toMatchObject({ profit: -100, taxableIncome: -100 });
@@ -744,7 +643,9 @@ describe('buildDocument: the checks', () => {
       const form6111 = form6111Of(amounts);
       expect(form6111).toMatchObject({ profit: shown, taxableIncome: shown });
       const model = buildDocument(documentInput({ amounts, form6111 }));
-      const figures = model.table.rows.filter(row => row.figure).map(row => row.figure!.shown);
+      const figures = model.table.rows
+        .filter(row => row.figure && row.kind !== 'carried')
+        .map(row => row.figure!.shown);
       expect(new Set(figures)).toEqual(new Set([shown]));
       expect(check(model, 'shown-sums').status).toBe('PASS');
       expect(check(model, 'form-6111').status).toBe('PASS');

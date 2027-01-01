@@ -1,12 +1,20 @@
 import type { Injector } from 'graphql-modules';
 import { getLogger, serializeError } from '../../../observability/log.js';
-import { loadAnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { lossColumnOf } from '../../report-1344/domain/form-1344.js';
+import { form1344Of, hasTechnologyRegime } from '../../report-1344/helpers/report-1344.helper.js';
+import { Report1344ProfileProvider } from '../../report-1344/providers/report-1344-profile.provider.js';
+import {
+  loadAnnualTaxData,
+  type AnnualTaxData,
+} from '../../reports/helpers/annual-tax-data.helper.js';
 import { loadCompanyIdentity } from '../../reports/helpers/company-identity.helper.js';
 import { getShaam6111Data } from '../../reports/helpers/shaam6111.helper.js';
 import {
   businessTripsExcessExpensesWarnings,
   priorPeriodReliefWarnings,
 } from '../../reports/helpers/tax.helper.js';
+import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
 import type { DocumentInput } from './document-builder.helper.js';
 import type { DocumentSettings } from './settings.helper.js';
 
@@ -23,7 +31,8 @@ const { log } = getLogger(import.meta.url);
  *   could not be summarised, and trips crossing the year end whose part a locked year leaves out),
  *   about donations that earn no tax credit, and about a foreign tax credit that may be wrong or
  *   needs a decision;
- * - lines 100 and 500 of the year's form 6111, to compare the printed figures with.
+ * - lines 100 and 500 of the year's form 6111, and the losses of its form 1344, to compare the
+ *   printed figures with.
  *
  * The year is the caller's to validate (2000 to 2100).
  */
@@ -32,12 +41,12 @@ export async function loadDocumentInput(
   params: { ownerId: string; year: number; settings: DocumentSettings },
 ): Promise<DocumentInput> {
   const { ownerId, year, settings } = params;
-  const [identity, { profitLoss, researchAndDevelopmentAddBack, taxAmounts }, form6111] =
-    await Promise.all([
-      loadCompanyIdentity(injector, ownerId, year),
-      loadAnnualTaxData(injector, ownerId, year),
-      loadForm6111Figures(injector, ownerId, year),
-    ]);
+  const [identity, annualTaxData, form6111] = await Promise.all([
+    loadCompanyIdentity(injector, ownerId, year),
+    loadAnnualTaxData(injector, ownerId, year),
+    loadForm6111Figures(injector, ownerId, year),
+  ]);
+  const { profitLoss, researchAndDevelopmentAddBack, taxAmounts } = annualTaxData;
   return {
     ownerId,
     year,
@@ -61,11 +70,14 @@ export async function loadDocumentInput(
       donations: taxAmounts.donations.amount,
       priorPeriodAdjustments: taxAmounts.priorPeriodAdjustments.amount,
       taxableIncome: taxAmounts.taxableIncomeAmount,
-      taxRate: taxAmounts.taxRate,
       specialTaxableIncome: taxAmounts.specialTaxableIncome.amount,
-      specialTaxRate: taxAmounts.specialTaxRate,
-      capitalResult: taxAmounts.securitiesCapitalResult.amount,
     },
+    baskets: taxAmounts.taxBaskets.map(({ basket, income, rate }) => ({
+      basket,
+      income,
+      rate,
+      ...(basket === 'CAPITAL' ? { offsetInYear: taxAmounts.capitalLossOffset } : {}),
+    })),
     warnings: [
       ...businessTripsExcessExpensesWarnings(year, taxAmounts),
       ...taxAmounts.donationsTaxCredit.warnings,
@@ -74,6 +86,7 @@ export async function loadDocumentInput(
       ...taxAmounts.foreignTaxCreditWarnings,
     ],
     form6111,
+    form1344: await loadForm1344Losses(injector, annualTaxData),
   };
 }
 
@@ -94,6 +107,44 @@ async function loadForm6111Figures(
     return { profit: line(100), taxableIncome: line(500) };
   } catch (error) {
     log('warn', 'tax-adjustment-document-form-6111-unavailable', {
+      year,
+      error: serializeError(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * The columns of the year's form 1344 and the column each basket's loss goes to, or null when the
+ * form cannot be computed: like form 6111, that is the check's to say.
+ */
+async function loadForm1344Losses(
+  injector: Injector,
+  annualTaxData: AnnualTaxData,
+): Promise<DocumentInput['form1344']> {
+  const { ownerId, year, taxAmounts } = annualTaxData;
+  try {
+    const [adminContext, regimeRows, profileRow] = await Promise.all([
+      injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId.toLowerCase()),
+      injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
+      injector
+        .get(Report1344ProfileProvider)
+        .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
+    ]);
+    const { columns, issues } = form1344Of({ annualTaxData, adminContext, regimeRows, profileRow });
+    const technologyEnterprise = hasTechnologyRegime(regimeRows, year);
+    return {
+      columns,
+      columnOf: Object.fromEntries(
+        taxAmounts.taxBaskets.map(({ basket }) => [
+          basket,
+          lossColumnOf(basket, { technologyEnterprise }),
+        ]),
+      ),
+      openingMissing: issues.some(({ code }) => code === 'OPENING_MISSING'),
+    };
+  } catch (error) {
+    log('warn', 'tax-adjustment-document-form-1344-unavailable', {
       year,
       error: serializeError(error),
     });

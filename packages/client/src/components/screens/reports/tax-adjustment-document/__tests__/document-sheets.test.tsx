@@ -149,6 +149,30 @@ describe('DocumentSheets', () => {
     expect(amount('taxableIncome')?.className).toContain('border-double');
   });
 
+  it('closes each kind of income with a double rule, and sets the loss carried forward in', async () => {
+    const el = await renderSheets({
+      table: {
+        ...documentFixture().table,
+        rows: [
+          row('profit', 'OPENING', 'הפסד לפי דוח רווח והפסד', '(200)'),
+          row('basketsHeading', 'HEADING', 'התוצאה לצורכי מס לפי סוגי הכנסה:', null),
+          row('incomeAtTaxRate', 'BASKET', 'הפסד לצורכי מס בשיעור מס של 7.5%', '(300)'),
+          row('businessLossCarried', 'CARRIED', 'הפסד עסקי מועבר לשנים הבאות', '300'),
+          row('incomeAtSpecialTaxRate', 'BASKET', 'הכנסה חייבת בשיעור מס של 23%', '100'),
+        ],
+      },
+    });
+    const line = (key: string) => el.querySelector<HTMLElement>(`[data-line-key="${key}"]`)!;
+    const amount = (key: string) => line(key).querySelector('[data-column="amount"]')!;
+    for (const key of ['incomeAtTaxRate', 'incomeAtSpecialTaxRate']) {
+      expect(line(key).className).toContain('font-bold');
+      expect(amount(key).className).toContain('border-double');
+    }
+    expect(amount('incomeAtTaxRate').textContent).toBe('(300)');
+    expect(line('businessLossCarried').querySelector('td')?.className).toContain('ps-6');
+    expect(amount('businessLossCarried').className).not.toContain('border');
+  });
+
   it('has the signature line under the table: date, role, name', async () => {
     const el = await renderSheets();
     const signature = byTestId(byTestId(el, 'page-table'), 'signature');

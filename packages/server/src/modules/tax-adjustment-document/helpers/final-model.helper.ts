@@ -37,7 +37,16 @@ const storedModel = z.object({
     rows: z.array(
       z.object({
         key: z.string(),
-        kind: z.enum(['opening', 'heading', 'item', 'subtotal', 'total', 'split']),
+        kind: z.enum([
+          'opening',
+          'heading',
+          'item',
+          'subtotal',
+          'total',
+          'split',
+          'basket',
+          'carried',
+        ]),
         label: z.string(),
         figure: figure.nullable().default(null),
       }),
