@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { totpCode, totpStepAt } from '../auth/totp.js';
 import { UserSessionsProvider } from '../modules/auth/providers/user-sessions.provider.js';
 import { encryptCredential } from '../modules/provider-credentials/helpers/encryption.js';
 import { setLogWriter } from '../observability/log.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { PasskeyAuthenticator } from './helpers/passkey-authenticator.js';
+import { Phone, setUpPhone } from './helpers/phone.js';
 import {
   ageSessions,
   APP_URL,
@@ -44,36 +44,6 @@ let db: TestDatabase;
 let app: SignInApp;
 
 const pool = () => db.getPool();
-
-/** An app on a phone. It makes its codes from what the page showed, as the real ones do. */
-class Phone {
-  private readonly secret: Buffer;
-
-  constructor(address: string) {
-    const typed = new URL(address).searchParams.get('secret')!;
-    const bits = Array.from(typed, character =>
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(character).toString(2).padStart(5, '0'),
-    ).join('');
-    this.secret = Buffer.from(bits.match(/.{8}/g)!.map(byte => Number.parseInt(byte, 2)));
-  }
-
-  /** The code it shows now. */
-  code = () => totpCode(this.secret, totpStepAt(Date.now()));
-
-  /** The one after it, once that is there. */
-  nextCode() {
-    vi.setSystemTime(Date.now() + 30_000);
-    return this.code();
-  }
-}
-
-async function setUpPhone(browser: TestBrowser) {
-  const { body } = await browser.post('/auth/authenticator/start');
-  const phone = new Phone(body.address);
-  const { token } = body;
-  const answer = await browser.post('/auth/authenticator/add', { token, code: phone.nextCode() });
-  return { phone, recoveryCodes: answer.body.recoveryCodes as string[] };
-}
 
 /** Somebody who is signed in and has an app. */
 async function openPerson() {
@@ -184,7 +154,12 @@ describe('signing in to an account with an authenticator app', () => {
     expect(body).toEqual(WAITS);
     expect(await emailOf(browser)).toBeNull();
     const page = await browser.request('/auth/second-step');
-    expect(await page.json()).toEqual({ email, returnTo: '/charges?page=2', passkey: false });
+    expect(await page.json()).toEqual({
+      email,
+      returnTo: '/charges?page=2',
+      app: true,
+      passkey: false,
+    });
 
     const code = phone.nextCode();
     const response = await browser.request('/auth/second-step', { body: { code } });

@@ -4,6 +4,7 @@ import { graphql, useFragment } from 'react-relay';
 import { ACCESS_LABELS } from '../../../helpers/access-labels.js';
 import { useMyMemberships } from '../../../hooks/use-my-memberships.js';
 import { useRevokeAccessToken } from '../../../hooks/use-revoke-access-token.js';
+import { useSessionViewer } from '../../../hooks/use-viewer.js';
 import { t, tc } from '../../../i18n/index.js';
 import type { AccessTokensCard_account$key } from '../../../relay/__generated__/AccessTokensCard_account.graphql.js';
 import { ConfirmationModal } from '../../common/modals/confirmation-modal.js';
@@ -32,8 +33,11 @@ export function AccessTokensCard({
   account: AccessTokensCard_account$key;
 }): ReactElement {
   const { accessTokens } = useFragment(accountFragment, account);
+  const { viewer } = useSessionViewer();
   const { memberships } = useMyMemberships();
   const { revokeAccessToken, fetching } = useRevokeAccessToken();
+  // A token works in the businesses of whoever made it. Somebody in none can only revoke theirs.
+  const isInNoBusiness = !!viewer && viewer.status !== 'ACTIVE';
 
   const businessNames = (businessIds: readonly string[]): string =>
     businessIds
@@ -46,7 +50,7 @@ export function AccessTokensCard({
       description={t(
         'For your own programs and scripts, which then work in Accounter as you. Keep a token as safe as a password.',
       )}
-      action={<CreateAccessTokenDialog memberships={memberships} />}
+      action={isInNoBusiness ? undefined : <CreateAccessTokenDialog memberships={memberships} />}
     >
       {accessTokens.length ? (
         <AccountList>

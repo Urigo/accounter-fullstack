@@ -68,6 +68,10 @@ export class MyAccountProvider {
     ].sort((a, b) => a.addedAt.getTime() - b.addedAt.getTime());
   }
 
+  public get secondStepRequiredFrom(): Date | null {
+    return this.secondStep.requiredFrom;
+  }
+
   public getAuthenticatorApp({ userId }: MyAccountProto) {
     return this.secondStep.getApp(userId);
   }

@@ -21,6 +21,9 @@ const AUTH_ERROR_TEXT: Record<string, string> = {
     'Google does not vouch for the email address of this account. Sign in with a link sent to the address instead.',
   ),
   LAST_METHOD: t('This is the only way left to sign in to your account. Add another one first.'),
+  LAST_SECOND_STEP: t(
+    'Signing in takes two steps, and this is the only second one you have. Add another one first.',
+  ),
   LINK_EXPIRED: t('This link was already used or has expired.'),
   METHOD_IN_USE: t('This already signs in to another Accounter account.'),
   METHOD_REMOVED: t(

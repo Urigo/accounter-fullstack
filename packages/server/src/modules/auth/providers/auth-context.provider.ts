@@ -131,7 +131,7 @@ export class AuthContextProvider {
   ) {
     // These only wrap the pool. Building them here lets tests and scripts build this from a database.
     this.accounts = new UserAccountsProvider(db);
-    this.sessions = new UserSessionsProvider(db);
+    this.sessions = new UserSessionsProvider(env, db);
     this.accessTokens = new AccessTokensProvider(db, this.accounts);
   }
 

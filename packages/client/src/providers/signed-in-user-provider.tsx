@@ -30,6 +30,7 @@ const query = graphql`
       status
       isSuperAdmin
       hasPendingInvitation
+      secondStepDue
     }
     userContext {
       memberships {

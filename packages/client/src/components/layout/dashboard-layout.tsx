@@ -3,6 +3,7 @@ import { useSidebar } from '../../hooks/use-sidebar.js';
 import { Breadcrumbs } from './breadcrumbs.js';
 import { Footer } from './footer.js';
 import { NavigationProgress } from './navigation-progress.js';
+import { SecondStepNotice } from './second-step-notice.js';
 
 /*
  * The header and sidebar load on their own, not with the entry chunk: every page waits for that
@@ -54,6 +55,7 @@ export function DashboardLayout({ children, filtersContext }: DashboardLayoutPro
           <div className="mt-4 print:hidden">
             <Breadcrumbs />
           </div>
+          <SecondStepNotice />
           {children}
         </div>
       </div>

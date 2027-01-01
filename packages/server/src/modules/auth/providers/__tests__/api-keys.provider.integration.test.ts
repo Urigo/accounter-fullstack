@@ -89,7 +89,7 @@ beforeAll(async () => {
   await seedMembership(OWNER_USER_ID, BUSINESS_A, '2030-01-01T00:00:00Z');
   await seedMembership(OWNER_USER_ID, BUSINESS_B, '2029-01-01T00:00:00Z');
   ownerSession = (
-    await new UserSessionsProvider(new DBProvider(pool)).start({
+    await new UserSessionsProvider(env, new DBProvider(pool)).start({
       userId: OWNER_USER_ID,
       method: 'GOOGLE',
       from: { ipAddress: null, userAgent: null },

@@ -11,6 +11,8 @@ export type SignInConfig = {
   google: { clientId: string; clientSecret: string } | null;
   /** The domain passkeys belong to. A passkey works on it and on every subdomain. */
   passkeyRpId: string;
+  /** From when on everybody signs in with two steps. Null when that is up to each person. */
+  secondStepRequiredFrom: Date | null;
   mcp: McpConfig | null;
 };
 
@@ -29,6 +31,7 @@ export type SignInVariables = {
   GOOGLE_SIGN_IN_CLIENT_ID?: string;
   GOOGLE_SIGN_IN_CLIENT_SECRET?: string;
   PASSKEY_RP_ID?: string;
+  SECOND_STEP_REQUIRED_FROM?: string;
   MCP_RESOURCE_URL?: string;
   MCP_SERVER_SECRET?: string;
 };
@@ -56,7 +59,11 @@ export function signInProblems(vars: SignInVariables): { variable: string; messa
   }
 
   if (!vars.AUTH_PUBLIC_URL) {
-    for (const variable of ['GOOGLE_SIGN_IN_CLIENT_ID', 'MCP_RESOURCE_URL'] as const) {
+    for (const variable of [
+      'GOOGLE_SIGN_IN_CLIENT_ID',
+      'SECOND_STEP_REQUIRED_FROM',
+      'MCP_RESOURCE_URL',
+    ] as const) {
       if (vars[variable]) {
         add(variable, `${variable} needs AUTH_PUBLIC_URL, which turns signing in on.`);
       }
@@ -121,11 +128,20 @@ export function toSignInConfig(vars: SignInVariables): SignInConfig | null {
           }
         : null,
     passkeyRpId: vars.PASSKEY_RP_ID ?? frontend.hostname.replace(/^www\./, ''),
+    secondStepRequiredFrom: vars.SECOND_STEP_REQUIRED_FROM
+      ? new Date(vars.SECOND_STEP_REQUIRED_FROM)
+      : null,
     mcp:
       vars.MCP_RESOURCE_URL && vars.MCP_SERVER_SECRET
         ? { resourceUrl: vars.MCP_RESOURCE_URL, serverSecret: vars.MCP_SERVER_SECRET }
         : null,
   };
+}
+
+/** Whether a login alone signs nobody in any more, whatever they have set up. */
+export function isSecondStepRequired(config: SignInConfig | null): boolean {
+  const from = config?.secondStepRequiredFrom;
+  return !!from && from.getTime() <= Date.now();
 }
 
 /** Hosts under which every customer gets a subdomain: two of them are different sites. */

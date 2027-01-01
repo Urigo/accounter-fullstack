@@ -57,6 +57,8 @@ export const accountResolvers: AuthModule.Resolvers = {
     id: ({ userId }) => `account:${userId}`,
     signInMethods: (account, _, { injector }) =>
       injector.get(MyAccountProvider).listSignInMethods(account),
+    secondStepRequiredFrom: (_, __, { injector }) =>
+      injector.get(MyAccountProvider).secondStepRequiredFrom,
     authenticatorApp: (account, _, { injector }) =>
       injector.get(MyAccountProvider).getAuthenticatorApp(account),
     recoveryCodesLeft: (account, _, { injector }) =>

@@ -23,7 +23,8 @@ export function ProtectedRoute({ children }: GuardProps): ReactElement {
   );
 }
 
-function SignedInRoute({ children }: GuardProps): ReactElement {
+/** For a page that needs somebody signed in, but no business. */
+export function SignedInRoute({ children }: GuardProps): ReactElement {
   const location = useLocation();
 
   if (!opensSignedIn) {
@@ -55,6 +56,7 @@ export function OnboardingGuard({ children }: GuardProps): ReactElement {
   // twice per load (the provider's loader remounts this guard), the second time after the boot
   // request, holding the shell back by another round trip.
   const session = useSessionViewer();
+  const location = useLocation();
   // The boot request may be older than this render, so a not-active answer may be stale: an
   // invitation accepted since, on a page that then navigates here. Read it again before sending
   // the user away. /welcome reads `viewer` itself and sends an active user back to the app, so
@@ -80,7 +82,10 @@ export function OnboardingGuard({ children }: GuardProps): ReactElement {
   }
 
   if (!error && viewer && viewer.status !== 'ACTIVE') {
-    return <Navigate to={ROUTES.WELCOME} replace />;
+    // How somebody signs in is their own, with or without a business.
+    const isAccount = location.pathname === ROUTES.ACCOUNT;
+    const to = isAccount ? ROUTES.WELCOME_ACCOUNT + location.search : ROUTES.WELCOME;
+    return <Navigate to={to} replace />;
   }
 
   return children;

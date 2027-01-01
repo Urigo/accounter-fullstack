@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { isSameSite, signInProblems, toSignInConfig, type SignInVariables } from '../config.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  isSameSite,
+  isSecondStepRequired,
+  signInProblems,
+  toSignInConfig,
+  type SignInVariables,
+} from '../config.js';
 
 const PRODUCTION: SignInVariables = {
   AUTH_PUBLIC_URL: 'https://api.example.com',
@@ -38,6 +44,9 @@ describe('signInProblems', () => {
     expect(
       problemsOf({ GOOGLE_SIGN_IN_CLIENT_ID: 'id', GOOGLE_SIGN_IN_CLIENT_SECRET: 'secret' }),
     ).toEqual(['GOOGLE_SIGN_IN_CLIENT_ID']);
+    expect(problemsOf({ SECOND_STEP_REQUIRED_FROM: '2030-01-31' })).toEqual([
+      'SECOND_STEP_REQUIRED_FROM',
+    ]);
   });
 });
 
@@ -65,6 +74,26 @@ describe('toSignInConfig', () => {
       'https://staging.example.com',
       'http://localhost:3001',
     ]);
+  });
+});
+
+describe('isSecondStepRequired', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const isRequired = (vars: SignInVariables) =>
+    isSecondStepRequired(toSignInConfig({ ...PRODUCTION, ...vars }));
+
+  it('is up to each person without a day', () => {
+    expect(isRequired({})).toBe(false);
+    expect(isSecondStepRequired(null)).toBe(false);
+  });
+
+  it('begins with the day, in UTC', () => {
+    const from = { SECOND_STEP_REQUIRED_FROM: '2030-01-31' };
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-01-30T23:59:59.999Z') });
+    expect(isRequired(from)).toBe(false);
+    vi.setSystemTime(new Date('2030-01-31T00:00:00.000Z'));
+    expect(isRequired(from)).toBe(true);
   });
 });
 

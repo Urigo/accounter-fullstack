@@ -395,6 +395,17 @@ describe('WelcomePage', () => {
     await cleanup();
   });
 
+  it('leads to the account, where the user changes how they sign in', async () => {
+    const { html, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: { email: 'new@example.com', emailVerified: true, status: 'NO_WORKSPACE' },
+    });
+
+    expect(html).toContain(`href="${ROUTES.WELCOME_ACCOUNT}"`);
+    await cleanup();
+  });
+
   it('sends an unauthenticated visitor to login without querying the viewer', async () => {
     // /welcome is a public route, so it can be opened with no session at all.
     session.opensSignedIn = false;

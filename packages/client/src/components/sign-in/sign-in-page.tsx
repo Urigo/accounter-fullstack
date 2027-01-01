@@ -27,7 +27,7 @@ import { WaitingForServer } from './waiting-for-server.js';
  * Its address carries what brought the person here: `returnTo`, where they go afterwards; `reauth`,
  * when they are asked to sign in again; `error`, the code of a sign-in that failed on another page;
  * `#confirm`, an address that the login does not prove to be theirs now, which was sent a link; and
- * `#second-step`, when the account also asks for a code.
+ * `#second-step`, when signing in takes another step.
  */
 export function SignInPage(): ReactElement {
   const { search, hash, state } = useLocation();
@@ -41,10 +41,16 @@ export function SignInPage(): ReactElement {
   const toConfirm = fragment.get('confirm');
   const [sentTo, setSentTo] = useState<string | null>(null);
 
-  // Signed in meanwhile in another tab, such as the one the emailed link opened.
-  useEffect(() => onSignedInElsewhere(() => window.location.assign(returnTo)), [returnTo]);
+  const isSecondStep = fragment.has('second-step');
 
-  if (fragment.has('second-step')) {
+  // Signed in meanwhile in another tab, such as the one the emailed link opened. Not during the second
+  // step: this tab may show recovery codes, which nobody sees again.
+  useEffect(
+    () => (isSecondStep ? undefined : onSignedInElsewhere(() => window.location.assign(returnTo))),
+    [isSecondStep, returnTo],
+  );
+
+  if (isSecondStep) {
     return <SecondStep returnTo={returnTo} />;
   }
   if (toConfirm) {

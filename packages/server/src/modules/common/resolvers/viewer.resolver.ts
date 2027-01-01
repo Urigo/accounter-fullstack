@@ -5,6 +5,7 @@ import {
   PendingInvitationsProvider,
   type PendingInvitation,
 } from '../../auth/providers/pending-invitations.provider.js';
+import { SecondStepProvider } from '../../auth/providers/second-step.provider.js';
 import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
 import { UserAccountsProvider } from '../../auth/providers/user-accounts.provider.js';
 import type { CommonModule } from '../types.js';
@@ -50,6 +51,16 @@ async function isSuperAdmin(injector: Injector): Promise<boolean> {
   }
 }
 
+async function getSecondStepDue(injector: Injector, userId: string): Promise<Date | null> {
+  try {
+    return await injector.get(SecondStepProvider).getDueDate(userId);
+  } catch (error) {
+    // A reminder only. Signing in checks for itself.
+    console.error('Failed to check the second step for viewer:', error);
+    return null;
+  }
+}
+
 /**
  * `viewer` is intentionally not `@requiresAuth`: its whole purpose is to describe
  * people who have no auth context yet, because they are signed in and belong to no
@@ -70,6 +81,7 @@ export const viewerResolvers: CommonModule.Resolvers = {
           emailVerified: authContext.user.emailVerified,
           status: 'ACTIVE',
           isSuperAdmin: await isSuperAdmin(injector),
+          secondStepDue: await getSecondStepDue(injector, authContext.user.userId),
           // Already inside a workspace: further invitations are accepted through their link.
           hasPendingInvitation: false,
           pendingInvitations: [],
@@ -92,6 +104,7 @@ export const viewerResolvers: CommonModule.Resolvers = {
           emailVerified: false,
           status: 'EMAIL_UNVERIFIED',
           isSuperAdmin: false,
+          secondStepDue: await getSecondStepDue(injector, userId),
           hasPendingInvitation: false,
           pendingInvitations: [],
         };
@@ -106,6 +119,7 @@ export const viewerResolvers: CommonModule.Resolvers = {
         status: 'NO_WORKSPACE',
         // Super-admin operations need a business membership (see `requireSuperAdmin`).
         isSuperAdmin: false,
+        secondStepDue: await getSecondStepDue(injector, userId),
         // Asked separately when the list is empty, so a list that failed to load still sends
         // the caller to their invitation link instead of telling them they have none.
         hasPendingInvitation:

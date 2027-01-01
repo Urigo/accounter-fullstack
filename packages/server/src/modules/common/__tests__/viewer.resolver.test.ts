@@ -6,6 +6,7 @@ import {
   PendingInvitationsProvider,
   type PendingInvitation,
 } from '../../auth/providers/pending-invitations.provider.js';
+import { SecondStepProvider } from '../../auth/providers/second-step.provider.js';
 import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
 import { UserAccountsProvider } from '../../auth/providers/user-accounts.provider.js';
 import { viewerResolvers } from '../resolvers/viewer.resolver.js';
@@ -18,6 +19,7 @@ type Options = {
   pendingInvitations?: PendingInvitation[] | Error;
   /** The addresses of the caller's account: by default the one it is known by. */
   addresses?: string[];
+  secondStepDue?: Date | null | Error;
 };
 
 async function runResolver(
@@ -44,12 +46,15 @@ async function runResolver(
     listAddresses: answer(options.addresses ?? (identity?.email ? [identity.email] : [])),
   };
 
+  const secondStepProvider = { getDueDate: answer(options.secondStepDue ?? null) };
+
   const providers = new Map<unknown, unknown>([
     [AuthContextProvider, authProvider],
     [SuperAdminProvider, superAdminProvider],
     [AcceptInvitationsProvider, acceptInvitationsProvider],
     [PendingInvitationsProvider, pendingInvitationsProvider],
     [UserAccountsProvider, accountsProvider],
+    [SecondStepProvider, secondStepProvider],
   ]);
   const injector = {
     get: vi.fn((token: unknown) => {
@@ -71,6 +76,7 @@ async function runResolver(
     authProvider,
     acceptInvitationsProvider,
     pendingInvitationsProvider,
+    secondStepProvider,
   };
 }
 
@@ -84,7 +90,7 @@ const invitation: PendingInvitation = {
 
 const linkedContext = {
   authType: 'session',
-  user: { email: 'member@example.com', emailVerified: true },
+  user: { userId: 'member-1', email: 'member@example.com', emailVerified: true },
 } as unknown as AuthContextValue;
 
 const newcomer: CallerIdentity = { userId: 'user-1', email: 'new@example.com' };
@@ -101,6 +107,7 @@ describe('viewer resolver', () => {
       emailVerified: true,
       status: 'ACTIVE',
       isSuperAdmin: false,
+      secondStepDue: null,
       hasPendingInvitation: false,
       pendingInvitations: [],
     });
@@ -122,6 +129,24 @@ describe('viewer resolver', () => {
     expect(result).toMatchObject({ status: 'ACTIVE', isSuperAdmin: false });
   });
 
+  it('says when a second step is due, in a workspace or not', async () => {
+    const secondStepDue = new Date('2030-01-31T00:00:00Z');
+    const member = await runResolver(linkedContext, null, { secondStepDue });
+    expect(member.result).toMatchObject({ status: 'ACTIVE', secondStepDue });
+    expect(member.secondStepProvider.getDueDate).toHaveBeenCalledWith('member-1');
+
+    const other = await runResolver(null, newcomer, { secondStepDue });
+    expect(other.result).toMatchObject({ status: 'NO_WORKSPACE', secondStepDue });
+    expect(other.secondStepProvider.getDueDate).toHaveBeenCalledWith('user-1');
+  });
+
+  it('leaves the reminder out instead of failing when the check fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result } = await runResolver(linkedContext, null, { secondStepDue: new Error('db') });
+
+    expect(result).toMatchObject({ status: 'ACTIVE', secondStepDue: null });
+  });
+
   it('reports NO_WORKSPACE for someone with no membership', async () => {
     const { result } = await runResolver(null, newcomer);
 
@@ -130,6 +155,7 @@ describe('viewer resolver', () => {
       emailVerified: true,
       status: 'NO_WORKSPACE',
       isSuperAdmin: false,
+      secondStepDue: null,
       hasPendingInvitation: false,
       pendingInvitations: [],
     });
@@ -190,6 +216,7 @@ describe('viewer resolver', () => {
       emailVerified: false,
       status: 'EMAIL_UNVERIFIED',
       isSuperAdmin: false,
+      secondStepDue: null,
       hasPendingInvitation: false,
       pendingInvitations: [],
     });

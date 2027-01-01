@@ -277,6 +277,8 @@ export const ROUTES = {
   /** Where an assistant sends the person to let it into their books. */
   CONNECT: (uid = ':uid') => `/connect/${uid}`,
   WELCOME: '/welcome',
+  /** `ACCOUNT` for somebody who is in no business, and so has no app around it. */
+  WELCOME_ACCOUNT: '/welcome/account',
   ACCEPT_INVITATION: (token = ':token') => `/accept-invitation/${token}`,
   NETWORK_ERROR: '/network-error',
 

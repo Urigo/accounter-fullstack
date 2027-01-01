@@ -2,6 +2,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMutationDedupe } from '../../../../helpers/mutation-dedupe.js';
 import { AuthApiError } from '../../../../lib/auth-api.js';
+import { UserContext } from '../../../../providers/user-context.js';
 import {
   createTestEnvironment,
   type TestPayload,
@@ -9,12 +10,17 @@ import {
 import { ROUTES } from '../../../../router/routes.js';
 import { clickOn, control, fillIn } from '../../../../test-utils/forms.js';
 import { renderWithRouter } from '../../../../test-utils/render-with-router.js';
+import { WelcomeAccountPage } from '../../welcome-account.js';
 import { AccountScreen } from '../index.js';
 
 /** The account page over Relay's store, against a server that keeps one account. */
 
 const { current, api, passkeys, toast } = vi.hoisted(() => ({
-  current: { environment: null as unknown },
+  current: {
+    environment: null as unknown,
+    secondStepDue: null as string | null,
+    status: 'ACTIVE',
+  },
   api: {
     fetchSignInMethods: vi.fn(),
     sendSignInLink: vi.fn(),
@@ -46,7 +52,14 @@ vi.mock('../../../../lib/auth-api.js', async importOriginal => ({
 }));
 vi.mock('../../../../lib/passkeys.js', () => passkeys);
 vi.mock('../../../../hooks/use-viewer.js', () => ({
-  useSessionViewer: () => ({ viewer: { email: 'dana@example.com' }, fetching: false }),
+  useSessionViewer: () => ({
+    viewer: {
+      email: 'dana@example.com',
+      secondStepDue: current.secondStepDue,
+      status: current.status,
+    },
+    fetching: false,
+  }),
 }));
 vi.mock('sonner', () => ({ toast }));
 
@@ -100,6 +113,7 @@ const ACCOUNT = {
   __typename: 'MyAccount',
   id: 'me',
   signInMethods: [LAPTOP, EMAIL],
+  secondStepRequiredFrom: null as string | null,
   authenticatorApp: null as typeof AUTHENTICATOR | null,
   recoveryCodesLeft: 0,
   sessions: [HERE, PHONE],
@@ -136,6 +150,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetMutationDedupe();
   account = ACCOUNT;
+  current.secondStepDue = null;
+  current.status = 'ACTIVE';
   asked = [];
   onChange = operation => {
     throw new Error(`Nobody expected ${operation}`);
@@ -164,8 +180,17 @@ const settle = (): Promise<void> =>
     await new Promise(resolve => setTimeout(resolve, 10));
   });
 
+const refreshUserContext = vi.fn(async () => {});
+
 async function open(address: string = ROUTES.ACCOUNT): Promise<HTMLDivElement> {
-  const { container } = renderWithRouter(<AccountScreen />, { initialEntries: [address] });
+  const { container } = renderWithRouter(
+    <UserContext.Provider
+      value={{ userContext: null, setUserContext: () => {}, refreshUserContext }}
+    >
+      <AccountScreen />
+    </UserContext.Provider>,
+    { initialEntries: [address] },
+  );
   await settle();
   return container;
 }
@@ -529,6 +554,106 @@ describe('two-step sign-in', () => {
     expect(control(dialog(), 'Copied')).not.toBeNull();
     expect(writeText).toHaveBeenLastCalledWith(CODES.join('\n'));
   });
+
+  describe('where everybody needs it', () => {
+    const SOON = '2099-01-31T00:00:00.000Z';
+    const PAST = '2020-01-31T00:00:00.000Z';
+    const ENOUGH = 'Google or an emailed link is then enough to sign in to your account.';
+    const NO_CODES = 'Your recovery codes stop working.';
+    const LAST: TestPayload = {
+      data: null,
+      errors: [{ message: 'The only one', extensions: { code: 'LAST_SECOND_STEP' } }],
+    };
+    const WHY = 'this is the only second one you have. Add another one first.';
+
+    it('says from when', async () => {
+      account = { ...ACCOUNT, secondStepRequiredFrom: SOON };
+      expect((await open()).textContent).toContain(
+        `From ${new Date(SOON).toLocaleDateString()}, everybody signs in with a passkey`,
+      );
+
+      account = { ...ACCOUNT, secondStepRequiredFrom: PAST };
+      expect((await open()).textContent).toContain('Everybody signs in with a passkey');
+    });
+
+    it('has recovery codes for a passkey too', async () => {
+      expect(control(await open(), 'New codes')).toBeNull();
+
+      account = { ...ACCOUNT, secondStepRequiredFrom: SOON };
+      const container = await open();
+      expect(row(container, 'Recovery codes').textContent).toContain('You have none.');
+      expect(control(row(container, 'Recovery codes'), 'New codes')).not.toBeNull();
+
+      // A code finishes a sign-in that began with Google or a link.
+      for (const signInMethods of [[EMAIL], [LAPTOP]]) {
+        account = { ...account, signInMethods };
+        expect(control(await open(), 'New codes')).toBeNull();
+      }
+    });
+
+    it.each([
+      ['it is up to each person', null, [LAPTOP, EMAIL], `${ENOUGH} ${NO_CODES}`],
+      ['the day is still ahead', SOON, [EMAIL], `${ENOUGH} ${NO_CODES}`],
+      ['the day is ahead, and a passkey stays', SOON, [LAPTOP, EMAIL], ENOUGH],
+      ['the day has come', PAST, [LAPTOP, EMAIL], 'Its codes will no longer sign you in.'],
+    ])('says what removing the app changes when %s', async (_, requiredFrom, methods, text) => {
+      account = {
+        ...ACCOUNT,
+        secondStepRequiredFrom: requiredFrom,
+        signInMethods: methods,
+        authenticatorApp: AUTHENTICATOR,
+      };
+      const container = await open();
+
+      await clickOn(row(container, 'Authenticator app'), 'Remove');
+
+      expect(dialog().querySelector('p')?.textContent).toBe(text);
+    });
+
+    it('keeps the last second step, and says why', async () => {
+      account = { ...ACCOUNT, secondStepRequiredFrom: SOON, authenticatorApp: AUTHENTICATOR };
+      onChange = () => LAST;
+      for (const name of ['Authenticator app', 'Work laptop']) {
+        const container = await open();
+        await confirm(row(container, name), 'Remove');
+
+        expect(container.querySelector('[role="alert"]')?.textContent, name).toContain(WHY);
+        expect(control(container, 'Sign in again'), name).toBeNull();
+        expect(row(container, name)).toBeTruthy();
+      }
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('counts the recovery codes again once a passkey is gone', async () => {
+      account = { ...ACCOUNT, secondStepRequiredFrom: SOON, recoveryCodesLeft: 10 };
+      onChange = () => ({
+        data: { removeSignInMethod: { ...account, signInMethods: [EMAIL], recoveryCodesLeft: 0 } },
+      });
+      const container = await open();
+
+      await confirm(row(container, 'Work laptop'), 'Remove');
+
+      expect(container.textContent).not.toContain('codes left');
+      expect(control(container, 'New codes')).toBeNull();
+    });
+
+    it('ends the reminder once something is set up', async () => {
+      const add = async (): Promise<void> => {
+        const container = await open();
+        await clickOn(container, 'Add a passkey');
+        await fillIn(dialog(), 'input', 'Phone');
+        await settle();
+      };
+      passkeys.addPasskey.mockResolvedValue(undefined);
+
+      await add();
+      expect(refreshUserContext).not.toHaveBeenCalled();
+
+      current.secondStepDue = SOON;
+      await add();
+      expect(refreshUserContext).toHaveBeenCalledOnce();
+    });
+  });
 });
 
 describe('connected apps', () => {
@@ -657,6 +782,18 @@ describe('access tokens', () => {
     ]);
     expect(container.textContent).toContain('No tokens yet.');
   });
+});
+
+it('is there for somebody in no business too, who has no app around it', async () => {
+  current.status = 'NO_WORKSPACE';
+  const { container } = renderWithRouter(<WelcomeAccountPage />);
+  await settle();
+
+  expect(row(container, 'Work laptop')).toBeTruthy();
+  expect(control(container, 'Back')?.getAttribute('href')).toBe(ROUTES.WELCOME);
+  // The server makes no token for them, but an earlier one can still be revoked.
+  expect(control(container, 'New token')).toBeNull();
+  expect(control(row(container, 'Monthly export'), 'Revoke')).not.toBeNull();
 });
 
 it('says when the account did not load', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate } from 'react-router';
 import { useClaimInvitation } from '../../hooks/use-claim-invitation.js';
 import { useViewer } from '../../hooks/use-viewer.js';
 import { t } from '../../i18n/index.js';
@@ -225,12 +225,15 @@ export function WelcomePage(): ReactElement {
           </>
         )}
 
-        <div className="flex gap-2 justify-center">
+        <div className="flex flex-wrap gap-2 justify-center">
           <Button
             variant={canClaim || hasNoInvitation ? 'outline' : 'default'}
             onClick={handleCheckAgain}
           >
             {t('Check again')}
+          </Button>
+          <Button variant="outline" asChild>
+            <Link to={ROUTES.WELCOME_ACCOUNT}>{t('Your account')}</Link>
           </Button>
           <Button variant="outline" onClick={signOut}>
             {t('Sign out')}

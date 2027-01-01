@@ -110,11 +110,16 @@ export async function addPasskeyResponse(passkey: {
   await post('/auth/passkey/add', passkey);
 }
 
-/** A sign-in that waits for its second step in this browser. */
+/**
+ * A sign-in that waits for its second step in this browser. With neither an app nor a passkey, the
+ * person sets one of them up to go on.
+ */
 export type WaitingSignIn = {
   /** The address of the login that was used. */
   email: string;
   returnTo: string;
+  /** Whether the person has an authenticator app, whose code finishes it. */
+  app: boolean;
   /** Whether the person has a passkey, which signs in without a code. */
   passkey: boolean;
 };
@@ -142,6 +147,28 @@ export const startAuthenticatorApp = (): Promise<NewAuthenticatorApp> =>
 export async function addAuthenticatorApp(app: { token: string; code: string }): Promise<string[]> {
   return (await post<{ recoveryCodes: string[] }>('/auth/authenticator/add', app)).recoveryCodes;
 }
+
+/** Signed in with a second step that was set up on the way. The codes are not shown again. */
+export type SignedInWithCodes = SignedIn & { recoveryCodes: string[] };
+
+/*
+ * The same for a person who cannot sign in before they have a second step. Adding one signs them in.
+ */
+
+export const startFirstAuthenticatorApp = (): Promise<NewAuthenticatorApp> =>
+  post('/auth/second-step/authenticator/start');
+
+export const addFirstAuthenticatorApp = (app: {
+  token: string;
+  code: string;
+}): Promise<SignedInWithCodes> => post('/auth/second-step/authenticator/add', app);
+
+export const firstPasskeyOptions = (): Promise<PublicKeyCredentialCreationOptionsJSON> =>
+  post('/auth/second-step/passkey/options');
+
+export const addFirstPasskeyResponse = (
+  response: RegistrationResponseJSON,
+): Promise<SignedInWithCodes> => post('/auth/second-step/passkey/add', { response });
 
 export async function endThisSession(): Promise<void> {
   await post('/auth/sign-out');

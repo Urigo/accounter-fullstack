@@ -379,6 +379,7 @@ const SignInModel = zod
     GOOGLE_SIGN_IN_CLIENT_ID: optionalString,
     GOOGLE_SIGN_IN_CLIENT_SECRET: optionalString,
     PASSKEY_RP_ID: optionalString,
+    SECOND_STEP_REQUIRED_FROM: emptyString(zod.iso.date().optional()),
     MCP_RESOURCE_URL: httpUrl,
     MCP_SERVER_SECRET: emptyString(zod.string().trim().min(32).optional()),
   })

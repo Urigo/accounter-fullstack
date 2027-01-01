@@ -617,7 +617,11 @@ export class UserAccountsProvider {
 
   public async addPasskey(
     passkey: NewPasskey,
-    client: ClientInfo,
+    event: {
+      client: ClientInfo;
+      /** How it came about, for the audit trail. */
+      reason: 'added_while_signed_in' | 'set_up_to_sign_in';
+    },
     outer?: PoolClient,
   ): Promise<void> {
     await this.inTransaction(outer, async db => {
@@ -629,8 +633,8 @@ export class UserAccountsProvider {
         throw new SignInError('METHOD_IN_USE');
       }
       await this.audit(db, 'SIGN_IN_METHOD_ADDED', passkey.userId, {
-        client,
-        details: { method: 'PASSKEY', reason: 'added_while_signed_in' },
+        client: event.client,
+        details: { method: 'PASSKEY', reason: event.reason },
       });
     });
   }

@@ -1,8 +1,11 @@
-import { Injectable, Scope } from 'graphql-modules';
+import { Inject, Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { ClientInfo } from '../../../auth/client-info.js';
+import { isSecondStepRequired } from '../../../auth/config.js';
 import { hashSecret, newSecret } from '../../../auth/secrets.js';
+import { ENVIRONMENT } from '../../../shared/tokens.js';
+import type { Environment } from '../../../shared/types/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
   IAddSecondStepQuery,
@@ -139,15 +142,15 @@ type Steps = { method: string; second_step: string | null; has_app: boolean };
 const tookTwoSteps = ({ method, second_step }: Steps) =>
   method === 'PASSKEY' || second_step !== null;
 
-/** False for a session that began with a login alone, when the account has an app by now. */
-const counts = (session: Steps) => tookTwoSteps(session) || !session.has_app;
-
 @Injectable({
   scope: Scope.Singleton,
   global: true,
 })
 export class UserSessionsProvider {
-  constructor(private db: DBProvider) {}
+  constructor(
+    @Inject(ENVIRONMENT) private env: Environment,
+    private db: DBProvider,
+  ) {}
 
   /** Signs a browser in. The secret is returned once, for the cookie; the database has its hash. */
   public async start(
@@ -184,8 +187,8 @@ export class UserSessionsProvider {
     if (!row) {
       return null;
     }
-    if (!counts(row)) {
-      // For good, so that it does not come back when the person removes the app.
+    if (!this.counts(row)) {
+      // For good: it must not come back when the person removes the app, or the day is put off.
       await this.end(row.user_id, row.id);
       return null;
     }
@@ -205,7 +208,7 @@ export class UserSessionsProvider {
 
   public async listOpen(userId: string) {
     const sessions = await listOpenSessions.run({ userId }, this.db.pool);
-    return sessions.filter(counts);
+    return sessions.filter(session => this.counts(session));
   }
 
   /** Whether nobody ended the session meanwhile, for a change that waited for another one. */
@@ -246,6 +249,14 @@ export class UserSessionsProvider {
 
   public async deleteEnded(): Promise<void> {
     await deleteEndedSessions.run(undefined, this.db.pool);
+  }
+
+  /**
+   * False for a session that began with a login alone, when signing in takes two steps by now: the
+   * account has an app, or everybody needs a second step.
+   */
+  private counts(session: Steps): boolean {
+    return tookTwoSteps(session) || !(session.has_app || isSecondStepRequired(this.env.signIn));
   }
 }
 

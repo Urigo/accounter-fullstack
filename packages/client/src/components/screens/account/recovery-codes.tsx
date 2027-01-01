@@ -1,8 +1,11 @@
 import { useState, type ReactElement } from 'react';
-import { Check, Copy } from 'lucide-react';
-import { writeToClipboard } from '../../../helpers/clipboard.js';
 import { useCreateRecoveryCodes } from '../../../hooks/use-create-recovery-codes.js';
 import { t } from '../../../i18n/index.js';
+import {
+  CopyRecoveryCodes,
+  KEEP_RECOVERY_CODES,
+  RecoveryCodeList,
+} from '../../sign-in/recovery-code-list.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -24,35 +27,15 @@ export function RecoveryCodes({
   codes: readonly string[];
   onKept: () => void;
 }): ReactElement {
-  const [isCopied, setIsCopied] = useState(false);
-
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t('Keep your recovery codes')}</DialogTitle>
-        <DialogDescription>
-          {t(
-            'Each one signs you in once when you do not have the app. Keep them somewhere safe, and not only on your phone: they are not shown again.',
-          )}
-        </DialogDescription>
+        <DialogTitle>{KEEP_RECOVERY_CODES.title}</DialogTitle>
+        <DialogDescription>{KEEP_RECOVERY_CODES.description}</DialogDescription>
       </DialogHeader>
-      <ul
-        dir="ltr"
-        aria-label={t('Recovery codes')}
-        className="grid gap-2 rounded-md border bg-muted p-4 text-center font-mono text-sm sm:grid-cols-2"
-      >
-        {codes.map(code => (
-          <li key={code}>{code}</li>
-        ))}
-      </ul>
+      <RecoveryCodeList codes={codes} className="sm:grid-cols-2" />
       <DialogFooter>
-        <Button
-          variant="outline"
-          onClick={async () => setIsCopied(await writeToClipboard(codes.join('\n')))}
-        >
-          {isCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
-          {isCopied ? t('Copied') : t('Copy')}
-        </Button>
+        <CopyRecoveryCodes codes={codes} />
         <Button onClick={onKept}>{t('I kept them')}</Button>
       </DialogFooter>
     </>
