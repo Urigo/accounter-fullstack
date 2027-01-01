@@ -285,7 +285,7 @@ test('an AI assistant is let in, and disconnected again', async ({ page, context
 });
 
 test('the pages for visitors run nothing the headers do not allow', async ({ page }) => {
-  for (const address of ['/', '/en', '/login', '/sign-in/email']) {
+  for (const address of ['/', '/en', '/pcn874', '/login', '/sign-in/email']) {
     const response = await page.goto(address);
     expect(response!.headers()['content-security-policy'], address).toContain("script-src 'self'");
     await expect(page.locator('#root')).not.toBeEmpty();

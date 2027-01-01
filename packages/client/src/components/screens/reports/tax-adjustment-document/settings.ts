@@ -142,6 +142,8 @@ export function labelName(key: string): string {
       return t('Nontaxable Linkage');
     case 'donations':
       return t('Donations');
+    case 'priorPeriodAdjustments':
+      return t('Prior-period adjustments');
     case 'securitiesFairValue':
       return t('Securities fair value and currency revaluation (unrealized)');
     case 'addTotal':

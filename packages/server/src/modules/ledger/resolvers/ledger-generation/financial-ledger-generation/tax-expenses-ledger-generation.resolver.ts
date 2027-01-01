@@ -26,6 +26,7 @@ import {
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
+import { yearEndRecordDescription } from '../../../helpers/year-end-estimate.helper.js';
 import {
   DEFAULT_LEDGER_RECORDS_LIMIT,
   LedgerProvider,
@@ -316,6 +317,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       chargeId: charge.id,
       currencyRate: 1,
       ...entry,
+      description: yearEndRecordDescription(entry.description ?? '', yearEnd),
     });
     const basketReference = (basket: TaxBasketKey) =>
       basket === 'ALL' ? undefined : DEFERRED_TAX_BASKET_REFERENCES[basket];

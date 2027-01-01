@@ -3,7 +3,10 @@ import { getLogger, serializeError } from '../../../observability/log.js';
 import { loadAnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
 import { loadCompanyIdentity } from '../../reports/helpers/company-identity.helper.js';
 import { getShaam6111Data } from '../../reports/helpers/shaam6111.helper.js';
-import { businessTripsExcessExpensesWarnings } from '../../reports/helpers/tax.helper.js';
+import {
+  businessTripsExcessExpensesWarnings,
+  priorPeriodReliefWarnings,
+} from '../../reports/helpers/tax.helper.js';
 import type { DocumentInput } from './document-builder.helper.js';
 import type { DocumentSettings } from './settings.helper.js';
 
@@ -56,6 +59,7 @@ export async function loadDocumentInput(
       securitiesFairValue: taxAmounts.securitiesFairValue.amount,
       // what `getShaam6111Data` gives line 183
       donations: taxAmounts.donations.amount,
+      priorPeriodAdjustments: taxAmounts.priorPeriodAdjustments.amount,
       taxableIncome: taxAmounts.taxableIncomeAmount,
       taxRate: taxAmounts.taxRate,
       specialTaxableIncome: taxAmounts.specialTaxableIncome.amount,
@@ -65,6 +69,7 @@ export async function loadDocumentInput(
     warnings: [
       ...businessTripsExcessExpensesWarnings(year, taxAmounts),
       ...taxAmounts.donationsTaxCredit.warnings,
+      ...priorPeriodReliefWarnings(year, taxAmounts.priorPeriodReliefs),
       // without its notes: they ask for nothing before the document is signed
       ...taxAmounts.foreignTaxCreditWarnings,
     ],

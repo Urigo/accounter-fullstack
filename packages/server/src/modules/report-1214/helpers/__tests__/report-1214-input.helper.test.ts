@@ -5,12 +5,23 @@ import {
   parse1214,
   validate1214,
 } from '@accounter/opcn1214-generator';
+import {
+  fillOfficial1214,
+  loadTemplate,
+  OFFICIAL_1214_TEMPLATES_DIRECTORY,
+  official1214Template,
+} from '@accounter/opcn1214-generator/official-form';
 import type { AnnualTaxData } from '../../../reports/helpers/annual-tax-data.helper.js';
 import { taxIncentivesForYear } from '../../../tax-incentives/helpers/tax-incentives.helper.js';
 import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import type { Report1214ProfileProto, ShareholderProto } from '../../types.js';
 import { REPORT_1214_DEFAULT_RULES } from '../report-1214-defaults.helper.js';
 import { REPORT_1214_REGIME_RULES } from '../report-1214-regime-defaults.helper.js';
+import {
+  computeForm1344,
+  FORM_1344_FIELDS_1214,
+  type Form1344Column,
+} from '../../../report-1344/domain/form-1344.js';
 import { CODE_SOURCES, type Report1214CodeSources } from '../report-1214-amounts.helper.js';
 import { collectReport1214Issues, issueToGql } from '../report-1214-issues.helper.js';
 import { REPORT_1214_PHONE_PREFIXES } from '../report-1214-profile.helper.js';
@@ -667,6 +678,71 @@ describe('assembleReport1214Input', () => {
 
     // without the books, the code is not computed at all
     expect(assemble({ codeSources }).input!.amounts).not.toHaveProperty('010');
+  });
+
+  describe('a business without losses', () => {
+    const noLosses = computeForm1344(
+      {
+        technologyEnterprise: false,
+        income: { all: 40_000 },
+        capitalResult: 0,
+        capitalLossOffset: 0,
+        deferredTaxAssetCarriedIn: false,
+        lastYearCarried: {},
+        lastYear1214Amounts: {},
+        form1214Amounts: {},
+      },
+      {},
+      null,
+    );
+
+    it.each([
+      ['nothing set by hand', {}],
+      ['losses set by hand', { '086': 777, '225': 5, '299': 3 }],
+    ])('has the same report as without form 1344: %s', (_, losses) => {
+      const stored = profile();
+      const params = {
+        profile: { ...stored, amountOverrides: { ...stored.amountOverrides, ...losses } },
+      };
+      expect(noLosses.required).toBe(false);
+      expect(assemble({ ...params, form1344: noLosses })).toEqual(assemble(params));
+    });
+  });
+
+  describe('the losses of form 1344 on the official form 1214', () => {
+    const columns = Object.entries(FORM_1344_FIELDS_1214) as Array<[Form1344Column, string]>;
+
+    it.each([2024, 2025])('prints each of the seven in its field, in %i', async year => {
+      const openings = columns.map(([column], index) => [`${column}.OPENING`, 1_234_561 + index]);
+      const form1344 = computeForm1344(
+        {
+          technologyEnterprise: false,
+          income: { all: 0 },
+          capitalResult: 0,
+          capitalLossOffset: 0,
+          deferredTaxAssetCarriedIn: false,
+          lastYearCarried: {},
+          lastYear1214Amounts: {},
+          form1214Amounts: {},
+        },
+        Object.fromEntries(openings),
+        'Example merger loss',
+      );
+      const { input } = assemble({ year, form1344 });
+      const file = generate1214(input!);
+      const { placed } = await fillOfficial1214({
+        file: file.bytes,
+        fileName: file.fileName,
+        fileId: '0123456789ab',
+        template: await loadTemplate(official1214Template(year)!, OFFICIAL_1214_TEMPLATES_DIRECTORY),
+        signatories: [],
+        creationDate: new Date('2026-03-31T09:30:00Z'),
+      });
+      const printed = columns.map(([, code]) =>
+        placed.filter(({ ref }) => ref.endsWith(code)).map(({ text }) => text),
+      );
+      expect(printed).toEqual(columns.map((_, index) => [String(1_234_561 + index)]));
+    });
   });
 
   describe('turnover (094), the 6111 obligation (834) and the fixed defaults', () => {

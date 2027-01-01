@@ -4,6 +4,7 @@ import { currentTenantYear } from '../../../shared/helpers/index.js';
 import {
   FORM_1344_COLUMNS,
   FORM_1344_INPUT_ROWS,
+  wholeLoss,
   type Form1344Amounts,
   type Form1344CellKey,
 } from '../domain/form-1344.js';
@@ -44,7 +45,7 @@ export type Report1344ProfilePatch = {
 
 /**
  * Validates a save. A cell that is not named is kept, a null amount clears the typed cell (the form
- * shows the computed amount again), and an amount is rounded to whole shekels.
+ * shows the computed amount again), and an amount is rounded to whole shekels as every loss is.
  */
 export function normalizeReport1344Input(input: Report1344Input): Report1344ProfilePatch {
   const setAmounts: Form1344Amounts = {};
@@ -65,7 +66,7 @@ export function normalizeReport1344Input(input: Report1344Input): Report1344Prof
         `The amount of a form 1344 cell must be between 0 and ${MAX_FORM_1344_AMOUNT}: losses are entered as positive amounts`,
       );
     }
-    setAmounts[key] = Math.round(amount);
+    setAmounts[key] = wholeLoss(amount);
   }
 
   let otherLossDetails: string | null | undefined;

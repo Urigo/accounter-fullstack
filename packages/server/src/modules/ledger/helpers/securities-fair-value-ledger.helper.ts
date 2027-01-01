@@ -24,6 +24,7 @@ import {
 } from '../../foreign-securities/helpers/security-execution-enums.helper.js';
 import { SPLIT_EFFECTIVE_WINDOW_DAYS } from '../../foreign-securities/helpers/security-splits.helper.js';
 import { stripStornoMark } from './storno-description.helper.js';
+import { stripEstimateMark, yearEndRecordDescription } from './year-end-estimate.helper.js';
 
 export const SECURITIES_FAIR_VALUE_LEDGER_DESCRIPTION = 'Fair value of marketable security';
 export const SECURITIES_FAIR_VALUE_REVERSAL_LEDGER_DESCRIPTION =
@@ -252,6 +253,14 @@ export type FairValuePrice = {
   listing?: string;
 };
 
+export type FairValuePriceOptions = {
+  /**
+   * The measurement date has not passed, and the latest known price is to stand in for its own:
+   * neither its age nor closes still to come rule it out
+   */
+  estimate?: boolean;
+};
+
 /**
  * The bank's market price of the input, when it can stand for the year-end price, or why it
  * cannot: there is none, it is more than `MAX_MARKET_PRICE_AGE_DAYS` old, a split may be missing
@@ -260,12 +269,16 @@ export type FairValuePrice = {
 export function usableMarketPrice(
   input: SecurityFairValueInput,
   measurementDate: TimelessDateString,
+  { estimate = false }: FairValuePriceOptions = {},
 ): FairValuePrice | { issue: string } {
   const market = input.marketPrice;
   if (!market) {
     return { issue: missingMarketPriceIssue(input.marketPriceGap, measurementDate) };
   }
-  if (differenceInTimelessDays(measurementDate, market.date) > MAX_MARKET_PRICE_AGE_DAYS) {
+  if (
+    !estimate &&
+    differenceInTimelessDays(measurementDate, market.date) > MAX_MARKET_PRICE_AGE_DAYS
+  ) {
     return {
       issue: `the bank's latest price is from ${market.date}, more than ${MAX_MARKET_PRICE_AGE_DAYS} days before ${measurementDate}`,
     };
@@ -313,6 +326,7 @@ function missingMarketPriceIssue(
 export function usableEodPrice(
   input: SecurityFairValueInput,
   measurementDate: TimelessDateString,
+  { estimate = false }: FairValuePriceOptions = {},
 ): FairValuePrice | { issue: string } | null {
   const eod = input.eodPrice;
   if (!eod) {
@@ -333,12 +347,12 @@ export function usableEodPrice(
   const maxAge = EOD_FUND_EXCHANGES.has(exchange)
     ? MAX_EOD_FUND_PRICE_AGE_DAYS
     : MAX_EOD_PRICE_AGE_DAYS;
-  if (differenceInTimelessDays(measurementDate, eod.date) > maxAge) {
+  if (!estimate && differenceInTimelessDays(measurementDate, eod.date) > maxAge) {
     return {
       issue: `the latest ${listing} close is from ${eod.date}, more than ${maxAge} days before ${measurementDate}`,
     };
   }
-  if (!eod.fetchedThroughDate && compareTimelessDates(eod.date, measurementDate) < 0) {
+  if (!estimate && !eod.fetchedThroughDate && compareTimelessDates(eod.date, measurementDate) < 0) {
     return {
       issue: `the ${listing} closes up to ${measurementDate} are not all fetched yet (the last stored is of ${eod.date}); they come with the next daily sync`,
     };
@@ -381,20 +395,28 @@ export function usableEodPrice(
  *
  * With none of them: a bank price in another currency than the holding's, which the measurement
  * reports, else why neither the bank's price nor the provider's can be used.
+ *
+ * For an estimate, the later of the bank's price and the provider's close is taken, however old.
  */
 export function pickFairValuePrice(
   input: SecurityFairValueInput,
   measurementDate: TimelessDateString,
+  options: FairValuePriceOptions = {},
 ): FairValuePrice | { issue: string } {
   if (input.price) {
     return { ...input.price, date: measurementDate, source: 'MANUAL' };
   }
-  const market = usableMarketPrice(input, measurementDate);
+  const market = usableMarketPrice(input, measurementDate, options);
   const holdingCurrency = holdingCurrencyOf(input);
+  const eod = usableEodPrice(input, measurementDate, options);
   if (!('issue' in market) && (!holdingCurrency || market.currency === holdingCurrency)) {
-    return market;
+    const isEodLater =
+      options.estimate &&
+      eod &&
+      !('issue' in eod) &&
+      compareTimelessDates(eod.date, market.date) > 0;
+    return isEodLater ? eod : market;
   }
-  const eod = usableEodPrice(input, measurementDate);
   if (eod && !('issue' in eod)) {
     return eod;
   }
@@ -575,6 +597,8 @@ export function measureSecuritiesFairValue(params: {
   measurementDate: TimelessDateString;
   /** Rates to the local currency on the measurement date, by holding currency */
   rates: ReadonlyMap<Currency, number>;
+  /** See `FairValuePriceOptions` */
+  estimate?: boolean;
 }): {
   measurements: SecurityFairValueMeasurement[];
   errors: string[];
@@ -599,7 +623,9 @@ export function measureSecuritiesFairValue(params: {
       errors.push(`${describeHolding}: ${issue}`);
       continue;
     }
-    const price = pickFairValuePrice(input, params.measurementDate);
+    const price = pickFairValuePrice(input, params.measurementDate, {
+      estimate: params.estimate,
+    });
     if ('issue' in price) {
       const error = `${describeHolding}: no price is set for ${params.measurementDate}, and ${price.issue}. Set it on the year-end prices screen`;
       missingPrices.push({
@@ -710,7 +736,10 @@ export function buildFairValueLedgerEntries(params: {
       creditAccountID1: credit,
       // the adjustment is the counterparty side; it is credited on a loss
       isCreditorCounterparty: !isGain,
-      description: `${SECURITIES_FAIR_VALUE_LEDGER_DESCRIPTION} "${measurement.name}" on ${params.measurementDate} (${details})`,
+      description: yearEndRecordDescription(
+        `${SECURITIES_FAIR_VALUE_LEDGER_DESCRIPTION} "${measurement.name}" on ${params.measurementDate} (${details})`,
+        params.measurementDate,
+      ),
     });
     reversalEntries.push({
       ...base,
@@ -719,7 +748,10 @@ export function buildFairValueLedgerEntries(params: {
       debitAccountID1: credit,
       creditAccountID1: debit,
       isCreditorCounterparty: isGain,
-      description: `${SECURITIES_FAIR_VALUE_REVERSAL_LEDGER_DESCRIPTION} "${measurement.name}" of ${params.measurementDate}`,
+      description: yearEndRecordDescription(
+        `${SECURITIES_FAIR_VALUE_REVERSAL_LEDGER_DESCRIPTION} "${measurement.name}" of ${params.measurementDate}`,
+        params.measurementDate,
+      ),
     });
   }
 
@@ -749,8 +781,9 @@ const REVERSAL_DESCRIPTION_PATTERN = new RegExp(
 
 /** The security a fair value ledger record books, from its description; null for any other record */
 export function fairValueSecurityOfDescription(stored: string | null): string | null {
-  // a correction posted for a closed period names its security after the storno mark
-  const description = stripStornoMark(stored);
+  // a correction posted for a closed period names its security after the storno mark, and an
+  // estimate after its own
+  const description = stripEstimateMark(stripStornoMark(stored));
   if (!description) {
     return null;
   }

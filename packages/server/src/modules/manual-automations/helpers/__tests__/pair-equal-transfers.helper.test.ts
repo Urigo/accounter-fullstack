@@ -39,7 +39,7 @@ function charges(...contents: Transaction[][]): Map<string, TransferCharge> {
   return new Map(
     contents.map(transactions => [
       `charge-${transactions[0].id}`,
-      { transactions, isDescribed: false },
+      { transactions, isDescribed: false, isTagged: false },
     ]),
   );
 }
@@ -278,5 +278,75 @@ describe('buildOwnTransferPlans, with equal transfers', () => {
 
     expect(equalTransfers).toEqual([]);
     expect(skipped).toHaveLength(2);
+  });
+});
+
+describe('equal transfers with locked ledger records', () => {
+  const frozen = (...ids: string[]) => new Set(ids.map(id => `charge-${id}`));
+  // both fees came in on the second deposit, so one of them has to move to the first
+  const spread = charges(
+    [withdrawal('w1')],
+    [withdrawal('w2')],
+    [transaction('d1')],
+    [transaction('d2'), fee('f1'), fee('f2')],
+  );
+  const even = charges(
+    [withdrawal('w1')],
+    [withdrawal('w2')],
+    [transaction('d1'), fee('f1')],
+    [transaction('d2'), fee('f2')],
+  );
+
+  it('pairs them when no charge has any', () => {
+    for (const chargeById of [spread, even]) {
+      expect(buildOwnTransferPlans(allPairs(chargeById), chargeById).equalTransfers).toHaveLength(1);
+    }
+  });
+
+  it('keeps the charge that has them', () => {
+    const { equalTransfers, skipped } = buildOwnTransferPlans(
+      allPairs(even),
+      even,
+      frozen('w1', 'd2'),
+    );
+
+    expect(equalTransfers.flatMap(({ plans }) => plans)).toMatchObject([
+      { baseChargeId: 'charge-w1', chargeIdsToMerge: ['charge-d1'] },
+      { baseChargeId: 'charge-d2', chargeIdsToMerge: ['charge-w2'] },
+    ]);
+    expect(skipped).toEqual([]);
+  });
+
+  it.each([
+    ['both charges of a pair have them', even, ['w1', 'd1'], 'between two charges with locked'],
+    ['a fee would leave a charge that has them', spread, ['d2'], 'a bank fee would have to be moved'],
+    ['a fee would reach a charge that has them', spread, ['d1'], 'a bank fee would have to be moved'],
+    [
+      'the merge would lose a description',
+      describeCharges(even, 'charge-w1', 'charge-w2'),
+      ['d1'],
+      'the other one has a description or tags',
+    ],
+  ])('leaves the group to a person when %s, and says so', (_, chargeById, frozenIds, reason) => {
+    const { plans, equalTransfers, skipped } = buildOwnTransferPlans(
+      allPairs(chargeById),
+      chargeById,
+      frozen(...frozenIds),
+    );
+
+    expect(plans).toEqual([]);
+    expect(equalTransfers).toEqual([]);
+    expect(skipped).toEqual([expect.stringContaining(reason), expect.stringContaining(reason)]);
+  });
+
+  it('says nothing when every charge has them', () => {
+    const { equalTransfers, skipped } = buildOwnTransferPlans(
+      allPairs(even),
+      even,
+      frozen('w1', 'w2', 'd1', 'd2'),
+    );
+
+    expect(equalTransfers).toEqual([]);
+    expect(skipped).toEqual([]);
   });
 });

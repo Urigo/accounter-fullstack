@@ -60,4 +60,25 @@ describe('buildInvoicePaymentMergePlans', () => {
     expect(severalPayments.plans).toEqual([]);
     expect(severalPayments.skipped).toHaveLength(2);
   });
+
+  it('merges a payment into an invoice charge with locked records', () => {
+    const { plans } = buildInvoicePaymentMergePlans([candidate('p1', 'invoice')], new Set(['invoice']));
+
+    expect(plans).toMatchObject([{ baseChargeId: 'invoice', chargeIdsToMerge: ['charge-p1'] }]);
+  });
+
+  it('leaves out a payment whose charge has locked records, but still counts it as a fit', () => {
+    const frozen = new Set(['charge-p1']);
+
+    expect(buildInvoicePaymentMergePlans([candidate('p1', 'invoice')], frozen)).toEqual({
+      plans: [],
+      skipped: [],
+    });
+    const several = buildInvoicePaymentMergePlans(
+      [candidate('p1', 'invoice'), candidate('p2', 'invoice')],
+      frozen,
+    );
+    expect(several.plans).toEqual([]);
+    expect(several.skipped).toHaveLength(1);
+  });
 });

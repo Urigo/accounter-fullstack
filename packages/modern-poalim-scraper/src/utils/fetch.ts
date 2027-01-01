@@ -20,6 +20,13 @@ export const acceptAnyErrorBody: AcceptErrorBody = () => true;
 /** The bank answered a request with a failure, or with something that is not its data. */
 export class BankResponseError extends Error {
   override name = 'BankResponseError';
+  /** The HTTP status it answered with, e.g. 429 when it was asked too much in a short time. */
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
 }
 
 const NOT_JSON = Symbol('not JSON');
@@ -56,6 +63,7 @@ export function readBankJson<TResult>(
     const hint = status === 401 || status === 403 ? '; the session may have expired' : '';
     throw new BankResponseError(
       `${describeRequest(method, url)} failed with status ${status}${hint}`,
+      status,
     );
   }
   if (body === NOT_JSON) {
@@ -64,6 +72,7 @@ export function readBankJson<TResult>(
       : 'something that is not JSON';
     throw new BankResponseError(
       `${describeRequest(method, url)} answered with ${what} (status ${status})`,
+      status,
     );
   }
   return body as TResult;

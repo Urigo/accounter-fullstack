@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Declarations } from '@accounter/opcn1214-generator';
 import type { AnnualTaxData } from '../../../reports/helpers/annual-tax-data.helper.js';
 import type { Report1214ProfileProto } from '../../types.js';
+import type { Form1344Result } from '../../../report-1344/domain/form-1344.js';
 import {
   applyBookDeclarationDefaults,
   bookDeclarationDefaults,
@@ -149,6 +150,40 @@ describe('848, form 1344 for carried losses', () => {
     expect(answer(null)).toBeNull();
     expect(answer(books({}))).toBeNull();
     expect(answer(books({ [YEAR]: [ordinary] }), { asset: null })).toBeNull();
+  });
+});
+
+describe('848 and what form 1344 says', () => {
+  const withForm = (total: number | null, tax: Books | null, stored: Partial<Declarations> = {}) => {
+    const answers = report1214BookAnswers({
+      tax,
+      adminContext: null,
+      form6111Overrides: {},
+      form1344: { required: (total ?? 0) > 0, columns: [{ total }] } as unknown as Form1344Result,
+    });
+    const declarations: Partial<Declarations> = { ...stored };
+    const issues = applyBookDeclarationDefaults(declarations, stored, answers, YEAR);
+    return { attached: declarations.form1344Attached, messages: issues.map(i => i.message) };
+  };
+  const profit = books({ [YEAR]: [ordinary] });
+
+  it('is yes when losses are typed on the form that the books do not show', () => {
+    expect(withForm(500, profit)).toEqual({
+      attached: true,
+      messages: [expect.stringContaining('form 1344 of 2025 has losses of 500')],
+    });
+    expect(withForm(500, profit, { form1344Attached: false })).toEqual({
+      attached: false,
+      messages: [expect.stringContaining('but form 1344 of 2025 has losses')],
+    });
+  });
+
+  it('is left to the books when the form has no loss', () => {
+    expect(withForm(null, profit)).toEqual({ attached: undefined, messages: [] });
+    // the loss of the year, rounded as on form 1344
+    expect(withForm(900, books({ [YEAR]: [ordinary] }, 900.5)).messages).toEqual([
+      expect.stringContaining('shows a loss of 900 to carry'),
+    ]);
   });
 });
 

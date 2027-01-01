@@ -3,12 +3,13 @@ import { ACCESS_REQUEST_EMAIL } from '@/lib/access-request.js';
 import { BrandIcon, GITHUB_MARK } from './landing-brand-icons.js';
 import { GITHUB_URL } from './landing-content.js';
 import { useLandingContent } from './landing-i18n.js';
+import { publicPath, TOPIC_IDS, TOPIC_SEO } from './landing-seo.js';
 import { Ltr } from './landing-ui.js';
 
 const GUILD_URL = 'https://the-guild.dev';
 
 export function LandingFooter(): ReactElement {
-  const { content } = useLandingContent();
+  const { lang, content } = useLandingContent();
   const { footer } = content;
 
   return (
@@ -23,6 +24,15 @@ export function LandingFooter(): ReactElement {
         </div>
 
         <div className="hc-body-dense flex flex-wrap items-center gap-x-6 gap-y-3 text-hc-fg-2">
+          {TOPIC_IDS.map(topic => (
+            <a
+              key={topic}
+              href={publicPath({ lang, topic })}
+              className="hc-focus rounded-hc-sm transition-colors hover:text-hc-fg"
+            >
+              {TOPIC_SEO[lang][topic].label}
+            </a>
+          ))}
           <a
             href={`mailto:${ACCESS_REQUEST_EMAIL}`}
             className="hc-focus rounded-hc-sm transition-colors hover:text-hc-fg"

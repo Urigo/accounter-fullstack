@@ -141,6 +141,7 @@ describe('getShaam6111Data', () => {
           nontaxableLinkage: { amount: 0 },
           securitiesFairValue: { amount: 0 },
           donations: { amount: donations },
+          priorPeriodAdjustments: { amount: 0 },
           taxableIncomeAmount: 5000 - expenses + rndBooked - rndBooked / 3 + donations,
           taxRate,
           specialTaxRate: 0.23,

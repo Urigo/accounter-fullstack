@@ -74,8 +74,9 @@ The step leaves a correction alone, and says why, when:
 - only one of its two commission movements is found;
 - one of its charges also holds anything that is not a movement of the same security or of another
   correction: move that out first;
-- one of its charges is on or before the ledger lock (a charge's lock date is its earliest date, and
-  the correction's cash is debited on the original payment's day).
+- a charge that would be merged away, or left empty and deleted, has a locked ledger record. A date
+  in the locked period is not enough (the correction's cash is debited on the original payment's
+  day), and locked records may stay in the charge that is kept or in the original payment's.
 
 ## Open question
 

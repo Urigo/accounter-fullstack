@@ -14,7 +14,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Type amounts on form 1344 (losses carried forward) of a tax year, or clear them so that the form shows the computed ones again. Only the cells given are changed. Returns the form, computed again "
+    " Type amounts on form 1344 (losses carried forward) of a tax year, or clear them so that the form shows the computed ones again. Only the cells given are changed. A locked ledger does not stop it: forms are filled in after the ledger is locked. Returns the form, computed again "
     updateReport1344(
       " Must be the active business; the active business when omitted "
       ownerId: UUID
@@ -61,6 +61,14 @@ export default gql`
     MANUAL
     " Nothing computed and nothing typed: the cell is empty "
     EMPTY
+  }
+
+  " Which form of last year a suggested amount of form 1344 is from "
+  enum Report1344SuggestionSource {
+    " Row 5 of last year's form 1344, when row 1 was typed there and its column has no error "
+    FORM_1344
+    " The field typed on last year's form 1214, when its form 1344 cannot be relied on "
+    FORM_1214
   }
 
   " How serious an issue of form 1344 is "
@@ -110,7 +118,7 @@ export default gql`
     total: Float
     " Row 4: losses offset in the tax year. In a year with a profit it is a proposal to confirm "
     utilized: Report1344Cell!
-    " Row 5: losses carried to the next year, row 3 - row 4; null when the column is empty "
+    " Row 5: losses carried to the next year, row 3 - row 4; null when the column is empty, or when row 4 is more than row 3. Fills the field of form 1214, unless one is typed there, once row 1 is typed (0 when there are no earlier losses) and the column has no error "
     carriedForward: Float
   }
 
@@ -121,8 +129,10 @@ export default gql`
     amount: Float
     " What the tax report says, also when a typed amount replaces it; null when it says nothing "
     computedAmount: Float
-    " For row 1: what last year's form 1214 carried forward, as typed there. Not on the form until it is typed "
+    " For row 1: what last year carried forward. Not on the form until it is typed "
     suggestedAmount: Float
+    " Which form of last year the suggested amount is from; null when there is none "
+    suggestedFrom: Report1344SuggestionSource
     " Whether the amount is computed or typed "
     source: Report1344CellSource!
   }

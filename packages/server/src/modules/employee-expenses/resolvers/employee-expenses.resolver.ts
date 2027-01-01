@@ -7,6 +7,7 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { storedFileAddress } from '../../documents/helpers/stored-file-address.helper.js';
 import { isOwner } from '../../payroll/helpers/payroll-access.helper.js';
 import {
   assertBooksOpen,
@@ -201,8 +202,8 @@ export const employeeExpensesResolvers: EmployeeExpensesModule.Resolvers = {
       expense.business_class_price_usd === null ? null : Number(expense.business_class_price_usd),
     rentalDays: expense => expense.rental_days,
     isFuel: expense => expense.is_fuel,
-    receiptUrl: expense => expense.receipt_file_url,
-    receiptImageUrl: expense => expense.receipt_image_url,
+    receiptUrl: expense => storedFileAddress(expense.receipt_file_url),
+    receiptImageUrl: expense => storedFileAddress(expense.receipt_image_url),
     status: expense => expense.current_status,
     source: expense => expense.source,
     submittedAt: expense => expense.submitted_at,

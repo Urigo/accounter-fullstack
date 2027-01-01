@@ -565,4 +565,20 @@ describe('generateDepreciationDisposalsLedger', () => {
     ]);
     expect(ledger.expectedProceeds).toBeNull();
   });
+
+  it('keeps an internal failure out of the error the user reads', async () => {
+    stubAssets({ laptops: 'tax-category-laptops' });
+    vi.mocked(computeStoredDisposal).mockImplementation(() => {
+      throw new Error('column "x" does not exist');
+    });
+
+    const ledger = await generateDepreciationDisposalsLedger(
+      [refund('laptops-refund', 'laptops')],
+      REFUND_CHARGE,
+      injector,
+      CLEARING,
+    );
+
+    expect(ledger.errors).toEqual(['Asset disposal laptops-refund: an unexpected error']);
+  });
 });

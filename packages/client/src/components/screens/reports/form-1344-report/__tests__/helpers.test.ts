@@ -30,7 +30,9 @@ describe('parseLossAmount', () => {
   it.each([
     ['1234', 1234],
     [' 1,234,567 ', 1_234_567],
-    ['10.5', 11],
+    ['10.5', 10],
+    ['0.5', 0],
+    ['10.51', 11],
     ['0', 0],
   ])('reads %j', (text, amount) => {
     expect(parseLossAmount(text)).toBe(amount);

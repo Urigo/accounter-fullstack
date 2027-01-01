@@ -61,7 +61,7 @@ export default gql`
     days: Float
     " work days a week, from the employment terms (5 when none): sets the daily wage divisor and an hourly worker's hours a day "
     workDaysPerWeek: Int!
-    " the December (YYYY-MM) the daily wage is checked against; null when there is no December salary record "
+    " the month (YYYY-MM) of the salary record the daily wage is checked against: December of the year, or while the year is running the latest month with one, which makes the line an estimate; null when there is no such record "
     wageMonth: String
     " a full-time day's wage: the regular monthly pay over the job share and the working days, or for an hourly worker the higher of the 3-month and 12-month average hourly pay times a full day "
     dailyWage: Float

@@ -71,7 +71,12 @@ describe('MonthPicker bounds', () => {
   it('keeps the boundary month selectable when minDate falls mid-month', () => {
     act(() => {
       root.render(
-        <MonthPicker value={[]} onSelect={() => {}} minDate={new Date(2026, 5, 15)} />,
+        <MonthPicker
+          value={[]}
+          onSelect={() => {}}
+          minDate={new Date(2026, 5, 15)}
+          defaultDate={new Date(2026, 0, 1)}
+        />,
       );
     });
 

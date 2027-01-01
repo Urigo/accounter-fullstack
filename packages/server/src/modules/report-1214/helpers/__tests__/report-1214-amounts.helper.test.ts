@@ -62,7 +62,21 @@ afterEach(() => {
 
 describe('CODE_SOURCES', () => {
   it('maps only codes verified against the layout specification', () => {
-    expect(Object.keys(CODE_SOURCES).sort()).toEqual(['029', '072', '094', '165', '290', '299']);
+    expect(Object.keys(CODE_SOURCES).sort()).toEqual([
+      '029',
+      '065',
+      '072',
+      '086',
+      '094',
+      '096',
+      '126',
+      '160',
+      '164',
+      '165',
+      '225',
+      '290',
+      '299',
+    ]);
     for (const source of Object.values(CODE_SOURCES)) {
       expect(source!.label).not.toBe('');
       expect(source!.specRef).toMatch(/^p\.\d+$/);

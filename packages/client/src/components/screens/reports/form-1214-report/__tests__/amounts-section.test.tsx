@@ -27,6 +27,12 @@ const { updateMock, hookState } = vi.hoisted(() => ({
   hookState: { fetching: false },
 }));
 
+vi.mock('react-router', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-router')>()),
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) =>
+    React.createElement('a', { href: to }, children),
+}));
+
 vi.mock('react-relay', async importOriginal => ({
   ...(await importOriginal<typeof import('react-relay')>()),
   useFragment: (_fragment: unknown, key: unknown) => key,
@@ -110,6 +116,7 @@ function report(
     amounts: [
       { code: '020', amount: 0, source: 'OVERRIDE', computedAmount: 500, label: 'Income' },
       { code: '030', amount: 12.5, source: 'COMPUTED', computedAmount: 12.5, label: 'Other' },
+      { code: '086', amount: 700, source: 'COMPUTED', computedAmount: 700, label: 'Loss' },
       { code: '102', amount: 2, source: 'REGIME', computedAmount: null, label: null },
       { code: '165', amount: 2001, source: 'COMPUTED', computedAmount: 2001, label: 'R&D total' },
       { code: '263', amount: 9, source: 'DEFAULT', computedAmount: null, defaultAmount: 9 },
@@ -354,6 +361,21 @@ describe('Form1214AmountsSection', () => {
         reasons: { lossOrNoGain: true, overFiveImprovementBalances: false },
       },
     });
+  });
+
+  it('names form 1344 as the source of the losses carried forward, and links to it', () => {
+    render(SAVED, 2025);
+    expect(row('086')!.querySelector('p')!.textContent).toBe('From form 1344');
+    const source = container().querySelector('[data-testid="form-1344-source"]')!;
+    // 299 is in the same group and comes from form 1323
+    expect(source.textContent).toContain('except 299');
+    expect(source.querySelector('a')!.getAttribute('href')).toBe('/reports/1344?year=2025');
+    // other computed lines do not come from it
+    expect(row('030')!.querySelector('p')!.textContent).toBe('Computed by Accounter');
+    typeInto(lineInput('086'), '700');
+    expect(row('086')!.querySelector('p')!.textContent).toBe(
+      'Filled in here, in place of 700 (From form 1344)',
+    );
   });
 
   it('says a filled-in line no longer follows the report, also with the same amount', () => {

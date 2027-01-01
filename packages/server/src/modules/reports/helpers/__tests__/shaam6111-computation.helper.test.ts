@@ -1037,6 +1037,20 @@ describe('buildTaxAdjustmentEntries', () => {
     expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(inputs));
   });
 
+  it('reports expenses of earlier years in 190 and income of them in 200', () => {
+    const expenses = buildTaxAdjustmentEntries({ ...baseInputs, priorPeriodAdjustments: 60 });
+    expect(amountOf(expenses, 190)).toBe(15 + 60);
+    expect(amountOf(expenses, 500)).toBe(taxReportTaxableIncome(baseInputs) + 60);
+    const income = buildTaxAdjustmentEntries({ ...baseInputs, priorPeriodAdjustments: -60 });
+    expect(amountOf(income, 190)).toBe(15);
+    expect(amountOf(income, 200)).toBe(60);
+    expect(amountOf(income, 500)).toBe(taxReportTaxableIncome(baseInputs) - 60);
+    // and a year without any reports what it did
+    expect(buildTaxAdjustmentEntries({ ...baseInputs, priorPeriodAdjustments: 0 })).toEqual(
+      buildTaxAdjustmentEntries(baseInputs),
+    );
+  });
+
   it('replaces computed lines with manual amounts and recomputes the totals', () => {
     const entries = buildTaxAdjustmentEntries({
       ...baseInputs,

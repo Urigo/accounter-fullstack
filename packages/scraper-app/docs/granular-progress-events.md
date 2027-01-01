@@ -383,6 +383,18 @@ with a fixed name instead of a month:
 
 For a source that also has accounts, the table is labelled "Steps" rather than "Months".
 
+### Isracard and Amex months
+
+Both read their months with `readIsracardMonths` (`src/server/scrapers/isracard.ts`), which replaced
+the loops of Phase 2:
+
+- A card with something unexpected among its transactions of a month is left out of that month, and
+  the month's other cards upload. A `task-step-warning` with the month as its `step` names the card
+  and what was unexpected, unless the user chose not to scrape that card.
+- An HTTP 429 ends the reading, because the site refuses the next requests too. One
+  `task-month-error`, on the refused month, names every month that was not read. What was read stays
+  uploaded; when nothing was, the task fails.
+
 ### Poalim securities
 
 With **Read securities** on, a Poalim scrape keeps the bank session open after reading its accounts

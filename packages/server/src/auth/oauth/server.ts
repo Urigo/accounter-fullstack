@@ -115,8 +115,9 @@ export function createOAuthServer(
   };
 
   async function register(request: Request, serverContext: unknown): Promise<Response> {
+    const client = clientInfoOf(request, serverContext);
     try {
-      const key = placeOf(clientInfoOf(request, serverContext));
+      const key = placeOf(client);
       // Generous: an assistant that runs on a server registers for all of its users from there.
       const limit = { action: 'oauth-register', key, limit: 200, windowSeconds: 60 * 60 };
       if (!(await rateLimits.allow([limit]))) {
@@ -127,11 +128,11 @@ export function createOAuthServer(
       if ('refused' in registration) {
         return json(registration.refused, 400);
       }
-      const { client } = registration;
-      await library.Client.adapter.upsert(client.client_id, client);
-      return json(client, 201);
+      const { client: app } = registration;
+      await library.Client.adapter.upsert(app.client_id, app);
+      return json(app, 201);
     } catch (error) {
-      const { message, status } = report(error);
+      const { message, status } = report(error, { client, session: null });
       return json(
         {
           error: status === 400 ? 'invalid_client_metadata' : 'temporarily_unavailable',
@@ -267,10 +268,14 @@ export function createOAuthServer(
       try {
         // Anyone may start a request, and each is kept until it is answered or expires.
         if (pathOf(req) === AUTHORIZATION_PATH) {
-          const key = placeOf(clientInfoOfNodeRequest(req));
+          const client = clientInfoOfNodeRequest(req);
+          const key = placeOf(client);
           const limit = { action: 'oauth-authorize', key, limit: 100, windowSeconds: 60 * 60 };
           if (!(await rateLimits.allow([limit]))) {
-            refuse(req, res, 429, 'rate_limited');
+            const code = 'rate_limited';
+            const { ipAddress } = client;
+            log('info', 'oauth-request-refused', { route: 'authorization', code, ipAddress });
+            refuse(req, res, 429, code);
             return;
           }
         }

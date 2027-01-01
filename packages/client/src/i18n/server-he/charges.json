@@ -426,7 +426,10 @@
   "Skipping reference \"{0}\": charge {1} is already scheduled to merge into {2}": "מדלגים על אסמכתא \"{0}\": חיוב {1} כבר מתוכנן למיזוג לתוך {2}",
   "the correction of {0} posted on {1}": "התיקון של {0} שנרשם בתאריך {1}",
   "Failed to set the counterparty of transaction ID={0}: {1}": "קביעת הצד הנגדי של תנועה מזהה {0} נכשלה: {1}",
-  "Left the correction \"{0}\" as it is: charge ID={1} is locked or was not found": "התיקון \"{0}\" הושאר כפי שהוא: חיוב מזהה {1} נעול או לא נמצא",
+  "Left the withdrawal \"{0}\" of {1} ({2} {3}) for you to merge: {4}": "המשיכה \"{0}\" מתאריך {1} ({2} {3}) הושארה למיזוג ידני: {4}",
+  "more than one transfer of this amount fits": "יותר מהעברה אחת בסכום הזה מתאימה",
+  "the charge with locked ledger records must be kept, and the other one has a description or tags": "יש לשמור את החיוב שיש לו פקודות יומן נעולות, ולחיוב השני יש תיאור או תגיות",
+  "Left the correction \"{0}\" as it is: charge ID={1} has locked ledger records or was not found": "התיקון \"{0}\" הושאר כפי שהוא: לחיוב מזהה {1} יש פקודות יומן נעולות או שהוא לא נמצא",
   "Failed to gather the correction \"{0}\": {1}": "ריכוז התיקון \"{0}\" בחיוב אחד נכשל: {1}",
   "Gathered the correction \"{0}\", but its charge could not be loaded": "התיקון \"{0}\" רוכז בחיוב אחד, אך לא ניתן היה לטעון את החיוב",
   "Failed to open a charge for it": "פתיחת חיוב עבורו נכשלה",
@@ -483,5 +486,10 @@
   "Owner ID is required but could not be determined from parameters or context": "נדרש מזהה בעלים, אך לא ניתן היה לקבוע אותו מהפרמטרים או מההקשר",
   "Charge ID=\"{0}\" has locked ledger records, which a merge would move to another charge, so it cannot be merged into another charge. Make it the base charge and merge the other charge into it instead.": "לחיוב מזהה \"{0}\" יש פקודות יומן נעולות, ומיזוג היה מעביר אותן לחיוב אחר, ולכן לא ניתן למזג אותו לתוך חיוב אחר. יש לבחור בו כחיוב הבסיס ולמזג לתוכו את החיוב האחר.",
   "Charge ID=\"{0}\" has locked ledger records, which a merge would move to another charge, so these charges cannot be merged.": "לחיוב מזהה \"{0}\" יש פקודות יומן נעולות, ומיזוג היה מעביר אותן לחיוב אחר, ולכן לא ניתן למזג את החיובים האלה.",
-  "The tax year must be a year from 2000 to 2100.": "שנת המס חייבת להיות בין 2000 ל-2100."
+  "The tax year must be a year from 2000 to 2100.": "שנת המס חייבת להיות בין 2000 ל-2100.",
+  "Failed to check what the year-end charge is computed from": "בדיקת הנתונים שמהם מחושב חיוב סוף השנה נכשלה",
+  "Failed to fetch the prior period of the charge": "אחזור התקופה הקודמת של החיוב נכשל",
+  "The prior period of charge ID=\"{0}\" cannot be changed: it has locked ledger records in {1}, and the change would alter the tax of that year.": "לא ניתן לשנות את התקופה הקודמת של חיוב מזהה \"{0}\": יש לו פקודות יומן נעולות בשנת {1}, והשינוי היה משנה את המס של אותה שנה.",
+  "These charges cannot be merged: they do not have the same prior period (the earlier tax year a charge belongs to). Set the same one on all of them, or remove it, and merge again.": "לא ניתן למזג את החיובים האלה: התקופה הקודמת שלהם (שנת המס המוקדמת שהחיוב שייך לה) אינה זהה. יש לקבוע לכולם אותה תקופה, או להסיר אותה, ולמזג שוב.",
+  "Charge ID=\"{0}\" books no income or expense after {1}. A prior period is an earlier year than the one the charge is booked in.": "לחיוב מזהה \"{0}\" אין הכנסה או הוצאה רשומה אחרי שנת {1}. תקופה קודמת היא שנה מוקדמת מזו שבה החיוב נרשם."
 }

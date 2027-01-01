@@ -73,6 +73,7 @@ const REPORT_FIELDS = /* GraphQL */ `
       amount
       computedAmount
       suggestedAmount
+      suggestedFrom
       source
     }
     currentYear {
@@ -123,10 +124,42 @@ const UPDATE_1214 = /* GraphQL */ `
   }
 `;
 
+const DECLARATIONS_1214 = /* GraphQL */ `
+  query Report1344Integration1214Declarations($year: Int!) {
+    report1214(year: $year) {
+      id
+      declarationDefaults {
+        form1344Attached
+      }
+    }
+  }
+`;
+const REPORT_1214_QUERY = /* GraphQL */ `
+  query Report1344Integration1214Report($year: Int!) {
+    report1214(year: $year) {
+      id
+      amounts {
+        code
+        amount
+        source
+        computedAmount
+      }
+      validation {
+        warnings {
+          ruleId
+          code
+          message
+        }
+      }
+    }
+  }
+`;
+
 type Cell = {
   amount: number | null;
   computedAmount: number | null;
   suggestedAmount?: number | null;
+  suggestedFrom?: string | null;
   source: string;
 };
 type Report = {
@@ -221,7 +254,8 @@ async function removeAnswers() {
     }
     await client.query(
       `UPDATE ${qualifyTable('businesses_admin')}
-       SET deferred_tax_asset_tax_category_id = NULL, donations_tax_category_id = NULL
+       SET deferred_tax_asset_tax_category_id = NULL, donations_tax_category_id = NULL,
+           ledger_lock = NULL
        WHERE id = $1`,
       [OWNER_ID],
     );
@@ -398,7 +432,7 @@ describe('report1344', () => {
       required: true,
       companyName: 'Form 1344 owner',
       fileNumber: '514000009',
-      issues: [],
+      issues: [{ code: 'OPENING_NOT_CONFIRMED', severity: 'WARNING', column: 'BUSINESS' }],
     });
     expect(result.columns).toHaveLength(7);
     expect(rows(result, 'BUSINESS')).toEqual([null, LOSS, LOSS, 0, LOSS]);
@@ -441,7 +475,7 @@ describe('report1344', () => {
   it('saves the cells it is given, keeps the others, and clears one with null', async () => {
     const saved = await update({
       cells: [
-        { column: 'BUSINESS', row: 'OPENING', amount: 50_000.4 },
+        { column: 'BUSINESS', row: 'OPENING', amount: 50_000.5 },
         { column: 'BUSINESS', row: 'CURRENT_YEAR', amount: 90_000 },
         { column: 'OTHER', row: 'OPENING', amount: 10 },
       ],
@@ -479,7 +513,7 @@ describe('report1344', () => {
       await insertLedger(client, `${LOSS_YEAR}-12-31`, DEFERRED_TAX_ENTITY, CUSTOMER_ENTITY, 23_000);
     });
     // the asset is made at the end of the loss year: only the next year carries it in
-    expect(codes(await report(LOSS_YEAR))).toEqual([]);
+    expect(codes(await report(LOSS_YEAR))).toEqual(['OPENING_NOT_CONFIRMED']);
     const before = await report(PROFIT_YEAR);
     expect(before.required).toBe(false);
     expect(codes(before)).toEqual(['OPENING_MISSING']);
@@ -492,18 +526,117 @@ describe('report1344', () => {
     expect(codes(after)).toEqual(['UTILIZATION_PROPOSED']);
   });
 
-  it("offers what last year's form 1214 carried forward", async () => {
+  it("offers what last year's form 1344 carries, before what is typed on its form 1214", async () => {
     await execute(UPDATE_1214, {
       year: LOSS_YEAR,
-      input: { amountOverrides: [{ code: '086', amount: 77_000 }] },
+      input: { amountOverrides: [{ code: '086', amount: 55_555 }, { code: '126', amount: 700 }] },
     });
-    expect(column(await report(PROFIT_YEAR), 'BUSINESS').opening).toEqual({
+    // last year's form computes a loss, but nobody said whether there were earlier ones
+    expect(column(await report(PROFIT_YEAR), 'BUSINESS').opening).toMatchObject({
+      suggestedAmount: 55_555,
+      suggestedFrom: 'FORM_1214',
+    });
+    await update({ cells: [{ column: 'BUSINESS', row: 'OPENING', amount: 0 }] });
+    const next = await report(PROFIT_YEAR);
+    expect(column(next, 'BUSINESS').opening).toEqual({
       amount: null,
       computedAmount: null,
-      suggestedAmount: 77_000,
+      suggestedAmount: LOSS,
+      suggestedFrom: 'FORM_1344',
       source: 'EMPTY',
     });
+    expect(column(next, 'BUILDING_RENTAL').opening).toMatchObject({
+      suggestedAmount: 700,
+      suggestedFrom: 'FORM_1214',
+    });
     expect(column(await report(LOSS_YEAR), 'BUSINESS').opening.suggestedAmount).toBeNull();
+  });
+
+  it('fills form 1214, and both forms say when a figure typed there is another one', async () => {
+    type Report1214 = {
+      report1214: {
+        amounts: Array<{ code: string; amount: number; source: string; computedAmount: number }>;
+        validation: { warnings: Array<{ ruleId: string; code: string | null; message: string }> };
+      };
+    };
+    const read1214 = async () => {
+      const { report1214 } = await execute<Report1214>(REPORT_1214_QUERY, { year: PROFIT_YEAR });
+      return {
+        business: report1214.amounts.find(({ code }) => code === '086'),
+        warnings: report1214.validation.warnings.filter(({ code }) => code === '086'),
+      };
+    };
+    const carried = LOSS - PROFIT;
+    const cells = [{ column: 'BUSINESS', row: 'OPENING', amount: LOSS }];
+    expect(codes(await update({ cells }, PROFIT_YEAR))).not.toContain('FORM_1214_DIFFERS');
+    const attached = await execute<{
+      report1214: { declarationDefaults: { form1344Attached: boolean | null } };
+    }>(DECLARATIONS_1214, { year: PROFIT_YEAR });
+    expect(attached.report1214.declarationDefaults.form1344Attached).toBe(true);
+    expect(await read1214()).toEqual({
+      business: { code: '086', amount: carried, source: 'COMPUTED', computedAmount: carried },
+      warnings: [],
+    });
+
+    await execute(UPDATE_1214, {
+      year: PROFIT_YEAR,
+      input: { amountOverrides: [{ code: '086', amount: 777 }] },
+    });
+    const { business, warnings } = await read1214();
+    expect(business).toMatchObject({ amount: 777, source: 'OVERRIDE', computedAmount: carried });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].message).toMatch(new RegExp(`777.*${carried}`));
+    expect(codes(await report(PROFIT_YEAR))).toContain('FORM_1214_DIFFERS');
+  });
+
+  it('does not fill form 1214 before row 1 is typed, and says why there', async () => {
+    const query = async () => {
+      const { report1214 } = await execute<{
+        report1214: {
+          amounts: Array<{ code: string; amount: number }>;
+          validation: { warnings: Array<{ ruleId: string; code: string | null }> };
+        };
+      }>(REPORT_1214_QUERY, { year: PROFIT_YEAR });
+      return {
+        amount: report1214.amounts.find(({ code }) => code === '086')?.amount,
+        rules: report1214.validation.warnings
+          .filter(({ code }) => code === '086')
+          .map(({ ruleId }) => ruleId),
+      };
+    };
+    // a loss of the year alone: the income of the year uses up part of it
+    const loss = { column: 'BUSINESS', row: 'CURRENT_YEAR', amount: LOSS };
+    await update({ cells: [loss] }, PROFIT_YEAR);
+    expect(await query()).toEqual({
+      amount: undefined,
+      rules: ['accounter.amounts.form1344OpeningMissing'],
+    });
+    await update({ cells: [{ column: 'BUSINESS', row: 'OPENING', amount: 0 }] }, PROFIT_YEAR);
+    expect(await query()).toEqual({ amount: LOSS - PROFIT, rules: [] });
+  });
+
+  it('can be filled in after the ledger of the year is locked', async () => {
+    await withOwnerClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('businesses_admin')} SET ledger_lock = $2 WHERE id = $1`,
+        [OWNER_ID, `${PROFIT_YEAR}-12-31`],
+      ),
+    );
+    const cells = [{ column: 'BUSINESS', row: 'OPENING', amount: 5 }];
+    expect(rows(await update({ cells }), 'BUSINESS')[0]).toBe(5);
+  });
+
+  it('keeps an amount typed equal to the computed one when the books change', async () => {
+    const cells = [{ column: 'BUSINESS', row: 'CURRENT_YEAR', amount: LOSS }];
+    expect(column(await update({ cells }), 'BUSINESS').currentYear.source).toBe('MANUAL');
+    await withOwnerClient(client =>
+      insertLedger(client, `${LOSS_YEAR}-05-10`, DONATIONS_ENTITY, CUSTOMER_ENTITY, 10_000),
+    );
+    expect(column(await report(), 'BUSINESS').currentYear).toEqual({
+      amount: LOSS,
+      computedAmount: LOSS + 10_000,
+      source: 'MANUAL',
+    });
   });
 
   it('refuses a year or an amount that cannot be', async () => {

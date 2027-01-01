@@ -3,7 +3,7 @@ import type { TxnType } from '../../shared/ws-protocol.js';
 import type { Step, StepState } from '../components/honeycomb.js';
 import { capitalize } from './format.js';
 import { SOURCE_LABELS, type SourceConfig } from './source-types.js';
-import type { AccountStep, MonthStep, TaskState } from './ws.js';
+import type { AccountStep, MonthStep, StepWarning, TaskState } from './ws.js';
 
 /** The steps of an account, in the order they are uploaded. */
 const STEP_LABELS: [TxnType, string][] = [
@@ -74,22 +74,27 @@ export function monthLabel(month: string): string {
 }
 
 /** How far each month of a source, or each step of the source as a whole, got. */
-export function monthProgress(steps: readonly MonthStep[], finished: boolean): Step[] {
+export function monthProgress(
+  steps: readonly MonthStep[],
+  finished: boolean,
+  warnings: readonly StepWarning[] = [],
+): Step[] {
   return steps.map(step => {
     const base = { key: step.month, label: monthLabel(step.month) };
+    const done: StepState = warnings.some(w => w.step === step.month) ? 'warning' : 'done';
     switch (step.phase) {
       case 'fetching':
         return { ...base, state: finished ? 'off' : 'active', detail: finished ? '' : 'Reading' };
       case 'fetched':
         return {
           ...base,
-          state: finished ? 'done' : 'active',
+          state: finished ? done : 'active',
           detail: step.transactionCount ? `${step.transactionCount} read` : 'Empty',
         };
       case 'uploading':
         return { ...base, state: finished ? 'off' : 'active', detail: finished ? '' : 'Uploading' };
       case 'uploaded':
-        return { ...base, state: 'done', detail: newCount(step.inserted) };
+        return { ...base, state: done, detail: newCount(step.inserted) };
       case 'error':
         return { ...base, state: 'error', detail: 'Failed' };
     }

@@ -1,5 +1,6 @@
 import { DocumentType } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/index.js';
+import { storedFileAddress } from '../helpers/stored-file-address.helper.js';
 import { getDocumentValidationInfo } from '../helpers/validate-document.helper.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
 import type { document_type, DocumentsModule } from '../types.js';
@@ -27,13 +28,15 @@ export const normalizeDocumentType = (type: document_type): DocumentType => {
 
 export const commonDocumentsFields: DocumentsModule.DocumentResolvers = {
   id: documentRoot => documentRoot.id,
-  image: documentRoot => documentRoot.image_url ?? null,
-  file: documentRoot => documentRoot.file_url ?? null,
+  image: documentRoot => storedFileAddress(documentRoot.image_url),
+  file: documentRoot => storedFileAddress(documentRoot.file_url),
   isReviewed: documentRoot => documentRoot.is_reviewed,
   documentType: documentRoot => normalizeDocumentType(documentRoot.type),
   description: documentRoot => documentRoot.description,
   remarks: documentRoot => documentRoot.remarks,
   ownerId: documentRoot => documentRoot.owner_id,
+  possibleDuplicates: (documentRoot, _, { injector }) =>
+    injector.get(DocumentsProvider).getPossibleDuplicatesByDocumentIdLoader.load(documentRoot.id),
 };
 
 export const commonFinancialDocumentsFields:

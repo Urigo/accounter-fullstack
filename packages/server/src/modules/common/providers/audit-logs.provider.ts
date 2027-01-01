@@ -1,7 +1,7 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { AuditEvent } from '../types/audit-events.js';
-import { insertAuditLog } from './insert-audit-log.provider.js';
+import { writeAuditEntry } from './insert-audit-log.provider.js';
 
 type QueryExecutor = {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[]; rowCount: number }>;
@@ -16,7 +16,7 @@ export class AuditLogsProvider {
 
   public async log(event: AuditEvent, executor?: QueryExecutor): Promise<void> {
     const db = executor ?? this.db;
-    await insertAuditLog.run(
+    await writeAuditEntry(
       {
         ownerId: event.ownerId ?? null,
         userId: event.userId ?? null,

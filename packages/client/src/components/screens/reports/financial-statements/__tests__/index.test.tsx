@@ -307,6 +307,7 @@ describe('FinancialStatements', () => {
     cleanup();
     document.body.innerHTML = '';
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('shows the year, its templates and the tabs, the document first', async () => {
@@ -1628,26 +1629,27 @@ describe('FinancialStatements', () => {
   });
 
   it('asks for a reason to finalize a year that has not ended', async () => {
-    const thisYear = new Date().getFullYear();
-    location.search = `?year=${thisYear}`;
+    // The page goes by the date in Israel, where the year ends two hours before it does on UTC.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15') });
+    location.search = '?year=2026';
     documentAnswer = statementsFixture({
-      id: `owner:${thisYear}`,
-      year: thisYear,
-      periodEnd: `${thisYear}-12-31`,
+      id: 'owner:2026',
+      year: 2026,
+      periodEnd: '2026-12-31',
       checks: [],
     });
-    answer(info({ id: `owner:${thisYear}`, year: thisYear }));
+    answer(info({ id: 'owner:2026', year: 2026 }));
     const el = await render(<FinancialStatements />);
     await click(byTestId(el, 'open-finalize'));
     const inBody = (testId: string) =>
       document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-    expect(inBody('finalize-not-ended')!.textContent).toContain(`The year ${thisYear} has not ended`);
+    expect(inBody('finalize-not-ended')!.textContent).toContain('The year 2026 has not ended');
     expect(inBody('finalize-failed-checks')).toBeNull();
     expect((inBody('confirm-finalize') as HTMLButtonElement).disabled).toBe(true);
     finalizeMock.mockResolvedValue(undefined);
     await typeIntoArea(inBody('finalize-reason') as HTMLTextAreaElement, 'An interim copy');
     await click(inBody('confirm-finalize'));
-    expect(finalizeMock).toHaveBeenCalledWith({ year: thisYear, reason: 'An interim copy' });
+    expect(finalizeMock).toHaveBeenCalledWith({ year: 2026, reason: 'An interim copy' });
   });
 
   it('asks before leaving a year with unsaved changes', async () => {

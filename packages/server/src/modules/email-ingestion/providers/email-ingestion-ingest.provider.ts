@@ -24,6 +24,14 @@ import {
 import type { IInsertDocumentsParams } from '../../documents/types.js';
 import { suggestionDataSchema } from '../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
 import { IngestOutcome, IngestReasonCode } from '../contracts.js';
+import {
+  asInvoiceReceipt,
+  findLoneReceipt,
+  isSuppliersOnlyDocument,
+  markExtraCopies,
+  SUPPLIER_HISTORY_DAYS,
+  type EmailDocument,
+} from '../helpers/email-documents.helper.js';
 import { EmailKind } from '../helpers/email-ingestion-classify.helper.js';
 import { computeDedupFingerprint } from '../helpers/email-ingestion-dedup.helper.js';
 import { withTenantContext } from '../helpers/email-ingestion-tenant-context.helper.js';
@@ -33,6 +41,7 @@ import type {
   ICheckIdempotencyKeyForIngestQuery,
   IGetBusinessesForIngestMatchingQuery,
   IGetOwnerLocalityForIngestQuery,
+  IGetSupplierDocumentsForIngestQuery,
   IInsertDedupFingerprintForIngestQuery,
   IInsertIdempotencyKeyForIngestQuery,
   IInsertIngestChargeQuery,
@@ -133,6 +142,18 @@ const checkDocumentByHashForIngest = sql<ICheckDocumentByHashForIngestQuery>`
    WHERE owner_id = $ownerId
      AND file_hash = $fileHash
    LIMIT 1
+`;
+
+// What a supplier sent in the months before a receipt, to tell whether its receipts are its
+// invoices too (`isSuppliersOnlyDocument`). Undated documents are included: one of them can be
+// the invoice the receipt names.
+const getSupplierDocumentsForIngest = sql<IGetSupplierDocumentsForIngestQuery>`
+  SELECT type, serial_number, date, total_amount, currency_code, charge_id
+    FROM accounter_schema.documents
+   WHERE owner_id = $ownerId
+     AND creditor_id = $supplierId
+     AND type IN ('INVOICE', 'INVOICE_RECEIPT', 'RECEIPT')
+     AND (date IS NULL OR date >= $date!::date - $historyDays!::int)
 `;
 
 const insertIngestCharge = sql<IInsertIngestChargeQuery>`
@@ -559,6 +580,9 @@ export class EmailIngestionIngestProvider {
    * re-upload or re-OCR. Metadata-only entries (no inline bytes) yield an empty
    * result. OCR failure is non-fatal — the document falls back to UNPROCESSED
    * rather than failing the whole ingest.
+   *
+   * What OCR read of each file is then corrected by what only the whole email and the
+   * supplier's earlier documents can tell (`email-documents.helper.ts`).
    */
   private async prepareDocuments(
     tenantId: string,
@@ -568,9 +592,13 @@ export class EmailIngestionIngestProvider {
     const { injector, businessId, messageId } = opts;
 
     type DocWithContent = (typeof documents)[number] & { content: string };
-    const withContent = documents.filter(
-      (doc): doc is DocWithContent => typeof doc.content === 'string' && doc.content.length > 0,
-    );
+    const seenContents = new Set<string>();
+    const withContent = documents.filter((doc): doc is DocWithContent => {
+      // the same file attached twice is one file, as one that is already stored is below
+      if (!doc.content || seenContents.has(doc.content)) return false;
+      seenContents.add(doc.content);
+      return true;
+    });
     if (withContent.length === 0) {
       return { documents: [], uploads: [] };
     }
@@ -682,6 +710,8 @@ export class EmailIngestionIngestProvider {
         );
         return {
           params,
+          filename: doc.filename ?? null,
+          invoiceNumber: ocrData.invoiceNumber ?? null,
           upload: { publicId: upload.publicId, resourceType: upload.resourceType },
         };
       }),
@@ -698,10 +728,24 @@ export class EmailIngestionIngestProvider {
       });
     }
 
-    return {
-      documents: prepared.map(entry => entry.params),
-      uploads: prepared.map(entry => entry.upload),
-    };
+    // Every document is prepared by now, in the order of `newCandidates`
+    const uploads = prepared.map(entry => entry.upload);
+    // Reading the supplier's earlier documents can fail too, once the files are uploaded
+    const corrected = await discardUploadsOnFailure(this.cloudinaryProvider, uploads, async () => {
+      const resolved = markExtraCopies(
+        prepared.map(({ params, filename, invoiceNumber }) => ({
+          params,
+          filename,
+          invoiceNumber,
+        })),
+      );
+      // A file that is not among these (already stored, or sent without its bytes) may be the
+      // invoice, so a receipt next to one is not the only document of its email.
+      const isWholeEmail =
+        newCandidates.length === withContent.length && documents.every(doc => !!doc.content);
+      return isWholeEmail ? await this.correctLoneReceipt(tenantId, resolved) : resolved;
+    });
+    return { documents: corrected.map(({ params }) => params), uploads };
   }
 
   /**
@@ -767,6 +811,37 @@ export class EmailIngestionIngestProvider {
     // other OCR fields — amount, currency, date, serial — are persisted as-is.
     params.remarks = [params.remarks, `email-ingestion: ${messageId}`].filter(Boolean).join('; ');
     return params;
+  }
+
+  /**
+   * Turn the receipt of an email into an invoice-receipt when it names an invoice and the
+   * supplier never sends one apart from it. Without that the charge keeps missing its invoice.
+   */
+  private async correctLoneReceipt(
+    tenantId: string,
+    documents: EmailDocument[],
+  ): Promise<EmailDocument[]> {
+    const receipt = findLoneReceipt(documents, tenantId);
+    if (!receipt) {
+      return documents;
+    }
+    const history = await withTenantContext(this.dbProvider.pool, tenantId, async client =>
+      getSupplierDocumentsForIngest.run(
+        {
+          ownerId: tenantId,
+          supplierId: receipt.supplierId,
+          date: receipt.date,
+          historyDays: SUPPLIER_HISTORY_DAYS,
+        },
+        client,
+      ),
+    );
+    if (!isSuppliersOnlyDocument(receipt, history)) {
+      return documents;
+    }
+    return documents.map(document =>
+      document === receipt.document ? asInvoiceReceipt(receipt) : document,
+    );
   }
 
   /**

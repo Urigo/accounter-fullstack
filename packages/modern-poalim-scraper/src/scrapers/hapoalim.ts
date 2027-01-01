@@ -82,11 +82,22 @@ import {
   SwiftTransactionsStrictSchema,
   type SwiftTransactions,
 } from '../zod-schemas/swift-transactions-schema.js';
-import { issueLines, summariseLines, validateTwoTier } from '../zod-schemas/two-tier.js';
+import {
+  issueLines,
+  parseTwoTier,
+  summariseLines,
+  validateTwoTier,
+} from '../zod-schemas/two-tier.js';
 import {
   clampForeignTransactionsStart,
   FOREIGN_TRANSACTIONS_HISTORY_MONTHS,
 } from './hapoalim-foreign-transactions-window.js';
+import {
+  fetchIlsStatement,
+  ILS_PAGE_SIZE,
+  type DayRange,
+  type IlsStatementRead,
+} from './hapoalim-ils-windows.js';
 import { fetchAllExecutions } from './hapoalim-securities-paging.js';
 import {
   fetchSecurityPrices,
@@ -129,6 +140,16 @@ const NO_CONTENT_MESSAGE = 'the bank returned no content';
 function isUnreachableBody(data: unknown): boolean {
   const record = data as Record<string, unknown> | null;
   return record?.['messageCode'] === 0 && record['severity'] === 'E';
+}
+
+/** An answer that came but cannot be read. `lines` says why, one readable line per issue. */
+class UnreadableAnswerError extends Error {
+  readonly lines: string[];
+
+  constructor(lines: readonly string[]) {
+    super(summariseLines(lines, 3).join(', '));
+    this.lines = summariseLines(lines);
+  }
 }
 
 /**
@@ -663,70 +684,84 @@ export async function hapoalim(
       return validateAccountList(data);
     },
     /**
-     * The ILS current account statement. Validated in two tiers (see `HapoalimResult`): the whole
-     * statement is one unit, so a transaction the core cannot read costs the statement, never just
-     * that row.
+     * The ILS current account statement of `range`, by default the scraper's `duration` up to
+     * today. A range too long for one answer is read in several (see `fetchIlsStatement`), and
+     * `truncated` names the days that were not read, or not in full.
+     *
+     * Each answer is validated in two tiers (see `HapoalimResult`) as one unit: a transaction the
+     * core cannot read costs the days of its answer, never just that row. When that is the first
+     * answer, there is no data at all.
      */
-    getILSTransactions: async (account: {
-      bankNumber: number;
-      branchNumber: number;
-      accountNumber: number;
-    }): Promise<HapoalimResult<HapoalimILSTransactions>> => {
+    getILSTransactions: async (
+      account: {
+        bankNumber: number;
+        branchNumber: number;
+        accountNumber: number;
+      },
+      range: DayRange = { fromDate: startDate, toDate: now },
+    ): Promise<HapoalimResult<HapoalimILSTransactions> & { truncated?: string }> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
-      const ILSCheckingTransactionsUrl = `${apiSiteUrl}/current-account/transactions?accountId=${fullAccountNumber}&numItemsPerPage=200&retrievalEndDate=${endDateString}&retrievalStartDate=${startDateString}&sortCode=1`;
-      const getIlsTransactionsFunction = fetchPoalimXSRFWithinPage<HapoalimILSTransactions>(
-        page,
-        ILSCheckingTransactionsUrl,
-        '/current-account/transactions',
-        isUnreachableBody,
-      );
-      if (options?.validateSchema || options?.getTransactionsDetails) {
-        const data = await getIlsTransactionsFunction;
+      const statementUrl = ({ fromDate, toDate }: DayRange) =>
+        `${apiSiteUrl}/current-account/transactions?accountId=${fullAccountNumber}&numItemsPerPage=${ILS_PAGE_SIZE}&retrievalEndDate=${toYyyymmdd(toDate)}&retrievalStartDate=${toYyyymmdd(fromDate)}&sortCode=1`;
+      /** What the strict schema found in the answers that could be read. */
+      const changes: string[] = [];
 
-        if (options?.getTransactionsDetails && data != null) {
-          for (const transaction of data?.transactions ?? []) {
-            if (transaction.pfmDetails) {
-              /* let a = */ await fetchPoalimXSRFWithinPage(
-                page,
-                ILSCheckingTransactionsUrl,
-                transaction.pfmDetails,
-                acceptAnyErrorBody,
-              );
-              // TODO: create schema and make this attribute string / object for inputing data
-            }
-            if (transaction.details) {
-              /*let b = */ await fetchPoalimXSRFWithinPage(
-                page,
-                ILSCheckingTransactionsUrl,
-                transaction.details,
-                acceptAnyErrorBody,
-              );
-              // TODO: create schema and make this attribute string / object for inputing data
-            }
-          }
-          if (!options?.validateSchema) {
-            return { data, isValid: null };
-          }
-        }
-
-        if (!data) {
-          console.log(`No ILS data found for account ${fullAccountNumber}`);
-          return {
-            data,
-            isValid: true,
-          };
-        }
-        if (isUnreachableBody(data)) {
-          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
-        }
-        return validateTwoTier(
-          data,
+      const fetchWindow = async (window: DayRange): Promise<HapoalimILSTransactions | null> => {
+        const answer = await fetchPoalimXSRFWithinPage<HapoalimILSTransactions>(
+          page,
+          statementUrl(window),
+          '/current-account/transactions',
+          isUnreachableBody,
+        );
+        if (!options?.validateSchema || !answer) return answer;
+        if (isUnreachableBody(answer)) throw new UnreadableAnswerError([UNREACHABLE_MESSAGE]);
+        const { data, lines } = parseTwoTier(
+          answer,
           HapoalimILSTransactionsStrictSchema,
           HapoalimILSTransactionsCoreSchema,
         );
+        if (!data) throw new UnreadableAnswerError(lines);
+        changes.push(...lines);
+        return data;
+      };
+
+      let read: IlsStatementRead<HapoalimILSTransactions>;
+      try {
+        read = await fetchIlsStatement({ range, fetchWindow, isFatal: () => page.isClosed() });
+      } catch (error) {
+        if (!(error instanceof UnreadableAnswerError)) throw error;
+        return { data: null, isValid: false, errors: error.lines };
+      }
+      const { statement: data, ...note } = read;
+
+      if (options?.getTransactionsDetails) {
+        for (const transaction of data?.transactions ?? []) {
+          for (const detailsUrl of [transaction.pfmDetails, transaction.details]) {
+            if (!detailsUrl) continue;
+            // TODO: create schema and make this attribute string / object for inputing data
+            await fetchPoalimXSRFWithinPage(
+              page,
+              statementUrl(range),
+              detailsUrl,
+              acceptAnyErrorBody,
+            );
+          }
+        }
       }
 
-      return { data: await getIlsTransactionsFunction, isValid: null };
+      if (!options?.validateSchema) {
+        return { data, isValid: null, ...note };
+      }
+      if (!data) {
+        console.log(`No ILS data found for account ${fullAccountNumber}`);
+        return { data, isValid: true, ...note };
+      }
+      return {
+        data,
+        isValid: changes.length === 0,
+        errors: changes.length > 0 ? summariseLines(changes) : null,
+        ...note,
+      };
     },
     /**
      * The foreign currency statement, in the business or the personal view. Validated in two

@@ -32,7 +32,7 @@ export default gql`
     companyDbValues: Report1214CompanyDetails!
     " The shareholders of the year, in report order "
     shareholders: [Shareholder!]!
-    " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes (code 094 is the year's revenue, code 029 its securities sales turnover), replaced by the profile's overrides, and the codes' defaults where nothing else sets them "
+    " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes (code 094 is the year's revenue, code 029 its securities sales turnover, codes 086, 225, 160, 096, 126, 164 and 065 the losses form 1344 carries to the next year), replaced by the profile's overrides, and the codes' defaults where nothing else sets them "
     amounts: [Report1214Amount!]!
     " Issues found while building the report from the books and the profile, and the form's validation rules "
     validation: Report1214Validation!
@@ -48,7 +48,7 @@ export default gql`
     preferredEnterprise: Boolean!
     " Field 862 (item 10, a dividend was distributed in the year): the year's ledger debits the admin context's dividend tax category, as line 585 of form 6111 reports. Null when the books cannot tell: no such category is set, or nothing is booked in the year "
     dividendDistributed: Boolean
-    " Field 848 (item 7, form 1344, losses carried forward): a tax loss is carried into the year (an opening deferred tax asset, or a manual amount on line 480 of form 6111) or the year has a loss, a capital loss included. Null when the books cannot tell: no loss shows, and no deferred tax asset category is set or nothing is booked in the year "
+    " Field 848 (item 7, form 1344, losses carried forward): a tax loss is carried into the year (an opening deferred tax asset, or a manual amount on line 480 of form 6111), the year has a loss, a capital loss included, or form 1344 has losses typed on it. Null when the books cannot tell: no loss shows, and no deferred tax asset category is set or nothing is booked in the year "
     form1344Attached: Boolean
   }
 

@@ -1051,6 +1051,56 @@ describe('scrapePoalim — ILS statement', () => {
     expect(result.ils).toBeNull();
     expect(result).not.toHaveProperty('ilsWarning');
   });
+
+  it('uploads what was read of a statement, and names the days that are missing', async () => {
+    const [result] = await runWith({
+      getILSTransactions: vi.fn().mockResolvedValue({
+        data: VALID_ILS_DATA,
+        isValid: true,
+        truncated: '2025-12-29 to 2026-03-29 not read in full: HTTP 500',
+      }),
+    });
+
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.ilsWarning).toBe(
+      'Poalim ILS transactions for account 600-100000 are incomplete, and what is missing was NOT uploaded: 2025-12-29 to 2026-03-29 not read in full: HTTP 500',
+    );
+  });
+
+  it('names the missing days of an account that had no transactions on the others', async () => {
+    const [result] = await runWith({
+      getILSTransactions: vi
+        .fn()
+        .mockResolvedValue({ data: null, isValid: true, truncated: '2026-01-01 not read in full: HTTP 500' }),
+    });
+
+    expect(result.ils).toBeNull();
+    expect(result.ilsWarning).toContain('NOT uploaded: 2026-01-01 not read in full: HTTP 500');
+  });
+});
+
+describe('scrapePoalim — a range of days in the past', () => {
+  it('asks for those days, and for the foreign statement back to the first of them', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 15), toFake: ['Date'] });
+    try {
+      const scraper = makeScraper();
+      const hapoalim = vi.fn().mockResolvedValue(scraper);
+      const initMock = await getInitMock();
+      initMock.mockResolvedValue({ hapoalim, close: vi.fn().mockResolvedValue(undefined) });
+      const [fromDate, toDate] = [new Date(2026, 1, 10), new Date(2026, 2, 20)];
+
+      await scrapePoalim(CREDS, fromDate, toDate, true, new OtpManager(), noop);
+
+      expect(scraper.getILSTransactions).toHaveBeenCalledWith(VALID_ACCOUNTS[0], { fromDate, toDate });
+      // February to December: that statement has no last day of its own, it is read up to today
+      expect(hapoalim).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ duration: 11 }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('scrapePoalim — foreign statement', () => {

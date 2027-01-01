@@ -71,6 +71,7 @@ record or a document, within `--from-year` and `--to-year`.
 | `form-1214`            | Form 1214 (`report1214`)                | year  | Every amount by code with its source, shareholders, validation errors and warnings, and the file's lines                  |
 | `forms-1322`           | Forms 1322 and 1325 (`report1322`)      | year  | Each form's fields and the lines of its form 1325, the year's totals and the checks                                       |
 | `form-1323`            | Form 1323 (`report1323`)                | year  | Every amount by field and country, the comparison with the foreign tax credit, and the checks                             |
+| `form-1344`            | Form 1344 (`report1344`)                | year  | Every row of each column with what the books compute, what last year offers for row 1, and the issues                     |
 | `depreciation`         | Depreciation report and form 1342       | year  | Categories, asset rows, summaries, and the form's header and rows                                                         |
 | `financial-statements` | Financial statements, draft             | year  | Balance sheet, profit and loss and retained earnings rows, notes, footnotes and check results                             |
 | `trial-balance`        | Trial balance                           | year  | Each account's opening balance, debit, credit, total and closing balance, with foreign currency sums                      |

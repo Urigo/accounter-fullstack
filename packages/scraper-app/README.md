@@ -185,6 +185,8 @@ company that end in the same digits share one entry, and so one business.
 2. Set what to read: the last months, starting from the number in **Settings**, or the days between
    two dates. There is no cap here: a source whose bank serves less history reads as far back as it
    can, and says from which date it read (`src/shared/source-history.ts` lists those limits).
+   Poalim's shekel statement is read a few months at a time, because the bank cuts a long answer
+   without saying so. Days that could not be read, or not in full, are named in a warning.
 3. Click **Run**. Each source shows what it is doing. You can look at the other screens meanwhile:
    the run goes on, and the title of the browser tab says when it needs you.
 4. When Poalim sends a one-time code, a dialog asks for it, on whichever screen you are. **Not now**
@@ -211,6 +213,16 @@ that are new on an account's list.
 
 A source that failed can be run again on its own. What it uploaded before it failed is in Accounter
 and is counted in the summary.
+
+### Isracard and Amex
+
+These sites answer one month at a time, with every card of the login in it:
+
+- When a card has something in a month that the app doesn't recognise, that card's transactions of
+  the month are left out and a warning names what it was. The login's other cards still upload.
+- After about a hundred months in a row, the site refuses more requests for a while (HTTP 429). The
+  source then stops, keeps what it read, and says which months are left. Wait about ten minutes and
+  run those months again.
 
 ### Poalim securities
 

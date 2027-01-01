@@ -6,7 +6,8 @@ import type { SourceType } from './source-types.js';
  * listed is asked for the whole range.
  *
  * Limits that apply to one kind of data only (Poalim's foreign-currency statement, Leumi's
- * foreign-currency accounts) are applied by that source's scraper, which warns on the account.
+ * foreign-currency accounts) are applied by that source's scraper, which warns on the account. So
+ * is the limit of Poalim's shekel statement, which the bank gives with each answer.
  */
 export const SOURCE_HISTORY_MONTHS: Partial<Record<SourceType, number>> = {
   // The shekel account's "between dates" search serves three years back.

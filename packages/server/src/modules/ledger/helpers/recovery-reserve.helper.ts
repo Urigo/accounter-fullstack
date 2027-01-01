@@ -83,6 +83,60 @@ function calculateMonthPart(
   return [1, 0];
 }
 
+/** Whether the recovery reserve of `year` counts the employee: employed at its end */
+export function isInRecoveryReserve(
+  employee: Pick<IGetEmployeesByEmployerResult, 'start_work_date' | 'end_work_date'>,
+  year: number,
+): boolean {
+  return (
+    getTimelessDateYear(employee.start_work_date) <= year &&
+    !(employee.end_work_date && employee.end_work_date <= endOfTimelessYear(year))
+  );
+}
+
+/** Whether a salary record's month (YYYY-MM) falls in the employment */
+export function isSalaryMonthInEmployment(
+  month: string,
+  startDate: TimelessDateString,
+  endDate: TimelessDateString | null,
+): boolean {
+  const monthStart = `${month}-01` as TimelessDateString;
+  return startDate <= endOfTimelessMonth(monthStart) && !(endDate && endDate < monthStart);
+}
+
+/** The recovery day values, by year */
+export async function loadRecoveryDayValues(injector: Injector): Promise<Map<number, number>> {
+  const records = await injector.get(RecoveryProvider).getRecoveryData();
+  return new Map(records.map(record => [record.year, Number(record.day_value)]));
+}
+
+/**
+ * The recovery day value a salary month is counted at. The value of a year is in force from July of
+ * the year before it. It is published late, so a year that has none yet, from the current one on,
+ * takes the value of the month's own year.
+ */
+export function recoveryDayValueOfMonth(
+  dayValueByYear: ReadonlyMap<number, number>,
+  year: number,
+  month: number,
+): {
+  /** The year whose value the month needs */
+  valueYear: number;
+  dayValue: number | null;
+  /** The year whose value stands in for it; null when its own is used, or there is none */
+  fallbackYear: number | null;
+} {
+  const valueYear = month >= 7 ? year + 1 : year;
+  const own = dayValueByYear.get(valueYear);
+  if (own) {
+    return { valueYear, dayValue: own, fallbackYear: null };
+  }
+  const fallback = valueYear >= currentTenantYear() ? dayValueByYear.get(year) : undefined;
+  return fallback
+    ? { valueYear, dayValue: fallback, fallbackYear: year }
+    : { valueYear, dayValue: null, fallbackYear: null };
+}
+
 export async function calculateRecoveryReserveAmount(injector: Injector, year: number) {
   const {
     ownerId,
@@ -101,16 +155,7 @@ export async function calculateRecoveryReserveAmount(injector: Injector, year: n
   const employeesPromise = injector
     .get(EmployeesProvider)
     .getEmployeesByEmployerLoader.load(ownerId);
-  const recoveryDataPromise = injector
-    .get(RecoveryProvider)
-    .getRecoveryData()
-    .then(data => {
-      const recoveryDayValueByYear = new Map<number, number>();
-      for (const record of data) {
-        recoveryDayValueByYear.set(record.year, Number(record.day_value));
-      }
-      return recoveryDayValueByYear;
-    });
+  const recoveryDataPromise = loadRecoveryDayValues(injector);
   const recoveryLedgerRecordsPromise = injector
     .get(LedgerProvider)
     .getLedgerRecordsByFinancialEntityIdLoader.load(recoveryReserveTaxCategoryId);
@@ -134,10 +179,7 @@ export async function calculateRecoveryReserveAmount(injector: Injector, year: n
   >();
 
   for (const employee of employees) {
-    if (getTimelessDateYear(employee.start_work_date!) > year) {
-      continue;
-    }
-    if (employee.end_work_date && employee.end_work_date <= endOfTimelessYear(year)) {
+    if (!isInRecoveryReserve(employee, year)) {
       continue;
     }
     employeeMap.set(employee.business_id, {
@@ -157,11 +199,7 @@ export async function calculateRecoveryReserveAmount(injector: Injector, year: n
     }
     const employee = employeeMap.get(salaryRecord.employee_id)!;
     // skip if salary record outside of employee's employment dates
-    const salaryMonthStart = `${salaryRecord.month}-01` as TimelessDateString;
-    if (employee.startDate > endOfTimelessMonth(salaryMonthStart)) {
-      continue;
-    }
-    if (employee.endDate && employee.endDate < salaryMonthStart) {
+    if (!isSalaryMonthInEmployment(salaryRecord.month, employee.startDate, employee.endDate)) {
       continue;
     }
 
@@ -182,15 +220,9 @@ export async function calculateRecoveryReserveAmount(injector: Injector, year: n
       throw new GraphQLError(`Month is not valid, got ${monthString}`);
     }
 
-    const yearForRecoveryValue = month >= 7 ? year + 1 : year;
-
-    let dayValue = recoveryDayValueByYear.get(yearForRecoveryValue);
-    // in case of no recovery day value for the year, try to get it from the previous year (yearly value is published in delay)
-    if (!dayValue && yearForRecoveryValue >= currentTenantYear()) {
-      dayValue = recoveryDayValueByYear.get(year);
-    }
+    const { valueYear, dayValue } = recoveryDayValueOfMonth(recoveryDayValueByYear, year, month);
     if (!dayValue) {
-      throw new GraphQLError(`No recovery day value for year ${yearForRecoveryValue}`);
+      throw new GraphQLError(`No recovery day value for year ${valueYear}`);
     }
 
     const isAnniversaryMonth = getTimelessDateMonth(employee.startDate) === month;

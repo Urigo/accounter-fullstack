@@ -77,9 +77,8 @@ in the provider when the steps belong to one provider. Do it in the resolver
 `createSecurityBusiness` (`foreign-securities`) and `insertNewBusiness` (`financial-entities`).
 
 - **Roll back, don't clean up.** Throw inside the scope and the whole scope rolls back. Never delete
-  what an earlier step created as a compensating step: a cleanup can fail too, and other requests
-  see the half-done state until it runs. Cloudinary uploads cannot join it, so delete those on
-  failure with `discardUploadsOnFailure` (`src/modules/app-providers/cloudinary.ts`).
+  what an earlier step created: a cleanup can fail too, and others see the half-done state until it
+  runs. Cloudinary uploads cannot join the scope: delete them with `discardUploadsOnFailure`.
 - **Lock what you read and then act on.** Rows a statement inserts or updates stay locked until
   commit. Use `SELECT … FOR UPDATE` inside the same scope when a decision depends on existing rows
   (a balance or status). It cannot lock a missing row: absence checks need a unique constraint with
@@ -112,7 +111,8 @@ sessions, tokens and keys are the `auth` module. What that means for server code
 - **A person is a `user_accounts` row, and `user_id` its id.** Their logins (a Google account, an
   email address) are in `user_identities`. `UserAccountsProvider` alone decides whose account a
   login opens.
-- **Audit what changes access** with `AuditLogsProvider`, in the transaction that makes the change.
+- **Audit what changes access** with `AuditLogsProvider`, in the transaction that makes the change,
+  and put a new action of this kind in `ACCESS_ACTIONS`: then the server's log has it too.
 - **"Not signed in" and "cannot tell" are two answers.** When the database is down, throw
   `AUTH_UNAVAILABLE`; never treat it as a caller without credentials, which signs people out.
 - **Some credentials only read** (`authContext.readOnly`). A query that stores something on the side

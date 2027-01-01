@@ -9,6 +9,7 @@ import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.prov
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { calculateYearTax } from '../tax.helper.js';
 import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ChargePriorPeriodProvider } from '../../../charges/providers/charge-prior-period.provider.js';
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 /*
@@ -87,6 +88,11 @@ function sessionOf(active: Owner) {
   const providers = new Map<unknown, unknown>([
     // no classification was ever changed from a tax year on
     [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
+    // no charge is marked as belonging to an earlier year
+    [
+      ChargePriorPeriodProvider,
+      { getYearsByOwnerIdLoader: { load: async () => new Map<string, number>() } },
+    ],
     [
       AdminContextProvider,
       {

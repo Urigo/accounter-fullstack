@@ -78,6 +78,8 @@ export type OcrData = {
   counterpartyId?: string;
   documentType: DocumentType;
   serial?: string;
+  /** The invoice number printed on the document: on a receipt, not its own number (`serial`) */
+  invoiceNumber?: string;
   date?: TimelessDateString;
   amount?: number;
   currency?: Currency;
@@ -179,6 +181,7 @@ export async function getOcrData(
     suggestedRecipient: draft.suggestedRecipient ?? undefined,
     documentType: draft.type ?? DocumentType.Unprocessed,
     serial: draft.referenceCode ?? undefined,
+    invoiceNumber: draft.invoiceNumber || undefined,
     date: validateDate(draft.date ?? undefined),
     amount: validateNumber(draft.fullAmount),
     currency: draft.currency,

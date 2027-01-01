@@ -109,6 +109,7 @@ describe('taxReportSheets', () => {
     reserves: line(),
     nontaxableLinkage: line(),
     donations: line(),
+    priorPeriodAdjustments: line(),
     securitiesFairValue: line(),
     taxableIncome: 750,
     taxRate: 0.23,
@@ -153,6 +154,15 @@ describe('taxReportSheets', () => {
       taxReportSheets([year, { ...year, year: 2023, donations: line(920, { support: 70 }) }], CONTEXT),
     );
     expect(amountsOf(Report, 'Donations')).toEqual({ '2024': 0, '2023': 70 });
+  });
+
+  it('writes the prior-period adjustments only when a year of the file has any', async () => {
+    const without = await writeAndRead(taxReportSheets([year], CONTEXT));
+    expect(JSON.stringify(without.Report)).not.toContain('Prior-period');
+    const { Report } = await writeAndRead(
+      taxReportSheets([{ ...year, priorPeriodAdjustments: line(940, { rent: 30 }) }], CONTEXT),
+    );
+    expect(amountsOf(Report, 'Prior-period adjustments')).toEqual({ '2024': 30 });
   });
 
   it('writes the credit for donations and the donations without one, before the annual tax', async () => {

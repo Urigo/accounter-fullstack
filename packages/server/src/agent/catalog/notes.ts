@@ -158,16 +158,16 @@ export const notes: readonly Note[] = [
   },
   {
     id: 'uploads',
-    title: 'Uploading documents: attaching an invoice or receipt file to a charge',
+    title: 'Uploading documents: attaching an invoice or receipt to a charge, and duplicates',
     body:
-      'An agent attaches files by URL with uploadDocumentsFromUrls: the server downloads each ' +
-      'PDF or image (Google Drive file links work too), stores it and reads it with OCR to fill ' +
-      'in the type, date, amounts and parties. Pass isSensitive false to get OCR: true or ' +
-      'omitted stores the file UNPROCESSED with no data. With a chargeId the documents join that ' +
-      'charge; without one a single new charge is created for the batch. Results come one per ' +
-      'URL, in order. A file on your own disk: upload it with the curlCommand of ' +
-      'createDocumentUploadTarget, then pass its fileUrl as a URL (stored once, not twice). ' +
-      'Afterwards check what OCR read, fix it with updateDocument and run regenerateLedger.',
+      'An agent attaches files by URL with uploadDocumentsFromUrls: the server downloads and ' +
+      'stores each PDF or image and, with isSensitive false, reads it with OCR (true or omitted ' +
+      'stores it UNPROCESSED with no data). With a chargeId they join that charge; without one, ' +
+      'one new charge is created. A file on your own disk: run the curlCommand of ' +
+      'createDocumentUploadTarget, then pass its fileUrl. Then check what OCR read, fix it with ' +
+      'updateDocument and run regenerateLedger. A duplicate is stored, not refused: ' +
+      'possibleDuplicates lists documents that look like the same paper. An invoice booked twice ' +
+      'claims its VAT twice, so tell the user; deleteDocument one only when they ask.',
   },
   {
     id: 'tags-tax-categories-sort-codes',

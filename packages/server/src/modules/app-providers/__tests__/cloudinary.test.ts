@@ -24,9 +24,10 @@ describe('CloudinaryProvider.uploadInvoiceToCloudinary', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
-  it("uploads under the owner's folder", async () => {
+  it("uploads under the owner's folder, and returns encrypted addresses", async () => {
     uploadMock.mockResolvedValue({
-      url: 'https://res.cloudinary.com/demo/image/upload/v1/owner-1/abc.pdf',
+      url: 'http://res.cloudinary.com/demo/image/upload/v1/owner-1/abc.pdf',
+      secure_url: 'https://res.cloudinary.com/demo/image/upload/v1/owner-1/abc.pdf',
       public_id: 'owner-1/abc',
       resource_type: 'image',
     });

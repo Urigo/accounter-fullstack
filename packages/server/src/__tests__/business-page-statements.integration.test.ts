@@ -244,7 +244,8 @@ const PAGE_QUERIES: PageQuery[] = [
     budget: 26,
   },
   { name: 'TransactionsSectionQuery', variables: s => ({ businessId: s.id }), budget: 12 },
-  { name: 'RecentBusinessDocsQuery', variables: s => ({ businessId: s.id, limit: 50 }), budget: 16 },
+  // one of them finds the possible duplicates of all the listed documents
+  { name: 'RecentBusinessDocsQuery', variables: s => ({ businessId: s.id, limit: 50 }), budget: 17 },
   {
     name: 'LedgerSectionQuery',
     variables: s => ({ financialEntityIds: [s.id], ownerIds: [ADMIN_ID] }),

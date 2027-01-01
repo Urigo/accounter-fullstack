@@ -35,6 +35,23 @@ const mutation: MutationNode<WithVariables<UseUploadMultipleDocumentsMutation, V
                 name
               }
             }
+            possibleDuplicates {
+              reasons
+              document {
+                id
+                documentType
+                charge {
+                  id
+                }
+                ... on FinancialDocument {
+                  serialNumber
+                  date
+                  amount {
+                    formatted
+                  }
+                }
+              }
+            }
           }
         }
       }

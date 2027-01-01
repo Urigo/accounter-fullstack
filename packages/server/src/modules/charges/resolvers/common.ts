@@ -8,6 +8,7 @@ import {
   getChargeTransactionsMeta,
 } from '../helpers/common.helper.js';
 import { validateCharge } from '../helpers/validate.helper.js';
+import { ChargePriorPeriodProvider } from '../providers/charge-prior-period.provider.js';
 import { ChargeSpreadProvider } from '../providers/charge-spread.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import type { ChargesModule } from '../types.js';
@@ -105,6 +106,13 @@ export const commonChargeFields: ChargesModule.ChargeResolvers = {
       throw errorSimplifier('Failed to fetch charge spread records', error);
     }
   },
+  priorPeriodYear: (DbCharge, _, { injector }) =>
+    injector
+      .get(ChargePriorPeriodProvider)
+      .getYearByChargeIdLoader.load(DbCharge.id)
+      .catch(error => {
+        throw errorSimplifier('Failed to fetch the prior period of the charge', error);
+      }),
   optionalVAT: DbCharge => DbCharge.optional_vat,
   optionalDocuments: DbCharge => DbCharge.documents_optional_flag,
 };

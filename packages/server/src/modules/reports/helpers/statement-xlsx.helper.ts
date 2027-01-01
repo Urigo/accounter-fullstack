@@ -113,6 +113,12 @@ const TAX_LINES: readonly StatementLine<TaxReportYearProto>[] = [
     hideWhenZero: true,
   },
   {
+    label: 'Prior-period adjustments',
+    amount: year => year.priorPeriodAdjustments.amount,
+    records: year => year.priorPeriodAdjustments.records,
+    hideWhenZero: true,
+  },
+  {
     label: 'Securities fair value and currency revaluation (unrealized)',
     amount: year => year.securitiesFairValue.amount,
     records: year => year.securitiesFairValue.records,

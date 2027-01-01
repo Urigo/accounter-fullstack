@@ -89,7 +89,7 @@
     "pg": "8.23.1",
     "prettier": "3.10.3",
     "prettier-plugin-sql": "0.20.0",
-    "rimraf": "6.1.6",
+    "rimraf": "6.1.7",
     "rolldown-plugin-relay": "0.2.0",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
@@ -99,8 +99,8 @@
   "resolutions": {
     "@graphql-hive/cli/@oclif/plugin-update": "5.0.21",
     "@slonik/pg-driver@npm:^49.18.0": "patch:@slonik/pg-driver@npm%3A49.18.0#~/.yarn/patches/@slonik-pg-driver-npm-49.18.0-e3eeb96387.patch",
-    "graphql-config/minimatch": "11.0.27",
-    "nodemon/minimatch": "11.0.27"
+    "graphql-config/minimatch": "11.0.30",
+    "nodemon/minimatch": "11.0.30"
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown"

@@ -140,6 +140,30 @@ logger's context provider reads it. A field the call site passes still wins.
 - A server built on `yoga.fetch()` (tests) has no store, so its lines carry only what the call site
   passes.
 
+## Who came in
+
+These lines say who came in and who was refused:
+
+| `msg`                                | Meaning                                                                                                                                                                                                                                                                |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access-event`                       | Someone signed in or out, or who may come in changed: a member, an invitation, a key, a token, a connected app, a way to sign in. `action`, `entityId`, `userId` and `businessId` are those of the entry in the audit trail (`audit_logs`), which has the details too. |
+| `sign-in-refused`                    | A sign-in, or a change to how someone signs in, was refused: `code` says why. `userId` is there when the browser was signed in.                                                                                                                                        |
+| `credentials-refused`                | A request came with a session, token or key that opens nothing: unknown, expired or revoked. `authType` says which kind. `unknown` is a token that Accounter did not give out, and `mcp` can be an assistant's that did not come through the MCP server.               |
+| `oauth-request-refused`              | An assistant was refused, with the `route`, the `code` and the `reason`.                                                                                                                                                                                               |
+| `business-scope-outside-memberships` | Someone who is signed in asked for a business they do not belong to.                                                                                                                                                                                                   |
+
+Together with the `graphql-operation` lines, which name the caller of every request and the errors
+it got, they are a record of who used Accounter, when and for what. Whoever can change the database
+can change `audit_logs`, but not a log that is kept somewhere else.
+
+- They are written at `info`, so a higher `SERVER_LOG_LEVEL` leaves them out.
+- `ipAddress` says where it came from. It is `null` when a member, an invitation or an API key
+  changed, as in the entry. An address is personal data: keep these lines where few people can read
+  them, and only for as long as you have to.
+- An `access-event` is written when its entry is stored. If the rest of the change fails after that,
+  the entry is undone and the line stays.
+- Entries about the books, such as a ledger lock, are only in `audit_logs`.
+
 ## Safety
 
 Every record goes through the same checks, whatever the call site passed:
@@ -204,13 +228,14 @@ another sink), so neither needs call sites to change. The default writer swallow
 
 Use these names for the same things everywhere, so one query finds them across modules:
 
-| Field                                                   | Meaning                                                                 |
-| ------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `chargeId`, `businessId`, `transactionId`, `documentId` | Internal UUIDs of the record the line is about.                         |
-| `userId`                                                | Internal user id (never the id that Google has for the person).         |
-| `count`                                                 | How many items the line covers (records processed, failures, retries).  |
-| `durationMs`                                            | Elapsed milliseconds, as a number.                                      |
-| `error`                                                 | `serializeError(error)`: never the raw error, never under another name. |
+| Field                                                   | Meaning                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `chargeId`, `businessId`, `transactionId`, `documentId` | Internal UUIDs of the record the line is about.                                 |
+| `userId`                                                | Internal user id (never the id that Google has for the person).                 |
+| `ipAddress`                                             | Where a request came from. Only on the lines about [who came in](#who-came-in). |
+| `count`                                                 | How many items the line covers (records processed, failures, retries).          |
+| `durationMs`                                            | Elapsed milliseconds, as a number.                                              |
+| `error`                                                 | `serializeError(error)`: never the raw error, never under another name.         |
 
 - camelCase ids, one per field: `chargeId`, not `charge: { id }` and never the whole domain object.
 - Never emails, people's or businesses' names, amounts, a person's id at Google, tokens, or request

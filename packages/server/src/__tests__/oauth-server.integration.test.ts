@@ -9,6 +9,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { cleanUpSignInData } from '../jobs/clean-up-sign-in-data.js';
 import { AuthRateLimitsProvider } from '../modules/auth/providers/auth-rate-limits.provider.js';
 import { OAuthRecordsProvider } from '../modules/auth/providers/oauth-records.provider.js';
+import { setLogWriter } from '../observability/log.js';
 import { Assistant, answerRequest, openRequest, readRequest } from './helpers/assistant.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import {
@@ -116,6 +117,18 @@ const register = (body: unknown, headers: Record<string, string> = {}) =>
   });
 
 const errorOf = (code: string) => expect.objectContaining({ error: code });
+
+/** What the server's log says while `run` runs. */
+async function logOf(run: () => Promise<unknown>): Promise<Record<string, unknown>[]> {
+  const lines: Record<string, unknown>[] = [];
+  setLogWriter(line => void lines.push(JSON.parse(line)));
+  try {
+    await run();
+  } finally {
+    setLogWriter();
+  }
+  return lines;
+}
 
 /** A random part of an IPv6 address. */
 const hex = () => randomUUID().slice(0, 4);
@@ -436,11 +449,17 @@ describe('before the person answered, nobody is sent to the app', () => {
     const attempt = (address: string) =>
       fetch(url, { headers: { 'x-forwarded-for': address }, redirect: 'manual' });
 
-    const answers = await Promise.all(
-      Array.from({ length: 101 }, (_value, index) => attempt(`${network}::${index.toString(16)}`)),
-    );
+    let answers: Response[] = [];
+    const lines = await logOf(async () => {
+      answers = await Promise.all(
+        Array.from({ length: 101 }, (_value, index) => attempt(`${network}::${index.toString(16)}`)),
+      );
+    });
     const stopped = answers.filter(({ status }) => status !== 400);
     expect(stopped.map(({ status }) => status)).toEqual([429]);
+    expect(lines.filter(({ code }) => code === 'rate_limited')).toMatchObject([
+      { msg: 'oauth-request-refused', ipAddress: expect.stringContaining(network) },
+    ]);
     expect(await expectErrorPage(stopped[0], 429)).toContain('There were too many attempts');
     await expectErrorPage(await attempt(`2001:db8:${hex()}:${hex()}::1`));
   });
@@ -609,6 +628,22 @@ describe('a refresh token', () => {
     expect((await callApi(second.access_token)).status).toBe(401);
     await expect(assistant.refresh(second.refresh_token)).rejects.toEqual(errorOf('invalid_grant'));
     expect(await connectedApps(browser)).toEqual([]);
+  });
+
+  it('is in the log when it opens nothing, with where it came from', async () => {
+    const assistant = await registerAssistant();
+    const lines = await logOf(() =>
+      expect(assistant.refresh('made-up')).rejects.toEqual(errorOf('invalid_grant')),
+    );
+    expect(lines).toMatchObject([
+      {
+        msg: 'oauth-request-refused',
+        route: 'token',
+        code: 'invalid_grant',
+        ipAddress: expect.stringMatching(/^(127\.0\.0\.1|::1)$/),
+      },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('made-up');
   });
 
   it('ends when the app gives it back', async () => {

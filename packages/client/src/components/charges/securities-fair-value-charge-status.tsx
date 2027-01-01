@@ -15,6 +15,7 @@ import { Button } from '../ui/button.js';
   fragment SecuritiesFairValueChargeStatusFields on SecuritiesFairValueChargeStatus {
     id
     upToDate
+    estimate
     final
     addedSecurities
     removedSecurities
@@ -43,7 +44,7 @@ type Props = {
 /**
  * Says why a booked securities fair value charge is not final: it no longer matches the current
  * holdings and 31/12 prices (with what changed), or some holdings have no 31/12 price and are left
- * out. Offers to regenerate the charge's ledger unless the year is locked. Shows nothing when the
+ * out, or the year has not ended and it is an estimate. Offers to regenerate the charge's ledger unless the year is locked. Shows nothing when the
  * charge is final.
  */
 export function SecuritiesFairValueChargeStatusAlert({
@@ -99,6 +100,14 @@ export function SecuritiesFairValueChargeStatusAlert({
       </AlertTitle>
       <AlertDescription>
         <div className="flex flex-col gap-2">
+          {status.estimate && (
+            <p>
+              {t(
+                'It is an estimate: {year} has not ended, so the latest known prices and exchange rates are used. Regenerate it after the year ends.',
+                { year },
+              )}
+            </p>
+          )}
           {!status.upToDate && (
             <div>
               <p>

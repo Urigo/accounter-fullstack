@@ -775,6 +775,23 @@ export function poalimIlsVars(
   return { transactions };
 }
 
+/**
+ * How many rows of the shekel statement go in one upload. The server stores an upload in one SQL
+ * statement, which takes 65,535 values: 1,337 rows of 49. A long run can bring more than that.
+ */
+const POALIM_ILS_BATCH_ROWS = 500;
+
+/** A shekel statement in parts small enough to upload: at least one, also when it has no rows. */
+export function poalimIlsBatches(payload: HapoalimILSTransactions): HapoalimILSTransactions[] {
+  const batches: HapoalimILSTransactions[] = [];
+  do {
+    const start = batches.length * POALIM_ILS_BATCH_ROWS;
+    const transactions = payload.transactions.slice(start, start + POALIM_ILS_BATCH_ROWS);
+    batches.push({ ...payload, transactions });
+  } while (batches.length * POALIM_ILS_BATCH_ROWS < payload.transactions.length);
+  return batches;
+}
+
 export function poalimForeignVars(
   payload: HapoalimForeignTransactions,
   account: {

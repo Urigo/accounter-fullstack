@@ -125,7 +125,11 @@ function Form1344ReportScreen(): ReactElement {
             )}
           </p>
           <ReloadingFade fetching={fetching || saving}>
-            <Form1344Sheet data={report} editing={editing} />
+            <Form1344Sheet
+              data={report}
+              editing={editing}
+              invalid={countErrors(report.issues) > 0}
+            />
           </ReloadingFade>
         </>
       )}

@@ -23,7 +23,11 @@ import {
   decorateLedgerRecords,
   getProfitLossReportAmounts,
 } from '../../helpers/profit-and-loss.helper.js';
-import { businessTripsExcessExpensesWarnings, calculateYearTax } from '../../helpers/tax.helper.js';
+import {
+  businessTripsExcessExpensesWarnings,
+  calculateYearTax,
+  priorPeriodReliefWarnings,
+} from '../../helpers/tax.helper.js';
 
 export const taxReport: ResolverFn<
   ResolversTypes['TaxReport'],
@@ -82,10 +86,13 @@ export const taxReport: ResolverFn<
       businessTripsExcessExpensesAmount,
       unsummarisedBusinessTrips,
       yearEndBusinessTripsLeftOut,
+      tripsWithUncheckedRefunds,
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
       donations,
+      priorPeriodAdjustments,
+      priorPeriodReliefs,
       securitiesFairValue,
       taxableIncomeAmount,
       taxRate,
@@ -126,8 +133,10 @@ export const taxReport: ResolverFn<
         ...businessTripsExcessExpensesWarnings(year, {
           unsummarisedBusinessTrips,
           yearEndBusinessTripsLeftOut,
+          tripsWithUncheckedRefunds,
         }),
         ...donationsTaxCredit.warnings,
+        ...priorPeriodReliefWarnings(year, priorPeriodReliefs),
         ...foreignTaxCreditWarnings,
         ...foreignTaxCreditNotes,
       ],
@@ -135,6 +144,7 @@ export const taxReport: ResolverFn<
       reserves,
       nontaxableLinkage,
       donations,
+      priorPeriodAdjustments,
       securitiesFairValue,
 
       taxableIncome: taxableIncomeAmount,
@@ -247,6 +257,15 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
     return {
       amount: formatFinancialAmount(parent.donations.amount, defaultLocalCurrency),
       records: parent.donations.records,
+    };
+  },
+  priorPeriodAdjustments: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return {
+      amount: formatFinancialAmount(parent.priorPeriodAdjustments.amount, defaultLocalCurrency),
+      records: parent.priorPeriodAdjustments.records,
     };
   },
   securitiesFairValue: async (parent, _, { injector }) => {

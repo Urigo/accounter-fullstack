@@ -57,6 +57,7 @@ const editChargeModalQuery = graphql`
         year
         amount
       }
+      priorPeriodYear
     }
   }
 `;
