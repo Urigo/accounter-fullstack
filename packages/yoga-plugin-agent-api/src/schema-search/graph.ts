@@ -26,7 +26,7 @@ export type Usage =
 export interface SchemaGraph {
   /** Root types in the order paths prefer them: Query first, then Mutation. */
   rootTypeNames: string[];
-  /** Every type reachable from a visible root field, including through arguments. */
+  /** Every type that visible fields lead to from a root type, including through arguments. */
   visibleTypes: Set<string>;
   /** Shortest field path from a root type to each reachable output type, a preferred root field first. */
   pathTo: Map<string, PathStep[]>;
@@ -36,12 +36,16 @@ export interface SchemaGraph {
   isFieldVisible(typeName: string, fieldName: string): boolean;
 }
 
+/**
+ * Whether a field of an object type or interface is shown. A type has every field of the
+ * interfaces it implements, so a field hidden on a type has to be hidden on those as well.
+ */
 export type FieldVisibility = (coordinate: { typeName: string; fieldName: string }) => boolean;
 
 /**
  * Walks the schema once from its root fields. What it finds decides what search can return: a type
- * no visible root field leads to is not indexed, so hiding a mutation also hides the input types
- * only it uses.
+ * no visible field leads to is not indexed, so hiding a mutation also hides the input types only
+ * it uses.
  */
 export function buildSchemaGraph(
   schema: GraphQLSchema,
@@ -55,7 +59,7 @@ export function buildSchemaGraph(
   const rootNames = new Set(rootTypeNames);
 
   const isFieldVisible = (typeName: string, fieldName: string) =>
-    !fieldName.startsWith('__') && (!rootNames.has(typeName) || isVisible({ typeName, fieldName }));
+    !fieldName.startsWith('__') && isVisible({ typeName, fieldName });
 
   const visibleTypes = new Set<string>();
   const pathTo = new Map<string, PathStep[]>();
@@ -130,7 +134,9 @@ export function buildSchemaGraph(
     const { type, path } = next;
     if (isObjectType(type) || isInterfaceType(type)) {
       for (const field of Object.values(type.getFields())) {
-        visitField(type.name, field, path);
+        if (isFieldVisible(type.name, field.name)) {
+          visitField(type.name, field, path);
+        }
       }
       for (const implemented of type.getInterfaces()) {
         enqueue(implemented, path);

@@ -1,6 +1,6 @@
 import { isScalarType, isSpecifiedScalarType, type GraphQLSchema } from 'graphql';
 import { printSchemaWithDirectives } from '@graphql-tools/utils';
-import { agentDirectiveOfMutation } from './agent-directive.js';
+import { agentAccess, type AgentAccessOptions } from './agent-access.js';
 import {
   SchemaSearch,
   type Note,
@@ -27,10 +27,8 @@ export interface AgentCatalog {
   synonyms?: Record<string, readonly string[]>;
 }
 
-export interface AgentSupportOptions {
+export interface AgentSupportOptions extends AgentAccessOptions {
   catalog?: AgentCatalog;
-  /** Root query fields an agent may not run, so search does not offer them. */
-  closedQueries?: ReadonlySet<string>;
   /** Called for a catalog operation that does not validate against the schema. */
   onInvalidOperation?(name: string, errors: readonly string[]): void;
 }
@@ -40,8 +38,8 @@ export interface AgentSupportOptions {
  * the schema as SDL (with applied directives, which introspection cannot carry), search over it,
  * and the catalog of ready-made operations and domain notes.
  *
- * Search shows what an agent can use: the mutations marked `@agent`, and every query but the few
- * closed to agents.
+ * Search shows what an agent can use: the mutations marked `@agent`, and every query and field but
+ * the few closed to agents.
  */
 export interface AgentSupport {
   sdl: string;
@@ -56,16 +54,13 @@ export function createAgentSupport(
   schema: GraphQLSchema,
   options: AgentSupportOptions = {},
 ): AgentSupport {
-  const mutationTypeName = schema.getMutationType()?.name;
-  const queryTypeName = schema.getQueryType()?.name;
-  const closedQueries = options.closedQueries ?? new Set<string>();
+  // Read now and not with the first search, so that a server does not start with a closed field
+  // that its schema does not have.
+  const isVisible = agentAccess(schema, options);
   let search: SchemaSearch | null = null;
   const getSearch = () =>
     (search ??= new SchemaSearch(schema, {
-      isVisible: ({ typeName, fieldName }) =>
-        typeName === mutationTypeName
-          ? !!agentDirectiveOfMutation(schema, fieldName)
-          : typeName !== queryTypeName || !closedQueries.has(fieldName),
+      isVisible,
       synonyms: options.catalog?.synonyms,
       operations: options.catalog?.operations,
       notes: options.catalog?.notes,

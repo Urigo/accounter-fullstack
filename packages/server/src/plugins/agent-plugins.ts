@@ -11,6 +11,7 @@ import {
 import { notes } from '../agent/catalog/notes.js';
 import { operations } from '../agent/catalog/operations.js';
 import { synonyms } from '../agent/catalog/synonyms.js';
+import { FIELDS_CLOSED_TO_AGENTS } from '../agent/closed-fields.js';
 import { QUERIES_CLOSED_TO_AGENTS } from '../agent/closed-queries.js';
 import { operationInjectorOf } from '../agent/operation-injector.js';
 import { TenantAwareDBClient } from '../modules/app-providers/tenant-db-client.js';
@@ -35,13 +36,17 @@ export interface AgentPluginsOptions {
 
 type Context = GraphQLModules.Context & AccounterContext & { request?: Request };
 
-/** What this application adds to the generic agent API: its catalog and its closed queries. */
+/** What this application adds to the generic agent API: its catalog and what it closes to agents. */
 const agentSupportOptions = {
   catalog: { operations, notes, synonyms },
   closedQueries: QUERIES_CLOSED_TO_AGENTS,
+  closedFields: FIELDS_CLOSED_TO_AGENTS,
   onInvalidOperation: (name: string, errors: readonly string[]) =>
     log('error', 'agent-catalog-operation-invalid', { name, errors }),
-} satisfies Pick<AgentApiOptions<Context>, 'catalog' | 'closedQueries' | 'onInvalidOperation'>;
+} satisfies Pick<
+  AgentApiOptions<Context>,
+  'catalog' | 'closedQueries' | 'closedFields' | 'onInvalidOperation'
+>;
 
 /** Schema search, error hints and the catalog over this application's schema. */
 export function createAccounterAgentSupport(schema: GraphQLSchema): AgentSupport {
@@ -54,8 +59,8 @@ export function createAccounterAgentSupport(schema: GraphQLSchema): AgentSupport
  * schema search over HTTP, the `@agent` rule for requests that declare an agent client,
  * `@dryRun` / `@atomic` mutation operations, and the preview-then-confirm rule for destructive
  * mutations. What is supplied here is what only this application knows: its catalog, the
- * queries closed to agents, the request's database client to open the transaction on, and who
- * the caller is.
+ * queries and fields closed to agents, the request's database client to open the transaction on,
+ * and who the caller is.
  *
  * Register them before `useGraphQLModules`: the transaction plugin has to run inside the
  * execution graphql-modules sets up, where the operation's providers exist. It reaches them

@@ -10,6 +10,7 @@ import {
   type GraphQLSchema,
 } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
+import { agentAccess } from '../../src/agent-access.js';
 import { agentDirectiveOfMutation } from '../../src/agent-directive.js';
 import {
   coordinateOf,
@@ -524,6 +525,56 @@ describe('SchemaSearch', () => {
         'Mutation.rotateApiKey',
       );
       expect(open.search({ coordinates: ['ApiKey'] }).unknown).toEqual([]);
+    });
+
+    describe('below the root fields', () => {
+      const closed = createSearch({
+        isVisible: agentAccess(schema, {
+          closedFields: new Set(['Transaction.sourceDescription', 'Charge.validation']),
+        }),
+      });
+
+      it.each([
+        'source description of a transaction',
+        'sourceDescription',
+        'Transaction.sourceDescription',
+        'bank and card transactions of a charge',
+        'validate a charge',
+      ])('never shows a closed field for "%s"', intent => {
+        const open = search.search({ intents: [intent], budget: 60_000 });
+        const result = closed.search({ intents: [intent], budget: 60_000 });
+
+        expect(open.sdl).toMatch(/\b(sourceDescription|validation)\b/);
+        for (const name of ['sourceDescription', 'validation', 'ChargeValidation']) {
+          expect(
+            result.coordinates.some(coordinate => mentions(coordinate, name)),
+            name,
+          ).toBe(false);
+          expect(mentions(result.sdl ?? '', name), name).toBe(false);
+        }
+        expect(resultProblems(result, 60_000)).toEqual([]);
+      });
+
+      it('does not find a type by the name of a field it no longer shows', () => {
+        const intent = 'sourceDescription';
+
+        expect(search.search({ intents: [intent] }).coordinates).toContain('Transaction');
+        expect(closed.search({ intents: [intent] }).coordinates).not.toContain('Transaction');
+      });
+
+      it('reports a closed field as unknown, and the types only it leads to', () => {
+        const coordinates = [
+          'Transaction.sourceDescription',
+          'Charge.validation',
+          'ChargeValidation',
+          'Transaction.amount',
+        ];
+
+        expect(closed.search({ coordinates })).toMatchObject({
+          coordinates: ['Transaction.amount'],
+          unknown: ['Transaction.sourceDescription', 'Charge.validation', 'ChargeValidation'],
+        });
+      });
     });
 
     it('shows the mutations marked @agent, whatever the arguments of the mark', () => {
@@ -1065,6 +1116,34 @@ describe('SchemaSearch', () => {
       expect(onInvalidOperation).toHaveBeenCalledTimes(1);
       expect(onInvalidOperation.mock.calls[0]![0]).toBe(name);
       expect((onInvalidOperation.mock.calls[0]![1] as string[]).join('\n')).toMatch(reason);
+    });
+
+    it.each([
+      [
+        'on its type',
+        `query Movements($id: UUID!) {
+           charge(chargeId: $id) { transactions { id sourceDescription } }
+         }`,
+      ],
+      [
+        'through a fragment',
+        `query Movements($id: UUID!) { charge(chargeId: $id) { transactions { ...Movement } } }
+         fragment Movement on Transaction { id sourceDescription }`,
+      ],
+    ])('drops a document that selects a closed field %s, and says why', (_label, document) => {
+      const onInvalidOperation = vi.fn();
+      const withCatalog = createSearch({
+        isVisible: agentAccess(schema, {
+          closedFields: new Set(['Transaction.sourceDescription']),
+        }),
+        operations: [{ document }, { document: UNDESCRIBED }],
+        onInvalidOperation,
+      });
+
+      expect(withCatalog.operations.map(operation => operation.name)).toEqual(['MonthlySalaries']);
+      expect(onInvalidOperation.mock.calls).toEqual([
+        ['Movements', ['Transaction.sourceDescription is not visible']],
+      ]);
     });
 
     it('drops an invalid document quietly when nobody listens', () => {

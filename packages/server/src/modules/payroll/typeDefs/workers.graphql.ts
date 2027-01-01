@@ -452,6 +452,7 @@ export default gql`
     provider: WorkerProvider
     deelContractId: String
     currency: Currency
+    " replaces the stored notes. Agents cannot read those: ask the user before replacing them "
     notes: String
     bankNumber: Int
     branchNumber: Int
@@ -492,6 +493,7 @@ export default gql`
     globalOvertimePensionable: Boolean
     allowances: [PayComponentInput!]
     benefits: [BenefitInKindInput!]
+    " when this replaces a version of the same month, leaving the notes out keeps the stored ones and null clears them "
     notes: String
   }
 
@@ -518,6 +520,7 @@ export default gql`
     section14From: TimelessDate
     section14Coverage: Float
     salaryCap: Float
+    " when this replaces a version of the same month, leaving the notes out keeps the stored ones and null clears them "
     notes: String
   }
 
@@ -543,6 +546,7 @@ export default gql`
     taxRate: Float
     creditPointsHere: Float
     ceilingAmount: Float
+    " when this replaces a version of the same month, leaving the notes out keeps those of the same certificate (same reference and dates) and null clears them "
     notes: String
   }
 
@@ -581,6 +585,7 @@ export default gql`
     authorityCreditPoints: Float
     signedDocumentId: UUID
     signedAt: TimelessDate
+    " when this replaces a version of the same month, leaving the notes out keeps the stored ones and null clears them "
     notes: String
   }
 

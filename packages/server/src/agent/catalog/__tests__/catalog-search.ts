@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildSchema, type GraphQLSchema } from 'graphql';
-import { agentDirectiveOfMutation, SchemaSearch } from '@accounter/yoga-plugin-agent-api';
+import { agentAccess, SchemaSearch } from '@accounter/yoga-plugin-agent-api';
+import { FIELDS_CLOSED_TO_AGENTS } from '../../closed-fields.js';
+import { QUERIES_CLOSED_TO_AGENTS } from '../../closed-queries.js';
 import { notes } from '../notes.js';
 import { operations } from '../operations.js';
 import { synonyms } from '../synonyms.js';
@@ -30,18 +32,20 @@ let cached: CatalogSearch | undefined;
 
 /**
  * Search over the real schema with the catalog, built the way `createAgentSupport` builds it for
- * the server: what an agent sees is every query, and the mutations marked `@agent`.
+ * the server: what an agent sees is the mutations marked `@agent`, and every query and field but
+ * those closed to agents.
  */
 export function loadCatalogSearch(): CatalogSearch {
   if (cached) {
     return cached;
   }
   const schema = buildSchema(readFileSync(SCHEMA_PATH, 'utf8'), { assumeValid: true });
-  const mutationTypeName = schema.getMutationType()?.name;
   const invalid: CatalogSearch['invalid'] = [];
   const search = new SchemaSearch(schema, {
-    isVisible: ({ typeName, fieldName }) =>
-      typeName !== mutationTypeName || !!agentDirectiveOfMutation(schema, fieldName),
+    isVisible: agentAccess(schema, {
+      closedQueries: QUERIES_CLOSED_TO_AGENTS,
+      closedFields: FIELDS_CLOSED_TO_AGENTS,
+    }),
     synonyms,
     operations,
     notes,
