@@ -35,7 +35,9 @@ export const useCreateRecoveryCodes = (): UseCreateRecoveryCodes => {
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Creating the recovery codes'),
-    errorMessage: t('Error creating the recovery codes'),
+    errorMessage: t(
+      'Error creating the recovery codes. The ones you have may have stopped working, so try again.',
+    ),
     select: (data): readonly string[] | 'REAUTH_REQUIRED' => data.createRecoveryCodes.codes,
     refusal: refusedForReauth,
     // The codes show up in its place. Without a notice after it, the first one would stay.

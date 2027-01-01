@@ -161,7 +161,9 @@ export class MyAccountProvider {
   public async endOtherSessions(): Promise<void> {
     const userId = await this.requireUserId();
     const current = await this.authContext.getSession();
-    const ended = await this.sessions.endOthers(userId, current?.id ?? null);
+    const ended = current
+      ? await this.signIn.endOtherSessions(current)
+      : await this.sessions.endOthers(userId, null);
     if (ended) {
       await this.recordEndedSessions(userId, ended);
     }

@@ -549,6 +549,7 @@ describe('two-step sign-in', () => {
     writeText.mockRejectedValueOnce(new Error('Not allowed here'));
     await clickOn(dialog(), 'Copy');
     expect(control(dialog(), 'Copied')).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith('Not copied: the browser did not allow it.');
     await clickOn(dialog(), 'Copy');
     expect(control(dialog(), 'Copied')).not.toBeNull();
     expect(writeText).toHaveBeenLastCalledWith(CODES.join('\n'));

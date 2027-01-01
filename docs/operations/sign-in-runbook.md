@@ -144,7 +144,7 @@ From the day in `SECOND_STEP_REQUIRED_FROM`, everybody signs in with a passkey, 
 link and the code of an authenticator app. It begins at midnight UTC.
 
 1. **Set a day that leaves people time**, such as in two weeks, and restart the server. From now on
-   the web app reminds everyone who has neither.
+   the web app reminds everyone in a business who has neither.
 2. **Write to those who rarely open it.** These people still have neither:
 
    ```sql
@@ -210,6 +210,11 @@ WHERE user_id = '<user id>';
 
 DELETE FROM accounter_schema.user_recovery_codes
 WHERE user_id = '<user id>';
+
+-- The phone may still be signed in
+UPDATE accounter_schema.user_sessions
+SET revoked_at = NOW()
+WHERE user_id = '<user id>' AND revoked_at IS NULL;
 
 INSERT INTO accounter_schema.audit_logs (user_id, action, entity, entity_id, details)
 VALUES (

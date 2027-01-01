@@ -270,6 +270,26 @@ describe('from the day on', () => {
     expect(await viewerOf(await signInWith(device))).toMatchObject({ email });
   });
 
+  it.each([
+    ['an app', (browser: TestBrowser) => setUpPhone(browser, SET_UP)],
+    ['a passkey', (browser: TestBrowser) => setUpPasskey(browser)],
+  ])('signs out a lost phone when %s is set up on the way', async (_, setUp) => {
+    const { email, browser: lost } = await openPerson();
+    await setUpPhone(lost);
+    theDayComes();
+    // An operator removed the app that was on it.
+    await pool().query(
+      `DELETE FROM ${qualifyTable('user_authenticator_apps')} WHERE user_id = $1`,
+      [await userIdOf(pool(), email)],
+    );
+    expect(await viewerOf(lost)).toMatchObject({ email });
+
+    const { browser } = await openLink(email);
+    await setUp(browser);
+    expect(await viewerOf(lost)).toBeNull();
+    expect(await viewerOf(browser)).toMatchObject({ email });
+  });
+
   it('asks for the passkey after a login, or for a recovery code', async () => {
     const { email, browser } = await openPerson();
     const device = await addPasskey(browser);

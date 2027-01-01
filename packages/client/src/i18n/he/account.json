@@ -135,7 +135,7 @@
   "The ones you have now stop working.": "הקודים שיש לכם עכשיו יפסיקו לפעול.",
   "Make new codes": "יצירת קודים חדשים",
   "Creating the recovery codes": "יוצר את קודי השחזור",
-  "Error creating the recovery codes": "שגיאה ביצירת קודי השחזור",
+  "Error creating the recovery codes. The ones you have may have stopped working, so try again.": "שגיאה ביצירת קודי השחזור. ייתכן שהקודים שיש לכם כבר לא פועלים, לכן נסו שוב.",
   "Where you are signed in": "היכן אתם מחוברים",
   "Sign out any browser you do not recognise, and remove the way it signed in.": "נתקו כל דפדפן שאינכם מזהים, והסירו את דרך הכניסה שבה הוא התחבר.",
   "Sign out everywhere else": "התנתקות בכל שאר המקומות",

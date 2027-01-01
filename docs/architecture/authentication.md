@@ -136,11 +136,12 @@ signs in by itself.
 login and a code. Without it, each person decides. The
 [runbook](../operations/sign-in-runbook.md#requiring-a-second-step) has the way there.
 
-- **Before the day** the web app reminds everyone who has neither a passkey nor an app.
+- **Before the day** the web app reminds everyone in a business who has neither a passkey nor an
+  app.
 - **From the day on** a session that took one step ends with its next request, so some people sign
   in once again.
 - **Whoever has neither sets one up on the way in**, after their login and before they are signed
-  in. They get recovery codes too.
+  in. They get recovery codes too, and are signed out everywhere else.
 - **A login alone adds nothing beside a second step that is there.** It takes the code, the passkey
   or a recovery code first.
 - **The last one stays.** It can be replaced, not removed.
