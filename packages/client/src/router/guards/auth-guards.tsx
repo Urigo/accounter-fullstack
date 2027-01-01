@@ -105,11 +105,14 @@ export function PublicOnlyGuard({ children }: GuardProps): ReactElement {
   const invitationReturnTo =
     typeof window === 'undefined' ? null : sessionStorage.getItem('auth:invitationReturnTo');
 
-  // Somebody signed in still has business here when they were asked to sign in again (`reauth`),
-  // and when the email address of a login they are adding must be confirmed first (`#confirm`).
+  // Somebody signed in still has business here when they were asked to sign in again (`reauth`, and
+  // `#second-step` once they did the first), and when the email address of a login they are adding
+  // must be confirmed first (`#confirm`).
+  const fragment = new URLSearchParams(location.hash.slice(1));
   const isAskedToStay =
     new URLSearchParams(location.search).get('reauth') === '1' ||
-    new URLSearchParams(location.hash.slice(1)).has('confirm');
+    fragment.has('second-step') ||
+    fragment.has('confirm');
   if (opensSignedIn && !isAskedToStay) {
     if (invitationReturnTo) {
       sessionStorage.removeItem('auth:invitationReturnTo');

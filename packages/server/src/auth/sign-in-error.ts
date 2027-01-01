@@ -6,6 +6,7 @@ import { GraphQLError } from 'graphql';
  */
 const SIGN_IN_ERRORS = {
   BAD_REQUEST: { status: 400, message: 'The request is missing something or has a wrong value.' },
+  CODE_WRONG: { status: 403, message: 'This code is wrong, or it was used before.' },
   EMAIL_UNCONFIRMED: {
     status: 403,
     message:
@@ -38,6 +39,12 @@ const SIGN_IN_ERRORS = {
     status: 403,
     message: 'Sign in again first: this needs a recent sign-in.',
   },
+  STEP_EXPIRED: { status: 410, message: 'This took too long. Start again.' },
+  TOO_MANY_CODES: {
+    status: 429,
+    message:
+      'Too many codes were tried for this account today. Use a recovery code or a passkey, or try again tomorrow.',
+  },
   UNAUTHENTICATED: { status: 401, message: 'You are not signed in.' },
 } as const;
 
@@ -46,14 +53,17 @@ export type SignInErrorCode = keyof typeof SIGN_IN_ERRORS;
 /** A GraphQL error too, so that it reaches the caller as it is from a resolver. */
 export class SignInError extends GraphQLError {
   readonly status: number;
+  /** Whose account it was about, when the browser is not signed in to it. */
+  readonly userId: string | undefined;
 
   constructor(
     readonly code: SignInErrorCode,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; userId?: string },
   ) {
     super(SIGN_IN_ERRORS[code].message, { extensions: { code } });
     this.name = 'SignInError';
     this.status = SIGN_IN_ERRORS[code].status;
+    this.userId = options?.userId;
     // Not passed on: a GraphQL error with a cause of another kind is masked in the response.
     this.cause = options?.cause;
   }

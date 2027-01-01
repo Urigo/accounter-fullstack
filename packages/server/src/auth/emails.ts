@@ -175,6 +175,41 @@ export function invitationEmail(params: {
   });
 }
 
+/** Tells the owner of an account that signing in to it takes a code from now on, or no longer does. */
+export function authenticatorAppChangedEmail(params: {
+  to: string;
+  change: 'added' | 'removed';
+  accountUrl: string;
+}): EmailMessage {
+  const { to, change, accountUrl } = params;
+  const added = change === 'added';
+  return compose({
+    to,
+    subject: added
+      ? 'Signing in to Accounter now takes a code · הכניסה ל-Accounter דורשת עכשיו קוד'
+      : 'Signing in to Accounter no longer takes a code · הכניסה ל-Accounter כבר לא דורשת קוד',
+    link: accountUrl,
+    en: {
+      paragraphs: [
+        added
+          ? 'From now on, signing in to your Accounter account also takes a code from your authenticator app.'
+          : 'Signing in to your Accounter account no longer takes a code from your authenticator app.',
+        'If you did not do this, check your account now.',
+      ],
+      button: 'Open your account',
+    },
+    he: {
+      paragraphs: [
+        added
+          ? 'מעכשיו הכניסה לחשבון Accounter שלך דורשת גם קוד מאפליקציית האימות.'
+          : 'הכניסה לחשבון Accounter שלך כבר לא דורשת קוד מאפליקציית האימות.',
+        'אם זה לא היה ביוזמתך, כדאי לבדוק את החשבון עכשיו.',
+      ],
+      button: 'פתיחת החשבון',
+    },
+  });
+}
+
 /** Tells the owner of an account that the ways to sign in to it changed. */
 export function signInMethodsChangedEmail(params: {
   to: string;

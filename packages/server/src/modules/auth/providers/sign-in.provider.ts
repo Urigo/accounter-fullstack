@@ -4,9 +4,11 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simp
 import { placeOf, type ClientInfo } from '../../../auth/client-info.js';
 import {
   addEmailAddressEmail,
+  authenticatorAppChangedEmail,
   confirmGoogleEmail,
   signInLinkEmail,
   signInMethodsChangedEmail,
+  type EmailMessage,
 } from '../../../auth/emails.js';
 import { hashSecret, isSameSecret, newSecret } from '../../../auth/secrets.js';
 import { SignInError } from '../../../auth/sign-in-error.js';
@@ -19,6 +21,7 @@ import { AuthRateLimitsProvider } from './auth-rate-limits.provider.js';
 import { EmailProvider } from './email.provider.js';
 import { GoogleSignInProvider } from './google-sign-in.provider.js';
 import { PasskeysProvider } from './passkeys.provider.js';
+import { SecondStepProvider, type SecondStep } from './second-step.provider.js';
 import {
   UserAccountsProvider,
   type LoginProvider,
@@ -36,6 +39,7 @@ const { log } = getLogger(import.meta.url);
 
 const LINK_TTL_MINUTES = 15;
 const GOOGLE_TTL_SECONDS = 10 * 60;
+const SECOND_STEP_TTL_SECONDS = 15 * 60;
 
 /** The browser a request came from. */
 export type Browser = {
@@ -47,6 +51,11 @@ export type Browser = {
 export type SignInOutcome =
   /** The secret belongs in the session cookie. */
   | { kind: 'SIGNED_IN'; secret: string; maxAgeSeconds: number; returnTo: string }
+  /**
+   * The account also asks for a second step. The secret belongs in a cookie: it shows that the first
+   * one was done in the same browser.
+   */
+  | { kind: 'SECOND_STEP'; secret: string; maxAgeSeconds: number }
   /** The login was added to the account the browser is signed in to. */
   | { kind: 'ADDED'; returnTo: string }
   /**
@@ -64,6 +73,13 @@ const METHOD_NAMES: Record<
   PASSKEY: label => ({ en: `the passkey “${label}”`, he: `מפתח הכניסה “${label}”` }),
 };
 
+/** Undoes what a login did to an account that asks for a second step first. */
+class SecondStepNeeded extends Error {
+  constructor(readonly userId: string) {
+    super('The account asks for a second step');
+  }
+}
+
 /** Signing in and out, and changing how a person signs in. The HTTP side is `src/auth`. */
 @Injectable({
   scope: Scope.Singleton,
@@ -79,6 +95,7 @@ export class SignInProvider {
     private rateLimits: AuthRateLimitsProvider,
     private google: GoogleSignInProvider,
     private passkeys: PasskeysProvider,
+    private secondStep: SecondStepProvider,
     private email: EmailProvider,
   ) {}
 
@@ -223,6 +240,103 @@ export class SignInProvider {
     return outcome;
   }
 
+  /** What the page that asks for the second step has to know. */
+  public async getSecondStep(token: string | null): Promise<{
+    email: string;
+    returnTo: string;
+    /** Whether the person can use a passkey instead, which needs no second step. */
+    passkey: boolean;
+  }> {
+    const { userId, login, returnTo } = await this.findSecondStep(token);
+    const passkeys = await this.accounts.listPasskeys(userId);
+    return { email: login.email, returnTo, passkey: passkeys.length > 0 };
+  }
+
+  /** Finishes a sign-in with a code from the authenticator app, or with a recovery code. */
+  public async finishSecondStep(params: {
+    /** The secret the browser got when it did the first step. */
+    token: string | null;
+    code: string;
+    browser: Browser;
+  }): Promise<SignInOutcome> {
+    const { code, browser } = params;
+    const { token, userId, login, returnTo } = await this.findSecondStep(params.token);
+    await this.secondStep.countTry(userId, code);
+    const outcome = await this.signIn({
+      login,
+      returnTo,
+      browser,
+      // A refusal undoes all of it, so the person can try another code.
+      check: async (openedUserId, client) => {
+        const flow = await this.flows.take('SECOND_STEP', token, client);
+        if (flow?.userId !== openedUserId) {
+          throw new SignInError('STEP_EXPIRED');
+        }
+        return this.secondStep.useCode(openedUserId, code, client);
+      },
+    });
+    if (!outcome) {
+      throw new SignInError('STEP_EXPIRED');
+    }
+    return outcome;
+  }
+
+  /** What the person's authenticator app needs. {@link addAuthenticatorApp} finishes it. */
+  public async startAuthenticatorApp(browser: Browser) {
+    const { userId, email } = this.requireRecentSession(browser);
+    return this.secondStep.startApp(userId, email ?? 'Accounter');
+  }
+
+  /**
+   * From now on, a login alone does not sign in to the account. Returns the recovery codes, which
+   * cannot be read back later.
+   */
+  public async addAuthenticatorApp(params: {
+    token: string;
+    code: string;
+    browser: Browser;
+  }): Promise<string[]> {
+    const { token, code, browser } = params;
+    const { userId } = this.requireRecentSession(browser);
+    const recoveryCodes = await this.db.transaction(async client => {
+      const codes = await this.secondStep.addApp({ userId, token, code }, client);
+      const event = { client: browser.client };
+      await this.accounts.recordForUser('AUTHENTICATOR_APP_ADDED', userId, event, client);
+      return codes;
+    });
+    this.announceAuthenticatorApp(userId, 'added');
+    return recoveryCodes;
+  }
+
+  public async removeAuthenticatorApp(browser: Browser): Promise<void> {
+    const { userId } = this.requireRecentSession(browser);
+    const removed = await this.db.transaction(async client => {
+      const removed = await this.secondStep.removeApp(userId, client);
+      if (removed) {
+        const event = { client: browser.client };
+        await this.accounts.recordForUser('AUTHENTICATOR_APP_REMOVED', userId, event, client);
+      }
+      return removed;
+    });
+    if (removed) {
+      this.announceAuthenticatorApp(userId, 'removed');
+    }
+  }
+
+  /** Returns new recovery codes, which cannot be read back later. The earlier ones stop working. */
+  public createRecoveryCodes(browser: Browser): Promise<string[]> {
+    const { userId } = this.requireRecentSession(browser);
+    return this.db.transaction(async client => {
+      if (!(await this.secondStep.getApp(userId, client))) {
+        throw new SignInError('BAD_REQUEST');
+      }
+      const codes = await this.secondStep.replaceRecoveryCodes(userId, client);
+      const event = { client: browser.client };
+      await this.accounts.recordForUser('RECOVERY_CODES_CREATED', userId, event, client);
+      return codes;
+    });
+  }
+
   public passkeySignInOptions() {
     return this.passkeys.signInOptions();
   }
@@ -235,7 +349,8 @@ export class SignInProvider {
     const passkey = await this.passkeys.verify(params.response);
     const session = await this.db.transaction(async client => {
       await this.accounts.usePasskey(passkey, client);
-      return this.startSession(passkey.userId, 'PASSKEY', params.browser, client);
+      const { userId } = passkey;
+      return this.startSession({ userId, method: 'PASSKEY', browser: params.browser }, client);
     });
     return { kind: 'SIGNED_IN', ...session, returnTo: params.returnTo };
   }
@@ -318,46 +433,111 @@ export class SignInProvider {
       this.announce({ userId: forUserId, change: 'added', way });
       return { kind: 'ADDED', returnTo };
     }
+    try {
+      return await this.signIn({
+        login,
+        returnTo,
+        browser,
+        check: async (userId, client) => {
+          if (await this.secondStep.getApp(userId, client)) {
+            throw new SecondStepNeeded(userId);
+          }
+          return null;
+        },
+      });
+    } catch (error) {
+      if (error instanceof SecondStepNeeded) {
+        return this.askForSecondStep({ userId: error.userId, login, returnTo, browser });
+      }
+      throw error;
+    }
+  }
+
+  /** Signs in to the account the login opens. Null as in {@link finish}. */
+  private async signIn(params: {
+    login: ProvenLogin;
+    returnTo: string;
+    browser: Browser;
+    /** Says what was shown besides the login. If it throws, the login changed nothing either. */
+    check: (userId: string, client: PoolClient) => Promise<SecondStep | null>;
+  }): Promise<SignInOutcome | null> {
+    const { login, returnTo, browser, check } = params;
     // In one transaction with the session: a login that is removed meanwhile must not leave one.
     const signedIn = await this.db.transaction(async client => {
       const account = await this.accounts.open(login, browser.client, client);
-      return (
-        account && {
-          account,
-          session: await this.startSession(account.userId, login.provider, browser, client),
-        }
-      );
+      if (!account) {
+        return null;
+      }
+      const { userId } = account;
+      const secondStep = await check(userId, client);
+      const method = login.provider;
+      const session = await this.startSession({ userId, method, secondStep, browser }, client);
+      return { account, session };
     });
     if (!signedIn) {
       return null;
     }
     const { account, session } = signedIn;
     if (account.connected) {
+      const way: WayIn = { kind: login.provider, label: login.email };
       this.announce({ userId: account.userId, change: 'added', way });
     }
     return { kind: 'SIGNED_IN', ...session, returnTo };
   }
 
+  private async askForSecondStep(params: {
+    userId: string;
+    login: ProvenLogin;
+    returnTo: string;
+    browser: Browser;
+  }): Promise<SignInOutcome> {
+    const { userId, login, returnTo, browser } = params;
+    const secret = await this.flows.start({
+      kind: 'SECOND_STEP',
+      userId,
+      data: { login, returnTo },
+      ttlSeconds: SECOND_STEP_TTL_SECONDS,
+    });
+    // One that never goes on can mean that somebody else has the login.
+    const { ipAddress } = browser.client;
+    log('info', 'second-step-asked', { userId, method: login.provider, ipAddress });
+    return { kind: 'SECOND_STEP', secret, maxAgeSeconds: SECOND_STEP_TTL_SECONDS };
+  }
+
+  /** The sign-in that waits for its second step in the browser with this secret. */
+  private async findSecondStep(token: string | null) {
+    const flow = token ? await this.flows.find('SECOND_STEP', token) : null;
+    if (!token || !flow?.userId) {
+      throw new SignInError('STEP_EXPIRED');
+    }
+    return { token, userId: flow.userId, ...flow.data };
+  }
+
   /** Signs the browser in, in the transaction that found out whose account it is. */
   private async startSession(
-    userId: string,
-    method: SignInMethod,
-    browser: Browser,
+    params: {
+      userId: string;
+      method: SignInMethod;
+      secondStep?: SecondStep | null;
+      browser: Browser;
+    },
     client: PoolClient,
   ): Promise<{ secret: string; maxAgeSeconds: number }> {
+    const { userId, method, secondStep = null, browser } = params;
     const from = browser.client;
     const { id, secret, maxAgeSeconds } = await this.sessions.start(
-      { userId, method, from },
+      { userId, method, secondStep, from },
       client,
     );
     // Its cookie is about to be replaced, so nobody could end the old one from this browser again.
     if (browser.session) {
       await this.sessions.end(browser.session.userId, browser.session.id, client);
     }
+    const details = { method, second_step: secondStep, user_agent: from.userAgent };
     await this.accounts.recordForUser(
       'USER_LOGIN',
       userId,
-      { client: from, entityId: id, details: { method, user_agent: from.userAgent } },
+      { client: from, entityId: id, details },
       client,
     );
     return { secret, maxAgeSeconds };
@@ -428,10 +608,6 @@ export class SignInProvider {
     }
   }
 
-  /**
-   * Tells the person by email, at every address of theirs: whoever got into the account may read one
-   * of them. Not awaited: the change is done, whether or not the emails arrive.
-   */
   private announce(event: {
     userId: string;
     change: 'added' | 'removed';
@@ -439,22 +615,40 @@ export class SignInProvider {
     /** When they are not the ones the account has now. */
     addresses?: string[];
   }): void {
+    const { userId, change, way, addresses } = event;
+    const method = METHOD_NAMES[way.kind](way.label);
+    this.notify(
+      userId,
+      (to, accountUrl) => signInMethodsChangedEmail({ to, change, method, accountUrl }),
+      addresses,
+    );
+  }
+
+  private announceAuthenticatorApp(userId: string, change: 'added' | 'removed'): void {
+    this.notify(userId, (to, accountUrl) =>
+      authenticatorAppChangedEmail({ to, change, accountUrl }),
+    );
+  }
+
+  /**
+   * Tells the person by email, at every address of theirs: whoever got into the account may read one
+   * of them. Not awaited: the change is done, whether or not the emails arrive.
+   */
+  private notify(
+    userId: string,
+    compose: (to: string, accountUrl: string) => EmailMessage,
+    addresses?: string[],
+  ): void {
     if (!this.email.isConfigured || !this.env.signIn) {
       return;
     }
-    const { userId, change, way } = event;
-    const notice = {
-      change,
-      method: METHOD_NAMES[way.kind](way.label),
-      accountUrl: `${this.env.signIn.frontendUrl}/account`,
-    };
+    const accountUrl = `${this.env.signIn.frontendUrl}/account`;
     const logFailure = (error: unknown) =>
-      log('error', 'sign-in-change-notice-failed', { change, error: serializeError(error) });
+      log('error', 'sign-in-change-notice-failed', { error: serializeError(error) });
     const send = async () => {
-      const addresses = event.addresses ?? (await this.accounts.listAddresses(userId));
       await Promise.all(
-        addresses.map(to =>
-          this.email.send(signInMethodsChangedEmail({ to, ...notice })).catch(logFailure),
+        (addresses ?? (await this.accounts.listAddresses(userId))).map(to =>
+          this.email.send(compose(to, accountUrl)).catch(logFailure),
         ),
       );
     };

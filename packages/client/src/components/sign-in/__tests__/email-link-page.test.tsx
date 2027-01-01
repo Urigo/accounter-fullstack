@@ -88,6 +88,17 @@ describe('a link that signs in', () => {
     expect(assign).toHaveBeenCalledExactlyOnceWith('/reports/vat');
   });
 
+  it('leads to the code, when the account also asks for one', async () => {
+    redeemSignInLink.mockResolvedValue({ status: 'SECOND_STEP' });
+    const container = open(LINK);
+
+    await clickOn(container, 'Sign in');
+
+    expect(address(container)).toBe('/login#second-step');
+    expect(session.noteArriving).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it('says when it was used before, and offers another', async () => {
     redeemSignInLink.mockRejectedValue(new AuthApiError('LINK_EXPIRED'));
     const container = open(LINK);

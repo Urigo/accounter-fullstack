@@ -12,15 +12,13 @@ import { loadPasskeys, signInWithPasskey, supportsPasskeys } from '../../lib/pas
 import { keptReturnTo, localPath } from '../../lib/return-to.js';
 import { enter, leaveForGoogle } from '../../lib/sign-in.js';
 import { ROUTES } from '../../router/routes.js';
-import { AccounterSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
 import { Spinner } from '../ui/spinner.js';
 import { EmailForm } from './email-form.js';
 import { GoogleMark } from './google-mark.js';
+import { SecondStep } from './second-step.js';
 import { NewcomerNote, SignInFrame } from './sign-in-frame.js';
-
-/** How long the server has to answer before the page says why that can take a while. */
-const SLOW_ANSWER_MS = 4000;
+import { WaitingForServer } from './waiting-for-server.js';
 
 /**
  * The sign-in screen. Every way in also makes a login for somebody who has none, so there is no
@@ -28,7 +26,8 @@ const SLOW_ANSWER_MS = 4000;
  *
  * Its address carries what brought the person here: `returnTo`, where they go afterwards; `reauth`,
  * when they are asked to sign in again; `error`, the code of a sign-in that failed on another page;
- * and `#confirm`, an address that the login does not prove to be theirs now, which was sent a link.
+ * `#confirm`, an address that the login does not prove to be theirs now, which was sent a link; and
+ * `#second-step`, when the account also asks for a code.
  */
 export function SignInPage(): ReactElement {
   const { search, hash, state } = useLocation();
@@ -38,12 +37,16 @@ export function SignInPage(): ReactElement {
     localPath(params.get('returnTo')) ??
     keptReturnTo() ??
     ROUTES.APP_HOME;
-  const toConfirm = new URLSearchParams(hash.slice(1)).get('confirm');
+  const fragment = new URLSearchParams(hash.slice(1));
+  const toConfirm = fragment.get('confirm');
   const [sentTo, setSentTo] = useState<string | null>(null);
 
   // Signed in meanwhile in another tab, such as the one the emailed link opened.
   useEffect(() => onSignedInElsewhere(() => window.location.assign(returnTo)), [returnTo]);
 
+  if (fragment.has('second-step')) {
+    return <SecondStep returnTo={returnTo} />;
+  }
   if (toConfirm) {
     return <ConfirmAddress email={toConfirm} returnTo={returnTo} />;
   }
@@ -173,32 +176,6 @@ function WaysIn({
         </NewcomerNote>
       )}
     </>,
-  );
-}
-
-/**
- * The loader. A server that nobody has used for a while can be asleep, and starts only when it is
- * asked. The page says so after a few seconds, or it looks stuck.
- */
-function WaitingForServer(): ReactElement {
-  const [isSlow, setIsSlow] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setIsSlow(true), SLOW_ANSWER_MS);
-    return () => clearTimeout(timer);
-  }, []);
-
-  return (
-    <div className="space-y-6 text-center">
-      <AccounterSpinner className="mx-auto" />
-      <p aria-live="polite" className="text-balance text-sm text-muted-foreground">
-        {isSlow
-          ? t(
-              'The server has not answered yet. It may be starting up, which can take a minute or two.',
-            )
-          : null}
-      </p>
-    </div>
   );
 }
 

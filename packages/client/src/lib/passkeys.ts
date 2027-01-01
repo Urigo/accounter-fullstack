@@ -4,7 +4,7 @@ import {
   passkeyCreationOptions,
   passkeySignInOptions,
   signInWithPasskeyResponse,
-  type SignInOutcome,
+  type SignedIn,
 } from './auth-api.js';
 
 /** Whether this browser knows passkeys at all. */
@@ -18,7 +18,7 @@ export const loadPasskeys = (): Promise<typeof import('@simplewebauthn/browser')
   import('@simplewebauthn/browser');
 
 /** Asks for a passkey, and signs in with the one the person picks. */
-export async function signInWithPasskey(returnTo: string): Promise<SignInOutcome> {
+export async function signInWithPasskey(returnTo: string): Promise<SignedIn> {
   const [{ startAuthentication }, optionsJSON] = await Promise.all([
     loadPasskeys(),
     passkeySignInOptions(),

@@ -268,6 +268,7 @@ const countOtherWaysIn = sql<ICountOtherWaysInQuery>`
 const listSignIns = sql<IListSignInsQuery>`
   SELECT id, created_at, HOST(ip_address) AS ip_address,
     details ->> 'method' AS "method!",
+    details ->> 'second_step' AS second_step,
     details ->> 'user_agent' AS user_agent
   FROM accounter_schema.audit_logs
   WHERE user_id = $userId!

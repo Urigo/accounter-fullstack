@@ -15,7 +15,13 @@ import { AccountScreen } from '../index.js';
 
 const { current, api, passkeys, toast } = vi.hoisted(() => ({
   current: { environment: null as unknown },
-  api: { fetchSignInMethods: vi.fn(), sendSignInLink: vi.fn(), startGoogle: vi.fn() },
+  api: {
+    fetchSignInMethods: vi.fn(),
+    sendSignInLink: vi.fn(),
+    startGoogle: vi.fn(),
+    startAuthenticatorApp: vi.fn(),
+    addAuthenticatorApp: vi.fn(),
+  },
   passkeys: {
     supportsPasskeys: vi.fn<() => boolean>(),
     loadPasskeys: vi.fn(async () => ({})),
@@ -86,12 +92,21 @@ const APP = {
   lastUsedAt: null,
   expiresAt: '2099-01-01T00:00:00.000Z',
 };
+const AUTHENTICATOR = {
+  addedAt: '2026-01-02T10:00:00.000Z',
+  lastUsedAt: null,
+  recoveryCodesLeft: 9,
+};
 const ACCOUNT = {
   __typename: 'MyAccount',
   id: 'me',
   signInMethods: [LAPTOP, EMAIL],
+  authenticatorApp: null as typeof AUTHENTICATOR | null,
   sessions: [HERE, PHONE],
-  recentSignIns: [{ ...PHONE, id: 'sign-in-1', method: 'GOOGLE' }],
+  recentSignIns: [
+    { ...PHONE, id: 'sign-in-1', method: 'GOOGLE', secondStep: 'AUTHENTICATOR_APP' },
+    { ...HERE, id: 'sign-in-2', method: 'PASSKEY', secondStep: null },
+  ],
   accessTokens: [TOKEN],
   connectedApps: [APP],
 };
@@ -340,11 +355,119 @@ describe('where the person is signed in', () => {
 
   it('lists the last sign-ins when asked', async () => {
     const container = await open();
-    expect(container.textContent).not.toContain('Google192.0.2.1');
+    expect(container.textContent).not.toContain('GoogleAuthenticator app192.0.2.1');
 
     await clickOn(container, 'Recent sign-ins');
 
-    expect(container.textContent).toContain('Safari on iOSGoogle192.0.2.1');
+    expect(container.textContent).toContain('Safari on iOSGoogleAuthenticator app192.0.2.1');
+    expect(container.textContent).toContain('Chrome on macOSPasskey192.0.2.1');
+  });
+});
+
+describe('two-step sign-in', () => {
+  const CODES = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-GGGG-HHHH'];
+  const codesShown = (): string[] =>
+    [...dialog().querySelectorAll('li')].map(({ textContent }) => textContent);
+
+  it('sets up an app with its first code, and shows the recovery codes once', async () => {
+    api.startAuthenticatorApp.mockResolvedValue({
+      token: 'app-token',
+      secret: 'JBSWY3DPEHPK3PXP',
+      address: 'otpauth://totp/Accounter:dana%40example.com?secret=JBSWY3DPEHPK3PXP',
+    });
+    api.addAuthenticatorApp.mockImplementation(async () => {
+      account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR };
+      return CODES;
+    });
+    const container = await open();
+
+    await clickOn(container, 'Set up an authenticator app');
+    // To scan, to open on a phone, and to type in.
+    expect(dialog().querySelector('svg title')?.textContent).toBe(
+      'QR code for your authenticator app',
+    );
+    expect(control(dialog(), 'Open in the app on this phone')?.getAttribute('href')).toMatch(
+      /^otpauth:/,
+    );
+    expect(dialog().querySelector('input')?.value).toBe('JBSWY3DPEHPK3PXP');
+    await fillIn(dialog(), 'input[name="code"]', '123456');
+    await settle();
+
+    expect(api.addAuthenticatorApp).toHaveBeenCalledExactlyOnceWith({
+      token: 'app-token',
+      code: '123456',
+    });
+    expect(codesShown()).toEqual(CODES);
+
+    await clickOn(dialog(), 'I kept them');
+    await settle();
+    expect(document.body.innerHTML).not.toContain(CODES[0]);
+    expect(row(container, 'Recovery codes').textContent).toContain('9 codes left');
+  });
+
+  it('takes another code when the first one was wrong', async () => {
+    api.startAuthenticatorApp.mockResolvedValue({
+      token: 'app-token',
+      secret: 'JBSWY3DPEHPK3PXP',
+      address: 'otpauth://totp/Accounter',
+    });
+    api.addAuthenticatorApp.mockRejectedValueOnce(new AuthApiError('CODE_WRONG'));
+    api.addAuthenticatorApp.mockResolvedValueOnce(CODES);
+    const container = await open();
+    await clickOn(container, 'Set up an authenticator app');
+
+    await fillIn(dialog(), 'input[name="code"]', '000000');
+    await settle();
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain('This code is wrong');
+    await fillIn(dialog(), 'input[name="code"]', '123456');
+    await settle();
+
+    expect(codesShown()).toEqual(CODES);
+  });
+
+  it('leads to signing in again before an app is set up, when that was too long ago', async () => {
+    api.startAuthenticatorApp.mockRejectedValue(new AuthApiError('REAUTH_REQUIRED'));
+    const container = await open();
+
+    await clickOn(container, 'Set up an authenticator app');
+
+    expect(control(dialog(), 'Sign in again')).not.toBeNull();
+    expect(dialog().querySelector('input')).toBeNull();
+  });
+
+  it('removes the app', async () => {
+    account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR };
+    onChange = () => ({ data: { removeAuthenticatorApp: ACCOUNT } });
+    const container = await open();
+
+    await confirm(row(container, 'Authenticator app'), 'Remove');
+
+    expect(asked).toEqual([{ operation: 'UseRemoveAuthenticatorAppMutation', variables: {} }]);
+    expect(control(container, 'Set up an authenticator app')).not.toBeNull();
+  });
+
+  it('makes new recovery codes, once confirmed', async () => {
+    account = { ...ACCOUNT, authenticatorApp: { ...AUTHENTICATOR, recoveryCodesLeft: 1 } };
+    onChange = () => ({
+      data: {
+        createRecoveryCodes: {
+          codes: CODES,
+          account: { ...ACCOUNT, authenticatorApp: AUTHENTICATOR },
+        },
+      },
+    });
+    const container = await open();
+    expect(row(container, 'Recovery codes').textContent).toContain('1 code left');
+
+    await clickOn(container, 'New codes');
+    expect(asked).toEqual([]);
+    await clickOn(dialog(), 'Make new codes');
+    await settle();
+
+    expect(asked).toEqual([{ operation: 'UseCreateRecoveryCodesMutation', variables: {} }]);
+    expect(codesShown()).toEqual(CODES);
+    await clickOn(dialog(), 'I kept them');
+    expect(row(container, 'Recovery codes').textContent).toContain('9 codes left');
   });
 });
 

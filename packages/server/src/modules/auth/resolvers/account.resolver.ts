@@ -16,6 +16,16 @@ export const accountResolvers: AuthModule.Resolvers = {
       await provider.renamePasskey(id, name);
       return provider.get();
     },
+    removeAuthenticatorApp: async (_, __, { injector }) => {
+      const provider = injector.get(MyAccountProvider);
+      await provider.removeAuthenticatorApp();
+      return provider.get();
+    },
+    createRecoveryCodes: async (_, __, { injector }) => {
+      const provider = injector.get(MyAccountProvider);
+      const codes = await provider.createRecoveryCodes();
+      return { codes, account: await provider.get() };
+    },
     endSession: async (_, { id }, { injector }) => {
       const provider = injector.get(MyAccountProvider);
       await provider.endSession(id);
@@ -46,6 +56,8 @@ export const accountResolvers: AuthModule.Resolvers = {
     id: ({ userId }) => `account:${userId}`,
     signInMethods: (account, _, { injector }) =>
       injector.get(MyAccountProvider).listSignInMethods(account),
+    authenticatorApp: (account, _, { injector }) =>
+      injector.get(MyAccountProvider).getAuthenticatorApp(account),
     sessions: (account, _, { injector }) => injector.get(MyAccountProvider).listSessions(account),
     recentSignIns: (account, _, { injector }) =>
       injector.get(MyAccountProvider).listRecentSignIns(account),

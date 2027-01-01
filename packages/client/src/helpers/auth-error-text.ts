@@ -7,6 +7,7 @@ import { t } from '../i18n/index.js';
  */
 const AUTH_ERROR_TEXT: Record<string, string> = {
   BAD_REQUEST: t('Something in the request was not right. Reload the page and try again.'),
+  CODE_WRONG: t('This code is wrong, or it was used before.'),
   EMAIL_UNCONFIRMED: t(
     'We could not check that the email address of this login is yours: Accounter cannot send email here. Sign in another way.',
   ),
@@ -29,6 +30,10 @@ const AUTH_ERROR_TEXT: Record<string, string> = {
   ),
   RATE_LIMITED: t('Too many attempts. Try again in a few minutes.'),
   REAUTH_REQUIRED: t('For your protection, this needs a recent sign-in. Sign in again first.'),
+  STEP_EXPIRED: t('This took too long. Start again.'),
+  TOO_MANY_CODES: t(
+    'Too many codes were tried for this account today. Use a recovery code or a passkey, or try again tomorrow.',
+  ),
   UNAUTHENTICATED: t('You are not signed in in this browser.'),
   UNAVAILABLE: t('Signing in is not possible right now. Try again in a minute.'),
 

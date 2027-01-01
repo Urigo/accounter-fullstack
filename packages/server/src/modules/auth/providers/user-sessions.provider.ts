@@ -14,6 +14,7 @@ import type {
   IListOpenSessionsQuery,
   ITouchSessionQuery,
 } from '../types.js';
+import type { SecondStep } from './second-step.provider.js';
 
 /** A session ends this long after the sign-in, however much it is used. */
 export const SESSION_MAX_AGE_DAYS = 30;
@@ -22,11 +23,12 @@ const RECENT_SIGN_IN_MS = 15 * 60 * 1000;
 
 const insertSession = sql<IInsertSessionQuery>`
   INSERT INTO accounter_schema.user_sessions
-    (token_hash, user_id, method, expires_at, ip_address, user_agent)
+    (token_hash, user_id, method, second_step, expires_at, ip_address, user_agent)
   VALUES (
     $tokenHash!,
     $userId!,
     $method!,
+    $secondStep,
     NOW() + $maxAgeDays!::int * INTERVAL '1 day',
     $ipAddress,
     $userAgent
@@ -118,7 +120,12 @@ export class UserSessionsProvider {
 
   /** Signs a browser in. The secret is returned once, for the cookie; the database has its hash. */
   public async start(
-    params: { userId: string; method: SignInMethod; from: ClientInfo },
+    params: {
+      userId: string;
+      method: SignInMethod;
+      secondStep?: SecondStep | null;
+      from: ClientInfo;
+    },
     client?: PoolClient,
   ): Promise<{ id: string; secret: string; maxAgeSeconds: number }> {
     const secret = newSecret();
@@ -127,6 +134,7 @@ export class UserSessionsProvider {
         tokenHash: hashSecret(secret),
         userId: params.userId,
         method: params.method,
+        secondStep: params.secondStep ?? null,
         maxAgeDays: SESSION_MAX_AGE_DAYS,
         ipAddress: params.from.ipAddress,
         userAgent: params.from.userAgent,

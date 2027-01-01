@@ -266,6 +266,8 @@ export const ROUTES = {
    */
   APP_HOME: '/charges',
   LOGIN: '/login',
+  /** Takes the code of an account that asks for one. The server writes it too: `sign-in-plugin.ts`. */
+  SECOND_STEP: '/login#second-step',
   /** Where an emailed sign-in link leads. The server writes the address: `email.provider.ts`. */
   SIGN_IN_EMAIL: '/sign-in/email',
   /** The end of a sign-in made in a tab of its own, for a page that waits in another. */

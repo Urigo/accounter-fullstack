@@ -18,6 +18,7 @@ import { OAuthSigningKeysProvider } from './providers/oauth-signing-keys.provide
 import { PasskeysProvider } from './providers/passkeys.provider.js';
 import { PendingInvitationsProvider } from './providers/pending-invitations.provider.js';
 import { ScopeProvider } from './providers/scope.provider.js';
+import { SecondStepProvider } from './providers/second-step.provider.js';
 import { SignInProvider } from './providers/sign-in.provider.js';
 import { SuperAdminProvider } from './providers/super-admin.provider.js';
 import { UserAccountsProvider } from './providers/user-accounts.provider.js';
@@ -64,6 +65,7 @@ export const authModule = createModule({
     PasskeysProvider,
     PendingInvitationsProvider,
     ScopeProvider,
+    SecondStepProvider,
     SignInProvider,
     SuperAdminProvider,
     UserAccountsProvider,

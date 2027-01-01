@@ -16,7 +16,7 @@ import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { AccountCard, AccountList, AccountRow, showDay, showTime } from './account-card.js';
 import { browserName } from './browser-name.js';
-import { SIGN_IN_METHOD_NAMES } from './sign-in-method-names.js';
+import { SECOND_STEP_NAMES, SIGN_IN_METHOD_NAMES } from './sign-in-method-names.js';
 
 const accountFragment = graphql`
   fragment SessionsCard_account on MyAccount {
@@ -32,6 +32,7 @@ const accountFragment = graphql`
     recentSignIns {
       id
       method
+      secondStep
       browser
       system
       ipAddress
@@ -105,6 +106,7 @@ export function SessionsCard({ account }: { account: SessionsCard_account$key })
                     facts={[
                       browserName(signIn),
                       SIGN_IN_METHOD_NAMES[signIn.method],
+                      signIn.secondStep ? SECOND_STEP_NAMES[signIn.secondStep] : null,
                       showAddress(signIn.ipAddress),
                     ]}
                   />

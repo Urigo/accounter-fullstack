@@ -11,6 +11,10 @@ export default gql`
     removeSignInMethod(id: ID!): MyAccount! @requiresSignIn
     " Rename one of the caller's passkeys "
     renamePasskey(id: ID!, name: String!): MyAccount! @requiresSignIn
+    " Remove the caller's authenticator app, and the recovery codes with it. Signing in no longer takes a second step then. Fails with REAUTH_REQUIRED when the caller did not sign in just now "
+    removeAuthenticatorApp: MyAccount! @requiresSignIn
+    " Replace the caller's recovery codes. The codes are returned this once. Fails with REAUTH_REQUIRED when the caller did not sign in just now "
+    createRecoveryCodes: CreateRecoveryCodesPayload! @requiresSignIn
     " Sign the caller out of one browser "
     endSession(id: ID!): MyAccount! @requiresSignIn
     " Sign the caller out of every browser but this one "
@@ -34,6 +38,8 @@ export default gql`
     name: String
     " The ways the caller can sign in, oldest first "
     signInMethods: [SignInMethod!]!
+    " The app whose codes the caller signs in with after Google or an emailed link; null when that takes no second step "
+    authenticatorApp: AuthenticatorApp
     " The browsers the caller is signed in on, last used first "
     sessions: [AccountSession!]!
     " The last times someone signed in to the account, newest first "
@@ -67,6 +73,29 @@ export default gql`
     lastUsedAt: DateTime
   }
 
+  " What someone shows after Google or an emailed link, when their account asks for a second step "
+  enum SecondStepKind {
+    " A code from their authenticator app "
+    AUTHENTICATOR_APP
+    " One of the codes they kept for when the app is lost "
+    RECOVERY_CODE
+  }
+
+  " An app on a phone or computer that makes a new code every 30 seconds, such as Google Authenticator "
+  type AuthenticatorApp {
+    addedAt: DateTime!
+    lastUsedAt: DateTime
+    " How many recovery codes were not used yet. Each stands in for the app once "
+    recoveryCodesLeft: Int!
+  }
+
+  " Result of createRecoveryCodes "
+  type CreateRecoveryCodesPayload {
+    " The codes themselves. They cannot be shown again "
+    codes: [String!]!
+    account: MyAccount!
+  }
+
   " A browser the caller is signed in on "
   type AccountSession {
     " pass it to endSession "
@@ -90,6 +119,8 @@ export default gql`
   type AccountSignIn {
     id: ID!
     method: SignInMethodKind!
+    " What was shown after that; null when nothing was asked for "
+    secondStep: SecondStepKind
     " Such as Chrome; null when it is not known "
     browser: String
     " The operating system, such as macOS; null when it is not known "
