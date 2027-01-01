@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
+import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
@@ -18,6 +19,17 @@ const BANK = 'business-bank';
 const VENDOR = 'business-vendor';
 /** The tenant's general foreign-securities business: a trade whose security was not recognized */
 const GENERAL_SECURITIES = 'business-general-securities';
+/** An id from a non-business table (for example a tax category) that a raw row can point at */
+const TAX_CATEGORY = 'tax-category-not-a-business';
+
+const BUSINESS_ROW_IDS = new Set([
+  OWNER_ID,
+  FUND_ALPHA,
+  FUND_BETA,
+  BANK,
+  VENDOR,
+  GENERAL_SECURITIES,
+]);
 
 type StubTransaction = {
   id: string;
@@ -60,6 +72,14 @@ function makeInjector(transactions: StubTransaction[], linkedExecutions: StubExe
       { executionsByChargeIdLoader: { load: async () => linkedExecutions } },
     ],
     [DocumentsProvider, { getDocumentsByChargeIdLoader: { load: async () => [] } }],
+    [
+      BusinessesProvider,
+      {
+        getBusinessByIdLoader: {
+          load: async (id: string) => (BUSINESS_ROW_IDS.has(id) ? { id } : undefined),
+        },
+      },
+    ],
     [LedgerProvider, { getLedgerRecordsByChargesIdLoader: { load: async () => [] } }],
     [MiscExpensesProvider, { getExpensesByChargeIdLoader: { load: async () => [] } }],
     [
@@ -300,6 +320,39 @@ describe('getChargeBusinesses — securities counterparty', () => {
       expect(result.mainBusinessId).toBeNull();
       expect(result.mainBusinessIds).toEqual([VENDOR, BANK]);
       expect(transactionsLoader).not.toHaveBeenCalled();
+    });
+
+    it('returns the same mainBusinessId and candidates as the by-id path', async () => {
+      const cases = [
+        {
+          transactions: [tx('t-owner', OWNER_ID, '-100'), tx('t-vendor', VENDOR, '-100')],
+          mainBusinessArray: [VENDOR],
+          businessId: VENDOR,
+          expectedMainId: VENDOR,
+        },
+        {
+          transactions: [tx('t-tax', TAX_CATEGORY, '-100')],
+          mainBusinessArray: [TAX_CATEGORY],
+          businessId: null,
+          expectedMainId: null,
+        },
+      ];
+
+      for (const testCase of cases) {
+        const byId = await getChargeBusinesses(
+          charge,
+          makeInjector(testCase.transactions).injector,
+        );
+        const filtered = await getChargeBusinesses(
+          enriched(testCase.mainBusinessArray, testCase.businessId),
+          makeInjector(testCase.transactions).injector,
+        );
+
+        expect(byId.mainBusinessId).toBe(testCase.expectedMainId);
+        expect(filtered.mainBusinessId).toBe(testCase.expectedMainId);
+        expect(byId.mainBusinessIds.sort()).toEqual(filtered.mainBusinessIds.sort());
+        expect(byId.allBusinessIds).not.toContain(OWNER_ID);
+      }
     });
   });
 });
