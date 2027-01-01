@@ -2,6 +2,7 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMutationDedupe } from '../../../../helpers/mutation-dedupe.js';
 import { AuthApiError } from '../../../../lib/auth-api.js';
+import { UserContext } from '../../../../providers/user-context.js';
 import {
   createTestEnvironment,
   type TestPayload,
@@ -14,7 +15,7 @@ import { AccountScreen } from '../index.js';
 /** The account page over Relay's store, against a server that keeps one account. */
 
 const { current, api, passkeys, toast } = vi.hoisted(() => ({
-  current: { environment: null as unknown },
+  current: { environment: null as unknown, secondStepDue: null as string | null },
   api: {
     fetchSignInMethods: vi.fn(),
     sendSignInLink: vi.fn(),
@@ -46,7 +47,10 @@ vi.mock('../../../../lib/auth-api.js', async importOriginal => ({
 }));
 vi.mock('../../../../lib/passkeys.js', () => passkeys);
 vi.mock('../../../../hooks/use-viewer.js', () => ({
-  useSessionViewer: () => ({ viewer: { email: 'dana@example.com' }, fetching: false }),
+  useSessionViewer: () => ({
+    viewer: { email: 'dana@example.com', secondStepDue: current.secondStepDue },
+    fetching: false,
+  }),
 }));
 vi.mock('sonner', () => ({ toast }));
 
@@ -100,6 +104,7 @@ const ACCOUNT = {
   __typename: 'MyAccount',
   id: 'me',
   signInMethods: [LAPTOP, EMAIL],
+  secondStepRequiredFrom: null as string | null,
   authenticatorApp: null as typeof AUTHENTICATOR | null,
   recoveryCodesLeft: 0,
   sessions: [HERE, PHONE],
@@ -131,6 +136,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetMutationDedupe();
   account = ACCOUNT;
+  current.secondStepDue = null;
   asked = [];
   onChange = operation => {
     throw new Error(`Nobody expected ${operation}`);
@@ -159,8 +165,17 @@ const settle = (): Promise<void> =>
     await new Promise(resolve => setTimeout(resolve, 10));
   });
 
+const refreshUserContext = vi.fn(async () => {});
+
 async function open(address: string = ROUTES.ACCOUNT): Promise<HTMLDivElement> {
-  const { container } = renderWithRouter(<AccountScreen />, { initialEntries: [address] });
+  const { container } = renderWithRouter(
+    <UserContext.Provider
+      value={{ userContext: null, setUserContext: () => {}, refreshUserContext }}
+    >
+      <AccountScreen />
+    </UserContext.Provider>,
+    { initialEntries: [address] },
+  );
   await settle();
   return container;
 }
@@ -468,6 +483,81 @@ describe('two-step sign-in', () => {
     expect(codesShown()).toEqual(CODES);
     await clickOn(dialog(), 'I kept them');
     expect(row(container, 'Recovery codes').textContent).toContain('9 codes left');
+  });
+
+  describe('where everybody needs it', () => {
+    const SOON = '2099-01-31T00:00:00.000Z';
+    const LAST: TestPayload = {
+      data: null,
+      errors: [{ message: 'The only one', extensions: { code: 'LAST_SECOND_STEP' } }],
+    };
+    const WHY = 'this is the only second one you have. Add another one first.';
+
+    it('says from when', async () => {
+      account = { ...ACCOUNT, secondStepRequiredFrom: SOON };
+      expect((await open()).textContent).toContain(
+        `From ${new Date(SOON).toLocaleDateString()}, everybody signs in with a passkey`,
+      );
+
+      account = { ...ACCOUNT, secondStepRequiredFrom: '2020-01-31T00:00:00.000Z' };
+      expect((await open()).textContent).toContain('Everybody signs in with a passkey');
+    });
+
+    it('has recovery codes for a passkey too', async () => {
+      expect(control(await open(), 'New codes')).toBeNull();
+
+      account = { ...ACCOUNT, secondStepRequiredFrom: SOON };
+      const container = await open();
+      expect(row(container, 'Recovery codes').textContent).toContain('You have none.');
+      expect(control(row(container, 'Recovery codes'), 'New codes')).not.toBeNull();
+
+      account = { ...account, signInMethods: [EMAIL] };
+      expect(control(await open(), 'New codes')).toBeNull();
+    });
+
+    it('keeps the last second step, and says why', async () => {
+      account = { ...ACCOUNT, secondStepRequiredFrom: SOON, authenticatorApp: AUTHENTICATOR };
+      onChange = () => LAST;
+      for (const name of ['Authenticator app', 'Work laptop']) {
+        const container = await open();
+        await confirm(row(container, name), 'Remove');
+
+        expect(container.querySelector('[role="alert"]')?.textContent, name).toContain(WHY);
+        expect(control(container, 'Sign in again'), name).toBeNull();
+        expect(row(container, name)).toBeTruthy();
+      }
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('counts the recovery codes again once a passkey is gone', async () => {
+      account = { ...ACCOUNT, secondStepRequiredFrom: SOON, recoveryCodesLeft: 10 };
+      onChange = () => ({
+        data: { removeSignInMethod: { ...account, signInMethods: [EMAIL], recoveryCodesLeft: 0 } },
+      });
+      const container = await open();
+
+      await confirm(row(container, 'Work laptop'), 'Remove');
+
+      expect(container.textContent).not.toContain('codes left');
+      expect(control(container, 'New codes')).toBeNull();
+    });
+
+    it('ends the reminder once something is set up', async () => {
+      const add = async (): Promise<void> => {
+        const container = await open();
+        await clickOn(container, 'Add a passkey');
+        await fillIn(dialog(), 'input', 'Phone');
+        await settle();
+      };
+      passkeys.addPasskey.mockResolvedValue(undefined);
+
+      await add();
+      expect(refreshUserContext).not.toHaveBeenCalled();
+
+      current.secondStepDue = SOON;
+      await add();
+      expect(refreshUserContext).toHaveBeenCalledOnce();
+    });
   });
 });
 

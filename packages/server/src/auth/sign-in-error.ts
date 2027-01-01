@@ -24,6 +24,11 @@ const SIGN_IN_ERRORS = {
     status: 409,
     message: 'This is the only way left to sign in to the account. Add another one first.',
   },
+  LAST_SECOND_STEP: {
+    status: 409,
+    message:
+      'Signing in takes two steps, and this is the only second one you have. Add another one first.',
+  },
   LINK_EXPIRED: { status: 410, message: 'This link was already used or has expired.' },
   METHOD_IN_USE: { status: 409, message: 'This already signs in to another Accounter account.' },
   METHOD_REMOVED: {

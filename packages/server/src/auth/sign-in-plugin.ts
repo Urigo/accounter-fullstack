@@ -6,6 +6,7 @@ import { GOOGLE_CALLBACK_PATH } from '../modules/auth/providers/google-sign-in.p
 import {
   SignInProvider,
   type Browser,
+  type SignedInWithCodes,
   type SignInOutcome,
 } from '../modules/auth/providers/sign-in.provider.js';
 import type { SignInConfig } from './config.js';
@@ -42,6 +43,7 @@ const bodies = {
     token: zod.string().min(20).max(200),
     code: zod.string().max(100),
   }),
+  passkeySetUp: zod.object({ response: credential }),
 };
 
 /** The cookie that the secret of each outcome goes into. */
@@ -62,7 +64,8 @@ type Handler = (call: Call) => Promise<Response>;
  * - `POST /auth/google/start`, then Google, then `GET /auth/google/callback`.
  * - `POST /auth/email/start` sends a link; the page it opens calls `POST /auth/email/finish`.
  * - `POST /auth/passkey/options`, then `/auth/passkey/sign-in` or `/auth/passkey/add`.
- * - `GET /auth/second-step`, then `POST` there, when the account asks for a second step.
+ * - `GET /auth/second-step`, then `POST` there, when the account asks for a second step. When it has
+ *   none and needs one, the calls under `/auth/second-step/authenticator` and `/passkey` set it up.
  * - `POST /auth/authenticator/start`, then `/auth/authenticator/add`, to set that up.
  * - `POST /auth/sign-out`.
  *
@@ -93,6 +96,19 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
       default:
         return json({ status: outcome.kind, returnTo: outcome.returnTo }, { cookies });
     }
+  };
+
+  /** The secret of the sign-in that waits for its second step in this browser. */
+  const waitingToken = (request: Request) => readCookie(request, secondStepCookieName(config));
+
+  /** Signed in with a second step that was set up just now. */
+  const answerWithCodes = (signedIn: SignedInWithCodes): Response => {
+    const { kind, returnTo, recoveryCodes } = signedIn;
+    const cookies = [
+      ...outcomeCookies(signedIn),
+      clearedCookieHeader(config, secondStepCookieName(config)),
+    ];
+    return json({ status: kind, returnTo, recoveryCodes }, { cookies });
   };
 
   /** The page of the web app that a browser goes on to. */
@@ -188,14 +204,33 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
     },
 
     'GET /auth/second-step': async ({ request }) =>
-      json(await signIn.getSecondStep(readCookie(request, secondStepCookieName(config)))),
+      json(await signIn.getSecondStep(waitingToken(request))),
 
     'POST /auth/second-step': async ({ request, browser }) => {
       const { code } = await readBody(request, bodies.secondStep);
-      const token = readCookie(request, secondStepCookieName(config));
+      const token = waitingToken(request);
       return withCookies(answer(await signIn.finishSecondStep({ token, code, browser })), [
         clearedCookieHeader(config, secondStepCookieName(config)),
       ]);
+    },
+
+    'POST /auth/second-step/authenticator/start': async ({ request }) =>
+      json(await signIn.startFirstApp(waitingToken(request))),
+
+    'POST /auth/second-step/authenticator/add': async ({ request, browser }) => {
+      const app = await readBody(request, bodies.authenticatorAdd);
+      const token = waitingToken(request);
+      return answerWithCodes(await signIn.finishWithFirstApp({ token, app, browser }));
+    },
+
+    'POST /auth/second-step/passkey/options': async ({ request }) =>
+      json(await signIn.firstPasskeyOptions(waitingToken(request))),
+
+    'POST /auth/second-step/passkey/add': async ({ request, browser }) => {
+      const body = await readBody(request, bodies.passkeySetUp);
+      const token = waitingToken(request);
+      const response = body.response as unknown as RegistrationResponseJSON;
+      return answerWithCodes(await signIn.finishWithFirstPasskey({ token, response, browser }));
     },
 
     'POST /auth/authenticator/start': async ({ browser }) =>

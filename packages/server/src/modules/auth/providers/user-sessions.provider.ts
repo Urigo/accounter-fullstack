@@ -1,8 +1,11 @@
-import { Injectable, Scope } from 'graphql-modules';
+import { Inject, Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { ClientInfo } from '../../../auth/client-info.js';
+import { isSecondStepRequired } from '../../../auth/config.js';
 import { hashSecret, newSecret } from '../../../auth/secrets.js';
+import { ENVIRONMENT } from '../../../shared/tokens.js';
+import type { Environment } from '../../../shared/types/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
   IDeleteEndedSessionsQuery,
@@ -38,7 +41,8 @@ const insertSession = sql<IInsertSessionQuery>`
 
 // Signed out on the server too after a week without a request.
 const getSessionByToken = sql<IGetSessionByTokenQuery>`
-  SELECT s.id, s.user_id, s.method, s.created_at, s.last_seen_at, s.expires_at, ua.email
+  SELECT s.id, s.user_id, s.method, s.second_step, s.created_at, s.last_seen_at, s.expires_at,
+    ua.email
   FROM accounter_schema.user_sessions s
   JOIN accounter_schema.user_accounts ua ON ua.id = s.user_id
   WHERE s.token_hash = $tokenHash!
@@ -54,7 +58,7 @@ const touchSession = sql<ITouchSessionQuery>`
 `;
 
 const listOpenSessions = sql<IListOpenSessionsQuery>`
-  SELECT id, method, created_at, last_seen_at, expires_at, ip_address, user_agent
+  SELECT id, method, second_step, created_at, last_seen_at, expires_at, ip_address, user_agent
   FROM accounter_schema.user_sessions
   WHERE user_id = $userId!
     AND revoked_at IS NULL
@@ -111,12 +115,19 @@ export type UserSession = {
 
 const TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 
+/** A passkey takes the device and its owner, so it is two steps in one. */
+const tookTwoSteps = (session: { method: string; second_step: string | null }) =>
+  session.method === 'PASSKEY' || session.second_step !== null;
+
 @Injectable({
   scope: Scope.Singleton,
   global: true,
 })
 export class UserSessionsProvider {
-  constructor(private db: DBProvider) {}
+  constructor(
+    @Inject(ENVIRONMENT) private env: Environment,
+    private db: DBProvider,
+  ) {}
 
   /** Signs a browser in. The secret is returned once, for the cookie; the database has its hash. */
   public async start(
@@ -150,7 +161,7 @@ export class UserSessionsProvider {
    */
   public async find(secret: string): Promise<UserSession | null> {
     const [row] = await getSessionByToken.run({ tokenHash: hashSecret(secret) }, this.db.pool);
-    if (!row) {
+    if (!row || !this.counts(row)) {
       return null;
     }
     // At most once an hour: a write on every request would buy nothing.
@@ -167,8 +178,9 @@ export class UserSessionsProvider {
     };
   }
 
-  public listOpen(userId: string) {
-    return listOpenSessions.run({ userId }, this.db.pool);
+  public async listOpen(userId: string) {
+    const sessions = await listOpenSessions.run({ userId }, this.db.pool);
+    return sessions.filter(session => this.counts(session));
   }
 
   /** Ends one of the person's own sessions. False when there is no such open session. */
@@ -194,6 +206,11 @@ export class UserSessionsProvider {
 
   public async deleteEnded(): Promise<void> {
     await deleteEndedSessions.run(undefined, this.db.pool);
+  }
+
+  /** False for a session from before two steps were required, if it took only one. */
+  private counts(session: { method: string; second_step: string | null }): boolean {
+    return tookTwoSteps(session) || !isSecondStepRequired(this.env.signIn);
   }
 }
 

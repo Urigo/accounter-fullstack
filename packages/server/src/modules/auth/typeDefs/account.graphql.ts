@@ -7,11 +7,11 @@ export default gql`
   }
 
   extend type Mutation {
-    " Remove a way to sign in to the caller's account, and sign them out everywhere else. The last one that works stays. Fails with REAUTH_REQUIRED when the caller did not sign in just now "
+    " Remove a way to sign in to the caller's account, and sign them out everywhere else. The last one that works stays, and so does the last second step where signing in takes two (LAST_SECOND_STEP). Fails with REAUTH_REQUIRED when the caller did not sign in just now "
     removeSignInMethod(id: ID!): MyAccount! @requiresSignIn
     " Rename one of the caller's passkeys "
     renamePasskey(id: ID!, name: String!): MyAccount! @requiresSignIn
-    " Remove the caller's authenticator app, and the recovery codes with it. Signing in no longer takes a second step then. Fails with REAUTH_REQUIRED when the caller did not sign in just now "
+    " Remove the caller's authenticator app, and the recovery codes unless they still stand in for a passkey. Fails with LAST_SECOND_STEP when signing in takes two steps and no passkey is left, and with REAUTH_REQUIRED when the caller did not sign in just now "
     removeAuthenticatorApp: MyAccount! @requiresSignIn
     " Replace the caller's recovery codes. The codes are returned this once. Fails with REAUTH_REQUIRED when the caller did not sign in just now "
     createRecoveryCodes: CreateRecoveryCodesPayload! @requiresSignIn
@@ -38,6 +38,8 @@ export default gql`
     name: String
     " The ways the caller can sign in, oldest first "
     signInMethods: [SignInMethod!]!
+    " From when on everybody signs in with two steps: a passkey, or a login and the code of an app; null when that is up to each person "
+    secondStepRequiredFrom: DateTime
     " The app whose codes the caller signs in with after Google or an emailed link; null when that takes no second step "
     authenticatorApp: AuthenticatorApp
     " How many recovery codes were not used yet. Each stands in for the second step once "

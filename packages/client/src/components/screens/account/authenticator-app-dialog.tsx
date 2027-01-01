@@ -1,5 +1,4 @@
 import { useState, type ReactElement } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
 import { useAuthAttempt } from '../../../hooks/use-auth-attempt.js';
 import { t } from '../../../i18n/index.js';
 import {
@@ -7,10 +6,9 @@ import {
   startAuthenticatorApp,
   type NewAuthenticatorApp,
 } from '../../../lib/auth-api.js';
-import { CopyField } from '../../common/copy-field.js';
+import { AppDetails } from '../../sign-in/app-details.js';
 import { CodeForm } from '../../sign-in/code-form.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
-import { Button } from '../../ui/button.js';
 import {
   Dialog,
   DialogContent,
@@ -71,20 +69,19 @@ export function AuthenticatorAppDialog({
                 )}
               </DialogDescription>
             </DialogHeader>
+            {app ? <AppDetails app={app} /> : null}
+            {/* Beside the field: on a phone, the top of the dialog is out of sight there. */}
             <Refusal code={error} />
             {app ? (
-              <>
-                <AppDetails app={app} />
-                <CodeForm
-                  submitLabel={t('Turn on')}
-                  pending={!!pending}
-                  onSubmit={code =>
-                    attempt('add', async () =>
-                      setRecoveryCodes(await addAuthenticatorApp({ token: app.token, code })),
-                    )
-                  }
-                />
-              </>
+              <CodeForm
+                submitLabel={t('Turn on')}
+                pending={!!pending}
+                onSubmit={code =>
+                  attempt('add', async () =>
+                    setRecoveryCodes(await addAuthenticatorApp({ token: app.token, code })),
+                  )
+                }
+              />
             ) : error ? null : (
               <div className="flex justify-center p-8">
                 <AccounterBarSpinner />
@@ -94,30 +91,5 @@ export function AuthenticatorAppDialog({
         )}
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The same thing in three ways: to scan, to open on the phone itself, and to type in. */
-function AppDetails({ app }: { app: NewAuthenticatorApp }): ReactElement {
-  return (
-    <div className="space-y-4">
-      {/* White around it in the dark theme too, or no camera finds its edge. */}
-      <QRCodeSVG
-        value={app.address}
-        title={t('QR code for your authenticator app')}
-        size={192}
-        marginSize={4}
-        className="mx-auto rounded-md"
-      />
-      <Button variant="link" className="w-full sm:hidden" asChild>
-        <a href={app.address}>{t('Open in the app on this phone')}</a>
-      </Button>
-      <div className="space-y-2">
-        <p className="text-sm text-muted-foreground">
-          {t('Cannot scan it? Type this key into the app:')}
-        </p>
-        <CopyField value={app.secret} label={t('Key for the app')} />
-      </div>
-    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { graphql } from 'react-relay';
-import { refusedForReauth, type AccountChange } from '../helpers/account-changes.js';
+import { refusedRemoval, type AccountRemoval } from '../helpers/account-changes.js';
 import { t } from '../i18n/index.js';
 import type { UseRemoveSignInMethodMutation } from '../relay/__generated__/UseRemoveSignInMethodMutation.graphql.js';
 import type { MutationNode } from '../relay/use-mutation.js';
@@ -11,6 +11,7 @@ const mutation: MutationNode<UseRemoveSignInMethodMutation> = graphql`
     removeSignInMethod(id: $id) {
       id
       ...SignInMethodsCard_account
+      ...SecondStepCard_account
       ...SessionsCard_account
     }
   }
@@ -18,7 +19,7 @@ const mutation: MutationNode<UseRemoveSignInMethodMutation> = graphql`
 
 type UseRemoveSignInMethod = {
   fetching: boolean;
-  removeSignInMethod: (id: string) => Promise<AccountChange | void>;
+  removeSignInMethod: (id: string) => Promise<AccountRemoval | void>;
 };
 
 /** Removes a way to sign in, which also signs the person out everywhere else. */
@@ -28,8 +29,8 @@ export const useRemoveSignInMethod = (): UseRemoveSignInMethod => {
     notificationId: 'removeSignInMethod',
     loadingMessage: t('Removing the way to sign in'),
     errorMessage: t('Error removing the way to sign in'),
-    select: (): AccountChange => 'DONE',
-    refusal: refusedForReauth,
+    select: (): AccountRemoval => 'DONE',
+    refusal: refusedRemoval,
     successToast: {
       description: t('It no longer signs in to your account. You were signed out everywhere else.'),
     },

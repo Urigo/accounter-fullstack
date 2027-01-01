@@ -12,6 +12,7 @@ import {
 } from '../../../auth/emails.js';
 import { hashSecret, isSameSecret, newSecret } from '../../../auth/secrets.js';
 import { SignInError } from '../../../auth/sign-in-error.js';
+import { describeUserAgent } from '../../../auth/user-agent.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import { ENVIRONMENT } from '../../../shared/tokens.js';
 import type { Environment } from '../../../shared/types/index.js';
@@ -72,6 +73,14 @@ const METHOD_NAMES: Record<
   EMAIL: label => ({ en: `a link sent to ${label}`, he: `קישור שנשלח אל ${label}` }),
   PASSKEY: label => ({ en: `the passkey “${label}”`, he: `מפתח הכניסה “${label}”` }),
 };
+
+/** A login that was proven in a browser, and waits there for the second step. */
+type WaitingSignIn = { token: string; userId: string; login: ProvenLogin; returnTo: string };
+
+type SignedIn = Extract<SignInOutcome, { kind: 'SIGNED_IN' }>;
+
+/** Signed in with a second step that was set up on the way. The codes cannot be read back later. */
+export type SignedInWithCodes = SignedIn & { recoveryCodes: string[] };
 
 /** Undoes what a login did to an account that asks for a second step first. */
 class SecondStepNeeded extends Error {
@@ -244,12 +253,13 @@ export class SignInProvider {
   public async getSecondStep(token: string | null): Promise<{
     email: string;
     returnTo: string;
-    /** Whether the person can use a passkey instead, which needs no second step. */
+    /** Whether the person has an app whose code finishes it. */
+    app: boolean;
+    /** Whether they have a passkey, which signs in by itself. With neither, they set one up. */
     passkey: boolean;
   }> {
-    const { userId, login, returnTo } = await this.findSecondStep(token);
-    const passkeys = await this.accounts.listPasskeys(userId);
-    return { email: login.email, returnTo, passkey: passkeys.length > 0 };
+    const { userId, login, returnTo } = await this.findWaiting(token);
+    return { email: login.email, returnTo, ...(await this.secondStep.getSetUp(userId)) };
   }
 
   /** Finishes a sign-in with a code from the authenticator app, or with a recovery code. */
@@ -260,25 +270,61 @@ export class SignInProvider {
     browser: Browser;
   }): Promise<SignInOutcome> {
     const { code, browser } = params;
-    const { token, userId, login, returnTo } = await this.findSecondStep(params.token);
-    await this.secondStep.countTry(userId, code);
-    const outcome = await this.signIn({
-      login,
-      returnTo,
-      browser,
-      // A refusal undoes all of it, so the person can try another code.
-      check: async (openedUserId, client) => {
-        const flow = await this.flows.take('SECOND_STEP', token, client);
-        if (flow?.userId !== openedUserId) {
-          throw new SignInError('STEP_EXPIRED');
-        }
-        return this.secondStep.useCode(openedUserId, code, client);
-      },
+    const waiting = await this.findWaiting(params.token);
+    await this.secondStep.countTry(waiting.userId, code);
+    return this.finishWaiting(waiting, browser, (userId, client) =>
+      this.secondStep.useCode(userId, code, client),
+    );
+  }
+
+  /** As {@link startAuthenticatorApp}, for a person who cannot sign in before they have one. */
+  public async startFirstApp(token: string | null) {
+    const { userId, login } = await this.findSetUp(token);
+    return this.secondStep.startApp(userId, login.email);
+  }
+
+  public async finishWithFirstApp(params: {
+    token: string | null;
+    app: { token: string; code: string };
+    browser: Browser;
+  }): Promise<SignedInWithCodes> {
+    const { app, browser } = params;
+    const waiting = await this.findSetUp(params.token);
+    const { userId } = waiting;
+    const finished = await this.finishSetUp(waiting, browser, async client => ({
+      step: 'AUTHENTICATOR_APP',
+      recoveryCodes: await this.saveApp({ userId, ...app, browser }, client),
+    }));
+    this.announceAuthenticatorApp(userId, 'added');
+    return finished;
+  }
+
+  /** As {@link passkeyRegistrationOptions}, for a person who cannot sign in before they have one. */
+  public async firstPasskeyOptions(token: string | null) {
+    const { userId } = await this.findSetUp(token);
+    return this.passkeys.registrationOptions(userId);
+  }
+
+  public async finishWithFirstPasskey(params: {
+    token: string | null;
+    response: RegistrationResponseJSON;
+    browser: Browser;
+  }): Promise<SignedInWithCodes> {
+    const { response, browser } = params;
+    const waiting = await this.findSetUp(params.token);
+    const { userId } = waiting;
+    // They can give it another name on their account page.
+    const { browser: program, system } = describeUserAgent(browser.client.userAgent);
+    const name = [program, system].filter(Boolean).join(', ') || 'Passkey';
+    const passkey = await this.passkeys.verifyNew({ userId, response, name });
+    const finished = await this.finishSetUp(waiting, browser, async client => {
+      const event = { client: browser.client, reason: 'set_up_to_sign_in' } as const;
+      await this.accounts.addPasskey(passkey, event, client);
+      const recoveryCodes = await this.secondStep.createRecoveryCodes(userId, client);
+      return { step: 'PASSKEY', recoveryCodes };
     });
-    if (!outcome) {
-      throw new SignInError('STEP_EXPIRED');
-    }
-    return outcome;
+    this.announce({ userId, change: 'added', way: { kind: 'PASSKEY', label: name } });
+    return finished;
   }
 
   /** What the person's authenticator app needs. {@link addAuthenticatorApp} finishes it. */
@@ -296,21 +342,29 @@ export class SignInProvider {
     code: string;
     browser: Browser;
   }): Promise<string[]> {
-    const { token, code, browser } = params;
-    const { userId } = this.requireRecentSession(browser);
-    const recoveryCodes = await this.db.transaction(async client => {
-      const codes = await this.secondStep.addApp({ userId, token, code }, client);
-      const event = { client: browser.client };
-      await this.accounts.recordForUser('AUTHENTICATOR_APP_ADDED', userId, event, client);
-      return codes;
-    });
+    const { userId } = this.requireRecentSession(params.browser);
+    const recoveryCodes = await this.db.transaction(client =>
+      this.saveApp({ userId, ...params }, client),
+    );
     this.announceAuthenticatorApp(userId, 'added');
+    return recoveryCodes;
+  }
+
+  private async saveApp(
+    params: { userId: string; token: string; code: string; browser: Browser },
+    client: PoolClient,
+  ): Promise<string[]> {
+    const { userId, token, code, browser } = params;
+    const recoveryCodes = await this.secondStep.addApp({ userId, token, code }, client);
+    const event = { client: browser.client };
+    await this.accounts.recordForUser('AUTHENTICATOR_APP_ADDED', userId, event, client);
     return recoveryCodes;
   }
 
   public async removeAuthenticatorApp(browser: Browser): Promise<void> {
     const { userId } = this.requireRecentSession(browser);
     const removed = await this.db.transaction(async client => {
+      await this.accounts.lock(userId, client);
       const removed = await this.secondStep.removeApp(userId, client);
       if (removed) {
         const event = { client: browser.client };
@@ -327,10 +381,7 @@ export class SignInProvider {
   public createRecoveryCodes(browser: Browser): Promise<string[]> {
     const { userId } = this.requireRecentSession(browser);
     return this.db.transaction(async client => {
-      if (!(await this.secondStep.getApp(userId, client))) {
-        throw new SignInError('BAD_REQUEST');
-      }
-      const codes = await this.secondStep.replaceRecoveryCodes(userId, client);
+      const codes = await this.secondStep.createRecoveryCodes(userId, client);
       const event = { client: browser.client };
       await this.accounts.recordForUser('RECOVERY_CODES_CREATED', userId, event, client);
       return codes;
@@ -366,7 +417,9 @@ export class SignInProvider {
   }): Promise<void> {
     const { userId } = this.requireRecentSession(params.browser);
     const { response, name } = params;
-    await this.passkeys.register({ userId, response, name, client: params.browser.client });
+    const passkey = await this.passkeys.verifyNew({ userId, response, name });
+    const event = { client: params.browser.client, reason: 'added_while_signed_in' } as const;
+    await this.accounts.addPasskey(passkey, event);
     this.announce({ userId, change: 'added', way: { kind: 'PASSKEY', label: name } });
   }
 
@@ -400,6 +453,7 @@ export class SignInProvider {
         client,
       );
       if (removed) {
+        await this.secondStep.afterRemoval(userId, client);
         await this.sessions.endOthers(userId, sessionId, client);
       }
       return { removed, addresses };
@@ -439,15 +493,18 @@ export class SignInProvider {
         returnTo,
         browser,
         check: async (userId, client) => {
-          if (await this.secondStep.getApp(userId, client)) {
+          const { app, passkey } = await this.secondStep.getSetUp(userId, client);
+          const { isRequired } = this.secondStep;
+          if (app || (passkey && isRequired)) {
             throw new SecondStepNeeded(userId);
           }
-          return null;
+          return isRequired ? 'SET_UP_FIRST' : null;
         },
       });
     } catch (error) {
       if (error instanceof SecondStepNeeded) {
-        return this.askForSecondStep({ userId: error.userId, login, returnTo, browser });
+        const { userId } = error;
+        return this.askForSecondStep({ userId, login, returnTo, browser, isSetUp: true });
       }
       throw error;
     }
@@ -458,31 +515,50 @@ export class SignInProvider {
     login: ProvenLogin;
     returnTo: string;
     browser: Browser;
-    /** Says what was shown besides the login. If it throws, the login changed nothing either. */
-    check: (userId: string, client: PoolClient) => Promise<SecondStep | null>;
+    /**
+     * Says what was shown besides the login. If it throws, the login changed nothing either. With
+     * `SET_UP_FIRST` it did, since what the person sets up belongs to the account, which may be new.
+     */
+    check: (
+      userId: string,
+      client: PoolClient,
+    ) => Promise<SecondStep | 'PASSKEY' | 'SET_UP_FIRST' | null>;
   }): Promise<SignInOutcome | null> {
     const { login, returnTo, browser, check } = params;
     // In one transaction with the session: a login that is removed meanwhile must not leave one.
-    const signedIn = await this.db.transaction(async client => {
+    const opened = await this.db.transaction(async client => {
       const account = await this.accounts.open(login, browser.client, client);
       if (!account) {
         return null;
       }
       const { userId } = account;
-      const secondStep = await check(userId, client);
-      const method = login.provider;
-      const session = await this.startSession({ userId, method, secondStep, browser }, client);
-      return { account, session };
+      const shown = await check(userId, client);
+      if (shown === 'SET_UP_FIRST') {
+        return { account, session: null };
+      }
+      const how =
+        shown === 'PASSKEY'
+          ? { method: shown, secondStep: null }
+          : { method: login.provider, secondStep: shown };
+      return { account, session: await this.startSession({ userId, ...how, browser }, client) };
     });
-    if (!signedIn) {
+    if (!opened) {
       return null;
     }
-    const { account, session } = signedIn;
+    const { account, session } = opened;
     if (account.connected) {
       const way: WayIn = { kind: login.provider, label: login.email };
       this.announce({ userId: account.userId, change: 'added', way });
     }
-    return { kind: 'SIGNED_IN', ...session, returnTo };
+    return session
+      ? { kind: 'SIGNED_IN', ...session, returnTo }
+      : this.askForSecondStep({
+          userId: account.userId,
+          login,
+          returnTo,
+          browser,
+          isSetUp: false,
+        });
   }
 
   private async askForSecondStep(params: {
@@ -490,8 +566,10 @@ export class SignInProvider {
     login: ProvenLogin;
     returnTo: string;
     browser: Browser;
+    /** Whether there is one to ask for. If not, the person sets one up. */
+    isSetUp: boolean;
   }): Promise<SignInOutcome> {
-    const { userId, login, returnTo, browser } = params;
+    const { userId, login, returnTo, browser, isSetUp } = params;
     const secret = await this.flows.start({
       kind: 'SECOND_STEP',
       userId,
@@ -500,17 +578,74 @@ export class SignInProvider {
     });
     // One that never goes on can mean that somebody else has the login.
     const { ipAddress } = browser.client;
-    log('info', 'second-step-asked', { userId, method: login.provider, ipAddress });
+    log('info', 'second-step-asked', { userId, method: login.provider, isSetUp, ipAddress });
     return { kind: 'SECOND_STEP', secret, maxAgeSeconds: SECOND_STEP_TTL_SECONDS };
   }
 
   /** The sign-in that waits for its second step in the browser with this secret. */
-  private async findSecondStep(token: string | null) {
+  private async findWaiting(token: string | null): Promise<WaitingSignIn> {
     const flow = token ? await this.flows.find('SECOND_STEP', token) : null;
     if (!token || !flow?.userId) {
       throw new SignInError('STEP_EXPIRED');
     }
     return { token, userId: flow.userId, ...flow.data };
+  }
+
+  /** The same, for one that waits because the account has no second step yet. */
+  private async findSetUp(token: string | null): Promise<WaitingSignIn> {
+    const waiting = await this.findWaiting(token);
+    await this.requireNothingSetUp(waiting.userId);
+    return waiting;
+  }
+
+  /** Whoever has only the login must not add a second step beside the one that keeps them out. */
+  private async requireNothingSetUp(userId: string, client?: PoolClient): Promise<void> {
+    const { app, passkey } = await this.secondStep.getSetUp(userId, client);
+    if (app || passkey) {
+      throw new SignInError('STEP_EXPIRED');
+    }
+  }
+
+  /** Signs in with the login that waits. A refusal undoes all of it, so the person can try again. */
+  private async finishWaiting(
+    { token, login, returnTo }: WaitingSignIn,
+    browser: Browser,
+    showStep: (userId: string, client: PoolClient) => Promise<SecondStep | 'PASSKEY'>,
+  ): Promise<SignedIn> {
+    const outcome = await this.signIn({
+      login,
+      returnTo,
+      browser,
+      check: async (userId, client) => {
+        const flow = await this.flows.take('SECOND_STEP', token, client);
+        if (flow?.userId !== userId) {
+          throw new SignInError('STEP_EXPIRED');
+        }
+        return showStep(userId, client);
+      },
+    });
+    if (outcome?.kind !== 'SIGNED_IN') {
+      throw new SignInError('STEP_EXPIRED');
+    }
+    return outcome;
+  }
+
+  /** The same, with the second step that the person is setting up. */
+  private async finishSetUp(
+    waiting: WaitingSignIn,
+    browser: Browser,
+    add: (client: PoolClient) => Promise<{ step: SecondStep | 'PASSKEY'; recoveryCodes: string[] }>,
+  ): Promise<SignedInWithCodes> {
+    let recoveryCodes: string[] = [];
+    const signedIn = await this.finishWaiting(waiting, browser, async (userId, client) => {
+      // Of two that are set up at once, the later one finds the other.
+      await this.accounts.lock(userId, client);
+      await this.requireNothingSetUp(userId, client);
+      const added = await add(client);
+      ({ recoveryCodes } = added);
+      return added.step;
+    });
+    return { ...signedIn, recoveryCodes };
   }
 
   /** Signs the browser in, in the transaction that found out whose account it is. */

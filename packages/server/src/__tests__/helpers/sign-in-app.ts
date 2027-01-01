@@ -39,6 +39,7 @@ export const signInEnv = {
     secureCookies: false,
     google: { clientId: 'google-client', clientSecret: 'google-secret' },
     passkeyRpId: 'localhost',
+    secondStepRequiredFrom: null,
     mcp: null,
   },
 } satisfies Environment;

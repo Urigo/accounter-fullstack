@@ -135,38 +135,71 @@ COMMIT;
 ```
 
 If that leaves them no way in, go on with [Someone lost every way in](#someone-lost-every-way-in).
-If signing in asks them for the code of an app that is not theirs, whoever was in the account set it
-up: [remove it](#someone-lost-their-phone).
+If signing in asks them for the code of an app or for a passkey that is not theirs, whoever was in
+the account set it up: [remove it](#someone-lost-their-phone).
+
+## Requiring a second step
+
+From the day in `SECOND_STEP_REQUIRED_FROM`, everybody signs in with a passkey, or with Google or a
+link and the code of an authenticator app. It begins at midnight UTC.
+
+1. **Set a day that leaves people time**, such as in two weeks, and restart the server. From now on
+   the web app reminds everyone who has neither.
+2. **Write to those who rarely open it.** These people still have neither:
+
+   ```sql
+   SELECT ua.email, (
+     SELECT MAX(us.last_seen_at) FROM accounter_schema.user_sessions us WHERE us.user_id = ua.id
+   ) AS last_seen_at
+   FROM accounter_schema.user_accounts ua
+   WHERE ua.email IS NOT NULL AND NOT EXISTS (
+     SELECT 1 FROM accounter_schema.user_passkeys up WHERE up.user_id = ua.id
+   ) AND NOT EXISTS (
+     SELECT 1 FROM accounter_schema.user_authenticator_apps a WHERE a.user_id = ua.id
+   )
+   ORDER BY last_seen_at DESC NULLS LAST;
+   ```
+
+3. **On the day**, whoever signed in with one step is asked to sign in again. Those who still have
+   neither set one up on the way in, with a device that has a screen lock or with an app on their
+   phone. Until they have, their login alone is enough to do that, so it is better done before.
+
+Tokens, keys and connected assistants go on working.
+
+To leave it to each person again, take the variable out and restart. What people set up stays.
 
 ## Someone cannot sign in
 
-| What they see                                                     | What it means                                                                                                  | What to do                                                                                                                                                                        |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No email arrives                                                  | It is in their spam folder, or the provider did not deliver it                                                 | Look for the message in the provider's own log. If it never got there, see [Emails are not sent](#emails-are-not-sent)                                                            |
-| "This link was already used or has expired"                       | A link works once, for 15 minutes                                                                              | They ask for a new one                                                                                                                                                            |
-| "Too many attempts"                                               | In 15 minutes, 20 links from one network, 5 of them to one address, or 15 links to one address from everywhere | They wait, or use another way to sign in. See [Too many attempts](#too-many-attempts)                                                                                             |
-| "Google did not confirm who you are"                              | Google refused, or could not be reached                                                                        | They try again. If that fails too, see [Google refuses a sign-in](#google-refuses-a-sign-in)                                                                                      |
-| "This way to sign in was removed from the account"                | They removed it on their account page. Or the address was removed by whoever had it before them                | They sign in another way and add it back there. For an address that is new to them, see [An address passed to someone else](#an-address-passed-to-someone-else)                   |
-| "This passkey belongs to no Accounter account"                    | It was removed, or `PASSKEY_RP_ID` was changed, which makes every passkey useless                              | They sign in another way and add a new one                                                                                                                                        |
-| "This code is wrong, or it was used before"                       | The app shows the code of another account, or the clock of their phone is more than half a minute off          | They set the phone to get its time from the network, and enter the next code. Or use a recovery code                                                                              |
-| "Too many codes were tried for this account today"                | 30 codes were tried within a day                                                                               | They sign in with a recovery code or a passkey. If the tries were not theirs, somebody has their login: see [Someone else is in their account](#someone-else-is-in-their-account) |
-| After Google, a page asks them to open a link in their email      | The address was not proven yet: Google does not run its mailbox                                                | They open the link once, in the same browser. After that, Google alone will do                                                                                                    |
-| "Accounter cannot send email here", after Google                  | The same, but email is not set up                                                                              | They sign in with a passkey. Or set up email                                                                                                                                      |
-| They are signed in, but see no business                           | They signed in with another address than the one that was invited. The page names the address                  | They sign in with the right one. Or an owner invites this one. Or, once they are in with the right one, they add this one under "Ways to sign in"                                 |
-| The same, with the right address                                  | They joined with a password at Auth0, and the address was never proven here                                    | [Connect it to their account](moving-off-auth0.md#after-the-update)                                                                                                               |
-| Connecting an app asks them to sign in, though they are signed in | It needs a sign-in in the last 15 minutes                                                                      | They sign in, and come back to the same question                                                                                                                                  |
-| They are asked to sign in again on every page                     | The browser leaves the cookie out                                                                              | Look for `sign-in-across-sites` in the server's log: the API and the web app have to be on one site                                                                               |
+| What they see                                                         | What it means                                                                                                  | What to do                                                                                                                                                                        |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No email arrives                                                      | It is in their spam folder, or the provider did not deliver it                                                 | Look for the message in the provider's own log. If it never got there, see [Emails are not sent](#emails-are-not-sent)                                                            |
+| "This link was already used or has expired"                           | A link works once, for 15 minutes                                                                              | They ask for a new one                                                                                                                                                            |
+| "Too many attempts"                                                   | In 15 minutes, 20 links from one network, 5 of them to one address, or 15 links to one address from everywhere | They wait, or use another way to sign in. See [Too many attempts](#too-many-attempts)                                                                                             |
+| "Google did not confirm who you are"                                  | Google refused, or could not be reached                                                                        | They try again. If that fails too, see [Google refuses a sign-in](#google-refuses-a-sign-in)                                                                                      |
+| "This way to sign in was removed from the account"                    | They removed it on their account page. Or the address was removed by whoever had it before them                | They sign in another way and add it back there. For an address that is new to them, see [An address passed to someone else](#an-address-passed-to-someone-else)                   |
+| "This passkey belongs to no Accounter account"                        | It was removed, or `PASSKEY_RP_ID` was changed, which makes every passkey useless                              | They sign in another way and add a new one                                                                                                                                        |
+| "This code is wrong, or it was used before"                           | The app shows the code of another account, or the clock of their phone is more than half a minute off          | They set the phone to get its time from the network, and enter the next code. Or use a recovery code                                                                              |
+| "Too many codes were tried for this account today"                    | 30 codes were tried within a day                                                                               | They sign in with a recovery code or a passkey. If the tries were not theirs, somebody has their login: see [Someone else is in their account](#someone-else-is-in-their-account) |
+| "Set up a second step", before anything else opens                    | Everybody needs one here, and they have none yet                                                               | They set up a passkey or an authenticator app. See [Requiring a second step](#requiring-a-second-step)                                                                            |
+| After Google or a link, a page asks for a passkey that is not at hand | Everybody needs a second step here, and the passkey is the only one they have                                  | They enter a recovery code. Without one, see [Someone lost their phone](#someone-lost-their-phone)                                                                                |
+| After Google, a page asks them to open a link in their email          | The address was not proven yet: Google does not run its mailbox                                                | They open the link once, in the same browser. After that, Google alone will do                                                                                                    |
+| "Accounter cannot send email here", after Google                      | The same, but email is not set up                                                                              | They sign in with a passkey. Or set up email                                                                                                                                      |
+| They are signed in, but see no business                               | They signed in with another address than the one that was invited. The page names the address                  | They sign in with the right one. Or an owner invites this one. Or, once they are in with the right one, they add this one under "Ways to sign in"                                 |
+| The same, with the right address                                      | They joined with a password at Auth0, and the address was never proven here                                    | [Connect it to their account](moving-off-auth0.md#after-the-update)                                                                                                               |
+| Connecting an app asks them to sign in, though they are signed in     | It needs a sign-in in the last 15 minutes                                                                      | They sign in, and come back to the same question                                                                                                                                  |
+| They are asked to sign in again on every page                         | The browser leaves the cookie out                                                                              | Look for `sign-in-across-sites` in the server's log: the API and the web app have to be on one site                                                                               |
 
 ## Someone lost their phone
 
-The phone had their authenticator app, and signing in asks for its code.
+The phone had their authenticator app, and signing in asks for its code. Or it had their passkey,
+and [everybody needs a second step](#requiring-a-second-step).
 
-**With a recovery code or a passkey** they sign in, and replace the app on their account page under
-**Two-step sign-in**.
+**With a recovery code, or a passkey on another device**, they sign in and replace what they lost on
+their account page.
 
-**Without either**, an operator removes the app. Their login alone then opens the account, so first
-make sure who is asking, in a way that does not depend on their mailbox or on what they wrote to
-you.
+**Without either**, an operator removes the app. Their login alone then opens the account, or is
+enough to set up a new second step, so first make sure who is asking, in a way that does not depend
+on their mailbox or on what they wrote to you.
 
 ```sql
 BEGIN;
@@ -186,7 +219,26 @@ VALUES (
 COMMIT;
 ```
 
-They sign in as before, and set up an app again on their account page.
+Where everybody needs a second step, signing in asks for their passkey then, if they ever had one.
+If it is lost too, remove their passkeys as well:
+
+```sql
+BEGIN;
+
+DELETE FROM accounter_schema.user_passkeys
+WHERE user_id = '<user id>';
+
+INSERT INTO accounter_schema.audit_logs (user_id, action, entity, entity_id, details)
+VALUES (
+  '<user id>', 'SIGN_IN_METHOD_REMOVED', 'UserAccount', '<user id>',
+  '{"method": "PASSKEY", "reason": "removed_by_operator"}'
+);
+
+COMMIT;
+```
+
+They sign in as before, and set up an app or a passkey again: on their account page, or on the way
+in where everybody needs one.
 
 ## Someone lost every way in
 

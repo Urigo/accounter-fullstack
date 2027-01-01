@@ -385,6 +385,17 @@ export type OpenedAccount = {
 /** A login or a passkey, named the way its owner would recognize it. */
 export type WayIn = { kind: LoginProvider | 'PASSKEY'; label: string };
 
+/** A passkey that was checked and is not saved yet. */
+export type NewPasskey = {
+  userId: string;
+  credentialId: string;
+  publicKey: Uint8Array;
+  counter: number;
+  transports: string[];
+  name: string;
+  synced: boolean;
+};
+
 /**
  * People and the ways they sign in. An account (`user_accounts`) is a person; memberships, sessions
  * and tokens hang on it. A login or a passkey opens exactly one account.
@@ -402,6 +413,11 @@ export class UserAccountsProvider {
   public async get(userId: string) {
     const [account] = await getAccount.run({ userId }, this.db.pool);
     return account ?? null;
+  }
+
+  /** Makes changes to how the person signs in wait for each other, until the transaction ends. */
+  public async lock(userId: string, client: PoolClient): Promise<void> {
+    await lockAccount.run({ userId }, client);
   }
 
   /** The businesses the person belongs to, the last one that changed first. */
@@ -593,18 +609,15 @@ export class UserAccountsProvider {
   }
 
   public async addPasskey(
-    passkey: {
-      userId: string;
-      credentialId: string;
-      publicKey: Uint8Array;
-      counter: number;
-      transports: string[];
-      name: string;
-      synced: boolean;
+    passkey: NewPasskey,
+    event: {
+      client: ClientInfo;
+      /** How it came about, for the audit trail. */
+      reason: 'added_while_signed_in' | 'set_up_to_sign_in';
     },
-    client: ClientInfo,
+    outer?: PoolClient,
   ): Promise<void> {
-    await this.db.transaction(async db => {
+    await this.inTransaction(outer, async db => {
       const [row] = await insertPasskey.run(
         { ...passkey, publicKey: Buffer.from(passkey.publicKey) },
         db,
@@ -613,8 +626,8 @@ export class UserAccountsProvider {
         throw new SignInError('METHOD_IN_USE');
       }
       await this.audit(db, 'SIGN_IN_METHOD_ADDED', passkey.userId, {
-        client,
-        details: { method: 'PASSKEY', reason: 'added_while_signed_in' },
+        client: event.client,
+        details: { method: 'PASSKEY', reason: event.reason },
       });
     });
   }
