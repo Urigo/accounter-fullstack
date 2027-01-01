@@ -25,9 +25,9 @@ server, and delete the temporary server afterwards, since it bills like a full o
   itself. `pg_dump`, `psql` and `pg_restore` run in a `postgres:18-alpine` container, pinned by
   digest in the script (`PG_CLIENT_IMAGE`), so no local Postgres client is needed.
 - Unless you use `--firewall` or `--az`, which do this for you (see
-  [Let the script handle the firewall](#let-the-script-handle-the-firewall)): your public IP allowed
-  through the production server's firewall, under a rule named after you, so a forgotten one is easy
-  to trace:
+  [Let the script handle the firewall](#let-the-script-handle-the-firewall)), or
+  [a tunnel](#through-a-tunnel): your public IP allowed through the production server's firewall,
+  under a rule named after you, so a forgotten one is easy to trace:
 
   ```sh
   az postgres flexible-server firewall-rule create -g "<resource-group>" -s "<server-name>" \
@@ -60,6 +60,7 @@ appears on a command line or in a container's environment (`docker inspect`).
 | `PROD_DUMP_DB`          | yes      | Production database name                                                                                                    |
 | `PROD_DUMP_USER`        | yes      | The read-only `accounter_dump` role; see below. With `--az`, defaults to your Azure account                                 |
 | `PROD_DUMP_PORT`        | no       | Default `5432`                                                                                                              |
+| `PROD_DUMP_TUNNEL_PORT` | no       | The port of your machine where [a tunnel](#through-a-tunnel) to the server is open                                          |
 | `PROD_DUMP_SSLMODE`     | no       | Default `verify-full`. Anything weaker is refused for a remote host; see below                                              |
 | `PROD_DUMP_PG_IMAGE`    | no       | Default: the script's pinned `postgres:18-alpine`. Its major must be at least the server's. Pin a digest if you override it |
 | `ACCOUNTER_BACKUPS_DIR` | no       | Where the dump is written. Default `~/accounter-backups`. The script refuses the repo dir                                   |
@@ -196,6 +197,31 @@ cannot create such a login.
 
 Once everyone who fetches copies signs in this way, drop `accounter_dump`, so that no shared
 password is left.
+
+### Through a tunnel
+
+A production server without a public address, or whose firewall should stay closed, can be reached
+through a tunnel. Open one to a port of your machine, for example with SSH through a machine in the
+server's private network:
+
+```sh
+ssh -N -L 127.0.0.1:55432:<server>.postgres.database.azure.com:5432 <machine>
+```
+
+Then tell the script the port, for that one command:
+
+```sh
+PROD_DUMP_TUNNEL_PORT=55432 \
+  PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
+  PROD_DUMP_DB="<database>" \
+  yarn db:fetch-prod --az
+```
+
+- The script leaves the firewall alone then, also with `--az` or `--firewall`.
+- `PROD_DUMP_HOST` stays the server's own name. Its certificate is checked for that name, so the
+  machine in between can neither read nor change what passes through.
+- Let the tunnel listen on `127.0.0.1`, as above. On any other address, your whole network could use
+  it.
 
 ## Fetch a new copy
 
