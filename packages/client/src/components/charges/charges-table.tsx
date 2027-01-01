@@ -50,7 +50,7 @@ import { BatchChargesExtendedInfoProvider } from './charges-extended-info-loader
 import { ChargeRow } from './charges-row.js';
 import { columns } from './columns.js';
 import { DownloadChargesCsv } from './download-charges-csv.js';
-import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './utils.js';
+import { shouldHaveTaxCategory, shouldHaveVat, showsCounterparty } from './utils.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -241,7 +241,7 @@ export function convertChargeFragmentToTableRow(
           amountValue: vat.totalAmount?.raw,
         }
       : undefined,
-    counterparty: shouldHaveCounterparty(type)
+    counterparty: showsCounterparty(type, counterparty.counterparty)
       ? {
           counterparty: counterparty.counterparty
             ? {

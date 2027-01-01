@@ -11,6 +11,7 @@ import { Tooltip } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
+import { useFilterWithOwners } from './report-owners.js';
 import { isYearStart } from './trial-balance-groups.js';
 import { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 import { TrialBalanceTable } from './trial-balance-table.js';
@@ -40,15 +41,17 @@ const TrialBalanceReportScreen = (): ReactElement => {
         ) as TrialBalanceReportFilters)
       : {},
   );
+  const reportFilter = useFilterWithOwners(filter);
   const [{ data, fetching }] = useSectionQuery<TrialBalanceReportQuery>(
     trialBalanceReportQuery,
     {
       filters: {
-        fromDate: filter?.fromDate,
-        toDate: filter?.toDate,
-        ownerIds: filter?.ownerIds,
-        businessIDs: filter?.businessIDs,
-        includeOpeningBalances: isYearStart(filter?.fromDate),
+        fromDate: reportFilter.fromDate,
+        toDate: reportFilter.toDate,
+        ownerIds: reportFilter.ownerIds,
+        businessIDs: reportFilter.businessIDs,
+        includeOpeningBalances: isYearStart(reportFilter.fromDate),
+        afterIncomeTransfer: !!reportFilter.afterIncomeTransfer,
       },
     },
     { keepPreviousData: true },
@@ -82,7 +85,7 @@ const TrialBalanceReportScreen = (): ReactElement => {
       {fetching || !sums ? (
         <AccounterBarSpinner className="self-center" />
       ) : (
-        <TrialBalanceTable data={sums} filter={filter} isAllOpened={isAllOpened} />
+        <TrialBalanceTable data={sums} filter={reportFilter} isAllOpened={isAllOpened} />
       )}
     </PageLayout>
   );

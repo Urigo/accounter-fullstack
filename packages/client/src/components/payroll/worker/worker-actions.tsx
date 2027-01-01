@@ -6,14 +6,15 @@ import {
   PayslipConsentMethod,
   WorkerEmploymentType,
 } from '../../../gql/schema-types.js';
-import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
 import {
   useInviteEmployee,
   useRecordPayslipConsent,
 } from '../../../hooks/use-payroll-worker-mutations.js';
+import { useWorkerTaxForms } from '../../../hooks/use-worker-tax-forms.js';
 import { t, tc } from '../../../i18n/index.js';
 import type { WorkerActions_worker$key } from '../../../relay/__generated__/WorkerActions_worker.graphql.js';
 import { InvitationLink } from '../../common/invitation-link.js';
+import { RemovedMemberQuestion } from '../../common/removed-member-question.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -33,6 +34,8 @@ import {
 } from '../../ui/dropdown-menu.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
+import { PartialForm106Note } from '../partial-form-106-note.js';
+import { WarningList } from '../warning-list.js';
 
 const workerFragment = graphql`
   fragment WorkerActions_worker on Worker {
@@ -70,18 +73,48 @@ export function WorkerActions({
   const worker = useFragment(workerFragment, workerKey);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState(worker.email ?? '');
-  // the link of the invitation just created; shown once, since the server keeps only its hash
-  const [invitation, setInvitation] = useState<{ token: string; email: string } | null>(null);
-  const [formYear, setFormYear] = useState(new Date().getFullYear() - 1);
+  // the invitation just created, whose link is shown once: the server keeps only its hash
+  const [invitation, setInvitation] = useState<{
+    token: string;
+    email: string;
+    isEmailed: boolean;
+  } | null>(null);
+  // somebody who was removed signs in with the address, and we ask whether this is the same person
+  const [isQuestioned, setIsQuestioned] = useState(false);
+  const [formYear, setFormYear] = useState(new Date().getFullYear());
   const { fetching: inviting, execute: invite } = useInviteEmployee();
   const { fetching: recording, execute: recordConsent } = useRecordPayslipConsent();
-  const { downloading, downloadForm } = useDownloadPayrollForm();
+  const { downloading, warnings, downloadTaxForm } = useWorkerTaxForms({
+    workerId: worker.id,
+    year: formYear,
+  });
 
   if (worker.employmentType !== WorkerEmploymentType.IsraeliEmployee) {
     return null;
   }
 
-  return (
+  const inviteToSelfService = async (inviteRemovedMember = false): Promise<void> => {
+    const outcome = await invite({
+      workerId: worker.id,
+      email: email.trim(),
+      inviteRemovedMember,
+    });
+    if (!outcome) {
+      return;
+    }
+    if (outcome.kind === 'removed-member') {
+      setIsQuestioned(true);
+      return;
+    }
+    onChange();
+    if (outcome.kind === 'invitation') {
+      setInvitation(outcome);
+    } else {
+      setInviteOpen(false);
+    }
+  };
+
+  const actions = (
     <div className="flex flex-wrap items-center gap-2">
       {isOwner && !worker.hasLogin && (
         <Button
@@ -89,6 +122,7 @@ export function WorkerActions({
           onClick={() => {
             setEmail(worker.email ?? '');
             setInvitation(null);
+            setIsQuestioned(false);
             setInviteOpen(true);
           }}
         >
@@ -164,19 +198,15 @@ export function WorkerActions({
             />
           </div>
           <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() =>
-              downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_101, year: formYear })
-            }
-          >
-            {t('Form 101 (pre-filled, to sign)')}
+          <DropdownMenuItem onSelect={() => downloadTaxForm(PayrollFormKind.Form_101)}>
+            {t('Form 101 (pre-filled draft)')}
           </DropdownMenuItem>
           <DropdownMenuItem
-            onSelect={() =>
-              downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_106, year: formYear })
-            }
+            className="flex-col items-start gap-0.5"
+            onSelect={() => downloadTaxForm(PayrollFormKind.Form_106)}
           >
             {t('Form 106 (annual statement)')}
+            <PartialForm106Note year={formYear} />
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -186,31 +216,33 @@ export function WorkerActions({
           {invitation ? (
             <div className="flex flex-col gap-4">
               <DialogHeader>
-                <DialogTitle>{t('Send {name} this link', { name: worker.name })}</DialogTitle>
+                <DialogTitle>
+                  {invitation.isEmailed
+                    ? t('{name} was invited', { name: worker.name })
+                    : t('Send {name} this link', { name: worker.name })}
+                </DialogTitle>
                 <DialogDescription>{t('The invitation was created.')}</DialogDescription>
               </DialogHeader>
-              <InvitationLink token={invitation.token} email={invitation.email} />
+              <InvitationLink {...invitation} />
               <DialogFooter>
                 <Button type="button" onClick={() => setInviteOpen(false)}>
                   {tc('button', 'Done')}
                 </Button>
               </DialogFooter>
             </div>
+          ) : isQuestioned ? (
+            <RemovedMemberQuestion
+              email={email.trim()}
+              inviting={inviting}
+              onInvite={() => void inviteToSelfService(true)}
+              onBack={() => setIsQuestioned(false)}
+            />
           ) : (
             <form
               className="flex flex-col gap-4"
-              onSubmit={async event => {
+              onSubmit={event => {
                 event.preventDefault();
-                const outcome = await invite({ workerId: worker.id, email: email.trim() });
-                if (!outcome) {
-                  return;
-                }
-                onChange();
-                if (outcome.kind === 'invitation') {
-                  setInvitation({ token: outcome.token, email: outcome.email });
-                } else {
-                  setInviteOpen(false);
-                }
+                void inviteToSelfService();
               }}
             >
               <DialogHeader>
@@ -219,7 +251,7 @@ export function WorkerActions({
                 </DialogTitle>
                 <DialogDescription>
                   {t(
-                    'They will sign in with the employee role and see only their own payslips, forms and month inputs. You get a link to send them; if this email already signs in to this business, the worker is linked to that login instead.',
+                    'They will sign in with the employee role and see only their own payslips, forms and month inputs. They get an email with a link, which you can also copy and send yourself; if this email already signs in to this business, the worker is linked to that login instead.',
                   )}
                 </DialogDescription>
               </DialogHeader>
@@ -245,6 +277,13 @@ export function WorkerActions({
           )}
         </DialogContent>
       </Dialog>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      {actions}
+      <WarningList data-testid="form-warnings" className="max-w-md" warnings={warnings} />
     </div>
   );
 }

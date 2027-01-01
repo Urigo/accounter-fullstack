@@ -18,6 +18,7 @@ import type { SecurityExecutionRow } from '../../../foreign-securities/types.js'
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import { PriceIndexesProvider } from '../../../price-indexes/providers/price-indexes.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
+import { isForeignTaxAlone } from '../foreign-tax-withheld.helper.js';
 import {
   collectHalfDisposals,
   collectHalfSecuritiesExpenses,
@@ -214,6 +215,7 @@ describe('collectHalfDisposals', () => {
     expect(figures.inflationaryAmount).toBeCloseTo(35, 6);
     expect(figures.realGain).toBeCloseTo(425, 6);
     expect(figures.israeliTaxWithheld).toBeCloseTo(36, 6);
+    expect(figures.foreignTaxWithheld).toBe(0);
     expect(figures.error).toBeNull();
   });
 
@@ -248,7 +250,7 @@ describe('collectHalfDisposals', () => {
     expect(issues).toEqual([
       expect.objectContaining({
         executionId: 'cancellation',
-        message: expect.stringContaining('matches no sale in the half'),
+        message: expect.stringContaining('matches no sale in the period'),
       }),
     ]);
   });
@@ -396,6 +398,7 @@ const ledgerRecord = (overrides: Record<string, unknown>) => ({
   charge_id: 'charge',
   invoice_date: '2025-04-01',
   description: 'Dividend',
+  currency: Currency.Usd,
   reference1: 'origin-key',
   debit_entity1: 'bank',
   debit_entity2: null,
@@ -453,10 +456,42 @@ describe('collectHalfSecuritiesIncome', () => {
       chargeId: 'charge',
       date: '2025-04-01',
       security: 'MOCK (US0000000001)',
+      issuerCountry: 'US',
       gross: 3700,
     });
     expect(income[0].foreignTaxWithheld).toBeCloseTo(555, 6);
     expect(income[0].israeliTaxWithheld).toBeCloseTo(370, 6);
+  });
+
+  it('takes a line with the Israeli tax edited out as foreign tax, when asked to', async () => {
+    // 150 of the execution's 250 dollars, at 3.7
+    const edited = ledgerRecord({
+      ...dividendRecord,
+      debit_local_amount1: '3145',
+      debit_foreign_amount1: '850',
+      debit_local_amount2: '555',
+      debit_foreign_amount2: '150',
+    });
+    const taxOf = async (
+      record: ReturnType<typeof ledgerRecord>,
+      extra: Pick<Parameters<typeof collectHalfSecuritiesIncome>[1], 'isForeignTaxAlone'>,
+    ) => {
+      const { income, issues } = await collectHalfSecuritiesIncome(
+        makeInjector({
+          ledgerRecords: [record],
+          executions: [dividendExecution],
+          transactionsByCharge: { charge: [{ id: 'transaction', origin_key: 'origin-key' }] },
+          executionsByTransaction: { charge: { transaction: dividendExecution } },
+        }),
+        { ownerId: OWNER_ID, period: H1, adminContext: adminContext(), ...extra },
+      );
+      const [{ foreignTaxWithheld, israeliTaxWithheld }] = income;
+      return [Math.round(foreignTaxWithheld), Math.round(israeliTaxWithheld), issues.length];
+    };
+    expect(await taxOf(edited, { isForeignTaxAlone })).toEqual([555, 0, 0]);
+    expect(await taxOf(edited, {})).toEqual([333, 222, 1]);
+    // a line with both taxes is split as ever
+    expect(await taxOf(dividendRecord, { isForeignTaxAlone })).toEqual([555, 370, 0]);
   });
 
   it('takes untraced withholding by locality, and says so', async () => {
@@ -505,7 +540,7 @@ describe('collectHalfSecuritiesIncome', () => {
     expect(issues).toEqual([
       expect.objectContaining({
         executionId: 'dividend-execution',
-        message: expect.stringContaining('No ledger record in the half books the dividend'),
+        message: expect.stringContaining('No ledger record of the period books the dividend'),
       }),
     ]);
   });
@@ -653,7 +688,7 @@ describe('collectHalfSecuritiesIncome', () => {
       expect(issues).toEqual([
         expect.objectContaining({
           executionId: 'in-kind-execution',
-          message: expect.stringContaining('No ledger record in the half books the dividend'),
+          message: expect.stringContaining('No ledger record of the period books the dividend'),
         }),
       ]);
     });
@@ -721,7 +756,7 @@ describe('collectHalfSecuritiesIncome', () => {
       }),
       expect.objectContaining({
         executionId: 'local-dividend-execution',
-        message: expect.stringContaining('No ledger record in the half books the dividend'),
+        message: expect.stringContaining('No ledger record of the period books the dividend'),
       }),
     ]);
   });

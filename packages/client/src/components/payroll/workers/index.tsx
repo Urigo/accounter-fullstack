@@ -195,7 +195,9 @@ function workerColumns(
       header: sortableHeader(t('Base salary')),
       cell: ({ row }) => (
         <div className="flex flex-col tabular-nums">
-          <span>{formatIls(row.original.terms?.baseSalary)}</span>
+          <span>
+            <bdi dir="ltr">{formatIls(row.original.terms?.baseSalary)}</bdi>
+          </span>
           {row.original.terms && row.original.terms.jobPercentage !== 100 && (
             <span className="text-xs text-gray-500">
               {t('{percent} job', { percent: formatPercent(row.original.terms.jobPercentage) })}
@@ -262,7 +264,7 @@ function workerColumns(
         cell: ({ row }) =>
           row.original.employmentType === WorkerEmploymentType.IsraeliEmployee ? (
             <span className="tabular-nums">
-              {formatIls(row.original.terms?.baseSalary)}
+              <bdi dir="ltr">{formatIls(row.original.terms?.baseSalary)}</bdi>
               {pensionFundOf(row.original) ? ` · ${pensionFundOf(row.original)}` : ''}
             </span>
           ) : (

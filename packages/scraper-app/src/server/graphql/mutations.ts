@@ -775,6 +775,23 @@ export function poalimIlsVars(
   return { transactions };
 }
 
+/**
+ * How many rows of the shekel statement go in one upload. The server stores an upload in one SQL
+ * statement, which takes 65,535 values: 1,337 rows of 49. A long run can bring more than that.
+ */
+const POALIM_ILS_BATCH_ROWS = 500;
+
+/** A shekel statement in parts small enough to upload: at least one, also when it has no rows. */
+export function poalimIlsBatches(payload: HapoalimILSTransactions): HapoalimILSTransactions[] {
+  const batches: HapoalimILSTransactions[] = [];
+  do {
+    const start = batches.length * POALIM_ILS_BATCH_ROWS;
+    const transactions = payload.transactions.slice(start, start + POALIM_ILS_BATCH_ROWS);
+    batches.push({ ...payload, transactions });
+  } while (batches.length * POALIM_ILS_BATCH_ROWS < payload.transactions.length);
+  return batches;
+}
+
 export function poalimForeignVars(
   payload: HapoalimForeignTransactions,
   account: {
@@ -1702,7 +1719,9 @@ export function otsarIlsVars(
       correspondentBank: t.CorrespondentBank,
       correspondentBranch: t.CorrespondentBranch,
       creditAmount: t.creditAmount,
-      customerName: t.CustomerName,
+      // The bank sends null for these texts on some transactions and blanks on others. The server
+      // requires a string, and an empty one means the same to it.
+      customerName: t.CustomerName ?? '',
       dateOfBusinessDay: t.dateOfBusinessDay,
       dateOfRegistration: t.dateOfRegistration,
       debitAmount: t.debitAmount,
@@ -1712,13 +1731,13 @@ export function otsarIlsVars(
       drillDownData: t.drillDownData == null ? undefined : JSON.stringify(t.drillDownData),
       firstTransactionOfDay: t.firstTransactionOfDay,
       lastTransactionOfDay: t.lastTransactionOfDay,
-      name: t.Name,
+      name: t.Name ?? '',
       openingBalance: t.openingBalance,
       operationSource: t.OprationSource,
       originReference: t.originReference ?? undefined,
       reference: t.reference,
       salaryInd: t.SalaryInd,
-      transactionReason: t.TransactionReason,
+      transactionReason: t.TransactionReason ?? '',
       transactionSource: t.transactionSource,
     })),
   );
@@ -1879,6 +1898,20 @@ export function toPayoneerTransactionInput(item: PayoneerActivityItem): Payoneer
 export function payoneerVars(data: PayoneerData): UploadPayoneerTransactionsMutationVariables {
   return { transactions: data.items.map(toPayoneerTransactionInput) };
 }
+
+// ── API key check ────────────────────────────────────────────────────────────
+
+/** The business an API key belongs to: the one membership the server gives a key. */
+export const API_KEY_BUSINESS = /* GraphQL */ `
+  query ScraperApiKeyBusiness {
+    userContext {
+      memberships {
+        businessId
+        businessName
+      }
+    }
+  }
+`;
 
 // ── Account set-up check ─────────────────────────────────────────────────────
 

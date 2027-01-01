@@ -99,8 +99,10 @@ function Hint({ children, error }: { children: ReactNode; error?: boolean }): Re
 /** A shekel amount, right-aligned; `hint` is a line under it. */
 function Shekels({ value, hint }: { value?: string | null; hint?: ReactNode }): ReactElement {
   return (
-    <div className="text-end tabular-nums">
-      <span className="whitespace-nowrap">{value}</span>
+    <div className="text-end rtl:text-start tabular-nums">
+      <span className="whitespace-nowrap">
+        <bdi dir="ltr">{value}</bdi>
+      </span>
       {hint}
     </div>
   );
@@ -109,7 +111,7 @@ function Shekels({ value, hint }: { value?: string | null; hint?: ReactNode }): 
 function shekelsHeader(title: string, description?: string): () => ReactElement {
   return function ShekelsHeader() {
     return (
-      <span className="block text-end" title={description}>
+      <span className="block text-end rtl:text-start" title={description}>
         {title}
       </span>
     );
@@ -118,7 +120,11 @@ function shekelsHeader(title: string, description?: string): () => ReactElement 
 
 /** The original amount under a shekel amount, when the document is in another currency. */
 function foreignHint(record: VatReportRecordRow): ReactNode {
-  return record.amount.formatted.includes('₪') ? null : <Hint>{record.amount.formatted}</Hint>;
+  return record.amount.formatted.includes('₪') ? null : (
+    <Hint>
+      <bdi dir="ltr">{record.amount.formatted}</bdi>
+    </Hint>
+  );
 }
 
 const allColumns = columnHelper.columns([
@@ -296,7 +302,16 @@ const allColumns = columnHelper.columns([
     cell: info => {
       const vat = documentVatInShekels(info.row.original.data);
       return (
-        <Shekels value={vat?.formatted} hint={vat?.foreign ? <Hint>{vat.foreign}</Hint> : null} />
+        <Shekels
+          value={vat?.formatted}
+          hint={
+            vat?.foreign ? (
+              <Hint>
+                <bdi dir="ltr">{vat.foreign}</bdi>
+              </Hint>
+            ) : null
+          }
+        />
       );
     },
   }),
@@ -311,7 +326,9 @@ const allColumns = columnHelper.columns([
           hint={
             record.foreignVatAfterDeduction &&
             !record.foreignVatAfterDeduction.formatted.includes('₪') ? (
-              <Hint>{record.foreignVatAfterDeduction.formatted}</Hint>
+              <Hint>
+                <bdi dir="ltr">{record.foreignVatAfterDeduction.formatted}</bdi>
+              </Hint>
             ) : null
           }
         />

@@ -54,7 +54,17 @@ const HIDDEN_FIELD =
  * field a code.
  */
 const CODE_FIELD = /(Code|Switch|Indication|Type)$|^kod[A-Z]/;
-const ENUM_FIELDS = new Set(['Source', 'Status', 'severity', 'source']);
+const ENUM_FIELDS = new Set([
+  'Source',
+  'Status',
+  'severity',
+  'source',
+  // Isracard and Amex
+  'cardIndex',
+  'currencyId',
+  'horaatKeva',
+  'solek',
+]);
 
 /** A value that reads as a code: a small integer, a boolean or a short token (`'1C'`, `':56A:'`). */
 function codeValue(value: unknown): string | undefined {

@@ -15,7 +15,6 @@ function Probe(): null {
 
 const userWithScope = (activeReadScope: string[]): UserInfo =>
   ({
-    username: 'user',
     context: { adminBusinessId: activeReadScope[0] ?? '', activeReadScope },
   }) as unknown as UserInfo;
 

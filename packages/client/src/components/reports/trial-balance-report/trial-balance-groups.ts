@@ -43,12 +43,52 @@ export function isYearStart(fromDate: string | null | undefined): boolean {
 export function unclassifiedAccountsWithOpening(
   records: readonly ExtendedBusiness[],
 ): ExtendedBusiness[] {
-  return records.filter(record => !record.business.sortCode && !isZero(record.openingBalance?.raw));
+  return records.filter(record => !record.sortCode && !isZero(record.openingBalance?.raw));
 }
 
 /** The balance an account ends the period with: its closing balance when there is one. */
 export function accountBalance(record: ExtendedBusiness): number {
   return record.closingBalance?.raw ?? record.total.raw;
+}
+
+/** A foreign balance smaller than this is float noise; an amount of a crypto currency can be small. */
+const FOREIGN_EPSILON = 1e-6;
+
+/** Whether an amount in a foreign currency is one, and not zero */
+export function isForeignAmount(amount: number | null | undefined): amount is number {
+  return amount != null && Math.abs(amount) >= FOREIGN_EPSILON;
+}
+
+/**
+ * The foreign currencies an account opens or closes the period with a balance in, by currency code.
+ * None when the report has no opening balances: there is then only the period's movement.
+ */
+export function foreignBalances(
+  record: ExtendedBusiness,
+): ExtendedBusiness['foreignCurrenciesSum'] {
+  return record.foreignCurrenciesSum
+    .filter(
+      ({ openingBalance, closingBalance }) =>
+        isForeignAmount(openingBalance?.raw) || isForeignAmount(closingBalance?.raw),
+    )
+    .sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+/**
+ * The foreign currencies an account has a line for on screen: those it has a balance in, and those
+ * an account that the income transfer closed moved in. That one has no closing balance in them.
+ */
+export function foreignLines(record: ExtendedBusiness): ExtendedBusiness['foreignCurrenciesSum'] {
+  const balances = new Set(foreignBalances(record));
+  return record.foreignCurrenciesSum
+    .filter(
+      sum =>
+        balances.has(sum) ||
+        (sum.openingBalance &&
+          !sum.closingBalance &&
+          (isForeignAmount(sum.debit.raw) || isForeignAmount(sum.credit.raw))),
+    )
+    .sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
 export interface GroupOptions {
@@ -72,18 +112,19 @@ export function groupTrialBalance(
     // use default group if no sort code
     const record: ExtendedBusiness = {
       ...original,
-      business: {
-        ...original.business,
-        sortCode: original.business.sortCode ?? MISC_SORT_CODE,
-      },
+      sortCode: original.sortCode ?? MISC_SORT_CODE,
     };
-    const sortCodeInfo = record.business.sortCode!;
+    const sortCodeInfo = record.sortCode!;
 
     const opening = record.openingBalance?.raw ?? 0;
     const balance = accountBalance(record);
     const hadActivity = !isZero(opening) || !isZero(record.debit.raw) || !isZero(record.credit.raw);
     const keep =
-      !isZero(balance) || includeZeroedAccounts || (hadActivity && includeZeroBalanceWithMovement);
+      !isZero(balance) ||
+      // zero in the local currency, but not in a foreign one
+      record.foreignCurrenciesSum.some(sum => isForeignAmount(sum.closingBalance?.raw)) ||
+      includeZeroedAccounts ||
+      (hadActivity && includeZeroBalanceWithMovement);
     if (!keep) {
       continue;
     }
@@ -142,10 +183,36 @@ export interface TrialBalanceTotals {
   sum: number;
 }
 
-/** The report total: the groups plus the prior-years result, which opens and closes the same. */
+/**
+ * The amounts the server computed that are on no account's row: the business has no retained
+ * earnings account set (or the report leaves it out), so each is a line of its own.
+ */
+export interface RetainedEarningsLines {
+  /** the result of the earlier years: it opens and closes the same */
+  priorYearsResult?: number | null;
+  /** the period's result that the income transfer moved to retained earnings; profit positive */
+  periodResult?: number | null;
+}
+
+/**
+ * The lines to show under the accounts: none of them when the retained earnings account carries
+ * the amounts on its own row.
+ */
+export function retainedEarningsLines(sums: {
+  retainedEarningsAccount?: unknown;
+  priorYearsResult?: { raw: number } | null;
+  periodResult?: { raw: number } | null;
+}): RetainedEarningsLines {
+  if (sums.retainedEarningsAccount) {
+    return {};
+  }
+  return { priorYearsResult: sums.priorYearsResult?.raw, periodResult: sums.periodResult?.raw };
+}
+
+/** The report total: the groups plus the lines that are on no account's row. */
 export function trialBalanceTotals(
   groups: Record<number, SortCodeGroup>,
-  priorYearsResult?: number | null,
+  { priorYearsResult, periodResult }: RetainedEarningsLines = {},
 ): TrialBalanceTotals {
   const totals = Object.values(groups).reduce<TrialBalanceTotals>(
     (totals, group) => ({
@@ -158,5 +225,10 @@ export function trialBalanceTotals(
   );
   totals.opening += priorYearsResult ?? 0;
   totals.sum += priorYearsResult ?? 0;
+  // a profit is credited to retained earnings, a loss debited
+  const result = periodResult ?? 0;
+  totals.totalCredit += Math.max(result, 0);
+  totals.totalDebit += Math.max(-result, 0);
+  totals.sum += result;
   return totals;
 }

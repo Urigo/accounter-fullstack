@@ -101,12 +101,15 @@ describe('taxReportSheets', () => {
     profitBeforeTax: line(800, { sales: 1000 }),
     researchAndDevelopmentExpensesByRecords: line(),
     researchAndDevelopmentExpensesForTax: -50,
+    warnings: [],
     fines: line(),
     untaxableGifts: line(),
     businessTripsExcessExpensesAmount: 0,
     salaryExcessExpensesAmount: 0,
     reserves: line(),
     nontaxableLinkage: line(),
+    donations: line(),
+    priorPeriodAdjustments: line(),
     securitiesFairValue: line(),
     taxableIncome: 750,
     taxRate: 0.23,
@@ -118,6 +121,8 @@ describe('taxReportSheets', () => {
     specialTaxableIncomeLoss: 0,
     capitalLossOffset: 0,
     capitalLoss: 0,
+    donationsTaxCredit: 0,
+    uncreditedDonations: 0,
     foreignTaxCredit: 0,
     mixedRateLoss: false,
   };
@@ -128,6 +133,47 @@ describe('taxReportSheets', () => {
     expect(amountsOf(Report, 'Tax Rate')).toEqual({ '2024': 0.23 });
     expect(amountsOf(Report, 'Special Tax Rate')).toEqual({ '2024': 0.075 });
     expect(amountsOf(Report, 'Annual Tax Expense')).toEqual({ '2024': 187.5 });
+  });
+
+  it('lists the years\' warnings on a sheet of their own, only when there are any', async () => {
+    expect(Object.keys(await writeAndRead(taxReportSheets([year], CONTEXT)))).toEqual([
+      'Report',
+      'Accounts',
+    ]);
+    const warning = 'The excess expenses of 2024 may be too low';
+    const { Warnings } = await writeAndRead(
+      taxReportSheets([{ ...year, warnings: [warning] }, { ...year, year: 2023 }], CONTEXT),
+    );
+    expect(Warnings).toEqual([{ Year: 2024, Warning: warning }]);
+  });
+
+  it('writes the donations only when a year of the file has any', async () => {
+    const without = await writeAndRead(taxReportSheets([year], CONTEXT));
+    expect(JSON.stringify(without.Report)).not.toContain('Donations');
+    const { Report } = await writeAndRead(
+      taxReportSheets([year, { ...year, year: 2023, donations: line(920, { support: 70 }) }], CONTEXT),
+    );
+    expect(amountsOf(Report, 'Donations')).toEqual({ '2024': 0, '2023': 70 });
+  });
+
+  it('writes the prior-period adjustments only when a year of the file has any', async () => {
+    const without = await writeAndRead(taxReportSheets([year], CONTEXT));
+    expect(JSON.stringify(without.Report)).not.toContain('Prior-period');
+    const { Report } = await writeAndRead(
+      taxReportSheets([{ ...year, priorPeriodAdjustments: line(940, { rent: 30 }) }], CONTEXT),
+    );
+    expect(amountsOf(Report, 'Prior-period adjustments')).toEqual({ '2024': 30 });
+  });
+
+  it('writes the credit for donations and the donations without one, before the annual tax', async () => {
+    const without = await writeAndRead(taxReportSheets([year], CONTEXT));
+    expect(JSON.stringify(without.Report)).not.toContain('Donations');
+    const { Report } = await writeAndRead(
+      taxReportSheets([{ ...year, donationsTaxCredit: 23, uncreditedDonations: 5 }], CONTEXT),
+    );
+    const credit = 'Tax Credit for Donations (all taken as to approved institutions)';
+    expect(amountsOf(Report, credit)).toEqual({ '2024': 23 });
+    expect(amountsOf(Report, 'Donations With No Tax Credit This Year')).toEqual({ '2024': 5 });
   });
 
   it('names a sort code it does not know by its number only', async () => {

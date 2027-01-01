@@ -9,6 +9,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -493,6 +494,7 @@ async function createOwners() {
       [USER_ID, OWNER_ID, 'business_owner'],
       [WEAK_USER_ID, OWNER_ID, 'business_owner'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3)`,
@@ -769,9 +771,8 @@ describe('report901a', () => {
     }
   });
 
-  it('compares the Israel row with all the domestic revenue of form 6111 for the active business', async () => {
+  it('compares the Israel row with all the domestic revenue of form 6111', async () => {
     const active = await report();
-    expect(issue(active, 'FORM_6111_CROSS_CHECK_SKIPPED')).toBeUndefined();
     // the comparison ran: form 6111 was computed
     expect(issue(active, 'FORM_6111_CROSS_CHECK_UNAVAILABLE')).toBeUndefined();
     // all 87,000 of the revenue is on code 1010 (sales in Israel), the Israel row has 12,000
@@ -781,10 +782,16 @@ describe('report901a', () => {
     expect(mismatch?.message).toContain('12,000');
   });
 
-  it('skips the form 6111 comparison for a business that is not the active one', async () => {
+  // a business with books of its own: `annual-tax-owner-scope.integration.test.ts`
+  it('reports for a business that is not the active one, and says why form 6111 was not compared', async () => {
     const other = await report(YEAR, OTHER_OWNER_ID);
     expect(other.owner.id).toBe(OTHER_OWNER_ID);
-    expect(issue(other, 'FORM_6111_CROSS_CHECK_SKIPPED')?.severity).toBe('INFO');
+    // the other business has no company number, which form 6111 needs
+    expect(issue(other, 'FORM_6111_CROSS_CHECK_UNAVAILABLE')).toMatchObject({
+      severity: 'INFO',
+      message:
+        'The Israel row was not compared with form 6111, which could not be computed: Business does not have a VAT number',
+    });
     // the other business has no books
     expect(other.total.raw).toBe(0);
     expect(other.rows.map(item => item.kind)).toEqual(['ISRAEL', 'OTHER_MARKETS']);

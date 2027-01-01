@@ -248,6 +248,38 @@ describe('useGenerateFinancialCharge charge that already exists', () => {
   });
 });
 
+describe('useGenerateFinancialCharge charge whose inputs are missing', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('says what is missing, for every type, and lets it be retried at once', async () => {
+    const message =
+      'Vacation reserves charge for 2024 was not generated, because data it is computed from is missing\nEmployee e1: gone';
+    const mutate = vi.fn().mockResolvedValue({
+      error: { graphQLErrors: [{ message, extensions: { code: 'YEAR_END_INPUTS_MISSING' } }] },
+    });
+    const hook = await renderHook(mutate);
+
+    for (const type of Object.values(FinancialChargeEnum)) {
+      const variables = { type, ownerId: 'owner-inputs', date: '2024-12-31' as const };
+      let created: boolean | undefined;
+      await act(async () => {
+        await hook().generateFinancialCharge(variables);
+        created = await hook().generateFinancialCharge(variables);
+      });
+      expect(created).toBe(false);
+      expect(toastMock.error).toHaveBeenLastCalledWith(
+        'Data is missing',
+        expect.objectContaining({ id: `generateFinancialCharge-${type}`, description: message }),
+      );
+    }
+    // twice for each type: the guard did not block the second
+    expect(mutate).toHaveBeenCalledTimes(Object.values(FinancialChargeEnum).length * 2);
+    expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+});
+
 describe('getFinancialChargeAlreadyExists', () => {
   it('ignores other errors, and one without the existing charge', () => {
     expect(getFinancialChargeAlreadyExists({ error: undefined })).toBeNull();
@@ -265,5 +297,103 @@ describe('getFinancialChargeAlreadyExists', () => {
         } as never,
       }),
     ).toBeNull();
+  });
+});
+
+describe('useGenerateFinancialCharge charge whose ledger was not generated', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('warns that the new charge has no ledger, with the reason, and still reports the charge', async () => {
+    const mutate = vi.fn().mockResolvedValue({
+      data: {
+        generateVacationReserveCharge: {
+          id: 'charge-failed',
+          yearEndSlot: {
+            id: 'slot',
+            status: 'FAILED',
+            generatedWithErrors: false,
+            failureReasons: ['Vacation reserves expenses tax category is not set'],
+          },
+        },
+      },
+    });
+    const hook = await renderHook(mutate);
+
+    let exists: boolean | undefined;
+    await act(async () => {
+      exists = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.VacationReserve,
+        ownerId: 'owner-failed-ledger',
+        date: '2026-12-31',
+      });
+    });
+
+    // the charge exists, so the caller refreshes and shows it as failed
+    expect(exists).toBe(true);
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(toastMock.warning).toHaveBeenCalledWith(
+      'Charge created, but its ledger was not generated',
+      expect.objectContaining({ id: 'generateFinancialCharge-VacationReserve' }),
+    );
+    const description = toastMock.warning.mock.calls[0]?.[1].description;
+    expect(JSON.stringify(description.props)).toContain(
+      'Vacation reserves expenses tax category is not set',
+    );
+  });
+
+  it.each([
+    [
+      'was generated with errors',
+      { status: 'FAILED', generatedWithErrors: true, failureReasons: ['Deposit "Harbor Savings": an unexpected error'] },
+      'Charge created, but its ledger was generated with errors',
+    ],
+    [
+      'was not stored',
+      { status: 'STALE', generatedWithErrors: false, failureReasons: [] },
+      'Charge created, but its ledger was not stored',
+    ],
+  ])('warns, without calling it a success, when the ledger %s', async (_, slot, title) => {
+    const mutate = vi.fn().mockResolvedValue({
+      data: { generateVacationReserveCharge: { id: 'charge-partial', yearEndSlot: { id: 'slot', ...slot } } },
+    });
+    const hook = await renderHook(mutate);
+
+    let exists: boolean | undefined;
+    await act(async () => {
+      exists = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.VacationReserve,
+        ownerId: `owner-${slot.status}`,
+        date: '2026-12-31',
+      });
+    });
+
+    expect(exists).toBe(true);
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(toastMock.warning).toHaveBeenCalledWith(title, expect.anything());
+  });
+
+  it('reports success when the ledger was generated', async () => {
+    const mutate = vi.fn().mockResolvedValue({
+      data: {
+        generateVacationReserveCharge: {
+          id: 'charge-done',
+          yearEndSlot: { id: 'slot', status: 'DONE', failureReasons: [] },
+        },
+      },
+    });
+    const hook = await renderHook(mutate);
+
+    await act(async () => {
+      await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.VacationReserve,
+        ownerId: 'owner-done-ledger',
+        date: '2026-12-31',
+      });
+    });
+
+    expect(toastMock.success).toHaveBeenCalled();
+    expect(toastMock.warning).not.toHaveBeenCalled();
   });
 });

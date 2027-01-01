@@ -1,4 +1,5 @@
 import type { YearEndFinancialChargeKind } from '../../__generated__/types.js';
+import type { TimelessDateString } from '../../shared/types/index.js';
 import type { AdminContext } from '../admin-context/types.js';
 import type {
   IGetChargesByFiltersResult as IGetChargesByFiltersResultRaw,
@@ -10,6 +11,8 @@ export type * from './__generated__/types.js';
 
 export type IGetChargesByFiltersResult = ChargeRequiredWrapper<IGetChargesByFiltersResultRaw>;
 
+export type { YearEndInput as YearEndFinancialChargeInputProto } from '../ledger/helpers/year-end-inputs.helper.js';
+export type { YearEndFinancialChargeSlotProto } from './helpers/year-end-charge-slot.helper.js';
 export type { SecuritiesFairValueChargeStatusProto } from './helpers/securities-fair-value-charge-status.helper.js';
 
 /** GraphQL `FinancialChargesGenerationResult` parent: the year's charges, with whose and which year */
@@ -27,6 +30,8 @@ export type FinancialChargesGenerationResultProto = {
   bankDepositsRevaluationCharge?: IGetChargesByIdsResult | null;
   securitiesFairValueCharge?: IGetChargesByIdsResult | null;
   securitiesFairValueChargeRequired: boolean;
+  /** The date the charges were looked up for, as `findYearEndFinancialCharges` reads it */
+  date: TimelessDateString;
   unassignedCharges: {
     id: string;
     kind: YearEndFinancialChargeKind;
@@ -36,6 +41,7 @@ export type FinancialChargesGenerationResultProto = {
 
 export type * from './__generated__/charges.types.js';
 export type * from './__generated__/charge-spread.types.js';
+export type * from './__generated__/charge-prior-period.types.js';
 export type * from './__generated__/charge-discussions.types.js';
 // Both generated files declare it; name one so the two star re-exports don't collide.
 export type { NumberOrString } from './__generated__/charges.types.js';

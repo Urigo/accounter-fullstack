@@ -179,10 +179,10 @@ export const BUSINESS_TABS = [
   'documents',
   'ledger',
   'balance',
+  'charts',
   'security',
   'contracts',
   'integrations',
-  'charts',
   'accounts',
   'admin',
   'admin-config',
@@ -201,10 +201,10 @@ export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
   documents: t('Documents'),
   ledger: t('Ledger'),
   balance: t('Balance'),
+  charts: t('Charts'),
   security: t('Security'),
   contracts: t('Contracts'),
   integrations: t('Integrations'),
-  charts: t('Charts'),
   accounts: t('Accounts'),
   admin: t('Admin'),
   'admin-config': t('Admin Config'),
@@ -266,7 +266,14 @@ export const ROUTES = {
    */
   APP_HOME: '/charges',
   LOGIN: '/login',
-  AUTH_CALLBACK: '/auth/callback',
+  /** Where an emailed sign-in link leads. The server writes the address: `email.provider.ts`. */
+  SIGN_IN_EMAIL: '/sign-in/email',
+  /** The end of a sign-in made in a tab of its own, for a page that waits in another. */
+  SIGNED_IN: '/signed-in',
+  /** How the signed-in person signs in, where they are signed in, and what acts for them. */
+  ACCOUNT: '/account',
+  /** Where an assistant sends the person to let it into their books. */
+  CONNECT: (uid = ':uid') => `/connect/${uid}`,
   WELCOME: '/welcome',
   ACCEPT_INVITATION: (token = ':token') => `/accept-invitation/${token}`,
   NETWORK_ERROR: '/network-error',
@@ -316,12 +323,9 @@ export const ROUTES = {
     ROOT: '/business-trips',
     ALL: '/business-trips',
     DETAIL: (businessTripId: string) => `/business-trips/${businessTripId}`,
-  },
-
-  CHARTS: {
-    ROOT: '/charts',
-    MAIN: '/charts',
-    MONTHLY_INCOME_EXPENSE: '/charts/monthly-income-expense',
+    /** One traveller's part of a trip, as the report of a trip abroad states it. */
+    TRAVELLER_REPORT: (businessTripId: string, attendeeId: string) =>
+      `/business-trips/${businessTripId}/travellers/${attendeeId}`,
   },
 
   DOCUMENTS: {
@@ -347,10 +351,30 @@ export const ROUTES = {
       getReportYearsHref('/reports/profit-and-loss', year, referenceYears),
     TAX: (year?: number, referenceYears?: readonly number[]) =>
       getReportYearsHref('/reports/tax', year, referenceYears),
+    /** The tax adjustment report as the document that is signed: covering letter and table */
+    TAX_DOCUMENT: (year?: number) =>
+      year ? `/reports/tax/document?year=${year}` : '/reports/tax/document',
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
     FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
+    /** The official form 1214 to sign, filled in from the transmission file */
+    FORM_1214_SIGNATURE: (year: number) => `/reports/1214/signature?year=${year}`,
+    /**
+     * Forms 1322 and 1325, gains of traded securities (`components/screens/reports/forms-1322-report/`).
+     * Like 1214, the year is a query parameter and the owner is the active business.
+     */
+    FORMS_1322: (year?: number) => (year ? `/reports/1322?year=${year}` : '/reports/1322'),
+    /**
+     * Form 1323, income from abroad (`components/screens/reports/form-1323-report/`).
+     * Like 1214, the year is a query parameter and the owner is the active business.
+     */
+    FORM_1323: (year?: number) => (year ? `/reports/1323?year=${year}` : '/reports/1323'),
+    /**
+     * Form 1344, losses carried forward (`components/screens/reports/form-1344-report/`).
+     * Like 1214, the year is a query parameter and the owner is the active business.
+     */
+    FORM_1344: (year?: number) => (year ? `/reports/1344?year=${year}` : '/reports/1344'),
     /**
      * Form 901א (`components/screens/reports/form-901a-report/`).
      * Like 1214 and SHAAM 6111, the year is a query parameter and the owner is the active business.
@@ -361,6 +385,12 @@ export const ROUTES = {
      * Like 901א, the year is a query parameter and the owner is the active business.
      */
     FORM_973: (year?: number) => (year ? `/reports/973?year=${year}` : '/reports/973'),
+    /**
+     * The annual financial statements (`components/screens/reports/financial-statements/`).
+     * Like 973, the year is a query parameter and the owner is the active business.
+     */
+    FINANCIAL_STATEMENTS: (year?: number) =>
+      year ? `/reports/financial-statements?year=${year}` : '/reports/financial-statements',
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',
@@ -408,6 +438,21 @@ export const ROUTES = {
   PENSIONS: (year?: number) => (year ? `/pensions?year=${year}` : '/pensions'),
   /** An employee's own payroll (self-service) */
   MY_PAYROLL: '/me/payroll',
+  /** An employee's own expenses, and those of the people they manage */
+  MY_EXPENSES: '/me/expenses',
+  /** What employees paid for the business, for whoever keeps the books */
+  EXPENSES: {
+    ROOT: '/expenses',
+    SETTINGS: '/expenses/settings',
+  },
+  /** A business that keeps its books in NetSuite */
+  NETSUITE: {
+    ROOT: '/netsuite',
+    PAYMENTS: '/netsuite/payments',
+    TRAVEL_REPORT: '/netsuite/travel-report',
+    BANK_FEED: '/netsuite/bank-feed',
+    SETTINGS: '/netsuite/settings',
+  },
   SECURITIES: '/securities',
   /** The 31/12 prices of the Marketable securities held at the end of `year`, for fair value */
   SECURITIES_YEAR_END_PRICES: (year?: number) =>

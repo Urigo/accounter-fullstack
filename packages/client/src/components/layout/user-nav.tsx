@@ -1,14 +1,24 @@
 import { lazy, Suspense, useContext, useState, type JSX } from 'react';
-import { CircleCheckBig, FileDown, KeyRound, Shield, User2Icon } from 'lucide-react';
+import {
+  CircleCheckBig,
+  CircleUserRound,
+  FileDown,
+  KeyRound,
+  LogOut,
+  Shield,
+  User2Icon,
+} from 'lucide-react';
 import { Link } from 'react-router';
-import { useAuth0 } from '@auth0/auth0-react';
+import { roleLabel } from '../../helpers/role-labels.js';
+import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { t } from '../../i18n/index.js';
+import { authMode } from '../../lib/auth-mode.js';
+import { signOut } from '../../lib/sign-out.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
-import { LogoutButton } from '../common/buttons/logout-button.js';
 import { Tooltip } from '../common/tooltip.js';
 import { canRunManualAutomations } from '../manual-automations/manual-automations-access.js';
-import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar.js';
+import { Avatar, AvatarFallback } from '../ui/avatar.js';
 import { Button } from '../ui/button.js';
 import {
   DropdownMenu,
@@ -32,48 +42,17 @@ const BalanceChargeModal = lazy(() =>
 
 type UserNavModal = 'balance-charge' | 'pull-documents';
 
-export function UserNav(): JSX.Element | null {
+export function UserNav(): JSX.Element {
   const { userContext } = useContext(UserContext);
-  const { isAuthenticated, user } = useAuth0();
+  const { viewer } = useSessionViewer();
   const [openModal, setOpenModal] = useState<UserNavModal | null>(null);
 
-  if (!isAuthenticated || !user) {
-    return null;
-  }
+  const email = viewer?.email;
 
-  const userName = user.name ?? user.email ?? userContext?.username ?? t('User');
-  const userEmail = user.email ?? t('No email');
-  const initials = userName
-    .split(' ')
-    .map(namePart => namePart[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
-
-  const rawUser = user as Record<string, unknown>;
-  const roleFromClaim = ((): string | null => {
-    if (typeof rawUser['https://accounter.app/role'] === 'string') {
-      return rawUser['https://accounter.app/role'];
-    }
-    if (typeof rawUser.role === 'string') {
-      return rawUser.role;
-    }
-    if (
-      Array.isArray(rawUser['https://accounter.app/roles']) &&
-      rawUser['https://accounter.app/roles'].length > 0
-    ) {
-      return String(rawUser['https://accounter.app/roles'][0]);
-    }
-    if (Array.isArray(rawUser.roles) && rawUser.roles.length > 0) {
-      return String(rawUser.roles[0]);
-    }
-    return null;
-  })();
-
-  const roleLabel = (roleFromClaim ?? (userContext?.context.adminBusinessId ? 'admin' : 'member'))
-    .split(/[_-]/g)
-    .map(part => part[0]?.toUpperCase() + part.slice(1))
-    .join(' ');
+  const membership = userContext?.context.memberships.find(
+    ({ businessId }) => businessId === userContext.context.adminBusinessId,
+  );
+  const role = roleLabel(membership?.role ?? 'member');
 
   function showModal(modal: UserNavModal): void {
     setOpenModal(modal);
@@ -87,24 +66,34 @@ export function UserNav(): JSX.Element | null {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="relative h-8 w-8 rounded-full">
+          <Button
+            variant="ghost"
+            className="relative h-8 w-8 rounded-full"
+            aria-label={t('User menu')}
+          >
             <Avatar className="h-8 w-8 items-center flex flex-row justify-center">
-              <AvatarImage src={user.picture} alt={userName} />
-              <AvatarFallback>{initials || <User2Icon size={20} />}</AvatarFallback>
+              <AvatarFallback>
+                {email?.[0]?.toUpperCase() ?? <User2Icon size={20} />}
+              </AvatarFallback>
             </Avatar>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-56" align="end" forceMount>
           <DropdownMenuLabel className="font-normal">
             <div className="flex flex-col space-y-1">
-              <p className="text-sm font-medium leading-none">{userName}</p>
-              <p className="text-xs leading-none text-muted-foreground">{userEmail}</p>
+              <p className="text-sm font-medium leading-none">{email ?? t('No email')}</p>
               <p className="text-xs leading-none text-muted-foreground">
-                {t('Role: {role}', { role: roleLabel })}
+                {t('Role: {role}', { role })}
               </p>
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem asChild>
+            <Link to={ROUTES.ACCOUNT}>
+              <CircleUserRound className="size-4" />
+              {t('Your account')}
+            </Link>
+          </DropdownMenuItem>
           {userContext?.context.adminBusinessId && (
             <>
               <DropdownMenuItem asChild>
@@ -115,13 +104,13 @@ export function UserNav(): JSX.Element | null {
                   }}
                 >
                   <Shield className="size-4" />
-                  <span className="hidden sm:inline">{t('Admin Configurations')}</span>
+                  {t('Admin Configurations')}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to={ROUTES.BUSINESSES.AUTH_MANAGEMENT(userContext.context.adminBusinessId)}>
                   <KeyRound className="size-4" />
-                  <span className="hidden sm:inline">{t('Access Management')}</span>
+                  {t('Access Management')}
                 </Link>
               </DropdownMenuItem>
             </>
@@ -152,14 +141,17 @@ export function UserNav(): JSX.Element | null {
               <DropdownMenuItem asChild>
                 <Link to={ROUTES.CHARGES.MANUAL_AUTOMATIONS}>
                   <CircleCheckBig className="size-4" />
-                  <span className="hidden sm:inline">{t('Manual Automations')}</span>
+                  {t('Manual Automations')}
                 </Link>
               </DropdownMenuItem>
             </Tooltip>
           )}
-          <DropdownMenuItem>
-            <LogoutButton />
-          </DropdownMenuItem>
+          {authMode === 'dev' ? null : (
+            <DropdownMenuItem onSelect={() => void signOut()}>
+              <LogOut className="size-4" />
+              {t('Log out')}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <Suspense fallback={null}>

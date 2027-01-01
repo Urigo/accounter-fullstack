@@ -44,7 +44,7 @@ import { Textarea } from '@/components/ui/textarea.js';
 import { DocumentType } from '@/gql/graphql.js';
 import { CountryCode } from '@/helpers/countries.js';
 import { pcn874RecordEnum } from '@/helpers/index.js';
-import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '@/helpers/irs-codes.js';
+import { formatIrsCode } from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   hasNoDuplicateEmails,
@@ -164,6 +164,7 @@ export function InsertBusiness({
   const [isNewBusinessOpen, setIsNewBusinessOpen] = useState(false);
   const [client, setClient] = useState<ClientFormValues | null>(null);
 
+  const { userContext } = useContext(UserContext);
   const { insertBusiness, fetching: addingInProcess } = useInsertBusiness();
 
   const form = useForm<BusinessFormValues>({
@@ -174,7 +175,7 @@ export function InsertBusiness({
       defaultTags: [],
       transactionPhrases: description ? [description] : [],
       emailAddresses: [],
-      locality: 'GAB', // TODO: set default based on DB
+      locality: userContext?.context.locality ?? '',
     },
   });
 
@@ -524,24 +525,6 @@ function DefaultsSection({ form }: SectionProps) {
     ? sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey))
     : undefined;
 
-  // Picking a sort code may drop the business's own IRS code, so it follows the new sort code's
-  // default (see `shouldClearIrsCodeOnSortCodeChange`). Called before the sort code changes, while
-  // `selectedSortCode` is still the one being replaced.
-  const onSortCodeChangeUpdateIrsCode = (sortCode: string | null): void => {
-    const nextSortCode = sortCode
-      ? sortCodes.find(sc => Number(sc.key) === Number(sortCode))
-      : undefined;
-    if (
-      shouldClearIrsCodeOnSortCodeChange({
-        irsCode,
-        previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
-        nextDefaultIrsCode: nextSortCode?.defaultIrsCode,
-      })
-    ) {
-      setValue('irsCode', undefined, { shouldDirty: true });
-    }
-  };
-
   return (
     <div className="space-y-4">
       <h3 className="text-sm font-semibold text-foreground">{t('Defaults')}</h3>
@@ -554,10 +537,7 @@ function DefaultsSection({ form }: SectionProps) {
               <FormLabel>{t('Sort Code')}</FormLabel>
               <FormControl>
                 <ComboBox
-                  onChange={sortCode => {
-                    onSortCodeChangeUpdateIrsCode(sortCode);
-                    field.onChange(sortCode);
-                  }}
+                  onChange={field.onChange}
                   data={selectableSortCodes}
                   value={field.value}
                   disabled={fetchingSortCodes}

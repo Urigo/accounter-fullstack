@@ -67,12 +67,12 @@ const upsertFundAccount = sql<IUpsertFundAccountQuery>`
   INSERT INTO accounter_schema.employee_fund_accounts (
     owner_id, employee_id, fund_kind, fund_id, effective_from, active, policy_number, member_id,
     fund_start_date, employee_rate, employer_rate, severance_rate, disability_rate, section_14,
-    section_14_coverage, salary_cap, notes, created_by
+    section_14_from, section_14_coverage, salary_cap, notes, created_by
   )
   VALUES (
     $ownerId!, $workerId!, $fundKind!, $fundId, $effectiveFrom!, $active!, $policyNumber, $memberId,
     $fundStartDate, $employeeRate!, $employerRate!, $severanceRate!, $disabilityRate!, $section14!,
-    $section14Coverage, $salaryCap, $notes, $createdBy
+    $section14From, $section14Coverage, $salaryCap, $notes, $createdBy
   )
   ON CONFLICT (employee_id, fund_kind, effective_from) DO UPDATE SET
     fund_id = excluded.fund_id,
@@ -85,6 +85,7 @@ const upsertFundAccount = sql<IUpsertFundAccountQuery>`
     severance_rate = excluded.severance_rate,
     disability_rate = excluded.disability_rate,
     section_14 = excluded.section_14,
+    section_14_from = excluded.section_14_from,
     section_14_coverage = excluded.section_14_coverage,
     salary_cap = excluded.salary_cap,
     notes = excluded.notes,
@@ -101,7 +102,8 @@ const getTaxProfilesByWorkerIds = sql<IGetTaxProfilesByWorkerIdsQuery>`
 const upsertTaxProfile = sql<IUpsertTaxProfileQuery>`
   INSERT INTO accounter_schema.employee_tax_profiles (
     owner_id, employee_id, tax_year, effective_from, marital_status, spouse_has_income,
-    single_parent, children, disabled, new_immigrant_since, returning_resident_since,
+    single_parent, sole_parent, child_maintenance_percent, combat_reserve_days_previous_year,
+    children, disabled, new_immigrant_since, returning_resident_since,
     discharged_soldier_release, military_service_months, degrees, eligible_town,
     eligible_town_since, pays_alimony, main_employer, has_other_income, other_income_kind,
     coordination_certificates, authority_credit_points, signed_document_id, signed_at, notes,
@@ -109,7 +111,8 @@ const upsertTaxProfile = sql<IUpsertTaxProfileQuery>`
   )
   VALUES (
     $ownerId!, $workerId!, $taxYear!, $effectiveFrom!, $maritalStatus, $spouseHasIncome,
-    $singleParent!, $children!::jsonb, $disabled!, $newImmigrantSince, $returningResidentSince,
+    $singleParent!, $soleParent!, $childMaintenancePercent, $combatReserveDaysPreviousYear,
+    $children!::jsonb, $disabled!, $newImmigrantSince, $returningResidentSince,
     $dischargedSoldierRelease, $militaryServiceMonths, $degrees!::jsonb, $eligibleTown,
     $eligibleTownSince, $paysAlimony!, $mainEmployer!, $hasOtherIncome!, $otherIncomeKind,
     $coordinationCertificates!::jsonb, $authorityCreditPoints, $signedDocumentId, $signedAt, $notes,
@@ -120,6 +123,9 @@ const upsertTaxProfile = sql<IUpsertTaxProfileQuery>`
     marital_status = excluded.marital_status,
     spouse_has_income = excluded.spouse_has_income,
     single_parent = excluded.single_parent,
+    sole_parent = excluded.sole_parent,
+    child_maintenance_percent = excluded.child_maintenance_percent,
+    combat_reserve_days_previous_year = excluded.combat_reserve_days_previous_year,
     children = excluded.children,
     disabled = excluded.disabled,
     new_immigrant_since = excluded.new_immigrant_since,

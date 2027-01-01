@@ -8,7 +8,7 @@ import type { TimelessDateString } from '@/helpers/index.js';
 import { useSetAnnualAuditWorkingTemplate } from '@/hooks/use-set-annual-audit-working-template.js';
 import { ROUTES } from '@/router/routes.js';
 import { t, tc } from '../../../../../i18n/index.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { balanceSheetHref, profitAndLossHref } from '../report-links.js';
 import {
@@ -17,6 +17,7 @@ import {
   type StepAction,
   type StepStatus,
 } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 import { selectableTemplateOptions, TemplateSelect } from '../template-select.js';
 import { findStepEvidence, parseFinalTemplates, parseWorkingTemplates } from '../template-slots.js';
 
@@ -233,7 +234,9 @@ export function Step05MainProcess(props: Step05Props) {
         label: t('Trial Balance'),
         href: ROUTES.REPORTS.TRIAL_BALANCE({
           ownerIds: adminBusinessId ? [adminBusinessId] : undefined,
-          fromDate: '1900-01-01' as TimelessDateString,
+          // From 1 January, so that income and expense accounts show the audited year alone and
+          // the earlier years' result is in retained earnings.
+          fromDate: `${year}-01-01` as TimelessDateString,
           toDate: `${year}-12-31` as TimelessDateString,
           isShowZeroedAccounts: true,
         }),
@@ -241,6 +244,15 @@ export function Step05MainProcess(props: Step05Props) {
       { label: t('Review Tax Report'), href: ROUTES.REPORTS.TAX(year) },
     ];
   }, [year, adminBusinessId, working, baseline, bsHref, pnlHref]);
+
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
 
   return (
     <BaseStepCard
@@ -279,7 +291,7 @@ export function Step05MainProcess(props: Step05Props) {
             />
           </div>
           <Collapsible open={isExpanded}>
-            <CollapsibleContent>
+            <StepDetails open={isExpanded}>
               <div className="px-6 pb-4 pt-2 border-t">
                 <ApprovalControl
                   ownerId={adminBusinessId}
@@ -289,10 +301,10 @@ export function Step05MainProcess(props: Step05Props) {
                     (persistedStepRecord?.status as AnnualAuditStepStatus | undefined) ?? undefined
                   }
                   initialNotes={persistedManualNotes}
-                  onSaved={status => setStatus(status)}
+                  onSaved={onApprovalSaved}
                 />
               </div>
-            </CollapsibleContent>
+            </StepDetails>
           </Collapsible>
         </>
       )}

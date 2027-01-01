@@ -12,6 +12,8 @@ import {
   valueInBase,
   type PriceIndexBase,
   type PriceIndexSeries,
+  missingKnownPeriod,
+  usualKnownPeriod,
 } from '../helpers/price-index.helper.js';
 
 type HistoryFixture = {
@@ -156,5 +158,35 @@ describe('bases', () => {
       6,
     );
     expect(() => resolveStatedBase(series, { value: 100, baseLabel: 'Average 1900' })).toThrow();
+  });
+});
+
+describe('usualKnownPeriod', () => {
+  it.each([
+    ['2025-12-15', '2025-10-01'],
+    ['2025-12-16', '2025-11-01'],
+    ['2025-01-16', '2024-12-01'],
+    ['2025-01-02', '2024-11-01'],
+  ])('on %s it is %s', (day, period) => {
+    expect(usualKnownPeriod(day as TimelessDateString)).toBe(period);
+  });
+});
+
+describe('missingKnownPeriod', () => {
+  const upTo = (...periods: string[]) =>
+    ({ rows: periods.map(period => ({ period })) }) as Parameters<typeof missingKnownPeriod>[0];
+  const on = (day: string) => day as TimelessDateString;
+
+  it('names the month a table that stopped early lacks', () => {
+    const table = upTo('2025-01-01', '2025-02-01', '2025-03-01');
+    expect(missingKnownPeriod(table, on('2025-12-20'))).toBe('2025-11-01');
+    expect(missingKnownPeriod(table, on('2025-05-10'))).toBeNull();
+    expect(missingKnownPeriod(table, on('2025-05-16'))).toBe('2025-04-01');
+  });
+
+  it('finds a gap in the middle of the table', () => {
+    expect(missingKnownPeriod(upTo('2025-01-01', '2025-03-01'), on('2025-03-20'))).toBe(
+      '2025-02-01',
+    );
   });
 });

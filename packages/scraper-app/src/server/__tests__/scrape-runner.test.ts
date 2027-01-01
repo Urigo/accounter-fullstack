@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { _resetRunState, BlockedError, startRun, type ScrapeTask } from '../scrape-runner.js';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { UploadError } from '../graphql/upload-error.js';
+import type { TaskResult } from '../task-result.js';
 
-type TaskResult = { inserted: number; skipped: number; insertedIds: string[]; insertedTransactions: []; changedTransactions: [] };
 
 function makeTask(
   sourceId: string,
@@ -13,6 +13,7 @@ function makeTask(
     insertedIds: ['id-1', 'id-2'],
     insertedTransactions: [],
     changedTransactions: [],
+    businesses: [],
   }),
   type = 'poalim',
 ): ScrapeTask {
@@ -69,6 +70,7 @@ describe('concurrent mode', () => {
             insertedIds: ['x'],
             insertedTransactions: [],
             changedTransactions: [],
+            businesses: [],
           }),
         20,
       ),
@@ -205,20 +207,22 @@ describe('task error handling', () => {
 
   it('sends the accounts an upload was refused for as not set up', async () => {
     const events: ServerMessage[] = [];
-    const missingAccounts = {
-      businessId: 'business-1',
-      accounts: [
-        {
-          type: 'CREDIT_CARD' as const,
-          number: '1234',
-          bankNumber: null,
-          branchNumber: null,
-          currencies: ['ILS'],
-          suggestedName: 'Leumi card 1234',
-          reason: 'NOT_SET_UP' as const,
-        },
-      ],
-    };
+    const missingAccounts = [
+      {
+        businessId: 'business-1',
+        accounts: [
+          {
+            type: 'CREDIT_CARD' as const,
+            number: '1234',
+            bankNumber: null,
+            branchNumber: null,
+            currencies: ['ILS'],
+            suggestedName: 'Leumi card 1234',
+            reason: 'NOT_SET_UP' as const,
+          },
+        ],
+      },
+    ];
     const failing = makeTask('src-1', async () => {
       throw new UploadError('1 account is not set up', 'Code: ACCOUNT_NOT_SET_UP', {
         missingAccounts,
@@ -246,6 +250,7 @@ describe('task error handling', () => {
         insertedIds: ['a'],
         insertedTransactions: [],
         changedTransactions: [],
+        businesses: [],
       };
       throw error;
     });
@@ -267,6 +272,7 @@ describe('task error handling', () => {
         insertedIds: ['a'],
         insertedTransactions: [],
         changedTransactions: [],
+        businesses: [],
       };
       throw error;
     });
@@ -286,6 +292,7 @@ describe('task error handling', () => {
         insertedIds: ['a'],
         insertedTransactions: [],
         changedTransactions: [],
+        businesses: [],
       };
       throw error;
     });
@@ -294,6 +301,42 @@ describe('task error handling', () => {
 
     expect(record.totalInserted).toBe(3);
     expect(record.sources[0]).toMatchObject({ status: 'blocked', inserted: 3 });
+  });
+
+  it('sends what a task stored before it stopped, right after what stopped it', async () => {
+    const events: ServerMessage[] = [];
+    const totals = {
+      inserted: 1,
+      skipped: 4,
+      insertedTransactions: [
+        { id: 'a', date: null, description: 'Coffee', amount: '-12', account: null, chargeId: null },
+      ],
+      changedTransactions: [],
+      businesses: [{ id: 'biz-1', name: 'Example Ltd', inserted: 1, skipped: 4 }],
+    };
+    const partialResult: TaskResult = { ...totals, insertedIds: ['a'] };
+    const stopped = (sourceId: string, error: Error) =>
+      makeTask(sourceId, async () => {
+        throw error;
+      });
+
+    await startRun(
+      [
+        stopped('failed', Object.assign(new Error('browser closed'), { partialResult })),
+        stopped('blocked', Object.assign(new BlockedError(['1234']), { partialResult })),
+        stopped('nothing-stored', new Error('browser closed')),
+      ],
+      false,
+      msg => events.push(msg),
+    );
+
+    const ends = events.filter(e => e.type === 'task-error' || e.type === 'task-partial');
+    expect(ends).toMatchObject([
+      { type: 'task-error', sourceId: 'failed' },
+      { type: 'task-partial', sourceId: 'failed', ...totals },
+      { type: 'task-partial', sourceId: 'blocked', ...totals },
+      { type: 'task-error', sourceId: 'nothing-stored' },
+    ]);
   });
 
   it('run-complete totals reflect only the successful task', async () => {

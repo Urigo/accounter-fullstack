@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Injector } from 'graphql-modules';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { LockedPeriodUseProvider } from '../../../financial-entities/providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
+import { adminContextRow } from '../../__tests__/admin-context-row.js';
 import { AdminContextProvider } from '../../providers/admin-context.provider.js';
 import { adminContextResolvers } from '../admin-context.resolvers.js';
 
@@ -21,6 +26,8 @@ const OTHER_OWNERS_BUSINESS_ID = '0190a1b2-0000-7000-8000-000000000004';
 function makeInjector() {
   const adminContextProvider = {
     getVerifiedAdminContext: vi.fn(async () => ({ ownerId: OWNER_ID })),
+    // no ledger lock: this suite is about the ownership checks
+    getStoredRowForUpdate: vi.fn(async () => adminContextRow({ id: OWNER_ID })),
     updateAdminContext: vi.fn(async () => ({ ownerId: OWNER_ID })),
     updateSecuritiesContext: vi.fn(async () => ({
       ownerId: OWNER_ID,
@@ -34,6 +41,10 @@ function makeInjector() {
   ]);
   const providers = new Map<unknown, unknown>([
     [AdminContextProvider, adminContextProvider],
+    [TenantAwareDBClient, { transaction: (fn: (client: unknown) => unknown) => fn({}) }],
+    [AuthContextProvider, { getAuthContext: async () => null }],
+    [AuditLogsProvider, { log: async () => undefined }],
+    [LockedPeriodUseProvider, { getLockedPeriodUse: async () => null }],
     [
       TaxCategoriesProvider,
       { taxCategoryByIdLoader: { load: async (id: string) => taxCategories.get(id) } },

@@ -105,6 +105,11 @@ const editSalaryRecordModalQuery = graphql`
       voluntaryDeductions {
         raw
       }
+      jobPercentage
+      hours
+      hourlyRate {
+        raw
+      }
       workDays
       sicknessDays {
         accrued
@@ -174,8 +179,9 @@ export const EditSalaryRecordModalContent = ({
           gift: salaryRecord?.gift?.raw,
           globalAdditionalHours: salaryRecord?.globalAdditionalHoursAmount?.raw,
           healthPaymentAmount: salaryRecord?.healthInsuranceAmount?.raw,
-          // hourlyRate: salaryRecord?.,
-          // hours: salaryRecord?.,
+          hourlyRate: salaryRecord?.hourlyRate?.raw,
+          hours: salaryRecord?.hours,
+          jobPercentage: salaryRecord?.jobPercentage,
           month: salaryRecord?.month,
           pensionEmployeeAmount: salaryRecord?.pensionEmployeeAmount?.raw,
           pensionEmployeePercentage: salaryRecord?.pensionEmployeePercentage,

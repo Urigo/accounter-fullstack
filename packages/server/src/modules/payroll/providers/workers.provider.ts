@@ -107,6 +107,7 @@ const updateWorker = sql<IUpdateWorkerQuery>`
     email = coalesce($email, email),
     phone_number = coalesce($phone, phone_number),
     address = coalesce($address, address),
+    kupat_holim = coalesce($healthFund, kupat_holim),
     israel_resident = coalesce($israelResident, israel_resident),
     controlling_shareholder = coalesce($controllingShareholder, controlling_shareholder),
     rnd_employee = coalesce($rndEmployee, rnd_employee),
@@ -157,21 +158,17 @@ export class PayrollWorkersProvider {
   }
 
   /**
-   * The worker whose invitation `userId` accepted, when the worker is not linked to a login yet.
-   * Accepting an invitation runs outside any tenant, so the link is completed here, the first
-   * time the new login uses payroll.
+   * The worker whose invitation `userId` accepted, when the worker is not linked to a login yet, as
+   * it is once it is linked. Accepting an invitation runs outside any tenant, so the link itself
+   * (`linkWorkerToUser`) is left to the first time the new login uses payroll.
    */
-  public async linkWorkerFromAcceptedInvitation(
+  public async getWorkerByAcceptedInvitation(
     ownerId: string,
     userId: string,
   ): Promise<WorkerRow | null> {
     const [match] = await getWorkerByAcceptedInvitation.run({ ownerId, userId }, this.db);
-    if (!match) {
-      return null;
-    }
-    await linkWorkerUser.run({ ownerId, userId, workerId: match.business_id }, this.db);
-    this.clearCache();
-    return this.getWorkerByUserId(ownerId, userId);
+    const worker = match && (await this.workerByIdLoader(ownerId).load(match.business_id));
+    return worker ? { ...worker, user_id: userId } : null;
   }
 
   /** Links a worker to the login of an existing member of the business. */

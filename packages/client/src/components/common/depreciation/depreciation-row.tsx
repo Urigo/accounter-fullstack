@@ -11,7 +11,7 @@ import {
 } from '../../../helpers/index.js';
 import { useDepreciationCategories } from '../../../hooks/use-depreciation-categories.js';
 import { useUpdateDepreciationRecord } from '../../../hooks/use-update-depreciation-record.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import type { DepreciationRow_record$key } from '../../../relay/__generated__/DepreciationRow_record.graphql.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { NumberInput } from '../../common/inputs/number-input.js';
@@ -152,8 +152,10 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
               />
             ) : (
               <div>
-                {depreciationRecord.amount?.formatted ??
-                  depreciationRecord.charge.totalAmount?.formatted}
+                <bdi dir="ltr">
+                  {depreciationRecord.amount?.formatted ??
+                    depreciationRecord.charge.totalAmount?.formatted}
+                </bdi>
               </div>
             )}
             {isEditMode && showLocalAmountOverride && (
@@ -185,7 +187,7 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
             )}
             {!isEditMode && depreciationRecord.localAmount && (
               <LocalCost
-                localAmount={depreciationRecord.localAmount.formatted}
+                localAmount={ltr(depreciationRecord.localAmount.formatted)}
                 isOverride={depreciationRecord.localAmountOverride != null}
                 exchangeRate={depreciationRecord.exchangeRate}
                 exchangeRateDate={depreciationRecord.exchangeRateDate}

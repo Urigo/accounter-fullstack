@@ -33,12 +33,14 @@ import {
   holdingCurrencyOf,
   measureSecuritiesFairValue,
   missingFairValueTaxCategories,
+  type FairValuePriceOptions,
   type SecurityEodPriceInput,
   type SecurityFairValueInput,
   type SecurityMarketPriceGap,
   type SecurityMarketPriceInput,
   type SecurityMissingFairValuePrice,
 } from './securities-fair-value-ledger.helper.js';
+import { isYearEndEstimate, latestKnownDate } from './year-end-estimate.helper.js';
 
 /**
  * The owner's Marketable securities, each with its execution history, the price entered for the
@@ -46,11 +48,14 @@ import {
  * provider's (EODHD's) close on or before it: what the fair value charge measures and the year-end
  * prices screen lists.
  * Long-Term Investments securities stay at cost and are left out.
+ *
+ * For an estimate of a date that has not passed, the provider's latest close is read too.
  */
 export async function loadSecuritiesFairValueInputs(
   injector: Injector,
   ownerId: string,
   measurementDate: TimelessDateString,
+  { estimate = false }: FairValuePriceOptions = {},
 ): Promise<SecurityFairValueInput[]> {
   const [securityBusinesses, executionsByBusinessId, prices] = await Promise.all([
     injector.get(SecurityBusinessesProvider).getAllSecurityBusinesses(),
@@ -88,6 +93,7 @@ export async function loadSecuritiesFairValueInputs(
       .filter(({ price, history }) => !price && history.length > 0)
       .map(({ security }) => security.id),
     measurementDate,
+    estimate,
   );
   return Promise.all(
     measured.map(async ({ security, price, history }): Promise<SecurityFairValueInput> => {
@@ -144,18 +150,20 @@ export async function loadSecuritiesFairValueInputs(
  * whose read fails: the provider is a fallback, and must not stop a charge that another price can
  * measure.
  *
- * Nothing is read until the date has passed: before it the last stored close is today's, not the
- * year-end's.
+ * Nothing is read until the date has passed, except for an estimate: before it the last stored close
+ * is today's, not the year-end's.
  */
 async function loadEodPrices(
   eodPrices: SecurityEodPricesProvider,
   securityBusinessIds: readonly string[],
   date: TimelessDateString,
+  estimate: boolean,
 ): Promise<Map<string, SecurityEodPriceInput>> {
   const byId = new Map<string, SecurityEodPriceInput>();
   if (
     securityBusinessIds.length === 0 ||
-    compareTimelessDates(date, instantToTimelessDate(new Date(), TENANT_TIMEZONE)) >= 0
+    (!estimate &&
+      compareTimelessDates(date, instantToTimelessDate(new Date(), TENANT_TIMEZONE)) >= 0)
   ) {
     return byId;
   }
@@ -216,7 +224,7 @@ export async function loadFairValueRates(
           currency,
           await injector
             .get(ExchangeProvider)
-            .getExchangeRates(currency, defaultLocalCurrency, measurementDate),
+            .getExchangeRates(currency, defaultLocalCurrency, latestKnownDate(measurementDate)),
         );
       } catch {
         // reported per security by the measurement
@@ -229,7 +237,8 @@ export async function loadFairValueRates(
 /**
  * The fair value entries a charge of the year would book now, from the current holdings, executions
  * and 31/12 prices: what the charge's ledger generation stores, apart from its misc expenses. With
- * a fair value tax category unset, nothing is measured and its key is listed.
+ * a fair value tax category unset, nothing is measured and its key is listed. Until the date passes
+ * it is an estimate, at the latest known prices and rates.
  */
 export async function buildSecuritiesFairValueLedger(
   injector: Injector,
@@ -252,7 +261,10 @@ export async function buildSecuritiesFairValueLedger(
     return { ledgerEntries: [], errors: [], missingTaxCategories, missingPrices: [] };
   }
   const { measurementDate, reversalDate } = fairValueDates(params.year);
-  const inputs = await loadSecuritiesFairValueInputs(injector, params.ownerId, measurementDate);
+  const estimate = isYearEndEstimate(measurementDate);
+  const inputs = await loadSecuritiesFairValueInputs(injector, params.ownerId, measurementDate, {
+    estimate,
+  });
   const rates = await loadFairValueRates(
     injector,
     inputs,
@@ -263,6 +275,7 @@ export async function buildSecuritiesFairValueLedger(
     inputs,
     measurementDate,
     rates,
+    estimate,
   });
   const ledgerEntries = buildFairValueLedgerEntries({
     measurements,

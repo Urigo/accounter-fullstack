@@ -15,6 +15,7 @@ const mutation: MutationNode<UseUpdateBusinessMutation> = graphql`
       ... on LtdFinancialEntity {
         id
         name
+        irsCode
       }
       ... on CommonError {
         message

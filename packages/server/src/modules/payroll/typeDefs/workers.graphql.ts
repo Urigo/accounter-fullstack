@@ -49,17 +49,20 @@ export default gql`
       " when consent was given; defaults to now "
       consentedAt: DateTime
     ): Worker! @requiresAuth @requiresRole(role: "business_owner")
-    " Invite a worker to sign in and see their own payroll (role employee). On acceptance the new login is linked to the worker record. Nothing is emailed: the payload holds the link to give them "
+    " Invite a worker to sign in and see their own payroll (role employee). On acceptance the new login is linked to the worker record. When invitation.emailSent is false, give them the link /accept-invitation/<token> yourself "
     inviteEmployee(workerId: UUID!, email: String!): InviteEmployeePayload!
-      @requiresAuth
+      @requiresSignIn
       @requiresRole(role: "business_owner")
       @deprecated(
         reason: "Use setUpWorkerSelfService, which also links a worker whose email already signs in to this business"
       )
-    " Let a worker sign in and see their own payroll (role employee). When the email already signs in to this business (the owner adding themself as a worker, say), the worker is linked to that login at once: such a member could not accept an invitation. Otherwise an invitation is made; nothing is emailed, the payload holds the link to give them "
-    setUpWorkerSelfService(workerId: UUID!, email: String!): WorkerSelfServicePayload!
-      @requiresAuth
-      @requiresRole(role: "business_owner")
+    " Let a worker sign in and see their own payroll (role employee). When the email already signs in to this business (the owner adding themself as a worker, say), the worker is linked to that login at once: such a member could not accept an invitation. Otherwise they are invited by email "
+    setUpWorkerSelfService(
+      workerId: UUID!
+      email: String!
+      " true to invite again somebody who was removed from the business, as in createInvitation "
+      inviteRemovedMember: Boolean
+    ): WorkerSelfServicePayload! @requiresSignIn @requiresRole(role: "business_owner")
   }
 
   " kind of worker, by how they are paid "
@@ -118,6 +121,20 @@ export default gql`
     SEPARATED
   }
 
+  " the health fund (Hebrew: קופת חולים) a worker is a member of "
+  enum HealthFund {
+    " Hebrew: כללית "
+    CLALIT
+    " Hebrew: מכבי "
+    MACCABI
+    " Hebrew: מאוחדת "
+    MEUHEDET
+    " Hebrew: לאומית "
+    LEUMIT
+    " not a member of a health fund "
+    NONE
+  }
+
   " kind of other income declared on Form 101 "
   enum OtherIncomeKind {
     OTHER_EMPLOYER
@@ -162,6 +179,8 @@ export default gql`
     email: String
     phone: String
     address: String
+    " health fund (Hebrew: קופת חולים), printed on Form 101; null when it is not known, and the form then leaves it for the employee to fill in "
+    healthFund: HealthFund
     israelResident: Boolean
     " Hebrew: בעל שליטה; changes Bituach Leumi and severance rules "
     controllingShareholder: Boolean!
@@ -285,6 +304,8 @@ export default gql`
     disabilityRate: Float!
     " section 14 arrangement: severance deposits replace severance pay "
     section14: Boolean!
+    " the day section 14 starts to apply, when it was agreed after the employment started; null when it applies from the start of employment, or not at all "
+    section14From: TimelessDate
     " percent of severance pay section 14 covers (for example 72 or 100) "
     section14Coverage: Float
     " salary above which no contribution is made; training funds often stop at the tax-exempt ceiling "
@@ -300,7 +321,14 @@ export default gql`
     effectiveFrom: String!
     maritalStatus: MaritalStatus
     spouseHasIncome: Boolean
+    " a parent in a single-parent family (Hebrew: הורה במשפחה חד-הורית): one more credit point when a child lives with them "
     singleParent: Boolean!
+    " the other parent died or is not registered (Hebrew: הורה יחיד): the credit points of both parents "
+    soleParent: Boolean!
+    " the worker's share, in percent, in the cost of children who live with the other parent; up to one credit point. Null when they take no part "
+    childMaintenancePercent: Float
+    " days of reserve duty (Hebrew: מילואים) as a combat soldier in the year before taxYear, by the army certificate; credit points from 2026. Null when not stated "
+    combatReserveDaysPreviousYear: Int
     children: [TaxProfileChild!]!
     " the worker is disabled or blind (income tax exemption) "
     disabled: Boolean!
@@ -308,12 +336,13 @@ export default gql`
     returningResidentSince: TimelessDate
     " release date from regular military or national service "
     dischargedSoldierRelease: TimelessDate
+    " length of that service in months. Null when not stated: payroll then gives no credit points for it "
     militaryServiceMonths: Int
     degrees: [TaxProfileDegree!]!
     " eligible town (Hebrew: יישוב מזכה) "
     eligibleTown: String
     eligibleTownSince: TimelessDate
-    " pays alimony to a former spouse "
+    " pays alimony to a former spouse, not child support; one credit point when the worker is married now "
     paysAlimony: Boolean!
     " this is the worker's main job, where credit points are used "
     mainEmployer: Boolean!
@@ -367,7 +396,7 @@ export default gql`
   " result of setUpWorkerSelfService "
   type WorkerSelfServicePayload {
     worker: Worker!
-    " the invitation, with its one-time token for the link /accept-invitation/<token>. Accounter does not email it: give the link to the worker. Null when the email already signs in to this business: the worker was then linked to that login directly (worker.hasLogin) "
+    " the invitation, with its one-time token for the link /accept-invitation/<token>. When its emailSent is false, give the link to the worker yourself. Null when the email already signs in to this business: the worker was then linked to that login directly (worker.hasLogin) "
     invitation: InvitationPayload
   }
 
@@ -412,6 +441,8 @@ export default gql`
     email: String
     phone: String
     address: String
+    " health fund (Hebrew: קופת חולים), printed on Form 101; once stated it can be changed but not cleared "
+    healthFund: HealthFund
     israelResident: Boolean
     controllingShareholder: Boolean
     " whether the worker's entire salary is an R&D expense (form 973 Part B row 14); once stated it can be changed but not cleared "
@@ -481,7 +512,10 @@ export default gql`
     " pension only; defaults to 0 "
     severanceRate: Float
     disabilityRate: Float
+    " section 14 arrangement: severance deposits replace severance pay; pension only, defaults to false "
     section14: Boolean
+    " the day section 14 starts to apply, when it was agreed after the employment started; leave out when it applies from the start of employment. The pension files report it to the fund "
+    section14From: TimelessDate
     section14Coverage: Float
     salaryCap: Float
     notes: String
@@ -520,15 +554,24 @@ export default gql`
     maritalStatus: MaritalStatus
     spouseHasIncome: Boolean
     singleParent: Boolean
+    " the other parent died or is not registered "
+    soleParent: Boolean
+    " share, in percent, in the cost of children who live with the other parent "
+    childMaintenancePercent: Float
+    " days of reserve duty as a combat soldier in the year before taxYear "
+    combatReserveDaysPreviousYear: Int
     children: [TaxProfileChildInput!]
     disabled: Boolean
     newImmigrantSince: TimelessDate
     returningResidentSince: TimelessDate
+    " release date from regular military or national service "
     dischargedSoldierRelease: TimelessDate
+    " length of that service in months; payroll gives no credit points for the service without it "
     militaryServiceMonths: Int
     degrees: [TaxProfileDegreeInput!]
     eligibleTown: String
     eligibleTownSince: TimelessDate
+    " alimony to a former spouse, not child support "
     paysAlimony: Boolean
     " defaults to true "
     mainEmployer: Boolean

@@ -1,0 +1,132 @@
+name: Release
+
+# Updating `prod` releases everything: the servers with their migrations, and then the web app, which
+# may ask for something that only the new servers know. See docs/operations/releases.md.
+on:
+  push:
+    branches:
+      - prod
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'To go back: the version that was live before. Empty: the head of prod'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+# One release at a time, and none is stopped halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  servers:
+    name: Servers
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Holds the settings, and is what Azure trusts. Only the prod branch may use it.
+    environment: production-servers
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
+    # Secrets, because the log of a public repo is public too.
+    env:
+      AZURE_REGISTRY: ${{ secrets.AZURE_REGISTRY }}
+      AZURE_API_APP: ${{ secrets.AZURE_API_APP }}
+      AZURE_MCP_APP: ${{ secrets.AZURE_MCP_APP }}
+      AZURE_GATEWAY_APP: ${{ secrets.AZURE_GATEWAY_APP }}
+      API_URL: ${{ secrets.API_URL }}
+      MCP_URL: ${{ secrets.MCP_URL }}
+      GATEWAY_URL: ${{ secrets.GATEWAY_URL }}
+      IMAGES: accounter-server accounter-mcp-server accounter-email-gateway
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      # GitHub can run an old release again, with the commit it had. That must not replace a newer one.
+      - name: Choose the version
+        id: version
+        env:
+          TYPED: ${{ inputs.version }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          commit=$(git rev-parse --verify --quiet "${TYPED:-HEAD}^{commit}") || stop "There is no commit $TYPED."
+          if [ -n "$TYPED" ]; then
+            [ "$GITHUB_RUN_ATTEMPT" = 1 ] || stop "To go back to $TYPED, start a new run instead of repeating this one."
+            git merge-base --is-ancestor "$commit" origin/prod || stop "$TYPED was never on prod."
+          else
+            # Not origin/prod: the checkout sets that to this run's own commit.
+            head=$(git ls-remote origin refs/heads/prod)
+            head=${head%%[!0-9a-f]*}
+            [ "$commit" = "$head" ] || stop "prod is at ${head::9} by now, so ${commit::9} is not released any more."
+          fi
+          git merge-base --is-ancestor "$commit" origin/main || stop "${commit::9} is not on main."
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "RELEASE=${commit::9}" >> "$GITHUB_ENV"
+
+      - name: Sign in to Azure
+        id: azure
+        uses: Azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # A version that was released before, or whose release is run again, has its images already.
+      - name: Look for this version's images
+        id: images
+        run: |
+          echo "::add-mask::${AZURE_REGISTRY%%.*}"
+          az acr login --name "${AZURE_REGISTRY%%.*}"
+          exist=true
+          for name in $IMAGES; do
+            docker manifest inspect "$AZURE_REGISTRY/$name:$RELEASE" > /dev/null 2>&1 || exist=false
+          done
+          echo "exist=$exist" >> "$GITHUB_OUTPUT"
+
+      - name: Build the images and start them
+        if: steps.images.outputs.exist == 'false'
+        env:
+          COMMIT: ${{ steps.version.outputs.commit }}
+          REGISTRY: ${{ secrets.AZURE_REGISTRY }}
+        run: |
+          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$COMMIT"
+          cd "$RUNNER_TEMP/source"
+          docker buildx bake -f "$GITHUB_WORKSPACE/docker/release.hcl"
+          sh docker/smoke-test.sh "$REGISTRY/accounter-server:$RELEASE" \
+            "$REGISTRY/accounter-mcp-server:$RELEASE" "$REGISTRY/accounter-email-gateway:$RELEASE"
+
+      - name: Upload the images
+        if: steps.images.outputs.exist == 'false'
+        run: |
+          for name in $IMAGES; do docker push --quiet "$AZURE_REGISTRY/$name:$RELEASE"; done
+
+      - name: Start the new version, then switch to it
+        run: node scripts/release-servers.ts switch "$RELEASE"
+
+      - name: Stop the second slots
+        if: always() && steps.azure.outcome == 'success'
+        run: node scripts/release-servers.ts clean-up
+
+  web-app:
+    name: Web app
+    needs: servers
+    permissions:
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/client-publish.yml
+    with:
+      commit: ${{ needs.servers.outputs.commit }}
+    secrets: inherit

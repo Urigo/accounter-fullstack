@@ -142,6 +142,13 @@ test('a business: added', async ({ page }) => {
   await page.goto('/businesses');
   await main(page).getByRole('button', { name: 'New Business' }).click();
   await dialog(page).getByRole('textbox', { name: 'Business Name' }).fill(name);
+  // It starts with the company's own country, Israel, where two more fields are required
+  await dialog(page).getByRole('textbox', { name: 'Local Name' }).fill(name);
+  // The ID number of a person: the server looks only a corporation's number up in a registry
+  await dialog(page).getByRole('textbox', { name: 'Government ID' }).fill('000000018');
+  await expect(
+    dialog(page).getByText('No matching company, partnership or non-profit was found'),
+  ).toBeVisible();
   await saves(page, 'UseInsertBusinessMutation', () =>
     dialog(page).getByRole('button', { name: 'Create Business' }).click(),
   );
@@ -168,7 +175,7 @@ test('a report template: an unsaved branch outlives a comment, is saved, and the
   await page.goto('/reports/dynamic-report');
   await report.getByRole('switch', { name: 'Edit Mode' }).click();
   await addBranch('First branch');
-  await choose('No template', 'Save as new');
+  await choose('No template', 'Save as a new template');
   await dialog(page).getByRole('textbox').fill(name);
   await saves(page, 'UseInsertDynamicReportTemplateMutation', () =>
     dialog(page).getByRole('button', { name: 'Save', exact: true }).click(),
@@ -182,6 +189,16 @@ test('a report template: an unsaved branch outlives a comment, is saved, and the
     .first()
     .click();
   await page.locator('textarea').fill('Why this branch?');
+  // Closing the panel keeps what was typed, and the row says that it was not sent
+  await page.keyboard.press('Escape');
+  await expect(
+    report.getByRole('img', { name: 'A comment not sent yet', exact: true }),
+  ).toBeVisible();
+  await report
+    .getByRole('button', { name: /^Add a comment on First branch/ })
+    .first()
+    .click();
+  await expect(page.locator('textarea')).toHaveValue('Why this branch?');
   await saves(page, 'UseAddDynamicReportCommentMutation', () =>
     page.getByRole('button', { name: 'Send', exact: true }).click(),
   );
@@ -189,7 +206,9 @@ test('a report template: an unsaved branch outlives a comment, is saved, and the
   await page.keyboard.press('Escape');
   await expect(report.getByText('Unsaved branch', { exact: true })).toBeVisible();
 
-  await saves(page, 'UseUpdateDynamicReportTemplateMutation', () => choose(name, 'Resave'));
+  await saves(page, 'UseUpdateDynamicReportTemplateMutation', () =>
+    choose(name, 'Update this template'),
+  );
   await page.reload();
   await expect(report.getByText('First branch', { exact: true })).toBeVisible();
   await expect(report.getByText('Unsaved branch', { exact: true })).toBeVisible();
@@ -206,4 +225,43 @@ test('a report template: an unsaved branch outlives a comment, is saved, and the
     confirm.getByRole('button', { name: 'Delete' }).click(),
   );
   await expect(dialog(page).getByRole('row').filter({ hasText: name })).toHaveCount(0);
+});
+
+test('an annual audit step: its note is the saved one, on the page and after a reload', async ({
+  page,
+}) => {
+  // The second step: the wrapper of its card holds the card, the form and its note
+  const step = page
+    .getByText('2. Check Pending Ledger Changes', { exact: true })
+    .locator('xpath=ancestor::*[@data-slot="card" or contains(@class, "mb-4")][1]');
+  const toggle = step.getByRole('button').first();
+  const note = step.getByRole('textbox');
+  const saveNote = async (text: string): Promise<void> => {
+    await note.fill(text);
+    await saves(page, 'UseSetAnnualAuditStepStatusMutation', () =>
+      step.getByRole('button', { name: 'Save Approval' }).click(),
+    );
+    await expect(step.getByText(`Notes: ${text}`, { exact: true })).toBeVisible();
+  };
+
+  await page.goto('/workflows/annual-audit/2025');
+  await toggle.click();
+  await saveNote(`first note ${run}`);
+  await saveNote(`second note ${run}`);
+  await toggle.click();
+  await expect(note).toBeHidden();
+  await toggle.click();
+  await expect(note).toHaveValue(`second note ${run}`);
+
+  // What is typed and not saved outlives closing the step
+  await note.fill(`third note ${run}`);
+  await toggle.click();
+  await toggle.click();
+  await expect(note).toHaveValue(`third note ${run}`);
+  await saveNote(`third note ${run}`);
+
+  await page.reload();
+  await expect(step.getByText(`Notes: third note ${run}`, { exact: true })).toBeVisible();
+  await toggle.click();
+  await expect(note).toHaveValue(`third note ${run}`);
 });

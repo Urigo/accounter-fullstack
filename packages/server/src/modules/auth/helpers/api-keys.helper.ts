@@ -3,7 +3,7 @@ import { getLogger, serializeError } from '../../../observability/log.js';
 
 const { log } = getLogger(import.meta.url);
 
-export const ALLOWED_API_KEY_ROLES = ['scraper', 'gmail_listener'] as const;
+export const ALLOWED_API_KEY_ROLES = ['scraper', 'gmail_listener', 'netsuite_bank_feed'] as const;
 
 export type ApiKeyAction = 'generate' | 'list' | 'revoke';
 
@@ -15,7 +15,6 @@ const ACTION_ERRORS: Record<ApiKeyAction, { code: string; summary: string }> = {
 
 /** Postgres constraints an API key write can trip, in words a user can act on. */
 const CONSTRAINT_REASONS: Record<string, string> = {
-  audit_logs_user_business_fkey: 'your user is not a member of the selected business',
   api_keys_business_id_fkey: 'the selected business was not found',
   api_keys_role_id_fkey: 'the selected role does not exist',
 };

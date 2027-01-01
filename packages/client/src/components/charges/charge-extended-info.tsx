@@ -64,6 +64,7 @@ import { ForeignSecuritiesInfo } from './extended-info/foreign-securities-info.j
 import { ChargeMiscExpensesTable } from './extended-info/misc-expenses.js';
 import { SalariesTable } from './extended-info/salaries-info.js';
 import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
+import { YearEndEstimateNotice } from './year-end-estimate-notice.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -339,6 +340,8 @@ export function ChargeExtendedInfoView({
     ledgerRecordsAreReady && charge
       ? getFragmentData(ChargeLedgerRecordsTableFieldsFragmentDoc, charge).ledger.records.length > 0
       : !!charge?.metadata?.ledgerCount;
+  // The count is read first, and reading the ledger generates a missing one.
+  const ledgerGenerated = hasLedgerRecords && charge?.metadata?.ledgerCount === 0;
   const hasTransactions = !!charge?.metadata?.transactionsCount;
   const hasDocs = !!charge?.metadata?.documentsCount;
   const hasReceipts = !!charge?.metadata?.receiptsCount;
@@ -538,6 +541,7 @@ export function ChargeExtendedInfoView({
         charge,
       ) && <ChargeErrors data={charge} onChange={onExtendedChange} />}
       {charge && <BankValueDateRestatementsNotice chargeId={charge.id} />}
+      {charge && chargeType === 'FinancialCharge' && <YearEndEstimateNotice chargeId={charge.id} />}
       {charge ? (
         <div className="flex flex-row">
           <Accordion
@@ -707,7 +711,9 @@ export function ChargeExtendedInfoView({
               <AccordionItem value="salaries">
                 <AccordionTrigger disabled={!isSalaryCharge}>{t('Salaries')}</AccordionTrigger>
                 <AccordionContent>
-                  {salariesAreReady && <SalariesTable salaryRecordsProps={charge} />}
+                  {salariesAreReady && (
+                    <SalariesTable salaryRecordsProps={charge} ledgerGenerated={ledgerGenerated} />
+                  )}
                 </AccordionContent>
               </AccordionItem>
             )}

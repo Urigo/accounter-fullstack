@@ -24,12 +24,14 @@ server, and delete the temporary server afterwards, since it bills like a full o
 - Docker running. The script brings up the local dev database from `docker/docker-compose.dev.yml`
   itself. `pg_dump`, `psql` and `pg_restore` run in a `postgres:18-alpine` container, pinned by
   digest in the script (`PG_CLIENT_IMAGE`), so no local Postgres client is needed.
-- Your public IP allowed through the production server's firewall, under a rule named after you and
-  the day, so a forgotten one is easy to find and trace:
+- Unless you use `--firewall` or `--az`, which do this for you (see
+  [Let the script handle the firewall](#let-the-script-handle-the-firewall)), or
+  [a tunnel](#through-a-tunnel): your public IP allowed through the production server's firewall,
+  under a rule named after you, so a forgotten one is easy to trace:
 
   ```sh
-  az postgres flexible-server firewall-rule create -g "<resource-group>" -n "<server-name>" \
-    --rule-name "local-dump-$(whoami)-$(date +%Y%m%d)" \
+  az postgres flexible-server firewall-rule create -g "<resource-group>" -s "<server-name>" \
+    --name "local-dump-$(whoami)" \
     --start-ip-address "<your-ip>" --end-ip-address "<your-ip>"
   ```
 
@@ -46,17 +48,19 @@ Keep them in a password manager. **Never** put them in a file inside the repo, a
 `.env`, which must only point at a local database (see "Database safety" in the root `README.md`).
 
 The connection details come from environment variables, set for that one command. The **password is
-always prompted for**, without echoing. It is not read from `PGPASSWORD`, so it never lands in shell
-history. The script hands it to the Postgres client containers through a temporary pgpass file that
-only you can read and that is deleted as soon as the dump finishes (or the run fails). It never
+prompted for**, without echoing, unless you pass `--az` (see
+[Sign in with Azure](#sign-in-with-azure)). It is not read from `PGPASSWORD`, so it never lands in
+shell history. The script hands it to the Postgres client containers through a temporary pgpass file
+that only you can read and that is deleted as soon as the dump finishes (or the run fails). It never
 appears on a command line or in a container's environment (`docker inspect`).
 
 | Variable                | Required | What                                                                                                                        |
 | ----------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `PROD_DUMP_HOST`        | yes      | Production server host (`<server>.postgres.database.azure.com`)                                                             |
 | `PROD_DUMP_DB`          | yes      | Production database name                                                                                                    |
-| `PROD_DUMP_USER`        | yes      | The read-only `accounter_dump` role; see below                                                                              |
+| `PROD_DUMP_USER`        | yes      | The read-only `accounter_dump` role; see below. With `--az`, defaults to your Azure account                                 |
 | `PROD_DUMP_PORT`        | no       | Default `5432`                                                                                                              |
+| `PROD_DUMP_TUNNEL_PORT` | no       | The port of your machine where [a tunnel](#through-a-tunnel) to the server is open                                          |
 | `PROD_DUMP_SSLMODE`     | no       | Default `verify-full`. Anything weaker is refused for a remote host; see below                                              |
 | `PROD_DUMP_PG_IMAGE`    | no       | Default: the script's pinned `postgres:18-alpine`. Its major must be at least the server's. Pin a digest if you override it |
 | `ACCOUNTER_BACKUPS_DIR` | no       | Where the dump is written. Default `~/accounter-backups`. The script refuses the repo dir                                   |
@@ -133,6 +137,92 @@ ALTER ROLE accounter_dump SET default_transaction_read_only = on;
   it is not. If the server refuses a statement, use the admin role until it can be set up; the
   script works with it and warns.
 
+### Let the script handle the firewall
+
+With `--firewall`, the script opens the server to your public IP, under a rule named
+`local-dump-<you>`, and closes it as soon as the dump is written, before the restore. Run `az login`
+once, then:
+
+```sh
+PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
+  PROD_DUMP_DB="<database>" \
+  PROD_DUMP_USER="accounter_dump" \
+  yarn db:fetch-prod --firewall
+```
+
+A run that fails or is stopped with Ctrl-C closes the rule too. If closing fails, the script prints
+the command to run; a killed process or a lost connection can also leave the rule open, so
+[check for open rules](#close-the-firewall) after one.
+
+- Your Azure account must be allowed to list the server and change its firewall rules, and the
+  server must be in the current subscription (`az account set -s <name>`).
+- The script asks `api.ipify.org` for your public IP.
+- Run it only from a network whose public IP is yours alone (see [Prerequisites](#prerequisites)).
+
+### Sign in with Azure
+
+`--az` handles the firewall like `--firewall`, and also replaces the password with a short-lived
+token from the Azure CLI:
+
+```sh
+PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
+  PROD_DUMP_DB="<database>" \
+  yarn db:fetch-prod --az
+```
+
+The role is the account `az` is signed in as; set `PROD_DUMP_USER` if its Postgres role has another
+name. The token goes through the same temporary pgpass file as a password.
+
+Access to the server in Azure is not a login on the database: without one, the script stops with
+`password authentication failed`. To set it up once, the server needs a Microsoft Entra admin
+(portal: the server, Authentication):
+
+- Choose **PostgreSQL and Microsoft Entra authentication**. With "Microsoft Entra authentication
+  only", Accounter's own server can no longer sign in to the database.
+- The admin has full control of the database with that one account. Add one person who has two-step
+  verification, not everyone who fetches copies.
+- Turning this on can restart the server, so do it when nobody is working.
+
+That admin connects to the database named `postgres`, the only one with this function, and runs:
+
+```sql
+SELECT * FROM pgaadauth_create_principal('<azure-account>', false, true);
+GRANT pg_read_all_data TO "<azure-account>";
+ALTER ROLE "<azure-account>" BYPASSRLS;
+ALTER ROLE "<azure-account>" SET default_transaction_read_only = on;
+```
+
+`false, true` means: not an admin, and only with two-step verification. The server's password admin
+cannot create such a login.
+
+Once everyone who fetches copies signs in this way, drop `accounter_dump`, so that no shared
+password is left.
+
+### Through a tunnel
+
+A production server without a public address, or whose firewall should stay closed, can be reached
+through a tunnel. Open one to a port of your machine, for example with SSH through a machine in the
+server's private network:
+
+```sh
+ssh -N -L 127.0.0.1:55432:<server>.postgres.database.azure.com:5432 <machine>
+```
+
+Then tell the script the port, for that one command:
+
+```sh
+PROD_DUMP_TUNNEL_PORT=55432 \
+  PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
+  PROD_DUMP_DB="<database>" \
+  yarn db:fetch-prod --az
+```
+
+- The script leaves the firewall alone then, also with `--az` or `--firewall`.
+- `PROD_DUMP_HOST` stays the server's own name. Its certificate is checked for that name, so the
+  machine in between can neither read nor change what passes through.
+- Let the tunnel listen on `127.0.0.1`, as above. On any other address, your whole network could use
+  it.
+
 ## Fetch a new copy
 
 ```sh
@@ -142,7 +232,7 @@ PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
   yarn db:fetch-prod
 ```
 
-It asks for the password, then:
+It asks for the password (or, with `--az`, gets a token), then:
 
 1. starts the local dev database, waits until it accepts connections, and refuses to go on if its
    port is reachable from other machines (see [Handling the data](#handling-the-data));
@@ -164,20 +254,26 @@ them again later); delete them yourself when done. The script never writes to th
 
 ### Close the firewall
 
-The script reminds you on every exit, failed runs included, but cannot close the rule itself. Delete
-it as soon as the dump is done, with the name you created it under:
+With `--firewall` or `--az` the script closes its own rule. Without them, the script reminds you on
+every exit, failed runs included, but cannot close the rule itself. Close it as soon as the dump is
+done.
+
+The production server has a delete lock, which also stops its firewall rules from being deleted
+(`ScopeLocked`). Leave the lock on, and point the rule at `192.0.2.1` instead, an address reserved
+for documentation that no machine has. Never use `0.0.0.0`: Azure reads it as "every Azure service".
 
 ```sh
-az postgres flexible-server firewall-rule delete -g "<resource-group>" -n "<server-name>" \
-  --rule-name "local-dump-<you>-<YYYYMMDD>"
+az postgres flexible-server firewall-rule create -g "<resource-group>" -s "<server-name>" \
+  --name "local-dump-<you>" --start-ip-address 192.0.2.1 --end-ip-address 192.0.2.1
 ```
 
-To find rules that were left open (yours or anyone's), list them; there should be none between
-fetches:
+To find rules that were left open (yours or anyone's), list those that point anywhere else; there
+should be none between fetches:
 
 ```sh
-az postgres flexible-server firewall-rule list -g "<resource-group>" -n "<server-name>" \
-  --query "[?starts_with(name, 'local-dump-')].{name:name, ip:startIpAddress}" -o table
+az postgres flexible-server firewall-rule list -g "<resource-group>" -s "<server-name>" \
+  --query "[?starts_with(name, 'local-dump-') && startIpAddress!='192.0.2.1'].{name:name, ip:startIpAddress}" \
+  -o table
 ```
 
 ## Use a copy
@@ -219,10 +315,10 @@ POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=accounter_local_app \
 - **Tests do not use the copy.** DB-backed tests always run against their own `accounter_test`.
 - **Seeds refuse it.** `yarn seed:staging-demo` refuses any database whose name carries `prod`, so
   it cannot wipe a copy.
-- **Login.** Users are matched by `business_users.auth0_user_id`, which in the copy holds
-  production's Auth0 IDs. To sign in locally, set your user's `auth0_user_id` **in the copy** to the
-  ID of your user in your local or dev Auth0 tenant. Do not point the local app at the production
-  Auth0 tenant, and do not add `localhost` callback URLs to the production Auth0 application.
+- **Login.** Sign in at your local server with a link to your own address: run it with
+  `EMAIL_PROVIDER=console`, which prints the link in the server's log instead of sending it (see
+  `packages/server/.env.template`). If that opens `/welcome`, the copy does not know your address:
+  set `email` of your row in `user_accounts`, **in the copy**.
 
 ### Tenant isolation
 
@@ -258,8 +354,8 @@ It is safe to run again. The server also logs `db-role-bypasses-rls` at startup 
 a role that skips RLS. Against the dev database that is expected; against a copy it means the
 `POSTGRES_USER` above was not used.
 
-Some admin work needs to see every tenant, such as finding your user to change its `auth0_user_id`
-(see Login above). Do that in `psql` as `postgres`, not through the server.
+Some admin work needs to see every tenant, such as finding your user to set its `email` (see Login
+above). Do that in `psql` as `postgres`, not through the server.
 
 ## Handling the data
 
@@ -278,7 +374,8 @@ Some admin work needs to see every tenant, such as finding your user to change i
 - **Claude Code sessions do not query it.** A session in this repo reaches the local server with the
   same password as the dev database, and whatever it reads goes into the conversation. A hook
   (`.claude/hooks/deny-prod-copy-access.mjs`) denies any shell command that names a copy, apart from
-  `yarn db:fetch-prod drop <name>` on its own. It cannot see a server you pointed at a copy
+  `yarn db:fetch-prod drop <name>` on its own. It denies fetching with `--az` too, so that no
+  session copies production with your Azure login. It cannot see a server you pointed at a copy
   yourself, so do not ask a session to exercise the app while it runs against one.
 
 ## List and drop copies
@@ -301,14 +398,15 @@ database or anything else.
 
 | Symptom                                                                              | Cause and fix                                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `could not connect to … (is your IP allowed in the server's firewall?)`              | Your IP is not in the server's firewall rules, or the host or credentials are wrong.                                                                                                                                 |
+| `could not connect to … as …` after a timeout                                        | Your IP is not in the server's firewall rules, or the host is wrong.                                                                                                                                                 |
+| `password authentication failed for user …`                                          | The password is wrong or, with `--az`, your Azure account has no login on the database: see [Sign in with Azure](#sign-in-with-azure), or use `--firewall` with `accounter_dump`.                                    |
 | `… is subject to row-level security`                                                 | The role is tenant-scoped. Use the `accounter_dump` role (see [Which role](#which-role)).                                                                                                                            |
 | `certificate verify failed` or `server certificate for "…" does not match host name` | `PROD_DUMP_HOST` must be the server's own name (`<server>.postgres.database.azure.com`), not an IP or an alias. If it is, the certificate is not what Azure serves: stop and find out why before going on.           |
 | `permission denied for table …` (or schema, or sequence)                             | `accounter_dump` was set up with the per-schema grants and cannot read that object, for example a table created by a role other than the one that ran `ALTER DEFAULT PRIVILEGES`. Grant `SELECT` on it as its owner. |
 | `pg_dump: error: server version mismatch`                                            | The server runs a newer major than the client image. Set `PROD_DUMP_PG_IMAGE=postgres:<major>-alpine@<digest>`, with the digest from `docker buildx imagetools inspect postgres:<major>-alpine`.                     |
 | `pg_restore` warns about extensions or roles                                         | Azure-only extensions and roles (`azure_pg_admin`, …) do not exist locally. Harmless while the table count looks right.                                                                                              |
 | `the local db port is published on a non-loopback address`                           | The dev container still listens on all interfaces. Recreate it from the current compose file: `docker compose -f docker/docker-compose.dev.yml up -d --wait db`.                                                     |
-| `run this from an interactive terminal`                                              | The password is only ever prompted for. Run the script in a terminal, not from CI or a pipe.                                                                                                                         |
+| `run this from an interactive terminal`                                              | A person starts every copy of production, with `--az` too. Run the script in a terminal, not from CI, a pipe or an AI agent.                                                                                         |
 | `… already exists (a fetch in the same minute?)`                                     | Names have minute resolution. Wait a minute and run again.                                                                                                                                                           |
 | Running the steps by hand: `createdb: … socket … failed`                             | The container had just started and Postgres was not ready yet. Start it with `docker compose -f docker/docker-compose.dev.yml up -d --wait db`, which waits for the healthcheck.                                     |
 | Running the steps by hand: `directory "…" is not empty`                              | A failed `pg_dump -Fd` left a partial directory behind. Delete it before running again. The script always writes to a new timestamped directory.                                                                     |

@@ -10,6 +10,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -156,6 +157,21 @@ async function resetSortCodes() {
     await client.query(`DELETE FROM ${qualifyTable('audit_logs')} WHERE business_id = ANY($1)`, [
       OWNERS,
     ]);
+    await client.query(
+      `DELETE FROM ${qualifyTable('sort_code_classification_history')} WHERE owner_id = ANY($1)`,
+      [OWNERS],
+    );
+    // an entity a test moved from a tax year on goes back to the sort code it kept for the past
+    await client.query(
+      `UPDATE ${qualifyTable('financial_entities')} fe SET sort_code = h.int_value
+       FROM ${qualifyTable('financial_entity_classification_history')} h
+       WHERE h.financial_entity_id = fe.id AND h.field = 'SORT_CODE' AND h.owner_id = ANY($1)`,
+      [OWNERS],
+    );
+    await client.query(
+      `DELETE FROM ${qualifyTable('financial_entity_classification_history')} WHERE owner_id = ANY($1)`,
+      [OWNERS],
+    );
   });
   await setLedgerLock(LOCK_DATE);
 }
@@ -271,6 +287,7 @@ beforeAll(async () => {
   await withSuperuserClient(async client => {
     await seedOwner(client, OWNER_ID, 'Sort code lock owner');
     await seedOwner(client, OTHER_OWNER_ID, 'Sort code lock other owner');
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,
@@ -571,6 +588,98 @@ describe('a change of default IRS code', () => {
 
     expectRefusal(result, OWN_IRS_CODE);
     expect((await storedSortCode(OWN_IRS_CODE)).default_irs_code).toBe(1000);
+  });
+});
+
+describe('a change from a tax year on', () => {
+  const pastValues = () =>
+    withSuperuserClient(client =>
+      client
+        .query(
+          `SELECT sort_code_key, field, until_year, tax_treatment::text, int_value
+           FROM ${qualifyTable('sort_code_classification_history')}
+           WHERE owner_id = $1 ORDER BY sort_code_key, field, until_year`,
+          [OWNER_ID],
+        )
+        .then(result => result.rows),
+    );
+
+  it('tells a refused change of every year the first tax year it could start from', async () => {
+    const result = await updateSortCode(LOCKED, { taxTreatment: 'RESERVES' });
+
+    expectRefusal(result, LOCKED);
+    expect(result.errors![0].extensions?.earliestFromYear).toBe(2025);
+    expect(result.errors![0].message).toContain('from the tax year 2025 on');
+  });
+
+  it('goes through when it starts after the locked records, and keeps the earlier years', async () => {
+    const result = await updateSortCode(LOCKED, {
+      taxTreatment: 'RESERVES',
+      defaultIrsCode: 1300,
+      classificationFromYear: 2025,
+    });
+
+    expect(result.errors).toBeUndefined();
+    expect(await storedSortCode(LOCKED)).toMatchObject({
+      tax_treatment: 'RESERVES',
+      default_irs_code: 1300,
+    });
+    expect(await pastValues()).toEqual([
+      {
+        sort_code_key: LOCKED,
+        field: 'DEFAULT_IRS_CODE',
+        until_year: 2024,
+        tax_treatment: null,
+        int_value: 1000,
+      },
+      {
+        sort_code_key: LOCKED,
+        field: 'TAX_TREATMENT',
+        until_year: 2024,
+        tax_treatment: null,
+        int_value: null,
+      },
+    ]);
+  });
+
+  it('is refused when it starts in a year that has a locked record', async () => {
+    const result = await updateSortCode(LOCKED, {
+      taxTreatment: 'RESERVES',
+      classificationFromYear: 2024,
+    });
+
+    expectRefusal(result, LOCKED, '2024-06-29');
+    expect(await pastValues()).toEqual([]);
+  });
+
+  it('counts the locked records of an entity in the years it was under the sort code', async () => {
+    // The entity of LOCKED (a record on 2024-06-30) moves to OPEN from 2025 on.
+    await withSuperuserClient(async client => {
+      const { rows } = await client.query<{ id: string }>(
+        `UPDATE ${qualifyTable('financial_entities')} SET sort_code = $1
+         WHERE owner_id = $2 AND sort_code = $3 RETURNING id`,
+        [OPEN, OWNER_ID, LOCKED],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('financial_entity_classification_history')}
+           (owner_id, financial_entity_id, field, until_year, int_value)
+         VALUES ($1, $2, 'SORT_CODE', 2024, $3)`,
+        [OWNER_ID, rows[0].id, LOCKED],
+      );
+    });
+
+    // LOCKED has no entity now, but the 2024 reports read that record under it
+    expectRefusal(await updateSortCode(LOCKED, { taxTreatment: 'RESERVES' }), LOCKED, '2024-06-29');
+    // from 2025 on nothing locked is under it
+    const fromNextYear = await updateSortCode(LOCKED, {
+      taxTreatment: 'RESERVES',
+      classificationFromYear: 2025,
+    });
+    expect(fromNextYear.errors).toBeUndefined();
+
+    // OPEN has the entity now, but not in 2024, the year of its locked record
+    const open = await updateSortCode(OPEN, { taxTreatment: 'RESERVES' });
+    expect(open.errors).toBeUndefined();
   });
 });
 

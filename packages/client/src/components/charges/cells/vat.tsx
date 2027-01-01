@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -63,7 +63,7 @@ export const Vat = ({
         isError ? 'font-medium text-red-600' : 'text-muted-foreground',
       )}
     >
-      {t('VAT {amount}', { amount: formatAmountWithCurrency(value, currency) })}
+      {t('VAT {amount}', { amount: ltr(formatAmountWithCurrency(value, currency)) })}
     </span>
   );
 };

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mocked } from 'vitest';
 import { LedgerRecordsLockProvider } from '../../ledger/providers/ledger-records-lock.provider.js';
+import { LedgerYearEndBalancesProvider } from '../../ledger/providers/ledger-year-end-balances.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { AdminContextProvider } from '../providers/admin-context.provider.js';
 import { adminContextRow } from './admin-context-row.js';
@@ -28,7 +29,7 @@ describe('AdminContextProvider', () => {
     } as unknown as Mocked<TenantAwareDBClient>;
 
     const mockAuthContext: AuthContext = {
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: 'test-owner-id',
       },
@@ -43,6 +44,7 @@ describe('AdminContextProvider', () => {
       authContextProvider,
       dbProvider,
       new AuditLogsProvider(dbProvider), new LedgerRecordsLockProvider(dbProvider),
+    new LedgerYearEndBalancesProvider(dbProvider),
     );
   });
 
@@ -63,7 +65,7 @@ describe('AdminContextProvider', () => {
     const primaryOwnerId = 'primary-owner-id';
 
     authContextProvider.getAuthContext.mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: primaryOwnerId,
       },
@@ -90,7 +92,7 @@ describe('AdminContextProvider', () => {
     const primaryOwnerId = 'primary-owner-id';
 
     authContextProvider.getAuthContext.mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: primaryOwnerId,
       },
@@ -118,7 +120,7 @@ describe('AdminContextProvider', () => {
     const firstScopedOwnerId = 'scope-owner-a';
 
     authContextProvider.getAuthContext.mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: primaryOwnerId,
       },
@@ -146,7 +148,7 @@ describe('AdminContextProvider', () => {
     const primaryOwnerId = 'primary-owner-id';
 
     authContextProvider.getAuthContext.mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: primaryOwnerId,
       },

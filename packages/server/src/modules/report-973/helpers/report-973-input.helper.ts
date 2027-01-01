@@ -3,11 +3,9 @@ import type { Injector } from 'graphql-modules';
 import { getTimelessDateYear } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
-import { isActiveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import type { IGetBusinessesByIdsResult } from '../../financial-entities/types.js';
-import { withActiveOwnerBooks } from '../../reports/helpers/active-owner-books.helper.js';
 import {
   loadAnnualTaxData,
   loadOwnerLedger,
@@ -162,7 +160,7 @@ export interface Report973PartBBooks {
 
 /**
  * Part B's books figures. They are read from the owner's ledger on their own, so they do not
- * depend on the active-business tax computation (`Report973BooksOutcome`).
+ * depend on the tax computation (`Report973BooksOutcome`).
  */
 export type Report973PartBBooksOutcome =
   /** The company has no technological regime: nothing was loaded. */
@@ -179,11 +177,6 @@ export type Report973BooksOutcome =
       /** `taxAmounts.specialTaxableIncome.amount`: the sort code 991 income. */
       specialTaxableIncomeAmount: number;
     }
-  /**
-   * The owner is not the active business, so the tax computation (which reads session settings)
-   * cannot run. A request with no active business fails earlier, in the owner check.
-   */
-  | { status: 'SKIPPED' }
   | { status: 'FAILED'; reason: string };
 
 /** The 901א competitiveness result field 5 takes ("ישיר"). */
@@ -223,7 +216,7 @@ export interface Report973Data {
   assetsLoad?: Report973AssetsOutcome;
   /**
    * The R&D lines of the books for Part D; absent means not loaded (the part is then not
-   * computed, as when the books are skipped).
+   * computed).
    */
   partD?: Report973PartDLoad;
   /**
@@ -266,12 +259,6 @@ export type Report973AssetsOutcome = { status: 'LOADED' } | { status: 'FAILED'; 
  * registry; they are listed in docs/form-973/knowledge.md under the rule table.
  */
 export const REPORT_973_LOAD_RULES = {
-  '973.books.skipped': {
-    severity: 'WARNING',
-    part: 'F',
-    description:
-      'The books were not read because the owner is not the active business: the tax computation reads session settings, so Part F has no default and the reconciliation is skipped.',
-  },
   '973.books.failed': {
     severity: 'WARNING',
     part: 'F',
@@ -342,13 +329,6 @@ function booksIssues(books: Report973BooksOutcome): Report973Issue[] {
   switch (books.status) {
     case 'LOADED':
       return [];
-    case 'SKIPPED':
-      return [
-        loadIssue(
-          '973.books.skipped',
-          'Part F was not computed from the books: the company is not the active business. Switch to it to compute them, or fill Part F with overrides.',
-        ),
-      ];
     case 'FAILED':
       return [
         loadIssue(
@@ -728,7 +708,7 @@ export function buildPartBInput(
  * - **Part E**: see `partERows`; the months of each year the salary records cover, for the
  *   partial-year warning, see `partECoverage`.
  * - **Part F**: the books' `taxableIncomeAmount` and the sort code 991 income. Without the books
- *   (skipped or failed) both are `null`: the domain places no default and does not reconcile, and
+ *   (the computation failed) both are `null`: the domain places no default and does not reconcile, and
  *   the loading issue says why. The technological rates (`technologyRatesOf`) and the year's own
  *   production and marketing attributions (no inheritance from earlier years) come with them.
  * - **Part C**: the owner's benefited intangible assets, all of them: the domain picks the ones
@@ -742,7 +722,7 @@ export function buildReport973Input(data: Report973Data): Form973Input {
   const { incentives } = data;
   const regimes = regimeFamilies(incentives.activeRegimes.map(regime => regime.regime));
   const baseline = data.effectivePartEBaseline?.values ?? {};
-  // without books (skipped or failed) the domain gets `null`: no default, no reconciliation
+  // without books (the computation failed) the domain gets `null`: no default, no reconciliation
   const books = data.books.status === 'LOADED' ? data.books : null;
   const coverage = partECoverage(year, incentives.firstBenefitYear, data.salaryRows);
   const coverageEntry = coverage === undefined ? {} : { partECoverage: coverage };
@@ -832,6 +812,9 @@ function partDInputOf(data: Report973Data): Form973Input['partD'] {
       ? {}
       : { unrelatedAbroadQualifying: partDInputs.unrelatedAbroadQualifying }),
     knowledgeAcquisitions: acquisitions,
+    toolsInIsraelTaxCategoryIds: Array.isArray(partDInputs.toolsInIsraelTaxCategoryIds)
+      ? partDInputs.toolsInIsraelTaxCategoryIds
+      : [],
     classificationOverrides: rndClassificationOverrides
       .filter(entry => entry.row === undefined || (entry.row >= 20 && entry.row <= 24))
       .map(entry => ({
@@ -940,18 +923,28 @@ export interface PartBBooksOptions {
   salaryRows: readonly Report973SalaryRow[];
 }
 
-type PartBLedger = Pick<OwnerLedger, 'ledgerRecords' | 'ledgerByYear' | 'financialEntitiesById'>;
+type PartBLedger = Pick<OwnerLedger, 'ledgerRecords' | 'ledgerByYear' | 'financialEntitiesById'> &
+  // absent reads every year with the current classification
+  Partial<Pick<OwnerLedger, 'classificationTimeline'>>;
+
+/** The entities as they were classified in a tax year. */
+const entitiesOfYear = (
+  ledger: Pick<PartBLedger, 'financialEntitiesById' | 'classificationTimeline'>,
+  year: number,
+) =>
+  ledger.classificationTimeline?.entitiesByIdAt(ledger.financialEntitiesById, year) ??
+  ledger.financialEntitiesById;
 
 /** The first year with a ledger record that touches an entity with a profit-and-loss sort code. */
 function firstProfitLossYear(ledger: PartBLedger): number | null {
-  const isProfitLoss = (entityId: string | null) =>
-    entityId !== null &&
-    PROFIT_LOSS_SORT_CODES.includes(ledger.financialEntitiesById.get(entityId)?.sort_code ?? -1);
   let first: number | null = null;
   for (const [recordYear, records] of ledger.ledgerByYear) {
     if (first !== null && recordYear >= first) {
       continue;
     }
+    const entities = entitiesOfYear(ledger, recordYear);
+    const isProfitLoss = (entityId: string | null) =>
+      entityId !== null && PROFIT_LOSS_SORT_CODES.includes(entities.get(entityId)?.sort_code ?? -1);
     if (
       records.some(
         record =>
@@ -988,7 +981,8 @@ function salaryBookingOf(
   if (salaries === null || generalTaxCategories === null) {
     return null;
   }
-  const sortCodeOf = (entityId: string) => ledger.financialEntitiesById.get(entityId)?.sort_code;
+  const yearEntities = entitiesOfYear(ledger, year);
+  const sortCodeOf = (entityId: string) => yearEntities.get(entityId)?.sort_code;
   const chargeIds = new Set(
     options.salaryRows
       .filter(row => salaryMonthYear(row.month) === year && row.charge_id)
@@ -1014,7 +1008,7 @@ function salaryBookingOf(
     if (!entityId || Number(amount ?? 0) === 0 || otherCategories.has(entityId)) {
       return false;
     }
-    const entity = ledger.financialEntitiesById.get(entityId);
+    const entity = yearEntities.get(entityId);
     return (
       entity?.type === 'tax_category' &&
       entity.sort_code != null &&
@@ -1073,7 +1067,12 @@ export function partBBooksOf(
   const covered = partBYears(year).filter(
     found => firstCoveredYear !== null && found >= firstCoveredYear,
   );
-  const computed = profitLossByYears(ledger.ledgerRecords, ledger.financialEntitiesById, covered);
+  const computed = profitLossByYears(
+    ledger.ledgerRecords,
+    ledger.financialEntitiesById,
+    covered,
+    ledger.classificationTimeline,
+  );
   const years: Record<number, { revenue: number; rdExpenses: number } | null> = {};
   for (const found of partBYears(year)) {
     const amounts = covered.includes(found) ? computed.get(found)?.amounts : undefined;
@@ -1103,10 +1102,15 @@ export function partBBooksOf(
  * the lines Part D extracts, so `973.partD.booksMismatch` compares two independent readings.
  */
 export function gaapRndByYearOf(
-  ledger: Pick<PartBLedger, 'ledgerRecords' | 'financialEntitiesById'>,
+  ledger: Pick<PartBLedger, 'ledgerRecords' | 'financialEntitiesById' | 'classificationTimeline'>,
   years: readonly number[],
 ): Record<number, number> {
-  const computed = profitLossByYears(ledger.ledgerRecords, ledger.financialEntitiesById, years);
+  const computed = profitLossByYears(
+    ledger.ledgerRecords,
+    ledger.financialEntitiesById,
+    years,
+    ledger.classificationTimeline,
+  );
   return Object.fromEntries(
     years.map(found => [
       found,
@@ -1169,10 +1173,8 @@ async function loadPartDCounterparties(
  * The sources are independent and load in parallel; only the salaries wait for the regimes, which
  * say which two years make the baseline.
  *
- * - The books (the taxable income of the tax report) go through `withActiveOwnerBooks`, so they
- *   are only read for the active business. The tax computation no longer needs that (it reads
- *   the owner it is given, #5207), so the guard can go in a follow-up. A skipped or failed load
- *   is reported, never thrown.
+ * - The books (the taxable income of the tax report) are computed for the owner, whichever
+ *   business is the active one. A failed load is reported, never thrown.
  * - Field 5 is only asked of a preferred enterprise. The 901א competitiveness comes from the same
  *   loader's records and builder as `report901a`; a failure is reported, and the field is left to
  *   the profile.
@@ -1228,43 +1230,29 @@ export async function loadReport973Data(
   );
 
   // Part B reads the owner's ledger on its own: it does not need the session-scoped tax
-  // computation, so it is available even when `books` is skipped or failed. A technological
+  // computation, so it is available even when `books` failed. A technological
   // enterprise's ledger is read once and shared with the tax computation.
   let ledgerPromise: Promise<OwnerLedger> | undefined;
   const ownerLedger = () => (ledgerPromise ??= loadOwnerLedger(injector, ownerId, year));
 
-  const rawBooksPromise = withActiveOwnerBooks(
-    () => isActiveReportOwner(injector, ownerId),
-    async () =>
-      loadAnnualTaxData(
+  const booksPromise = (async (): Promise<Report973BooksOutcome> => {
+    try {
+      const { taxAmounts } = await loadAnnualTaxData(
         injector,
         ownerId,
         year,
         (await incentivesPromise.then(isTechnology)) ? await ownerLedger() : undefined,
-      ),
-    // the owner check already ran: its own failures (FORBIDDEN included) propagate
-    { noActiveBusiness: 'THROW', loadFailure: 'CAPTURE' },
-  );
-  const booksPromise = rawBooksPromise.then((outcome): Report973BooksOutcome => {
-    switch (outcome.status) {
-      case 'LOADED': {
-        const { taxableIncomeAmount, specialTaxableIncome } = outcome.data.taxAmounts;
-        return {
-          status: 'LOADED',
-          taxableIncomeAmount,
-          specialTaxableIncomeAmount: specialTaxableIncome.amount,
-        };
-      }
-      case 'SKIPPED':
-        return { status: 'SKIPPED' };
-      case 'FAILED':
-        console.error(`The books for the form 973 of ${year} failed:`, outcome.error);
-        return {
-          status: 'FAILED',
-          reason: failureReason(outcome.error, 'see the server log'),
-        };
+      );
+      return {
+        status: 'LOADED',
+        taxableIncomeAmount: taxAmounts.taxableIncomeAmount,
+        specialTaxableIncomeAmount: taxAmounts.specialTaxableIncome.amount,
+      };
+    } catch (error) {
+      console.error(`The books for the form 973 of ${year} failed:`, error);
+      return { status: 'FAILED', reason: failureReason(error, 'see the server log') };
     }
-  });
+  })();
 
   const partBBooksPromise = Promise.all([incentivesPromise, salariesPromise]).then(
     async ([incentives, salaryRows]): Promise<Report973PartBBooksOutcome> => {
@@ -1328,7 +1316,11 @@ export async function loadReport973Data(
       }
       try {
         const ledger = await ownerLedger();
-        const lines = extractRndLines(ledger.ledgerRecords, ledger.financialEntitiesById);
+        const lines = extractRndLines(
+          ledger.ledgerRecords,
+          ledger.financialEntitiesById,
+          recordYear => entitiesOfYear(ledger, recordYear),
+        );
         const [counterparties, adminContext] = await Promise.all([
           loadPartDCounterparties(injector, lines),
           injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),

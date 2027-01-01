@@ -1,9 +1,17 @@
+import { hasRtl, toVisual } from '@accounter/tax-form-pdf';
+
 /**
  * Fixed-width record writing for the Tax Authority's report files.
  */
 
-/** `N` numeric (zero-padded), `A`/`AN` text (space-padded), `F` filler (spaces). */
-export type FieldType = 'N' | 'A' | 'AN' | 'F';
+/**
+ * - `N` numeric, padded with zeros; zeros without a value.
+ * - `NB` numeric, padded with zeros; blank without a value.
+ * - `A`/`AN` text, padded with spaces.
+ * - `C` a code whose characters have fixed places (a house number), written as given.
+ * - `F` filler of spaces, `FN` filler of zeros.
+ */
+export type FieldType = 'N' | 'NB' | 'A' | 'AN' | 'C' | 'F' | 'FN';
 
 export interface FieldSpec {
   /** Field number as in the specification, e.g. `116` or `40ב`. */
@@ -63,23 +71,38 @@ export function formatNumeric(value: string | number | undefined, spec: FieldSpe
   return value.padStart(spec.length, '0');
 }
 
+const cannotHold = (value: string | number, spec: FieldSpec) =>
+  new FixedWidthError(
+    `field ${spec.field} (${spec.description}): "${value}" has characters the file cannot hold (Hebrew letters, Latin, digits and basic punctuation only)`,
+  );
+
 /**
- * Writes one text value in logical order from the field's first position, padded with spaces, cut
- * to the field's width.
+ * Writes one text value, cut to the field's width. Text with Hebrew is written in visual order
+ * (the order the characters stand in on the page, left to right) at the right end of the field, as
+ * code page 862 files hold it; the digits and Latin words in it keep their own order. Other text
+ * starts at the field's first position.
  */
 export function formatText(value: string | number | undefined, spec: FieldSpec): string {
   if (value === undefined) return ' '.repeat(spec.length);
-  // A value already laid out to the field's width (e.g. a house number ` 0012`) keeps its leading
-  // spaces; anything else is trimmed and written from the field's first position.
-  const raw = String(value);
-  const leading = raw.length === spec.length ? (/^ +/.exec(raw)?.[0] ?? '') : '';
-  const text = leading + normalizeFieldText(raw);
-  if (!TEXT_ALLOWED.test(text)) {
+  const text = normalizeFieldText(String(value));
+  if (!TEXT_ALLOWED.test(text)) throw cannotHold(value, spec);
+  const cut = text.slice(0, spec.length).trimEnd();
+  return hasRtl(cut)
+    ? toVisual(cut, 'rtl').padStart(spec.length, ' ')
+    : cut.padEnd(spec.length, ' ');
+}
+
+/** Writes a code whose characters have fixed places; blank without a value. */
+export function formatCode(value: string | number | undefined, spec: FieldSpec): string {
+  if (value === undefined || value === '') return ' '.repeat(spec.length);
+  const text = String(value).toUpperCase();
+  if (!TEXT_ALLOWED.test(text)) throw cannotHold(value, spec);
+  if (text.length !== spec.length) {
     throw new FixedWidthError(
-      `field ${spec.field} (${spec.description}): "${value}" has characters the file cannot hold (Hebrew letters, Latin, digits and basic punctuation only)`,
+      `field ${spec.field} (${spec.description}): "${value}" is not ${spec.length} characters`,
     );
   }
-  return text.slice(0, spec.length).padEnd(spec.length, ' ');
+  return text;
 }
 
 /** Checks that the specs cover positions 1…`length` exactly once, in order. */
@@ -105,8 +128,16 @@ export function writeRecord(specs: readonly FieldSpec[], values: FieldValues): s
       switch (spec.type) {
         case 'N':
           return formatNumeric(value, spec);
+        case 'NB':
+          return value === undefined || value === ''
+            ? ' '.repeat(spec.length)
+            : formatNumeric(value, spec);
+        case 'C':
+          return formatCode(value, spec);
         case 'F':
           return ' '.repeat(spec.length);
+        case 'FN':
+          return '0'.repeat(spec.length);
         default:
           return formatText(value, spec);
       }
@@ -123,12 +154,13 @@ const WINDOWS_1255_HEBREW_START = 0xe0;
 const CP862_HEBREW_START = 0x80;
 
 /**
- * Encodes a report file for upload. Hebrew letters map to Windows-1255 (0xE0–0xFA) or to code page
- * 862, "ASCII NEW CODE" (0x80–0x9A); everything else must be ASCII.
+ * Encodes a report file for upload, one byte per character. Hebrew letters map to code page 862
+ * (0x80–0x9A), the "ASCII NEW CODE" that the Form 126 layout asks for, or to Windows-1255
+ * (0xE0–0xFA); everything else must be ASCII.
  */
 export function encodeReportFile(
   text: string,
-  encoding: 'windows-1255' | 'cp862' = 'windows-1255',
+  encoding: 'cp862' | 'windows-1255' = 'cp862',
 ): Uint8Array {
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i++) {

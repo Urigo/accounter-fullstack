@@ -299,8 +299,8 @@
   "{count} employees, net {net}": "{count} עובדים, נטו {net}",
   "Not linked to a payroll run (imported from a file or entered by hand).": "לא מקושר להרצת שכר (יובא מקובץ או הוזן ידנית).",
   "No salary records yet.": "עדיין אין רשומות שכר.",
-  "The payments match the approved payroll run of {month}. Generating the ledger of this charge writes its salary records.": "התשלומים תואמים להרצת השכר המאושרת של {month}. יצירת הנהלת החשבונות של החיוב הזה כותבת את רשומות השכר שלו.",
-  "The payments match the payroll Accounter calculates for {month}. Generating the ledger of this charge writes its salary records.": "התשלומים תואמים לשכר ש-Accounter מחשב עבור {month}. יצירת הנהלת החשבונות של החיוב הזה כותבת את רשומות השכר שלו.",
+  "The payments match the approved payroll run of {month}. Generating the ledger of this charge writes its salary records and finalizes the month.": "התשלומים תואמים להרצת השכר המאושרת של {month}. יצירת הנהלת החשבונות של החיוב הזה כותבת את רשומות השכר שלו וסוגרת סופית את החודש.",
+  "The payments match the payroll Accounter calculates for {month}. Generating the ledger of this charge writes its salary records and finalizes the month.": "התשלומים תואמים לשכר ש-Accounter מחשב עבור {month}. יצירת הנהלת החשבונות של החיוב הזה כותבת את רשומות השכר שלו וסוגרת סופית את החודש.",
   "The payments do not match the approved payroll run of {month}, so no salary records were written. Fix the workers' facts or the earlier months, or enter the records from the payroll accountant's report.": "התשלומים אינם תואמים להרצת השכר המאושרת של {month}, ולכן לא נכתבו רשומות שכר. תקנו את נתוני העובדים או את החודשים הקודמים, או הזינו את הרשומות מדו\"ח רואה החשבון של השכר.",
   "The payments do not match the payroll Accounter calculates for {month}, so no salary records were written. Fix the workers' facts or the earlier months, or enter the records from the payroll accountant's report.": "התשלומים אינם תואמים לשכר ש-Accounter מחשב עבור {month}, ולכן לא נכתבו רשומות שכר. תקנו את נתוני העובדים או את החודשים הקודמים, או הזינו את הרשומות מדו\"ח רואה החשבון של השכר.",
   "Base salary": "שכר בסיס",
@@ -366,6 +366,7 @@
   "Import from file (legacy)": "ייבוא מקובץ (ישן)",
   "Import payroll file (legacy)": "ייבוא קובץ שכר (ישן)",
   "{name}: {from} {fromAmount} settled as {to} {toAmount} on {date}, at {appliedRate} {to}/{from}; official {officialRate} ({sign}{gapPercent}%, over {thresholdPercent}%)": "{name}: {from} {fromAmount} הומרו ל-{to} {toAmount} ב-{date}, בשער {appliedRate} {to}/{from}; שער רשמי {officialRate} ({sign}{gapPercent}%, מעל {thresholdPercent}%)",
+  "Warnings:": "אזהרות:",
   "Errors:": "שגיאות:",
   "Only fee transactions: a charge of fees alone has no counterparty or documents.": "תנועות עמלה בלבד: לחיוב של עמלות בלבד אין צד נגדי או מסמכים.",
   "Exchange rate far from the official rate:": "שער החליפין רחוק מהשער הרשמי:",
@@ -807,5 +808,8 @@
   "Other side of a transfer between your accounts": "הצד השני של העברה בין החשבונות שלך",
   "Why this match is suggested": "למה ההתאמה הזו מוצעת",
   "In common": "במשותף",
-  "No charge looks like a match for this one.": "לא נמצא חיוב שנראה כהתאמה לחיוב הזה."
+  "No charge looks like a match for this one.": "לא נמצא חיוב שנראה כהתאמה לחיוב הזה.",
+  "An estimate, not the final entry": "אומדן, לא הפקודה הסופית",
+  "The period of this charge ends on {date}. Until then it is computed from the latest known values. Regenerate it after that date to book the real figures.": "התקופה של החיוב הזה מסתיימת ב-{date}. עד אז הוא מחושב לפי הערכים הידועים האחרונים. יש ליצור אותו מחדש אחרי תאריך זה כדי לרשום את הנתונים האמיתיים.",
+  "It is an estimate: {year} has not ended, so the latest known prices and exchange rates are used. Regenerate it after the year ends.": "זהו אומדן: שנת {year} טרם הסתיימה, ולכן נעשה שימוש במחירים ובשערי החליפין הידועים האחרונים. יש ליצור אותו מחדש אחרי סוף השנה."
 }

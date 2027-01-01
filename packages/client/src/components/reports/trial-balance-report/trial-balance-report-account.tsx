@@ -6,6 +6,7 @@ import { BusinessExtendedInfo } from '../../business-ledger/business-extended-in
 import { Tooltip } from '../../common/index.js';
 import { Button } from '../../ui/button.js';
 import { TableCell, TableRow } from '../../ui/table.js';
+import { foreignLines, isForeignAmount } from './trial-balance-groups.js';
 import { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 
 export type ExtendedBusiness = Extract<
@@ -42,15 +43,21 @@ export const TrialBalanceReportBusiness = ({
         <TableCell>{record.business.name ?? undefined}</TableCell>
         {withOpeningBalances && (
           <TableCell>
-            {(rowOpening > 0.001 || rowOpening < -0.001) && record.openingBalance?.formatted}
+            <bdi dir="ltr">
+              {(rowOpening > 0.001 || rowOpening < -0.001) && record.openingBalance?.formatted}
+            </bdi>
           </TableCell>
         )}
-        <TableCell>{rowDebit ? record?.debit?.formatted : undefined}</TableCell>
-        <TableCell>{rowCredit ? record?.credit?.formatted : undefined}</TableCell>
+        <TableCell>
+          <bdi dir="ltr">{rowDebit ? record?.debit?.formatted : undefined}</bdi>
+        </TableCell>
+        <TableCell>
+          <bdi dir="ltr">{rowCredit ? record?.credit?.formatted : undefined}</bdi>
+        </TableCell>
         <TableCell>
           {(rowTotal > 0.001 || rowTotal < -0.001) && (
             <div className={rowTotal > 0 ? 'text-green-500' : 'text-red-500'}>
-              {balance?.formatted}
+              <bdi dir="ltr">{balance?.formatted}</bdi>
             </div>
           )}
         </TableCell>
@@ -71,10 +78,45 @@ export const TrialBalanceReportBusiness = ({
           </Tooltip>
         </TableCell>
       </TableRow>
+      {withOpeningBalances &&
+        foreignLines(record).map(({ currency, openingBalance, debit, credit, closingBalance }) => (
+          <TableRow key={currency} className="text-muted-foreground">
+            <TableCell colSpan={2} />
+            <TableCell>{currency}</TableCell>
+            <TableCell>
+              <bdi dir="ltr">
+                {isForeignAmount(openingBalance?.raw) && openingBalance?.formatted}
+              </bdi>
+            </TableCell>
+            <TableCell>
+              <bdi dir="ltr">{isForeignAmount(debit.raw) && debit.formatted}</bdi>
+            </TableCell>
+            <TableCell>
+              <bdi dir="ltr">{isForeignAmount(credit.raw) && credit.formatted}</bdi>
+            </TableCell>
+            <TableCell>
+              <bdi dir="ltr">
+                {isForeignAmount(closingBalance?.raw) && closingBalance?.formatted}
+              </bdi>
+            </TableCell>
+            <TableCell />
+          </TableRow>
+        ))}
       {(isExtended || isAllOpened) && (
         <TableRow>
           <TableCell colSpan={withOpeningBalances ? 8 : 7}>
-            <BusinessExtendedInfo businessID={record.business?.id} filter={filter} />
+            {/* The card opens as the row does: with an opening balance only when the report has
+                them. The income transfer is computed for the report and is not a ledger record. */}
+            <BusinessExtendedInfo
+              businessID={record.business?.id}
+              filter={filter}
+              showOpeningBalance={withOpeningBalances}
+              note={
+                filter.afterIncomeTransfer
+                  ? t('The account card shows the ledger records, before the income transfer.')
+                  : undefined
+              }
+            />
           </TableCell>
         </TableRow>
       )}

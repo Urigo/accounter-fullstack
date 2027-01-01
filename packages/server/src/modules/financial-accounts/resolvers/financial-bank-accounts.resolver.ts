@@ -40,11 +40,19 @@ export const financialBankAccountsResolvers: FinancialAccountsModule.Resolvers =
       getBankAccountByFinancialAccount(DbAccount, injector).then(
         bankAccount => bankAccount.swift_code,
       ),
-    name: async (DbAccount, _, { injector }) =>
-      DbAccount.account_name ??
-      getBankAccountByFinancialAccount(DbAccount, injector).then(
-        bankAccount => `${bankAccount.bank_number}-${DbAccount.account_number}`,
-      ),
+    name: async (DbAccount, _, { injector }) => {
+      if (DbAccount.account_name != null) {
+        return DbAccount.account_name;
+      }
+      // An account can be stored without its bank details. Every list of accounts shows this name,
+      // so it does without them rather than fail the list.
+      const bankAccount = await injector
+        .get(FinancialBankAccountsProvider)
+        .getFinancialBankAccountByIdLoader.load(DbAccount.id);
+      return bankAccount
+        ? `${bankAccount.bank_number}-${DbAccount.account_number}`
+        : DbAccount.account_number;
+    },
 
     extendedBankNumber: async (DbAccount, _, { injector }) =>
       getBankAccountByFinancialAccount(DbAccount, injector).then(

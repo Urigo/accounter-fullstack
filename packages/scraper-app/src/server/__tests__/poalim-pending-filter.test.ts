@@ -6,6 +6,8 @@ import type {
   HapoalimForeignTransactionsPersonal,
   HapoalimILSTransactions,
 } from '@accounter/modern-poalim-scraper';
+import type { ValidatedPayload } from '../check-accounts.js';
+import type { scrapePoalimSession } from '../scrapers/poalim.js';
 
 // ── Module mocks (must be at top level, before any imports of the modules) ─────
 
@@ -17,6 +19,10 @@ let capturedSecuritiesInfoPayload: unknown = null;
 let capturedBalances: unknown[] | null = null;
 let balancesUploadError: Error | null = null;
 let ilsUploadError: Error | null = null;
+/** How many ILS uploads go through before `ilsUploadError`. */
+let ilsUploadsBeforeError = 0;
+/** The serial numbers in each ILS upload that went through. */
+let ilsUploads: number[][] = [];
 const priceTargets = vi.fn(async () => [] as unknown[]);
 
 const UPLOAD_RESULT = {
@@ -30,7 +36,8 @@ const UPLOAD_RESULT = {
 vi.mock('../graphql/client.js', () => ({
   createUploadClient: () => ({
     uploadPoalimIls: async (payload: HapoalimILSTransactions) => {
-      if (ilsUploadError) throw ilsUploadError;
+      if (ilsUploadError && ilsUploads.length >= ilsUploadsBeforeError) throw ilsUploadError;
+      ilsUploads.push(payload.transactions.map(t => t.serialNumber));
       capturedIlsPayload = payload;
       return { ...UPLOAD_RESULT, inserted: payload.transactions?.length ?? 0 };
     },
@@ -64,19 +71,19 @@ const closeSession = vi.fn(async () => undefined);
 let sessionGetSecurityPrices: unknown = null;
 
 vi.mock('../scrapers/poalim.js', () => ({
-  scrapePoalimSession: async () => ({
-    accounts: await scrapePoalimImpl(),
-    getSecurityPrices: sessionGetSecurityPrices,
-    close: closeSession,
-  }),
+  scrapePoalimSession: async (...args: Parameters<typeof scrapePoalimSession>) => {
+    // As the real one does: the accounts it lists go through the gate before they are read.
+    await args[6]?.([{ sourceType: 'poalim', payload: ACCOUNT_REF as ValidatedPayload }]);
+    return {
+      accounts: await scrapePoalimImpl(),
+      getSecurityPrices: sessionGetSecurityPrices,
+      close: closeSession,
+    };
+  },
 }));
 
 vi.mock('../account-discovery.js', () => ({
   registerDiscoveredAccounts: async () => undefined,
-}));
-
-vi.mock('../check-accounts.js', () => ({
-  checkAccounts: () => ({ unknown: [], accepted: [] }),
 }));
 
 vi.mock('../history.js', () => ({
@@ -110,15 +117,16 @@ const STUB_VAULT = {
     {
       sourceType: 'poalim',
       sourceId: 'src-1',
-      accountIdentifier: `${ACCOUNT_REF.branchNumber}-${ACCOUNT_REF.accountNumber}`,
+      accountNumber: `${ACCOUNT_REF.branchNumber}-${ACCOUNT_REF.accountNumber}`,
       status: 'accepted',
+      businessId: BUSINESS.id,
     },
   ],
+  businesses: [BUSINESS],
   settings: {
     showBrowser: false,
     concurrentScraping: false,
     serverUrl: 'http://localhost:4000/graphql',
-    apiKey: 'test-key',
   },
 };
 
@@ -131,6 +139,7 @@ vi.mock('../vault-store.js', () => ({
 
 import { UploadError } from '../graphql/upload-error.js';
 import { registerWebSocketRoute } from '../websocket.js';
+import { BUSINESS } from './helpers/business.js';
 
 // ── Payload factories ──────────────────────────────────────────────────────────
 
@@ -229,6 +238,8 @@ beforeEach(async () => {
   capturedBalances = null;
   balancesUploadError = null;
   ilsUploadError = null;
+  ilsUploadsBeforeError = 0;
+  ilsUploads = [];
   sessionGetSecurityPrices = null;
   priceTargets.mockClear();
   closeSession.mockClear();
@@ -300,6 +311,42 @@ describe('Poalim pending transaction filter', () => {
     it('uploads an empty list when all ILS transactions are pending', async () => {
       await runScrape(makeIlsPayload(['TODAY', 'FUTURE']), null);
       expect(capturedIlsPayload?.transactions).toHaveLength(0);
+    });
+  });
+
+  // The server cannot store more than 1,337 rows of this statement in one upload
+  describe('A long ILS statement', () => {
+    const thousandAndPending = () =>
+      makeIlsPayload(['TODAY', ...Array.from({ length: 1000 }, () => 'REGULAR' as const)]);
+
+    it('is uploaded in batches, every row once, and counted as a whole', async () => {
+      const msgs = await runScrape(thousandAndPending(), null);
+
+      expect(ilsUploads.map(rows => rows.length)).toEqual([500, 500]);
+      expect(new Set(ilsUploads.flat()).size).toBe(1000);
+      expect(msgs).toContainEqual(
+        expect.objectContaining({
+          type: 'task-account-txns-done',
+          txnType: 'ils',
+          inserted: 1000,
+          skipped: 1,
+        }),
+      );
+      expect(msgs).toContainEqual(
+        expect.objectContaining({ type: 'run-complete', totalInserted: 1000, totalSkipped: 1 }),
+      );
+    });
+
+    it('counts the batches that are stored when a later one fails', async () => {
+      ilsUploadError = new UploadError('server down');
+      ilsUploadsBeforeError = 1;
+
+      const msgs = await runScrape(thousandAndPending(), null);
+
+      expect(msgs).toContainEqual(expect.objectContaining({ type: 'task-error' }));
+      expect(msgs).toContainEqual(
+        expect.objectContaining({ type: 'run-complete', totalInserted: 500, errors: 1 }),
+      );
     });
   });
 

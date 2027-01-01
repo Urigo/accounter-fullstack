@@ -1,9 +1,7 @@
 import type { ReactElement } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { formatIls, formatMonth, formatNumber } from '../../helpers/payroll.js';
-import { t, tc } from '../../i18n/index.js';
-import { serverText } from '../../i18n/server-text.js';
+import { ltr, t, tc } from '../../i18n/index.js';
 import type {
   PayslipView_payslip$data,
   PayslipView_payslip$key,
@@ -17,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '../ui/table.js';
+import { WarningList } from './warning-list.js';
 
 const payslipFragment = graphql`
   fragment PayslipView_payslip on Payslip {
@@ -97,46 +96,59 @@ function LinesTable({
   lines: readonly Line[];
   total: number;
 }): ReactElement {
+  // Most payslips have none, and the two columns push the amounts out of view
+  const hasRates = lines.some(line => line.quantity != null || line.rate != null);
   return (
     <div className="rounded-md border">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{title}</TableHead>
-            <TableHead className="text-end">{t('Qty')}</TableHead>
-            <TableHead className="text-end">{tc('pay', 'Rate')}</TableHead>
-            <TableHead className="text-end">{t('Amount')}</TableHead>
+            <TableHead className="whitespace-normal">{title}</TableHead>
+            {hasRates && (
+              <>
+                <TableHead className="text-end rtl:text-start">{t('Qty')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{tc('pay', 'Rate')}</TableHead>
+              </>
+            )}
+            <TableHead className="text-end rtl:text-start">{t('Amount')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {lines.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={4} className="text-center text-gray-500">
+              <TableCell colSpan={2} className="text-center text-gray-500">
                 {tc('empty', 'None')}
               </TableCell>
             </TableRow>
           ) : (
             lines.map(line => (
               <TableRow key={`${line.code}-${line.label}`}>
-                <TableCell>
+                <TableCell className="whitespace-normal" title={line.code}>
                   {line.label}
-                  <span className="ms-2 text-xs text-gray-400">{line.code}</span>
                 </TableCell>
-                <TableCell className="text-end tabular-nums">
-                  {line.quantity == null ? '' : formatNumber(line.quantity)}
+                {hasRates && (
+                  <>
+                    <TableCell className="text-end rtl:text-start tabular-nums">
+                      {line.quantity == null ? '' : formatNumber(line.quantity)}
+                    </TableCell>
+                    <TableCell className="text-end rtl:text-start tabular-nums">
+                      {line.rate == null ? '' : formatNumber(line.rate, 4)}
+                    </TableCell>
+                  </>
+                )}
+                <TableCell className="text-end rtl:text-start tabular-nums">
+                  <bdi dir="ltr">{formatIls(line.amount)}</bdi>
                 </TableCell>
-                <TableCell className="text-end tabular-nums">
-                  {line.rate == null ? '' : formatNumber(line.rate, 4)}
-                </TableCell>
-                <TableCell className="text-end tabular-nums">{formatIls(line.amount)}</TableCell>
               </TableRow>
             ))
           )}
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell colSpan={3}>{t('Total')}</TableCell>
-            <TableCell className="text-end tabular-nums">{formatIls(total)}</TableCell>
+            <TableCell colSpan={hasRates ? 3 : 1}>{t('Total')}</TableCell>
+            <TableCell className="text-end rtl:text-start tabular-nums">
+              <bdi dir="ltr">{formatIls(total)}</bdi>
+            </TableCell>
           </TableRow>
         </TableFooter>
       </Table>
@@ -182,41 +194,32 @@ export function PayslipView({ payslip: payslipKey, actions }: Props): ReactEleme
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="grid grid-cols-2 gap-x-8 gap-y-2 sm:grid-cols-4 lg:grid-cols-6">
           <Fact label={t('Month')} value={formatMonth(payslip.month)} />
-          <Fact label={t('Gross')} value={formatIls(payslip.gross)} />
-          <Fact label={t('Taxable income')} value={formatIls(payslip.taxableIncome)} />
-          <Fact label={t('Insurable income')} value={formatIls(payslip.insurableIncome)} />
-          <Fact label={t('Net')} value={formatIls(payslip.net)} />
+          <Fact label={t('Gross')} value={ltr(formatIls(payslip.gross))} />
+          <Fact label={t('Taxable income')} value={ltr(formatIls(payslip.taxableIncome))} />
+          <Fact label={t('Insurable income')} value={ltr(formatIls(payslip.insurableIncome))} />
+          <Fact label={t('Net')} value={ltr(formatIls(payslip.net))} />
           {payslip.reimbursements !== 0 && (
-            <Fact label={t('Reimbursements')} value={formatIls(payslip.reimbursements)} />
+            <Fact label={t('Reimbursements')} value={ltr(formatIls(payslip.reimbursements))} />
           )}
           {payslip.voluntaryDeductions !== 0 && (
             <Fact
               label={t('Voluntary deductions')}
-              value={formatIls(payslip.voluntaryDeductions)}
+              value={ltr(formatIls(payslip.voluntaryDeductions))}
             />
           )}
-          <Fact label={t('Net to pay')} value={formatIls(payslip.netToPay)} emphasis />
-          <Fact label={t('Employer cost')} value={formatIls(payslip.employerCost)} />
+          <Fact label={t('Net to pay')} value={ltr(formatIls(payslip.netToPay))} emphasis />
+          <Fact label={t('Employer cost')} value={ltr(formatIls(payslip.employerCost))} />
           <Fact label={t('Credit points')} value={formatNumber(payslip.creditPoints)} />
-          <Fact label={t('Imputed income')} value={formatIls(payslip.imputedIncome)} />
+          <Fact label={t('Imputed income')} value={ltr(formatIls(payslip.imputedIncome))} />
           <Fact label={t('Vacation balance')} value={formatNumber(payslip.vacationBalance)} />
           <Fact label={t('Sick balance')} value={formatNumber(payslip.sickBalance)} />
         </div>
         {actions}
       </div>
 
-      {payslip.warnings.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          {payslip.warnings.map(warning => (
-            <li key={warning} className="flex items-start gap-2">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-              {serverText(warning)}
-            </li>
-          ))}
-        </ul>
-      )}
+      <WarningList warnings={payslip.warnings} />
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
         <LinesTable title={t('Earnings')} lines={payslip.earnings} total={sum(payslip.earnings)} />
         {payslip.benefits.length > 0 && (
           <LinesTable
@@ -247,38 +250,42 @@ export function PayslipView({ payslip: payslipKey, actions }: Props): ReactEleme
                   months: ytd.months,
                 })}
               </TableHead>
-              <TableHead className="text-end">{t('Gross')}</TableHead>
-              <TableHead className="text-end">{t('Taxable')}</TableHead>
-              <TableHead className="text-end">{t('Income tax')}</TableHead>
-              <TableHead className="text-end">{t('National insurance')}</TableHead>
-              <TableHead className="text-end">{t('Health')}</TableHead>
-              <TableHead className="text-end">{t('Pension')}</TableHead>
-              <TableHead className="text-end">{t('Training fund')}</TableHead>
-              <TableHead className="text-end">{t('Imputed')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Gross')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Taxable')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Income tax')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('National insurance')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Health')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Pension')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Training fund')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Imputed')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             <TableRow>
               <TableCell className="text-gray-500">{t('Cumulative')}</TableCell>
-              <TableCell className="text-end tabular-nums">{formatIls(ytd.gross)}</TableCell>
-              <TableCell className="text-end tabular-nums">
-                {formatIls(ytd.taxableIncome)}
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">{formatIls(ytd.gross)}</bdi>
               </TableCell>
-              <TableCell className="text-end tabular-nums">{formatIls(ytd.incomeTax)}</TableCell>
-              <TableCell className="text-end tabular-nums">
-                {formatIls(ytd.nationalInsuranceEmployee)}
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">{formatIls(ytd.taxableIncome)}</bdi>
               </TableCell>
-              <TableCell className="text-end tabular-nums">
-                {formatIls(ytd.healthInsurance)}
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">{formatIls(ytd.incomeTax)}</bdi>
               </TableCell>
-              <TableCell className="text-end tabular-nums">
-                {formatIls(ytd.pensionEmployee)}
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">{formatIls(ytd.nationalInsuranceEmployee)}</bdi>
               </TableCell>
-              <TableCell className="text-end tabular-nums">
-                {formatIls(ytd.trainingFundEmployee)}
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">{formatIls(ytd.healthInsurance)}</bdi>
               </TableCell>
-              <TableCell className="text-end tabular-nums">
-                {formatIls(ytd.imputedIncome)}
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">{formatIls(ytd.pensionEmployee)}</bdi>
+              </TableCell>
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">{formatIls(ytd.trainingFundEmployee)}</bdi>
+              </TableCell>
+              <TableCell className="text-end rtl:text-start tabular-nums">
+                <bdi dir="ltr">{formatIls(ytd.imputedIncome)}</bdi>
               </TableCell>
             </TableRow>
           </TableBody>

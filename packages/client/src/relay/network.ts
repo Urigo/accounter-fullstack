@@ -16,6 +16,7 @@ import { trackGraphqlRequest } from '../helpers/graphql-activity.js';
 import { mutationGeneration, noteMutationAnswered } from '../helpers/mutation-generation.js';
 import { t } from '../i18n/index.js';
 import { translateErrors, withServerText } from '../i18n/server-text.js';
+import { API_FETCH_OPTIONS } from '../lib/auth-mode.js';
 import {
   getAuthHeaders,
   hasUnauthenticatedError,
@@ -127,6 +128,15 @@ export function wasSentRecently(query: GraphQLTaggedNode, variables: Variables):
 }
 
 /**
+ * Whether something was saved since the query was last sent with these variables, so its answer may
+ * be from before the save. False when it was never sent.
+ */
+export function wasSentBeforeSave(query: GraphQLTaggedNode, variables: Variables): boolean {
+  const sent = sentTimes.get(sentKey(query, variables));
+  return !!sent && sent.generation !== mutationGeneration();
+}
+
+/**
  * The GraphQL errors in the answer to the last send of the query with these variables. Relay keeps
  * them from whoever reads the data beside them, and so from a reader that joined a request someone
  * else sent (a route loader).
@@ -225,9 +235,10 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
       const { body, headers } = requestBody(request, sentVariables(variables, given), uploadables);
       return trackGraphqlRequest(
         fetch(resolveGraphQLUrl(), {
+          ...API_FETCH_OPTIONS,
           method: 'POST',
           headers: {
-            ...(await getAuthHeaders({ unscoped, businessId })),
+            ...getAuthHeaders({ unscoped, businessId }),
             ...headers,
             accept: INCREMENTAL_ACCEPT,
           },
@@ -251,8 +262,8 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
           for await (const received of readParts(response)) {
             const part = mapErrors(received, translateErrors);
             const errors = errorsOf(part);
-            // The token expired: get a new one and send the operation again, once. Nothing has
-            // been handed to Relay yet, since the server refuses before it executes anything.
+            // The session ended: have them sign in and send the operation again, once. Nothing
+            // has been handed to Relay yet, since the server refuses before it executes anything.
             if (!emitted && !reauthenticated && hasUnauthenticatedError(errors)) {
               reauthenticated = true;
               await refreshAuth();

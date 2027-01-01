@@ -72,7 +72,6 @@ vi.mock('../../financial-entity/sections/balance-section.js', () => ({
 }));
 
 const userContext = {
-  username: 'user',
   context: {
     adminBusinessId: 'admin-business',
     memberships: [{ businessId: 'owner-1', role: 'business_owner' }],
@@ -80,7 +79,6 @@ const userContext = {
 } as unknown as UserInfo;
 
 const employeeContext = {
-  username: 'user',
   context: {
     adminBusinessId: 'admin-business',
     memberships: [{ businessId: 'owner-1', role: 'employee' }],
@@ -228,13 +226,13 @@ describe('TaxCategoryPage', () => {
       expect(facts()).toContain('IRS code2400 (sort code default)');
     });
 
-    it("marks an IRS code equal to the sort code's default as a redundant override", () => {
+    it("marks an IRS code equal to the sort code's default as a duplicate", () => {
       render({
         irsCode: 2400,
         sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
       });
 
-      expect(facts()).toContain('IRS code2400 (redundant override)');
+      expect(facts()).toContain('IRS code2400 (duplicate)');
     });
 
     it("marks an IRS code that differs from the sort code's default as an override", () => {

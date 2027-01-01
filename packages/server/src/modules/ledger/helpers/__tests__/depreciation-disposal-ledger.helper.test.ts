@@ -4,6 +4,7 @@ import { Currency } from '../../../../shared/enums.js';
 import type { LedgerProto, TimelessDateString } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { getChargeTaxCategoryId } from '../../../charges/helpers/common.helper.js';
+import { DepreciationCategoryAccountsProvider } from '../../../depreciation/providers/depreciation-category-accounts.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type {
   AssetDepreciationInput,
@@ -500,6 +501,9 @@ describe('generateDepreciationDisposalsLedger', () => {
       if (token === ChargesProvider) {
         return { getChargeByIdLoader: { load: async () => ({ user_description: null }) } };
       }
+      if (token === DepreciationCategoryAccountsProvider) {
+        return { getAccountsByOwnerIdLoader: { load: async () => [] } };
+      }
       throw new Error(`Unexpected provider token: ${String(token)}`);
     },
   } as unknown as Injector;
@@ -560,5 +564,21 @@ describe('generateDepreciationDisposalsLedger', () => {
       [AD, CORRECTION, 1500, 'Asset cost refund: depreciation correction for 2023-2024'],
     ]);
     expect(ledger.expectedProceeds).toBeNull();
+  });
+
+  it('keeps an internal failure out of the error the user reads', async () => {
+    stubAssets({ laptops: 'tax-category-laptops' });
+    vi.mocked(computeStoredDisposal).mockImplementation(() => {
+      throw new Error('column "x" does not exist');
+    });
+
+    const ledger = await generateDepreciationDisposalsLedger(
+      [refund('laptops-refund', 'laptops')],
+      REFUND_CHARGE,
+      injector,
+      CLEARING,
+    );
+
+    expect(ledger.errors).toEqual(['Asset disposal laptops-refund: an unexpected error']);
   });
 });

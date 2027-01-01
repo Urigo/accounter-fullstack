@@ -393,7 +393,9 @@ packages/opcn1214-generator/
 │   │   ├── generate.ts                 ← generate1214, generate1214Batch
 │   │   ├── validate.ts                 ← validate1214
 │   │   ├── parse.ts                    ← parse1214, parse1214Batch
+│   │   ├── read-records.ts             ← read1214Records
 │   │   └── response.ts                 ← parseResponseFile
+│   ├── official-form/                  ← fillOfficial1214: the official PDF, filled in (own export)
 │   ├── layout/
 │   │   ├── types.ts                    ← FieldDef, CodeDef, RecordDef, YearLayout, kinds
 │   │   ├── registry.ts                 ← getLayout(year), supportedTaxYears()
@@ -605,6 +607,11 @@ export function parse1214(content: string | Uint8Array, options?: ParseOptions):
 /** Parses an OPCN batch file (1–50 reports). */
 export function parse1214Batch(content: string | Uint8Array, options?: ParseOptions): ParseResult[]
 
+/** Reads a single-report file record by record, the 9999 record included: every header field with its
+ *  key, position, Hebrew name and value (null when empty), the code-amount pairs and the countries.
+ *  For showing what a file holds. Nothing is computed. Throws as parse1214 does. */
+export function read1214Records(content: string | Uint8Array, options?: ParseOptions): FileRecord[]
+
 /** Parses SHAAM's response file shumot.shg (§3.9): one ResponseRecord per non-blank line, in file
  *  order. Bytes decode as windows-1255; CRLF or LF; blank lines are skipped (A-35, unverified).
  *  Lines shorter than 15 characters (parse.lineLength) or with a non-digit file number, tax year or
@@ -666,6 +673,20 @@ export interface ParseResult {
   issues: Issue[] // validation of the parsed content (errors and warnings)
   saveDate: IsoDate // from 1000@165
   softwareName: string // from 1000@150
+}
+
+export interface FileRecord {
+  recordType: RecordType
+  recordIndex: number // 0-based among the records of its type
+  fields: Array<{
+    key: string // canonical key (§7.3)
+    position: number
+    kind: FieldKind
+    nameHe: string
+    value: string | null // natural units; dates YYYY-MM-DD; flag '1'; yes/no '1' / '2'; null: empty
+  }>
+  codes: Array<{ code: string; kind: CodeKind; value: number }> // file order, natural units
+  countries: Array<{ country: string; nameHe: string | null; income: number }> // 2200 only
 }
 
 export interface ResponseRecord {
@@ -1723,8 +1744,11 @@ uses the repository root as working directory.
   Consequences: the input model is one type for all years; a property or code a year's layout does
   not have is rejected for that year (`input.shape`, `input.unknownCode`), and
   `fewMembersCompany62A` absent is `field.required` from 2025. `src/model/codes.generated.ts` holds
-  the code unions of the newest year. The turnover threshold printed at 834 (₪256,410) is
-  informational only (not validated).
+  the code unions of the newest year. The turnover threshold printed at 834 is a property of the
+  year's layout, `YearLayout.form6111TurnoverThreshold` (₪256,410 in 2024 and in 2025): the layout
+  generator reads it from the name of the 834 row in `fields.csv` and fails when the row names no
+  amount. The package does not validate against it; a caller that knows the turnover reads it from
+  the layout.
 
 - **Adding a year** (when SHAAM publishes its specification):
   1. Save the PDF to `documentation/specifications/1214-<year>.pdf`.
@@ -1732,7 +1756,8 @@ uses the repository root as working directory.
   3. Copy `layout/<prev>/` to `layout/<year>/`, then
      `python3 documentation/tools/extract_layout.py diff /tmp/raw.json documentation/layout/<year>`
      and reconcile every difference in the CSVs (add `key`/`kind`/`values` for new fields/codes; the
-     "שינויים ב-<year>" column marks what changed).
+     "שינויים ב-<year>" column marks what changed). Check the amount in the name of the 834 row
+     against the PDF: it becomes the year's `form6111TurnoverThreshold`.
   4. `yarn workspace @accounter/opcn1214-generator generate:layout`; register the year in
      `registry.ts`; add what the year added to the input model (`input.ts`, the year's schema in
      `schema.ts`, the normalizer) and to the table above.
@@ -1763,7 +1788,7 @@ phase noted, and this table updated with the outcome.
 | A-14 | 9999@143 foreign appendix                                      | Length 2, "1 – if a foreign appendix exists"                                                                                       | `01` / `00`                                                                                                                                                                                                                              | P3 — verified (CP-3, 2026-11-17)                                                                          |
 | A-15 | Dividend rights total                                          | "dividend rights of all shareholders should add up to 100%"                                                                        | Enforced (E) only when at least one shareholder states dividend rights                                                                                                                                                                   | —                                                                                                         |
 | A-16 | Country table completeness                                     | Appendix is "an initial table; follow official publications for updates"                                                           | Unknown codes rejected; update `countries.csv` when SHAAM publishes changes                                                                                                                                                              | P3                                                                                                        |
-| A-17 | 834 turnover threshold                                         | Label includes "above ₪256,410"                                                                                                    | Not validated (the package has no turnover input)                                                                                                                                                                                        | —                                                                                                         |
+| A-17 | 834 turnover threshold                                         | Label includes "above ₪256,410"                                                                                                    | Not validated (the package has no turnover input); exposed as `YearLayout.form6111TurnoverThreshold` (§14)                                                                                                                               | —                                                                                                         |
 | A-18 | 3065/3066 withholding status for 2025                          | Values describe January–June / July–December **2024**                                                                              | Interpreted as the halves of the report's tax year Confirmed by the 2025 spec: same values, the text names the halves of 2025                                                                                                            | 2025 spec                                                                                                 |
 | A-19 | Phone-prefix field types                                       | 493/503 alphanumeric; 822 numeric — same value list                                                                                | Follow each field's type for padding (` 02` vs `002` for a 2-digit prefix)                                                                                                                                                               | P1                                                                                                        |
 | A-20 | Absent optional yes/no                                         | Not stated                                                                                                                         | `0`                                                                                                                                                                                                                                      | P1                                                                                                        |

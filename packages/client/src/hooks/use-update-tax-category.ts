@@ -11,6 +11,7 @@ export const updateTaxCategoryMutation: MutationNode<UseUpdateTaxCategoryMutatio
       ... on TaxCategory {
         id
         name
+        irsCode
       }
       ... on CommonError {
         message

@@ -8,11 +8,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { DownloadCSV } from './download-csv.js';
 import {
   groupTrialBalance,
+  retainedEarningsLines,
   trialBalanceTotals,
   unclassifiedAccountsWithOpening,
 } from './trial-balance-groups.js';
 import type { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 import { TrialBalanceReportGroup } from './trial-balance-report-group.js';
+import { useRecordYearEndExport } from './year-end-export.js';
 
 const sumsFragment = graphql`
   fragment TrialBalanceTable_sums on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
@@ -20,11 +22,12 @@ const sumsFragment = graphql`
       business {
         id
         name
-        sortCode {
-          id
-          key
-          name
-        }
+      }
+      # of the report's year; business.sortCode is today's
+      sortCode {
+        id
+        key
+        name
       }
       credit {
         formatted
@@ -46,10 +49,35 @@ const sumsFragment = graphql`
         formatted
         raw
       }
+      foreignCurrenciesSum {
+        currency
+        debit {
+          formatted
+          raw
+        }
+        credit {
+          formatted
+          raw
+        }
+        openingBalance {
+          formatted
+          raw
+        }
+        closingBalance {
+          formatted
+          raw
+        }
+      }
     }
     priorYearsResult {
       formatted
       raw
+    }
+    periodResult {
+      raw
+    }
+    retainedEarningsAccount {
+      id
     }
   }
 `;
@@ -63,15 +91,25 @@ type Props = {
 };
 
 export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactElement => {
-  const { businessTransactionsSum, priorYearsResult } = useFragment(sumsFragment, data);
+  const sums = useFragment(sumsFragment, data);
+  const onDownloaded = useRecordYearEndExport(filter);
+  const { businessTransactionsSum, priorYearsResult } = sums;
   const withOpeningBalances = !!priorYearsResult;
+  // On the retained earnings account's row when the business has one set: no lines of their own.
+  const lines = useMemo(
+    () => retainedEarningsLines(sums),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the three fields are all it reads
+    [sums.retainedEarningsAccount, sums.priorYearsResult, sums.periodResult],
+  );
   const sortCodesGroups = useMemo(
     () =>
       groupTrialBalance(businessTransactionsSum, {
         includeZeroedAccounts: !!filter.isShowZeroedAccounts,
-        includeZeroBalanceWithMovement: false,
+        // After the income transfer every income and expense account is at zero: keep the ones
+        // that moved, or the transfer's own debits and credits have no rows to stand on.
+        includeZeroBalanceWithMovement: !!filter.afterIncomeTransfer,
       }),
-    [businessTransactionsSum, filter.isShowZeroedAccounts],
+    [businessTransactionsSum, filter.isShowZeroedAccounts, filter.afterIncomeTransfer],
   );
   // the CSV keeps every account that had movement, whatever the screen hides
   const csvGroups = useMemo(
@@ -84,10 +122,7 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
   );
   // From the CSV's groups, not the screen's: an account that opened with a balance and closed at
   // zero is hidden on screen, and without it the opening, debit and credit totals don't balance.
-  const totals = useMemo(
-    () => trialBalanceTotals(csvGroups, priorYearsResult?.raw),
-    [csvGroups, priorYearsResult?.raw],
-  );
+  const totals = useMemo(() => trialBalanceTotals(csvGroups, lines), [csvGroups, lines]);
   const unclassified = useMemo(
     () => unclassifiedAccountsWithOpening(businessTransactionsSum),
     [businessTransactionsSum],
@@ -123,9 +158,11 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
             <TableHead>
               <DownloadCSV
                 data={csvGroups}
-                priorYearsResult={priorYearsResult?.raw}
+                withOpening={withOpeningBalances}
+                lines={lines}
                 fromDate={filter.fromDate ?? undefined}
                 toDate={filter.toDate ?? undefined}
+                onDownloaded={onDownloaded}
               />
             </TableHead>
           </TableRow>
@@ -141,23 +178,57 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
               withOpeningBalances={withOpeningBalances}
             />
           ))}
-          {priorYearsResult && (
+          {lines.priorYearsResult != null && (
             <TableRow className="bg-gray-100">
               <TableCell colSpan={3}>{t('Retained earnings (prior years)')}</TableCell>
-              <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
+              <TableCell>
+                <bdi dir="ltr">{formatStringifyAmount(lines.priorYearsResult)}</bdi>
+              </TableCell>
               <TableCell />
               <TableCell />
-              <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
+              <TableCell>
+                <bdi dir="ltr">{formatStringifyAmount(lines.priorYearsResult)}</bdi>
+              </TableCell>
+              <TableCell />
+            </TableRow>
+          )}
+          {lines.periodResult != null && (
+            <TableRow className="bg-gray-100">
+              <TableCell colSpan={3}>{t('Retained earnings (income transfer)')}</TableCell>
+              {withOpeningBalances && <TableCell />}
+              <TableCell>
+                <bdi dir="ltr">
+                  {lines.periodResult < 0 && formatStringifyAmount(-lines.periodResult)}
+                </bdi>
+              </TableCell>
+              <TableCell>
+                <bdi dir="ltr">
+                  {lines.periodResult > 0 && formatStringifyAmount(lines.periodResult)}
+                </bdi>
+              </TableCell>
+              <TableCell>
+                <bdi dir="ltr">{formatStringifyAmount(lines.periodResult)}</bdi>
+              </TableCell>
               <TableCell />
             </TableRow>
           )}
           <TableRow className="bg-gray-100">
             <TableCell colSpan={2}>{t('Report total:')}</TableCell>
             <TableCell />
-            {withOpeningBalances && <TableCell>{formatStringifyAmount(totals.opening)}</TableCell>}
-            <TableCell>({formatStringifyAmount(totals.totalDebit)})</TableCell>
-            <TableCell>({formatStringifyAmount(totals.totalCredit)})</TableCell>
-            <TableCell colSpan={1}>{formatStringifyAmount(totals.sum)}</TableCell>
+            {withOpeningBalances && (
+              <TableCell>
+                <bdi dir="ltr">{formatStringifyAmount(totals.opening)}</bdi>
+              </TableCell>
+            )}
+            <TableCell>
+              (<bdi dir="ltr">{formatStringifyAmount(totals.totalDebit)}</bdi>)
+            </TableCell>
+            <TableCell>
+              (<bdi dir="ltr">{formatStringifyAmount(totals.totalCredit)}</bdi>)
+            </TableCell>
+            <TableCell colSpan={1}>
+              <bdi dir="ltr">{formatStringifyAmount(totals.sum)}</bdi>
+            </TableCell>
           </TableRow>
         </TableBody>
       </Table>

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import { UploadError } from '../graphql/upload-error.js';
 import { registerWebSocketRoute } from '../websocket.js';
+import { BUSINESS } from './helpers/business.js';
 import { startRun } from './helpers/ws-run.js';
 
 /**
@@ -22,6 +23,7 @@ type Record = {
   sourceType: 'cal' | 'max';
   accountNumber: string;
   status: 'accepted' | 'ignored' | 'pending';
+  businessId?: string;
 };
 
 const vault = {
@@ -35,13 +37,13 @@ const vault = {
   payoneerAccounts: [],
   leumiAccounts: [],
   accountRecords: [] as Record[],
+  businesses: [BUSINESS],
   settings: {
     showBrowser: false,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',
     serverUrl: 'http://accounter.test/graphql',
-    apiKey: 'key',
   },
 };
 
@@ -73,6 +75,7 @@ const record = (
   sourceType,
   accountNumber,
   status,
+  ...(status === 'accepted' && { businessId: BUSINESS.id }),
 });
 
 let app: FastifyInstance;
@@ -128,7 +131,7 @@ describe('Cal', () => {
     expect(uploadClient.uploadCal).toHaveBeenCalledTimes(1);
   });
 
-  it('never signs in for a card ignored in the Accounts tab', async () => {
+  it('never signs in for a card the user ignored', async () => {
     vault.accountRecords = [record('cal', '4321', 'ignored')];
     const run = await startRun(app, ['cal-1']);
     const checked = await run.next('task-account-vault-checked');
@@ -140,7 +143,7 @@ describe('Cal', () => {
     expect(uploadClient.uploadCal).not.toHaveBeenCalled();
   });
 
-  it('uploads none of a card ignored in the Accounts tab', async () => {
+  it('uploads none of a card the user ignored', async () => {
     vault.calAccounts[0]!.last4Digits = '';
     scrapeCalMock.mockResolvedValue([
       { card: '4321', month: '2026-01', transactions: [] },
@@ -254,7 +257,7 @@ describe('Max', () => {
     expect(uploadClient.uploadMax).toHaveBeenCalledTimes(1);
   });
 
-  it('uploads none of an account ignored in the Accounts tab', async () => {
+  it('uploads none of an account the user ignored', async () => {
     scrapeMaxMock.mockResolvedValue([
       { accountNumber: '5555', txns: [] },
       { accountNumber: '6666', txns: [] },

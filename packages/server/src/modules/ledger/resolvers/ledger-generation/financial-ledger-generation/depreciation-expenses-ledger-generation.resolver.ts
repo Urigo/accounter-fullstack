@@ -7,12 +7,18 @@ import {
 } from '../../../../../shared/helpers/index.js';
 import type { LedgerProto } from '../../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
+import {
+  resolveAccumulatedDepreciationAccountId,
+  splitAccumulatedDepreciationCredits,
+} from '../../../../depreciation/helpers/depreciation-category-accounts.helper.js';
+import { DepreciationCategoryAccountsProvider } from '../../../../depreciation/providers/depreciation-category-accounts.provider.js';
 import { DepreciationDisposalsProvider } from '../../../../depreciation/providers/depreciation-disposals.provider.js';
 import { calculateDepreciationAmount } from '../../../../reports/helpers/depreciation-report.helper.js';
 import { generateDepreciationDisposalsLedger } from '../../../helpers/depreciation-disposal-ledger.helper.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
+import { yearEndRecordDescription } from '../../../helpers/year-end-estimate.helper.js';
 import type { LedgerGenerator } from '../../../types.js';
 
 export const generateLedgerRecordsForDepreciationExpenses: LedgerGenerator = async (
@@ -61,6 +67,7 @@ export const generateLedgerRecordsForDepreciationExpenses: LedgerGenerator = asy
       gnmDepreciationYearlyAmount,
       marketingDepreciationYearlyAmount,
       totalDepreciationYearlyAmount,
+      yearlyAmountsByCategory,
     } = await calculateDepreciationAmount(injector, year, charge.owner_id);
     const ledgerEntries: LedgerProto[] = [];
 
@@ -84,7 +91,10 @@ export const generateLedgerRecordsForDepreciationExpenses: LedgerGenerator = asy
         debitAccountID1: debtor,
         localCurrencyCreditAmount1: Math.abs(amount),
         localCurrencyDebitAmount1: Math.abs(amount),
-        description: `${description} depreciation expenses for ${year}`,
+        description: yearEndRecordDescription(
+          `${description} depreciation expenses for ${year}`,
+          endOfTimelessYear(year),
+        ),
         ownerId: charge.owner_id,
         chargeId: charge.id,
         currencyRate: 1,
@@ -124,11 +134,43 @@ export const generateLedgerRecordsForDepreciationExpenses: LedgerGenerator = asy
       undefined,
       marketingDepreciationExpensesTaxCategoryId,
     );
-    addLedgerEntry(
-      totalDepreciationYearlyAmount,
-      'Accumulated',
-      accumulatedDepreciationTaxCategoryId,
-    );
+    // One credit per accumulated depreciation account. A business with no account per
+    // depreciation category, and any year before such an account starts, gets the one credit of
+    // the whole year to the admin context's account, exactly as before the mapping existed.
+    const categoryAccounts = await injector
+      .get(DepreciationCategoryAccountsProvider)
+      .getAccountsByOwnerIdLoader.load(charge.owner_id);
+    const accumulatedCredits =
+      categoryAccounts.length === 0
+        ? [
+            {
+              accountId: accumulatedDepreciationTaxCategoryId,
+              amount: totalDepreciationYearlyAmount,
+            },
+          ]
+        : splitAccumulatedDepreciationCredits(
+            yearlyAmountsByCategory.map(({ categoryId, amount }) => ({
+              accountId: resolveAccumulatedDepreciationAccountId(
+                categoryAccounts,
+                categoryId,
+                year,
+                accumulatedDepreciationTaxCategoryId,
+              ),
+              amount,
+            })),
+            totalDepreciationYearlyAmount,
+          );
+    for (const credit of accumulatedCredits) {
+      // addLedgerEntry books the absolute amount. With one account per category, a category
+      // whose year nets below zero (a record entered with a negative cost) is a debit to its
+      // account, or the credits would exceed the expense debits. The one-account path stays as
+      // it always was.
+      if (categoryAccounts.length > 0 && credit.amount < 0) {
+        addLedgerEntry(credit.amount, 'Accumulated', undefined, credit.accountId);
+      } else {
+        addLedgerEntry(credit.amount, 'Accumulated', credit.accountId);
+      }
+    }
 
     // write-offs (and other disposals) with no charge of their own are booked here
     const yearDisposals = await injector.get(DepreciationDisposalsProvider).getDisposalsByDates({

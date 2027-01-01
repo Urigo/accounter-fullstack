@@ -1,12 +1,11 @@
 /**
- * Text fields: which characters the file can hold, the visual order Hebrew is stored in, and the
- * CP862 bytes it is written as. See "Text fields" in the README for why.
+ * Text fields: which characters the file can hold, the order Hebrew is stored in, and the bytes it
+ * is written as. See "Text fields" in the README for why.
  */
+import type { MasavTextEncoding } from './types.js';
 
 const ALEF = 0x05_d0;
 const TAV = 0x05_ea;
-/** CP862 puts the 27 Hebrew letters (finals included) at 0x80–0x9A, in Unicode order. */
-const CP862_ALEF = 0x80;
 
 const MAQAF = 0x05_be;
 const GERESH = 0x05_f3;
@@ -73,22 +72,61 @@ export function toVisualOrder(value: string): string {
     .join('');
 }
 
-/** CP862 bytes of a string that holds only encodable characters. */
-export function encodeCp862(value: string): Uint8Array {
+/**
+ * Bytes of a string that holds only encodable characters: printable ASCII is itself, and
+ * `hebrewLetter` gives the byte of the letter that is `index` places after alef in Unicode order,
+ * finals included.
+ */
+function toBytes(value: string, hebrewLetter: (index: number) => number): Uint8Array {
   const bytes = new Uint8Array(value.length);
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
-    if (code >= 0x20 && code <= 0x7e) {
+    if ((code >= 0x20 && code <= 0x7e) || code === 0x0d || code === 0x0a) {
       bytes[i] = code;
-    } else if (code >= ALEF && code <= TAV) {
-      bytes[i] = CP862_ALEF + (code - ALEF);
-    } else if (code === 0x0d || code === 0x0a) {
-      bytes[i] = code;
+    } else if (isHebrewLetter(code)) {
+      bytes[i] = hebrewLetter(code - ALEF);
     } else {
       throw new Error(
-        `Cannot encode U+${code.toString(16).toUpperCase().padStart(4, '0')} in CP862`,
+        `Cannot encode U+${code.toString(16).toUpperCase().padStart(4, '0')} in the file`,
       );
     }
   }
   return bytes;
 }
+
+/** How a text encoding stores the names of the file. */
+export interface TextFormat {
+  /** Puts a name in the order its letters are stored in. */
+  arrange(name: string): string;
+  /** Fills the field of a payee's name with blanks. */
+  padPayee(name: string, width: number): string;
+  encode(text: string): Uint8Array;
+}
+
+const inReadingOrder = (name: string) => name;
+const blanksAfter = (name: string, width: number) => name.padEnd(width, ' ');
+const blanksBefore = (name: string, width: number) => name.padStart(width, ' ');
+
+export const TEXT_FORMATS: Readonly<Record<MasavTextEncoding, TextFormat>> = {
+  CP862: {
+    arrange: toVisualOrder,
+    padPayee: blanksAfter,
+    encode: text => toBytes(text, index => 0x80 + index),
+  },
+  MASAV_7BIT: {
+    arrange: toVisualOrder,
+    padPayee: blanksBefore,
+    // alef is `&`, and the other 26 letters are `A` to `Z`
+    encode: text => toBytes(text, index => (index === 0 ? 0x26 : 0x40 + index)),
+  },
+  WINDOWS_1255: {
+    arrange: inReadingOrder,
+    padPayee: blanksBefore,
+    encode: text => toBytes(text, index => 0xe0 + index),
+  },
+  UTF_8: {
+    arrange: inReadingOrder,
+    padPayee: blanksBefore,
+    encode: text => new TextEncoder().encode(text),
+  },
+};

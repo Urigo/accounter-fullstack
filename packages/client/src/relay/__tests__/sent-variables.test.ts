@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mutate, type MutationNode } from '../use-mutation.js';
 
 vi.mock('../../providers/urql.js', () => ({
-  getAuthHeaders: async () => ({}),
+  getAuthHeaders: () => ({}),
   onGraphqlClientReset: () => () => undefined,
   refreshAuth: async () => undefined,
   resolveGraphQLUrl: () => 'http://api.test/graphql',

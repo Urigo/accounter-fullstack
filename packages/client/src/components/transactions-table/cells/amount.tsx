@@ -21,7 +21,7 @@ export const Amount = ({ transaction }: Props): ReactElement => {
         whiteSpace: 'nowrap',
       }}
     >
-      {amount?.formatted}
+      <bdi dir="ltr">{amount?.formatted}</bdi>
       {isFee && (
         <Badge variant="secondary" className="ms-2 text-xs font-semibold">
           {t('Fee')}
@@ -43,9 +43,11 @@ export const Amount = ({ transaction }: Props): ReactElement => {
         >
           {t('(Rate: {rate})', { rate: transaction.cryptoExchangeRate.rate })}
           <br />
-          {amount?.raw
-            ? `${formatStringifyAmount(amount.raw * transaction.cryptoExchangeRate.rate)}$`
-            : null}
+          <bdi dir="ltr">
+            {amount?.raw
+              ? `${formatStringifyAmount(amount.raw * transaction.cryptoExchangeRate.rate)}$`
+              : null}
+          </bdi>
         </span>
       )}
     </div>

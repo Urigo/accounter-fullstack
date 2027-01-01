@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { serverText } from '../../../../i18n/server-text.js';
-import type { HeaderTab_business$key } from '../../../../relay/__generated__/HeaderTab_business.graphql.js';
 import type { Shaam6111ReportContent_data$key } from '../../../../relay/__generated__/Shaam6111ReportContent_data.graphql.js';
 import type { ValidationIssues_validation$key } from '../../../../relay/__generated__/ValidationIssues_validation.graphql.js';
 import { Button } from '../../../ui/button.js';
@@ -27,7 +26,8 @@ const dataFragment = graphql`
 type Shaam6111ReportContentProps = {
   data: Shaam6111ReportContent_data$key;
   referenceData?: Shaam6111ReportContent_data$key;
-  businessInfo: HeaderTab_business$key;
+  /** The company's registered name, as the annual forms print it */
+  companyName: string;
   validation: ValidationIssues_validation$key;
   selectedBusiness: string;
   selectedYear: string;
@@ -40,7 +40,7 @@ type Shaam6111ReportContentProps = {
 export function Shaam6111ReportContent({
   data,
   referenceData,
-  businessInfo,
+  companyName,
   validation,
   selectedBusiness,
   selectedYear,
@@ -85,14 +85,14 @@ export function Shaam6111ReportContent({
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="grid grid-cols-4 w-full" dir="rtl">
           <TabsTrigger value="header">פרטים מזהים</TabsTrigger>
-          <TabsTrigger value="profitLoss">רווח והפסד</TabsTrigger>
-          <TabsTrigger value="taxAdjustment">התאמה למס</TabsTrigger>
-          <TabsTrigger value="balanceSheet">מאזן</TabsTrigger>
+          <TabsTrigger value="profitLoss">חלק א: נתוני רווח והפסד</TabsTrigger>
+          <TabsTrigger value="taxAdjustment">חלק ב: נתוני דוח התאמה למס</TabsTrigger>
+          <TabsTrigger value="balanceSheet">חלק ג: נתוני המאזן</TabsTrigger>
         </TabsList>
 
         <HeaderTab
           data={reportData}
-          businessInfo={businessInfo}
+          companyName={companyName}
           businessId={selectedBusiness}
           year={year}
           warnings={headerWarnings}
@@ -110,6 +110,7 @@ export function Shaam6111ReportContent({
         <TaxAdjustmentTab
           data={reportData}
           referenceData={referenceReportData}
+          referenceYear={referenceYear}
           showEmptyFields={showEmptyFields}
           businessId={selectedBusiness}
           year={year}
@@ -120,6 +121,8 @@ export function Shaam6111ReportContent({
         <BalanceSheetTab
           data={reportData}
           referenceData={referenceReportData}
+          selectedYear={selectedYear}
+          referenceYear={referenceYear}
           showEmptyFields={showEmptyFields}
         />
       </Tabs>

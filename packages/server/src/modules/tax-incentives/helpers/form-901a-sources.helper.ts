@@ -18,9 +18,7 @@ export interface Form901aSources {
  * the owner's local currency. The one place the two reports that use the 901א tests (`report901a`
  * and form 973 field 5) load them, so they cannot disagree.
  *
- * The caller authorises the owner. The records are the only owner-scoped input, so the active-owner
- * guard of the tax computation does not apply. Throws when the owner has no admin context (no local
- * currency).
+ * The caller authorises the owner. Throws when the owner has no admin context (no local currency).
  */
 export async function loadForm901aSources(
   injector: Injector,

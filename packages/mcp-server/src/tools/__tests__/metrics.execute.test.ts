@@ -9,7 +9,7 @@ import { SAMPLE_TOOL_NAME, sampleTool } from './sample-tool.js';
 function authContext(memberBusinessIds: string[] = ['b1']): McpAuthContext {
   const principal: AuthPrincipal = {
     subject: 'user-1',
-    issuer: 'https://tenant.auth0.com/',
+    issuer: 'https://api.example.com',
     audience: 'aud',
     scopes: [],
     email: null,

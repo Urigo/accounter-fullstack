@@ -13,9 +13,25 @@ export const QUERIES_CLOSED_TO_AGENTS: ReadonlySet<string> = new Set([
   'agentFeedback',
   // Subjects and sender names in the email log are written by whoever sent the email.
   'emailIngestionLog',
+  // What an expense was for is written by the employee.
+  'employeeExpenses',
+  // Connected apps chose their own names, and it says where a person signs in from.
+  'myAccount',
+  'myExpenses',
   // Payroll comments and the notes on workers and their month inputs are written by the owner,
   // the accountant and the employees.
   'myPayroll',
+  // Names, memos and descriptions in the connected NetSuite account are written by its users.
+  'netSuiteAccount',
+  'netSuiteBankFeedTransactions',
+  'netSuiteBankStatementFile',
+  'netSuiteDocuments',
+  'netSuiteEmployees',
+  'netSuiteOpenPayables',
+  'netSuitePaymentBatches',
+  'netSuiteSettings',
+  'netSuiteTravelReport',
+  'netSuiteTravelReportXlsx',
   'payrollRun',
   'payrollRuns',
   'worker',

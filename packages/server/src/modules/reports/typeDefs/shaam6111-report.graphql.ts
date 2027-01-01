@@ -43,8 +43,8 @@ export default gql`
     ifrsReportingOption: IFRSReportingOption
     " Number of partnerships; used when the year's 1214 declares a partner in a partnership (876) "
     partnershipCount: Int
-    " Share of the partnerships' profit, in percent; used when the year's 1214 declares a partner in a partnership (876) "
-    partnershipProfitShare: Int
+    " Share of the partnerships' profit, in percent, with up to 2 decimals; used when the year's 1214 declares a partner in a partnership (876) "
+    partnershipProfitShare: Float
     " Whether the report's amounts are in thousands of shekels "
     amountsInThousands: Boolean
     " Set every year, from the auditor's opinion "
@@ -62,6 +62,8 @@ export default gql`
     id: ID!
     " the business the report is for "
     business: Business!
+    " The company's registered name (השם הרשום) as the annual forms print it: the registered name of the year's form 1214 profile, else the business's Hebrew name, else its name. The same name the financial statements and form 1214 show "
+    companyName: String!
     " the tax year "
     year: Int!
     " The file to upload to SHAAM. Null (with an error) while the report has blocking validation issues, so data and validation still resolve alongside it "
@@ -269,8 +271,8 @@ export default gql`
     softwareRegistrationNumber: String
     "For partnership reports: number of partners (3 digits) - 999 if not applicable (דוח זה בגין שותפות: מספר השותפים)"
     partnershipCount: Int
-    "For partnership reports: share in partnership profits (6 digits, 2 decimal places) - 999999 if not applicable (דוח זה בגין שותפות: חלקי ברווחי השותפות)"
-    partnershipProfitShare: Int
+    "For partnership reports: share in partnership profits, in percent (דוח זה בגין שותפות: חלקי ברווחי השותפות)"
+    partnershipProfitShare: Float
     "Currency reporting type (דיווח מטבע)"
     currencyType: CurrencyType!
     "Audit opinion type (חוות דעת)"

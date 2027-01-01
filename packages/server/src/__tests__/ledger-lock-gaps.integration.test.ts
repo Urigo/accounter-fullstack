@@ -29,6 +29,8 @@ import { TestDatabase } from './helpers/db-setup.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { queryPastLedgerLockTrigger } from './helpers/locked-ledger-records.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * The gaps in the ledger lock that issue #5742 lists, each shown through the real application and
@@ -234,7 +236,8 @@ async function setLedgerLock(date: string | null) {
       `UPDATE ${qualifyTable('businesses_admin')} SET ledger_lock = $1 WHERE id = $2`,
       [date, OWNER_ID],
     );
-    await client.query(
+    await queryPastLedgerLockTrigger(
+      client,
       `UPDATE ${qualifyTable('ledger_records')}
        SET locked = ($1::date IS NOT NULL AND (invoice_date <= $1::date OR value_date <= $1::date))
        WHERE owner_id = $2`,
@@ -305,7 +308,10 @@ async function removeOwner() {
       'financial_accounts',
       'tax_categories',
     ]) {
-      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
+      const sql = `DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`;
+      await (table === 'ledger_records'
+        ? queryPastLedgerLockTrigger(client, sql, [OWNER_ID])
+        : client.query(sql, [OWNER_ID]));
     }
     await client.query(`DELETE FROM ${qualifyTable('audit_logs')} WHERE business_id = $1`, [
       OWNER_ID,
@@ -333,9 +339,11 @@ async function removeOwner() {
 /** The source rows as seeded, no stored ledger but the locked charge's, and the lock on. */
 async function reset() {
   await withSuperuserClient(async client => {
-    await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`, [
-      OWNER_ID,
-    ]);
+    await queryPastLedgerLockTrigger(
+      client,
+      `DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`,
+      [OWNER_ID],
+    );
     await client.query(`DELETE FROM ${qualifyTable('transactions')} WHERE id = $1`, [
       SPANNING_TRANSACTION,
     ]);
@@ -386,6 +394,7 @@ beforeAll(async () => {
       [OWNER_ID],
     );
     await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,
@@ -490,7 +499,7 @@ describe('gap 1: a charge with dates on both sides of the lock', () => {
 });
 
 /*
- * Gaps 2, 3, 5 and 6 of #5742 are open: each test below states what should hold and is marked
+ * Gaps 2 and 3 of #5742 are open: each test below states what should hold and is marked
  * `it.fails`, so it turns red on the day the gap is closed and the mark has to come off.
  */
 describe('gap 2: a document of the locked year', () => {
@@ -624,7 +633,7 @@ describe('gap 4: locking a year (step 8 of the annual audit)', () => {
 });
 
 describe('gap 5: a ledger write that started before the lock moved', () => {
-  it.fails('reads the lock date when it writes, not when its request began', async () => {
+  it('reads the lock date when it writes, not when its request began', async () => {
     await setLedgerLock(null);
     const context = newLedgerContext();
     // The request reads the owner's admin context while the ledger is open: every request does,
@@ -668,48 +677,129 @@ describe('gap 5: a ledger write that started before the lock moved', () => {
 });
 
 describe('gap 6: a write to a locked record that bypasses the application', () => {
-  const lockedRecord = async () =>
+  type Stored = Record<string, unknown> & { id: string; locked: boolean };
+  /** The whole stored row, apart from `updated_at`, which every UPDATE touches. */
+  const recordsOf = async (chargeId: string) =>
     (
-      await rows<{ id: string; debit_local_amount1: string; locked: boolean }>(
-        `SELECT id, debit_local_amount1, locked FROM ${qualifyTable('ledger_records')}
-         WHERE charge_id = $1`,
-        [LOCKED_CHARGE],
+      await rows<{ record: Stored }>(
+        `SELECT to_jsonb(r) - 'updated_at' AS record FROM ${qualifyTable('ledger_records')} r
+         WHERE charge_id = $1 ORDER BY id`,
+        [chargeId],
       )
-    )[0];
+    ).map(row => row.record);
+  const lockedRecord = async () => (await recordsOf(LOCKED_CHARGE))[0]!;
 
-  it.fails('cannot change its amount with plain SQL', async () => {
-    const record = await lockedRecord();
-    expect(record?.locked).toBe(true);
-
-    const outcome = await withSuperuserClient(client =>
-      client
-        .query(
-          `UPDATE ${qualifyTable('ledger_records')}
-           SET debit_local_amount1 = 999, credit_local_amount1 = 999 WHERE id = $1`,
-          [record!.id],
-        )
-        .then(
-          () => 'updated',
-          (error: Error) => error.message,
-        ),
-    );
-
-    expect(Number((await lockedRecord())?.debit_local_amount1)).toBe(100);
-    expect(outcome).not.toBe('updated');
-  });
-
-  it.fails('cannot be deleted with plain SQL', async () => {
-    const record = await lockedRecord();
-
-    const outcome = await withSuperuserClient(client =>
-      client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE id = $1`, [record!.id]).then(
-        () => 'deleted',
-        (error: Error) => error.message,
+  /** A statement on a connection of its own, as someone with database access would run it. */
+  const plainSql = (text: string, params: unknown[]) =>
+    withSuperuserClient(client =>
+      client.query(text, params).then(
+        result => `done: ${result.rowCount}`,
+        (error: Error & { code?: string }) => `${error.code}: ${error.message}`,
       ),
     );
 
-    expect(await lockedRecord()).toBeDefined();
-    expect(outcome).not.toBe('deleted');
+  it.each([
+    ['an amount', 'debit_local_amount1 = 999, credit_local_amount1 = 999', []],
+    ['a date', `invoice_date = '2025-03-01', value_date = '2025-03-01'`, []],
+    ['an account', 'debit_entity1 = credit_entity1', []],
+    ['the description', `description = 'rewritten'`, []],
+    ['the charge it belongs to', 'charge_id = $2', [UNBOOKED_CHARGE]],
+    ['the locked flag', 'locked = FALSE', []],
+  ] as const)('cannot change %s with plain SQL', async (_what, assignment, params) => {
+    const before = await lockedRecord();
+    expect(before.locked).toBe(true);
+
+    const outcome = await plainSql(
+      `UPDATE ${qualifyTable('ledger_records')} SET ${assignment} WHERE id = $1`,
+      [before.id, ...params],
+    );
+
+    expect(outcome).toBe(`23001: Ledger record ${before.id} is locked and cannot be changed`);
+    expect(await lockedRecord()).toEqual(before);
+  });
+
+  it('cannot be deleted with plain SQL', async () => {
+    const before = await lockedRecord();
+
+    const outcome = await plainSql(`DELETE FROM ${qualifyTable('ledger_records')} WHERE id = $1`, [
+      before.id,
+    ]);
+
+    expect(outcome).toBe(`23001: Ledger record ${before.id} is locked and cannot be deleted`);
+    expect(await lockedRecord()).toEqual(before);
+  });
+
+  it('fails a statement over many records as a whole, leaving the open ones too', async () => {
+    await seedRecord(UNBOOKED_CHARGE, '2025-02-01', 'open year expense');
+    const open = await recordsOf(UNBOOKED_CHARGE);
+    expect(open.map(record => record.locked)).toEqual([false]);
+
+    const outcome = await plainSql(
+      `UPDATE ${qualifyTable('ledger_records')} SET description = 'rewritten' WHERE owner_id = $1`,
+      [OWNER_ID],
+    );
+
+    expect(outcome).toContain('23001');
+    expect(await recordsOf(UNBOOKED_CHARGE)).toEqual(open);
+  });
+
+  it('lets through an UPDATE that leaves the locked record as it was', async () => {
+    const before = await lockedRecord();
+
+    const outcome = await plainSql(
+      `UPDATE ${qualifyTable('ledger_records')}
+       SET description = description, charge_id = charge_id, locked = TRUE WHERE id = $1`,
+      [before.id],
+    );
+
+    expect(outcome).toBe('done: 1');
+    expect(await lockedRecord()).toEqual(before);
+  });
+
+  it('leaves open records free to change and to delete', async () => {
+    await seedRecord(UNBOOKED_CHARGE, '2025-02-01', 'open year expense');
+    const [open] = await recordsOf(UNBOOKED_CHARGE);
+
+    expect(
+      await plainSql(
+        `UPDATE ${qualifyTable('ledger_records')} SET debit_local_amount1 = 50 WHERE id = $1`,
+        [open!.id],
+      ),
+    ).toBe('done: 1');
+    expect(
+      await plainSql(`DELETE FROM ${qualifyTable('ledger_records')} WHERE id = $1`, [open!.id]),
+    ).toBe('done: 1');
+  });
+
+  it('lets the lock move mark records, and a reopening leave them marked', async () => {
+    await seedRecord(UNBOOKED_CHARGE, '2025-02-01', 'next year expense');
+    const lockMutation = /* GraphQL */ `
+      mutation ($date: TimelessDate!) {
+        lockLedgerRecords(date: $date, overrideReason: "gap 6 test")
+      }
+    `;
+
+    // the move forward marks the record of February 2025
+    const moved = await graphql(lockMutation, { date: '2025-02-28' });
+    expect(moved.errors).toBeUndefined();
+    expect((await recordsOf(UNBOOKED_CHARGE)).map(record => record.locked)).toEqual([true]);
+
+    // reopening moves the date only: nothing clears a mark, so the trigger has nothing to refuse
+    const reopened = await graphql(
+      /* GraphQL */ `
+        mutation ($date: TimelessDate!) {
+          unlockLedger(date: $date, reason: "gap 6 test")
+        }
+      `,
+      { date: LOCK_DATE },
+    );
+    expect(reopened.errors).toBeUndefined();
+    expect((await recordsOf(UNBOOKED_CHARGE)).map(record => record.locked)).toEqual([true]);
+    expect((await lockedRecord()).locked).toBe(true);
+
+    // and locking the same period again passes over the records already marked
+    const again = await graphql(lockMutation, { date: '2025-02-28' });
+    expect(again.errors).toBeUndefined();
   });
 });
 

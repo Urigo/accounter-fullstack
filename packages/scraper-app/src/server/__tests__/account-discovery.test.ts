@@ -12,7 +12,7 @@ afterEach(() => {
 
 describe('registerDiscoveredAccounts', () => {
   it('registers a new account as pending', async () => {
-    createVault('pw', '', '');
+    createVault('pw');
     await registerDiscoveredAccounts('poalim', 'poalim-1', [poalimAccount(600, 111)]);
 
     expect(getVault().accountRecords.map(r => [r.accountNumber, r.status])).toEqual([
@@ -21,7 +21,7 @@ describe('registerDiscoveredAccounts', () => {
   });
 
   it("ignores a Poalim account an older vault's ignored list named, and clears that entry", async () => {
-    createVault('pw', '', '');
+    createVault('pw');
     await updateVault(v => ({
       ...v,
       poalimAccounts: [

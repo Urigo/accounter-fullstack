@@ -8,7 +8,7 @@ import { UserProvider } from '../user-provider.js';
 
 /**
  * The dev-auth provider (`VITE_DEV_AUTH=1`), which reads the user context with a query of its
- * own. A new business scope hands it a new Relay store, as it does the Auth0 provider (see
+ * own. A new business scope hands it a new Relay store, as it does where people sign in (see
  * `boot-request.test.tsx`), and the app must come back on the new scope's context.
  */
 
@@ -16,7 +16,6 @@ import { UserProvider } from '../user-provider.js';
 vi.hoisted(() => {
   vi.stubEnv('VITE_DEV_AUTH', '1');
 });
-vi.mock('@auth0/auth0-react', () => ({ useAuth0: () => ({}) }));
 const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
 vi.mock('../../relay/environment.js', async importOriginal => ({
   ...(await importOriginal<object>()),

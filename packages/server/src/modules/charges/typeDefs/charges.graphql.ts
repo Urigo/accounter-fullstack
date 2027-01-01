@@ -55,7 +55,14 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Merge charges into one: the transactions, documents, ledger records, misc expenses and other linked records of chargeIdsToMerge move to the base charge, and the merged charges are deleted with their own tags, description and year spread. Typical use: join the charge holding an invoice with the charge holding the bank transaction that paid it. The base charge keeps its own fields and returns from APPROVED to PENDING. Returns the base charge as it is after the merge. Refused with code LEDGER_LOCK_ERROR when a merged charge has locked ledger records (dated on or before the ledger lock date, or flagged as locked), because the merge would move them: make that charge the base instead. Unlocked records may be merged into a base charge that has locked records, which stay as they are. The merge runs in one transaction: when it fails (reported as CommonError or as a GraphQL error), nothing is moved, changed or deleted. "
+    " Mark a charge as a prior-period adjustment: its income or expense belongs to an earlier tax year than the one it is booked in. The tax computation then takes what the charge books in every later year (by invoice date) out of that year's taxable income, as TaxReportYear.priorPeriodAdjustments; the ledger and the profit and loss stay as they are, and the earlier year is not amended. A null belongsToYear removes the mark. Foreign tax withheld, donations and R&D of the charge give no credit and are in no three-year spread; TaxReportYear.warnings says so. Refused with code LEDGER_LOCK_ERROR when the change would alter the tax of a year through a locked ledger record of the charge, and refused when the charge has ledger records but books no income or expense after belongsToYear. An APPROVED charge returns to PENDING. The year-end tax charge is not regenerated: call regenerateLedgerRecords on it afterwards. Returns the charge "
+    setChargePriorPeriodYear(
+      " a charge of the business the request acts on "
+      chargeId: UUID!
+      " the tax year the income or expense belongs to, 2000 to 2100; null removes the mark "
+      belongsToYear: Int
+    ): Charge! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Merge charges into one: the transactions, documents, ledger records, misc expenses and other linked records of chargeIdsToMerge move to the base charge, and the merged charges are deleted with their own tags, description and year spread. Typical use: join the charge holding an invoice with the charge holding the bank transaction that paid it. The base charge keeps its own fields and returns from APPROVED to PENDING. Returns the base charge as it is after the merge. Refused with code LEDGER_LOCK_ERROR when a merged charge has locked ledger records (dated on or before the ledger lock date, or flagged as locked), because the merge would move them: make that charge the base instead. Unlocked records may be merged into a base charge that has locked records, which stay as they are. Refused when the charges do not all have the same priorPeriodYear. The merge runs in one transaction: when it fails (reported as CommonError or as a GraphQL error), nothing is moved, changed or deleted. "
     mergeCharges(
       " the charge that survives and receives everything "
       baseChargeID: UUID!
@@ -113,6 +120,8 @@ export default gql`
     metadata: ChargeMetadata
     " the tax years the charge is spread over, when its expense or income belongs to years other than its dates; empty or null when the charge is not spread "
     yearsOfRelevance: [YearOfRelevance!]
+    " the earlier tax year the charge's income or expense belongs to, when it was booked in a later year because the earlier one was closed (see setChargePriorPeriodYear); null when the charge is not marked. Unlike yearsOfRelevance it moves no ledger record "
+    priorPeriodYear: Int
     " true when VAT is marked as not required for this charge, so missing VAT is not reported "
     optionalVAT: Boolean
     " true when the charge is marked as not needing documents, so missing documents are not reported "
@@ -138,6 +147,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -161,6 +171,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -184,6 +195,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -207,6 +219,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -230,6 +243,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -253,6 +267,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -276,6 +291,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -299,6 +315,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -322,6 +339,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -345,6 +363,7 @@ export default gql`
     maxDocumentsDate: TimelessDate
     metadata: ChargeMetadata
     yearsOfRelevance: [YearOfRelevance!]
+    priorPeriodYear: Int
     optionalVAT: Boolean
     optionalDocuments: Boolean
   }
@@ -411,6 +430,8 @@ export default gql`
     byChargeTypes: [ChargeType!]
     " Include only charges tied to one of these business trips "
     byBusinessTrips: [UUID!]
+    " Include only charges tied to a business trip that any of these employees or other travellers went on: the ids of BusinessTrip.attendees "
+    byTripTravellers: [UUID!]
     " Include only charges with a missing counterparty: a transaction without a business, or a document without a creditor / debtor "
     withMissingCounterparty: Boolean
     " Include only charges with the 'Invoice-Payment currency difference' switch on: main documents in one currency, paid by main transactions in another "
@@ -446,6 +467,10 @@ export default gql`
     AMOUNT
     " the same amount as AMOUNT, ignoring the sign "
     ABS_AMOUNT
+    " the name of the business trip the charge belongs to; the charges of one trip together, by date, and charges of no trip last "
+    BUSINESS_TRIP
+    " the name of the traveller of the charge's business trip (the first by name, when there are several); the charges of one trip together, by date, and charges of no trip last "
+    TRIP_TRAVELLER
   }
 
   " one numbered page of charges, as returned by allCharges and chargesWithMissingRequiredInfo "

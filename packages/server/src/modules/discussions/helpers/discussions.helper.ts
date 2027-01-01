@@ -8,6 +8,7 @@ import type {
 } from '../../../__generated__/types.js';
 import { UUID_REGEX } from '../../../shared/constants.js';
 import { resolveWriteTargetBusinessId } from '../../../shared/helpers/auth-scope.js';
+import { roleForReading } from '../../../shared/helpers/read-only-role.js';
 import type { AuthContext } from '../../../shared/types/auth.js';
 import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
@@ -18,7 +19,7 @@ import {
 } from '../../auth/providers/business-users.provider.js';
 import { escapeLikePattern } from '../../charges/providers/charges.provider.js';
 
-/** Stored as the author's name when the member has none: no Auth0 profile and no invitation. */
+/** Stored as the author's name when the member has none: no name, no address and no invitation. */
 export const UNKNOWN_MEMBER_NAME = 'Unknown member';
 
 /**
@@ -285,10 +286,12 @@ export async function requestBusinesses(
 /**
  * The businesses whose discussions the header counts and the Discussions page lists (spec V4, M1,
  * M2, S2, B1): those the request reads in which the caller is a member of the discussions, an
- * owner or an accountant (spec §3). Each comes with the caller's user id in that business, which
- * is what its mentions hold: one Auth0 subject can have a different local user id in each
- * business. Null for a caller with no user behind it, such as an API key, whom no message can
- * mention.
+ * owner or an accountant (spec §3). Each comes with the caller's user id, which is what mentions
+ * hold. Null for a caller with no user behind it, such as an API key, whom no message can mention.
+ *
+ * Only reads take their scope from here, so a read-only member counts as the role it reads as
+ * (`roleForReading`): it sees the discussions an accountant sees. It is not a member of them: it
+ * is not listed by `discussionMembersOf`, cannot be mentioned, and writes nothing.
  */
 export function discussionCountScopes(
   authContext: AuthContext,
@@ -303,16 +306,17 @@ export function discussionCountScopes(
       roleId: authContext.tenant.roleId ?? authContext.user?.roleId ?? '',
     },
   ];
-  const asUserId = (id: string | undefined) => (id && UUID_REGEX.test(id) ? id : null);
+  const callerId = authContext.user?.userId;
+  const userId = callerId && UUID_REGEX.test(callerId) ? callerId : null;
 
   return readScope.flatMap(businessId => {
     const membership = memberships.find(
       member => member.businessId.toLowerCase() === businessId.toLowerCase(),
     );
-    if (!membership || !DISCUSSION_MEMBER_ROLES.includes(membership.roleId)) {
+    if (!membership || !DISCUSSION_MEMBER_ROLES.includes(roleForReading(membership.roleId))) {
       return [];
     }
-    return [{ businessId, userId: asUserId(membership.userId ?? authContext.user?.userId) }];
+    return [{ businessId, userId }];
   });
 }
 

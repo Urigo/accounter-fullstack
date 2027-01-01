@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { resolveWriteTargetBusinessId } from '../../../shared/helpers/auth-scope.js';
+import { roleForReading } from '../../../shared/helpers/read-only-role.js';
 import type { AuthContext } from '../../../shared/types/auth.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
 import { ScopeProvider } from '../providers/scope.provider.js';
@@ -53,31 +54,29 @@ async function getActiveWriteTarget(injector: Injector): Promise<string> {
 }
 
 /**
- * Whether `ownerId` is the request's active business (the session's write target). A read that
- * depends on session-wide settings is only consistent for that owner. The annual tax computation
- * is not such a read: it takes the owner it is for (`loadAnnualTaxData`).
- */
-export async function isActiveReportOwner(injector: Injector, ownerId: string): Promise<boolean> {
-  return (await getActiveWriteTarget(injector)).toLowerCase() === ownerId.toLowerCase();
-}
-
-/**
  * Whether the caller's membership in `ownerId` carries one of `options.allowedRoles`. The
  * non-throwing form of {@link assertReportOwnerRole}, for fields that return an empty value to a
  * caller without the role instead of failing. `ownerId` is compared case-insensitively. Still
  * throws `UNAUTHENTICATED` when there is no auth context, rather than returning `false`.
+ *
+ * For a `read`, a read-only member counts as the role it reads as (`roleForReading`). For a
+ * `write`, which is what a caller that does not say gets, the membership's own role is compared,
+ * so a read-only member never passes.
  */
 export async function hasReportOwnerRole(
   injector: Injector,
   ownerId: string,
   options: Pick<ReportOwnerOptions, 'allowedRoles'>,
+  access: ReportOwnerAccess = 'write',
 ): Promise<boolean> {
   const authContext = await requireAuthContext(injector);
   const normalizedOwnerId = ownerId.toLowerCase();
   return (authContext.memberships ?? []).some(
     member =>
       member.businessId.toLowerCase() === normalizedOwnerId &&
-      options.allowedRoles.includes(member.roleId),
+      options.allowedRoles.includes(
+        access === 'read' ? roleForReading(member.roleId) : member.roleId,
+      ),
   );
 }
 
@@ -92,8 +91,9 @@ export async function assertReportOwnerRole(
   injector: Injector,
   ownerId: string,
   options: ReportOwnerOptions,
+  access: ReportOwnerAccess = 'write',
 ): Promise<void> {
-  if (!(await hasReportOwnerRole(injector, ownerId, options))) {
+  if (!(await hasReportOwnerRole(injector, ownerId, options, access))) {
     throw new GraphQLError(
       `Your role in business ${ownerId.toLowerCase()} does not allow access to its ${options.subject}`,
       {
@@ -122,8 +122,7 @@ export async function assertReportOwnerRole(
  *   switch to another business does not update.
  * - A `read` does not imply that the owner is the request's active business. A computation bound
  *   to the session (one that reads `getVerifiedAdminContext` or another active-business default)
- *   is only consistent for the active business, so pass it the owner, or gate it with
- *   {@link isActiveReportOwner}.
+ *   is only consistent for the active business, so pass it the owner.
  */
 export async function resolveReportOwner(
   injector: Injector,
@@ -134,19 +133,21 @@ export async function resolveReportOwner(
   const ownerId = requestedOwnerId?.toLowerCase();
   if (!ownerId) {
     const activeOwnerId = (await getActiveWriteTarget(injector)).toLowerCase();
-    await assertReportOwnerRole(injector, activeOwnerId, options);
+    await assertReportOwnerRole(injector, activeOwnerId, options, access);
     return activeOwnerId;
   }
 
   const scopeProvider = injector.get(ScopeProvider);
   if (access === 'read') {
+    // The role first: an employer is not in its employee's read scope (`leaveOutEmployers`), and the
+    // role is the reason to give.
+    await assertReportOwnerRole(injector, ownerId, options, access);
     await scopeProvider.getReadScope([ownerId]);
-    await assertReportOwnerRole(injector, ownerId, options);
     return ownerId;
   }
 
   await scopeProvider.resolveWriteTarget(ownerId);
-  await assertReportOwnerRole(injector, ownerId, options);
+  await assertReportOwnerRole(injector, ownerId, options, access);
   const activeOwnerId = (await getActiveWriteTarget(injector)).toLowerCase();
   if (activeOwnerId !== ownerId) {
     throw new GraphQLError(

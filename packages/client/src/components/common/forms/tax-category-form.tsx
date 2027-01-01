@@ -80,6 +80,10 @@ export function TaxCategoryForm({
   const onSubmit: SubmitHandler<UpdateTaxCategoryInput> = fields => {
     fields.sortCode &&= parseInt(fields.sortCode.toString());
     return updateTaxCategory({ fields, taxCategoryId: taxCategory.id }).then(res => {
+      if (fields.irsCode != null && res?.irsCode === null) {
+        // The server does not store a code that repeats the sort code's default: show it as inherited
+        useFormManager.resetField('irsCode', { defaultValue: null });
+      }
       if (res?.id) {
         onSaved?.(res.id);
       }

@@ -1,4 +1,5 @@
 {
+  "0 for a worker paid by the hour": "0 לעובד בשכר שעתי",
   "A missing VAT amount is not reported as missing info.": "סכום מע\"מ חסר לא ידווח כמידע חסר.",
   "Add document": "הוספת מסמך",
   "Add salary record": "הוספת רשומת משכורת",
@@ -82,6 +83,10 @@
   "Charge Description": "תיאור החיוב",
   "Charge ID": "מזהה חיוב",
   "Charge ID:": "מזהה חיוב:",
+  "Prior-period adjustment": "התאמה בגין שנה קודמת",
+  "For an expense or income of an earlier tax year that was booked later, because that year was closed. The tax report takes it out of the taxable income of the year it is booked in. The ledger does not change. Nothing is added to the earlier year: amend its tax report by hand if needed. Foreign tax withheld, donations and R&D in the charge get no tax credit or three-year spread.": "להוצאה או הכנסה של שנת מס קודמת שנרשמה מאוחר יותר, משום שאותה שנה נסגרה. דוח המס מוציא אותה מההכנסה החייבת של השנה שבה נרשמה. פקודות היומן אינן משתנות. דבר אינו מתווסף לשנה המוקדמת: יש לתקן את דוח המס שלה ידנית במידת הצורך. מס זר שנוכה, תרומות ומו\"פ שבחיוב אינם מקנים זיכוי ממס או פריסה לשלוש שנים.",
+  "Enter a year, such as 2024": "יש להזין שנה, למשל 2024",
+  "Belongs to tax year": "שייך לשנת המס",
   "Charge Spread": "פריסת חיוב",
   "Charge Type": "סוג חיוב",
   "Cheque (צ׳ק)": "צ׳ק",
@@ -207,7 +212,9 @@
   "Government ID is required for Israeli businesses": "מספר זיהוי ממשלתי הוא שדה חובה לעסקים ישראליים",
   "Health Insurance": "ביטוח בריאות",
   "Hebrew": "עברית",
+  "Hourly Rate": "תעריף שעתי",
   "Hours": "שעות",
+  "Hours Worked": "שעות עבודה",
   "ID:": "מזהה:",
   "IRS Code": "קוד 6111",
   "Image URL": "כתובת התמונה",
@@ -314,7 +321,7 @@
   "Price": "מחיר",
   "Quantity": "כמות",
   "Recovery": "דמי הבראה",
-  "Redundant override: sort code {sortCode} already defaults to this IRS code. Clear it to follow the sort code.": "עקיפה מיותרת: קוד המיון {sortCode} כבר מגדיר את קוד ה-IRS הזה כברירת מחדל. נקו את העקיפה כדי לעקוב אחרי קוד המיון.",
+  "Duplicate: this IRS code repeats the default of sort code {sortCode}. Clear it to follow the sort code.": "כפול: קוד ה-IRS הזה זהה לברירת המחדל של קוד המיון {sortCode}. נקו אותו כדי לעקוב אחרי קוד המיון.",
   "Remarks": "הערות",
   "Remove {label}": "הסרת {label}",
   "Required": "שדה חובה",
@@ -469,5 +476,6 @@
   "Looks like the same document": "נראה כמו אותו מסמך",
   "Open the charge of the other document": "פתיחת החיוב של המסמך השני",
   "The other document is not on a charge": "המסמך השני אינו משויך לחיוב",
-  "Possible duplicate: this document may already be stored": "כפילות אפשרית: ייתכן שהמסמך כבר שמור"
+  "Possible duplicate: this document may already be stored": "כפילות אפשרית: ייתכן שהמסמך כבר שמור",
+  "The files were downloaded. Before you hand them over, note:": "הקבצים הורדו. לפני שמוסרים אותם, שימו לב:"
 }

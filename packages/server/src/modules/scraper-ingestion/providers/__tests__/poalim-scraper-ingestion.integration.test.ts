@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { createTriggerlessPool } from '../../../../__tests__/helpers/triggerless-pool.js';
 import type {
   PoalimDepositTaxEventInput,
   PoalimForeignTransactionInput,
@@ -26,19 +27,29 @@ import { TransferOrdersProvider } from '../../../transactions/providers/transfer
 import { ScraperAccountSetupProvider } from '../account-setup.provider.js';
 import { PoalimScraperIngestionProvider } from '../poalim-scraper-ingestion.provider.js';
 import { removeAccountsOf, setUpAccount, unusedNumber } from './financial-accounts.fixtures.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 let pool: Pool;
+/** Stores the raw rows without what their insert triggers make of them. */
+let triggerlessPool: Pool;
 let provider: PoalimScraperIngestionProvider;
-
-const TRIGGER_TABLES = [
-  'poalim_ils_account_transactions',
-  'poalim_foreign_account_transactions',
-  'poalim_swift_account_transactions',
-];
+/** The same on `triggerlessPool`, for the uploads of ILS, foreign and SWIFT rows. */
+let rawProvider: PoalimScraperIngestionProvider;
 
 // poalim_securities and poalim_securities_transactions carry a real owner_id FK, so the tenant this suite acts as
 // must exist in accounter_schema.businesses. Seeded in beforeAll, removed in afterAll.
 const TEST_OWNER_ID = '00000000-0000-0000-0000-0000000005ec';
+
+const OWN_ACCOUNTS = `SELECT account_number FROM accounter_schema.financial_accounts WHERE owner_id = '${TEST_OWNER_ID}'`;
+
+/** This suite's rows of each raw table: those of its accounts, or with the ids its transfers carry. */
+const OWN_ROWS = {
+  poalim_ils_account_transactions: `account_number::text IN (${OWN_ACCOUNTS})`,
+  poalim_foreign_account_transactions: `account_number::text IN (${OWN_ACCOUNTS})`,
+  poalim_swift_account_transactions: "transfer_catenated_id LIKE 'SWIFT-%'",
+} as const;
+
+type RawTable = keyof typeof OWN_ROWS;
 
 function createMockAuthContextProvider(): AuthContextProvider {
   return {
@@ -49,7 +60,6 @@ function createMockAuthContextProvider(): AuthContextProvider {
         tenant: { businessId: TEST_OWNER_ID },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -60,10 +70,8 @@ function createMockAuthContextProvider(): AuthContextProvider {
   } as unknown as AuthContextProvider;
 }
 
-beforeAll(async () => {
-  pool = await connectTestDb();
-  await runMigrationsIfNeeded(pool);
-  const dbProvider = new DBProvider(pool);
+function createProvider(connections: Pool): PoalimScraperIngestionProvider {
+  const dbProvider = new DBProvider(connections);
   const authContextProvider = createMockAuthContextProvider();
   const dbClient = new TenantAwareDBClient(dbProvider, authContextProvider);
   // The securities upload creates a business per ingested ISIN. The tenant here has no
@@ -85,8 +93,9 @@ dbClient,
 adminContextProvider,
 new AuditLogsProvider(dbClient),
 new LockedPeriodUseProvider(adminContextProvider),
+new ClassificationHistoryProvider(dbClient),
 );
-  provider = new PoalimScraperIngestionProvider(
+  return new PoalimScraperIngestionProvider(
     dbClient,
     authContextProvider,
     adminContextProvider,
@@ -101,6 +110,7 @@ new LockedPeriodUseProvider(adminContextProvider),
         adminContextProvider,
         new AuditLogsProvider(dbClient),
         new LockedPeriodUseProvider(adminContextProvider),
+        new ClassificationHistoryProvider(dbClient),
       ),
       businessesProvider,
       taxCategoriesProvider,
@@ -113,6 +123,14 @@ new LockedPeriodUseProvider(adminContextProvider),
     new ScraperAccountSetupProvider(dbClient, authContextProvider),
     new TransferOrdersProvider(dbClient),
   );
+}
+
+beforeAll(async () => {
+  pool = await connectTestDb();
+  await runMigrationsIfNeeded(pool);
+  triggerlessPool = createTriggerlessPool();
+  provider = createProvider(pool);
+  rawProvider = createProvider(triggerlessPool);
 
   // poalim_securities.owner_id is a real FK, so the acting tenant must exist.
   await pool.query(
@@ -136,18 +154,12 @@ new LockedPeriodUseProvider(adminContextProvider),
     bankNumber: 12,
     branchNumber: 600,
   });
-
-  // Disable triggers so inserts don't cascade into charges/transactions,
-  // which require financial_accounts and owner_id to be set up.
-  for (const table of TRIGGER_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} DISABLE TRIGGER ALL`);
-  }
 });
 
 afterAll(async () => {
-  for (const table of TRIGGER_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} ENABLE TRIGGER ALL`);
-  }
+  // Each table is cleared before its tests, not after, so the last test's rows are still there.
+  for (const table of Object.keys(OWN_ROWS) as RawTable[]) await removeRows(table);
+  await triggerlessPool.end();
   // The securities upload creates a business per ingested ISIN; the owner FKs are NO ACTION,
   // so those have to go before the tenant they belong to.
   await pool.query(
@@ -170,12 +182,14 @@ afterAll(async () => {
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-async function truncate(table: string) {
+async function removeRows(table: RawTable) {
   // Use DELETE instead of TRUNCATE CASCADE to avoid acquiring ACCESS EXCLUSIVE locks on
   // tables with FK references (e.g. transactions_raw_list), which deadlocks with
-  // concurrently-running integration tests. Triggers are disabled in beforeAll so
+  // concurrently-running integration tests. The rows were stored without triggers, so
   // no dependent rows exist in other tables.
-  await pool.query(`DELETE FROM accounter_schema.${table}`);
+  //
+  // Only this suite's rows: other suites write to these tables at the same time.
+  await triggerlessPool.query(`DELETE FROM accounter_schema.${table} WHERE ${OWN_ROWS[table]}`);
 }
 
 /**
@@ -190,7 +204,7 @@ async function truncateOwned(table: string) {
 // ── Poalim ILS ────────────────────────────────────────────────────────────────
 
 describe('uploadPoalimIlsTransactions', () => {
-  beforeEach(() => truncate('poalim_ils_account_transactions'));
+  beforeEach(() => removeRows('poalim_ils_account_transactions'));
 
   const baseTx: PoalimIlsTransactionInput = {
     eventDate: '2024-01-15',
@@ -229,36 +243,36 @@ describe('uploadPoalimIlsTransactions', () => {
   };
 
   it('inserts new transactions', async () => {
-    const result = await provider.uploadPoalimIlsTransactions([baseTx]);
+    const result = await rawProvider.uploadPoalimIlsTransactions([baseTx]);
     expect(result.inserted).toBe(1);
     expect(result.skipped).toBe(0);
     expect(result.insertedIds).toHaveLength(1);
   });
 
   it('skips duplicate transactions (ON CONFLICT)', async () => {
-    await provider.uploadPoalimIlsTransactions([baseTx]);
-    const result = await provider.uploadPoalimIlsTransactions([baseTx]);
+    await rawProvider.uploadPoalimIlsTransactions([baseTx]);
+    const result = await rawProvider.uploadPoalimIlsTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
     expect(result.insertedIds).toHaveLength(0);
   });
 
   it('returns correct counts for mixed new and duplicate', async () => {
-    await provider.uploadPoalimIlsTransactions([baseTx]);
+    await rawProvider.uploadPoalimIlsTransactions([baseTx]);
     const newTx: PoalimIlsTransactionInput = { ...baseTx, serialNumber: 2, referenceNumber: '1002' };
-    const result = await provider.uploadPoalimIlsTransactions([baseTx, newTx]);
+    const result = await rawProvider.uploadPoalimIlsTransactions([baseTx, newTx]);
     expect(result.inserted).toBe(1);
     expect(result.skipped).toBe(1);
   });
 
   it('returns empty result for empty input', async () => {
-    const result = await provider.uploadPoalimIlsTransactions([]);
+    const result = await rawProvider.uploadPoalimIlsTransactions([]);
     expect(result).toEqual({ inserted: 0, skipped: 0, insertedIds: [], changedTransactions: [], insertedTransactions: [] });
   });
 
   it('refuses an account that is not set up before storing anything, naming it', async () => {
     const missing = await unusedNumber(pool);
-    const upload = provider.uploadPoalimIlsTransactions([
+    const upload = rawProvider.uploadPoalimIlsTransactions([
       baseTx,
       { ...baseTx, accountNumber: missing, serialNumber: 2 },
     ]);
@@ -275,7 +289,8 @@ describe('uploadPoalimIlsTransactions', () => {
       },
     });
     const { rowCount } = await pool.query(
-      'SELECT 1 FROM accounter_schema.poalim_ils_account_transactions',
+      'SELECT 1 FROM accounter_schema.poalim_ils_account_transactions WHERE account_number = ANY($1)',
+      [[baseTx.accountNumber, missing]],
     );
     expect(rowCount).toBe(0);
   });
@@ -290,7 +305,7 @@ describe('uploadPoalimIlsTransactions', () => {
       branchNumber: 600,
     });
     await expect(
-      provider.uploadPoalimIlsTransactions([
+      rawProvider.uploadPoalimIlsTransactions([
         { ...baseTx, accountNumber },
         { ...baseTx, accountNumber, branchNumber: 615, serialNumber: 2 },
       ]),
@@ -313,7 +328,7 @@ describe('uploadPoalimIlsTransactions', () => {
       bankNumber: 12,
       branchNumber: 600,
     });
-    const result = await provider.uploadPoalimIlsTransactions([{ ...baseTx, accountNumber }]);
+    const result = await rawProvider.uploadPoalimIlsTransactions([{ ...baseTx, accountNumber }]);
     expect(result.inserted).toBe(1);
   });
 });
@@ -321,7 +336,7 @@ describe('uploadPoalimIlsTransactions', () => {
 // ── Poalim Foreign ────────────────────────────────────────────────────────────
 
 describe('uploadPoalimForeignTransactions', () => {
-  beforeEach(() => truncate('poalim_foreign_account_transactions'));
+  beforeEach(() => removeRows('poalim_foreign_account_transactions'));
 
   const baseTx: PoalimForeignTransactionInput = {
     executingDate: '2024-01-15',
@@ -359,14 +374,14 @@ describe('uploadPoalimForeignTransactions', () => {
   };
 
   it('inserts new foreign transactions', async () => {
-    const result = await provider.uploadPoalimForeignTransactions([baseTx]);
+    const result = await rawProvider.uploadPoalimForeignTransactions([baseTx]);
     expect(result.inserted).toBe(1);
     expect(result.skipped).toBe(0);
   });
 
   it('skips duplicate foreign transactions', async () => {
-    await provider.uploadPoalimForeignTransactions([baseTx]);
-    const result = await provider.uploadPoalimForeignTransactions([baseTx]);
+    await rawProvider.uploadPoalimForeignTransactions([baseTx]);
+    const result = await rawProvider.uploadPoalimForeignTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
   });
@@ -375,7 +390,7 @@ describe('uploadPoalimForeignTransactions', () => {
     const accountNumber = await unusedNumber(pool);
     await setUpAccount(pool, { accountNumber, type: 'BANK_ACCOUNT', ownerId: TEST_OWNER_ID });
     await expect(
-      provider.uploadPoalimForeignTransactions([baseTx, { ...baseTx, accountNumber }]),
+      rawProvider.uploadPoalimForeignTransactions([baseTx, { ...baseTx, accountNumber }]),
     ).rejects.toMatchObject({
       message: expect.stringContaining(
         `Poalim account 12-600-${accountNumber} is set up in Accounter without bank details`,
@@ -383,7 +398,8 @@ describe('uploadPoalimForeignTransactions', () => {
       extensions: { accounts: [{ accountNumber: String(accountNumber), reason: 'NO_BANK_DETAILS' }] },
     });
     const { rowCount } = await pool.query(
-      'SELECT 1 FROM accounter_schema.poalim_foreign_account_transactions',
+      'SELECT 1 FROM accounter_schema.poalim_foreign_account_transactions WHERE account_number = ANY($1)',
+      [[baseTx.accountNumber, accountNumber]],
     );
     expect(rowCount).toBe(0);
   });
@@ -392,7 +408,7 @@ describe('uploadPoalimForeignTransactions', () => {
 // ── Poalim Swift ──────────────────────────────────────────────────────────────
 
 describe('uploadPoalimSwiftTransactions', () => {
-  beforeEach(() => truncate('poalim_swift_account_transactions'));
+  beforeEach(() => removeRows('poalim_swift_account_transactions'));
 
   const baseSwift: PoalimSwiftTransactionInput = {
     transferCatenatedId: 'SWIFT-001',
@@ -405,14 +421,14 @@ describe('uploadPoalimSwiftTransactions', () => {
   };
 
   it('inserts new swift transactions', async () => {
-    const result = await provider.uploadPoalimSwiftTransactions([baseSwift]);
+    const result = await rawProvider.uploadPoalimSwiftTransactions([baseSwift]);
     expect(result.inserted).toBe(1);
     expect(result.skipped).toBe(0);
   });
 
   it('skips duplicate swift transactions by transferCatenatedId', async () => {
-    await provider.uploadPoalimSwiftTransactions([baseSwift]);
-    const result = await provider.uploadPoalimSwiftTransactions([baseSwift]);
+    await rawProvider.uploadPoalimSwiftTransactions([baseSwift]);
+    const result = await rawProvider.uploadPoalimSwiftTransactions([baseSwift]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
   });
@@ -429,7 +445,7 @@ describe('uploadPoalimSwiftTransactions', () => {
       beneficiaryEnglishCityName: 'OLDTOWN 12345',
       beneficiaryEnglishCountryName: 'EXAMPLELAND',
     };
-    await provider.uploadPoalimSwiftTransactions([sent]);
+    await rawProvider.uploadPoalimSwiftTransactions([sent]);
 
     const restated = {
       ...sent,
@@ -440,7 +456,7 @@ describe('uploadPoalimSwiftTransactions', () => {
       beneficiaryEnglishStreetName: '2 NEW AVENUE',
       beneficiaryEnglishCityName: 'NEWTOWN 67890',
     };
-    const first = await provider.uploadPoalimSwiftTransactions([restated]);
+    const first = await rawProvider.uploadPoalimSwiftTransactions([restated]);
     expect(first.changedTransactions).toHaveLength(1);
 
     const { rows } = await pool.query(
@@ -468,15 +484,15 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(rows[0].latest_beneficiary_address_seen_at).toBeInstanceOf(Date);
 
     // Once stored, the same restatement is no longer a change
-    const second = await provider.uploadPoalimSwiftTransactions([restated]);
+    const second = await rawProvider.uploadPoalimSwiftTransactions([restated]);
     expect(second.changedTransactions).toEqual([]);
   });
 
   it('stores and reports a new data origin code', async () => {
     const sent = { ...baseSwift, transferCatenatedId: 'SWIFT-ORIGIN', dataOriginCode: '1' };
-    await provider.uploadPoalimSwiftTransactions([sent]);
+    await rawProvider.uploadPoalimSwiftTransactions([sent]);
 
-    const moved = await provider.uploadPoalimSwiftTransactions([{ ...sent, dataOriginCode: '2' }]);
+    const moved = await rawProvider.uploadPoalimSwiftTransactions([{ ...sent, dataOriginCode: '2' }]);
     expect(moved.changedTransactions.flatMap(c => c.changedFields)).toEqual([
       { field: 'data_origin_code', oldValue: '1', newValue: '2' },
     ]);
@@ -492,7 +508,7 @@ describe('uploadPoalimSwiftTransactions', () => {
   it('refuses a transfer whose fee is zero or more, for an account that is not set up', async () => {
     const missing = await unusedNumber(pool);
     await expect(
-      provider.uploadPoalimSwiftTransactions([
+      rawProvider.uploadPoalimSwiftTransactions([
         {
           ...baseSwift,
           transferCatenatedId: 'SWIFT-FEE',
@@ -508,7 +524,7 @@ describe('uploadPoalimSwiftTransactions', () => {
 
   it('takes a transfer the trigger stores without a transaction, for any account', async () => {
     const missing = await unusedNumber(pool);
-    const result = await provider.uploadPoalimSwiftTransactions([
+    const result = await rawProvider.uploadPoalimSwiftTransactions([
       // No value-date amount: the fee is NULL.
       { ...baseSwift, transferCatenatedId: 'SWIFT-NO-FEE', accountNumber: missing },
       // A negative fee.
@@ -524,22 +540,103 @@ describe('uploadPoalimSwiftTransactions', () => {
   });
 
   it('does not report a blank placeholder against a stored null as a change', async () => {
-    await provider.uploadPoalimSwiftTransactions([baseSwift]);
-    const result = await provider.uploadPoalimSwiftTransactions([
+    await rawProvider.uploadPoalimSwiftTransactions([baseSwift]);
+    const result = await rawProvider.uploadPoalimSwiftTransactions([
       { ...baseSwift, swiftRemittanceInformation70: ' ', swiftDetailsOfCharges71A: '' },
     ]);
     expect(result.changedTransactions).toEqual([]);
   });
 
   it('reports a real value against a stored null as a change', async () => {
-    await provider.uploadPoalimSwiftTransactions([baseSwift]);
-    const result = await provider.uploadPoalimSwiftTransactions([
+    await rawProvider.uploadPoalimSwiftTransactions([baseSwift]);
+    const result = await rawProvider.uploadPoalimSwiftTransactions([
       { ...baseSwift, swiftRemittanceInformation70: 'INVOICE 42' },
     ]);
     expect(result.changedTransactions).toHaveLength(1);
     expect(result.changedTransactions[0].changedFields).toEqual([
       { field: 'swift_remittance_information_70', oldValue: 'null', newValue: 'INVOICE 42' },
     ]);
+  });
+
+  async function storedTexts(transferCatenatedId: string) {
+    const { rows } = await pool.query(
+      `SELECT swift_instruction_code_23e, swift_exchange_rate_36, swift_ordering_customer_50k,
+              swift_ordering_institution_52d, swift_account_with_institution_57,
+              swift_beneficiary_customer_59, swift_remittance_information_70,
+              swift_senders_to_receiver_information_72, swift_regulatory_reporting_77b
+       FROM accounter_schema.poalim_swift_account_transactions
+       WHERE transfer_catenated_id = $1`,
+      [transferCatenatedId],
+    );
+    return rows[0];
+  }
+
+  it('fills in the message texts a stored transfer has none of, as a new transfer has them', async () => {
+    // Synthetic values only, with the spaces and line breaks a bank leaves in them
+    const texts = {
+      swiftInstructionCode23E: 'HOLD ',
+      swiftExchangeRate36: '1,0842 ',
+      swiftOrderingCustomer50K: '/123\nACME INC ',
+      swiftOrderingInstitution52D: 'EXAMPLE BANK\n1 MAIN STREET ',
+      swiftAccountWithInstitution57: 'EXAMPLEXXX ',
+      swiftBeneficiaryCustomer59: '/456\nEXAMPLE LTD ',
+      swiftRemittanceInformation70: 'INVOICE 42 \n/ROC/123 ',
+      swiftSendersToReceiverInformation72: '/ACC/NOTE ',
+      swiftRegulatoryReporting77B: '/BENEFRES/XX ',
+    };
+    // Stored without them: most as null, one as the blank the scraper sends for "none"
+    const old = { ...baseSwift, transferCatenatedId: 'SWIFT-OLD' };
+    await rawProvider.uploadPoalimSwiftTransactions([
+      { ...old, swiftRemittanceInformation70: ' ' },
+    ]);
+
+    const rescraped = [
+      { ...old, ...texts },
+      { ...old, ...texts, transferCatenatedId: 'SWIFT-NEW' },
+    ];
+    const first = await rawProvider.uploadPoalimSwiftTransactions(rescraped);
+    const filled = await storedTexts('SWIFT-OLD');
+    expect(filled).toEqual(await storedTexts('SWIFT-NEW'));
+    expect(Object.values(filled)).toEqual(Object.values(texts));
+    expect(first.changedTransactions).toHaveLength(1);
+    expect(
+      Object.fromEntries(
+        first.changedTransactions[0].changedFields.map(({ field, oldValue, newValue }) => {
+          expect(oldValue).toBe('null');
+          return [field, newValue];
+        }),
+      ),
+    ).toEqual(filled);
+    expect(first.changedTransactions[0].changedFields).toHaveLength(9);
+
+    // Once stored, they are no longer a change
+    const second = await rawProvider.uploadPoalimSwiftTransactions(rescraped);
+    expect(second.changedTransactions).toEqual([]);
+  });
+
+  it('keeps a stored message text that the bank now words differently', async () => {
+    const stored = {
+      ...baseSwift,
+      swiftBeneficiaryCustomer59: 'EXAMPLE LTD',
+      swiftRemittanceInformation70: 'INVOICE 42',
+    };
+    await rawProvider.uploadPoalimSwiftTransactions([stored]);
+    const result = await rawProvider.uploadPoalimSwiftTransactions([
+      {
+        ...stored,
+        swiftStatusCode: '0Y',
+        swiftBeneficiaryCustomer59: 'EXAMPLE LIMITED',
+        swiftRemittanceInformation70: 'INVOICE 43',
+      },
+    ]);
+    expect(result.changedTransactions[0].changedFields).toEqual([
+      { field: 'swift_status_code', oldValue: 'null', newValue: '0Y' },
+      { field: 'swift_remittance_information_70', oldValue: 'INVOICE 42', newValue: 'INVOICE 43' },
+    ]);
+    expect(await storedTexts('SWIFT-001')).toMatchObject({
+      swift_beneficiary_customer_59: 'EXAMPLE LTD',
+      swift_remittance_information_70: 'INVOICE 42',
+    });
   });
 
   async function storedDocumentTypeCode(): Promise<number | null> {
@@ -552,13 +649,13 @@ describe('uploadPoalimSwiftTransactions', () => {
   }
 
   it('stores documentTypeCode on insert', async () => {
-    await provider.uploadPoalimSwiftTransactions([{ ...baseSwift, documentTypeCode: 3 }]);
+    await rawProvider.uploadPoalimSwiftTransactions([{ ...baseSwift, documentTypeCode: 3 }]);
     expect(await storedDocumentTypeCode()).toBe(3);
   });
 
   it('reports a different documentTypeCode as a change and follows the bank', async () => {
-    await provider.uploadPoalimSwiftTransactions([{ ...baseSwift, documentTypeCode: 3 }]);
-    const result = await provider.uploadPoalimSwiftTransactions([
+    await rawProvider.uploadPoalimSwiftTransactions([{ ...baseSwift, documentTypeCode: 3 }]);
+    const result = await rawProvider.uploadPoalimSwiftTransactions([
       { ...baseSwift, documentTypeCode: 4 },
     ]);
     expect(result.changedTransactions).toHaveLength(1);

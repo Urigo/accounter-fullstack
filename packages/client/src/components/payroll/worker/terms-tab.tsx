@@ -12,7 +12,7 @@ import {
 } from '../../../helpers/payroll.js';
 import { useAddEmployeeTerms } from '../../../hooks/use-payroll-worker-mutations.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
-import { numericDateLocale, t } from '../../../i18n/index.js';
+import { ltr, numericDateLocale, t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import type {
   TermsTab_worker$data,
@@ -27,6 +27,7 @@ import { Label } from '../../ui/label.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { Switch } from '../../ui/switch.js';
 import { Textarea } from '../../ui/textarea.js';
+import { PayrollMonthInput } from '../period-pickers.js';
 import { Cell, ListEditor } from './list-editor.js';
 
 const workerFragment = graphql`
@@ -187,7 +188,7 @@ export function TermsTab({ worker, canEdit, onChange }: Props): ReactElement {
                 <CardContent className="flex flex-col gap-3 text-sm">
                   <div className="grid grid-cols-2 gap-x-6 gap-y-1 md:grid-cols-5">
                     <Term label={t('Base salary')}>
-                      {formatIls(version.baseSalary)}{' '}
+                      <bdi dir="ltr">{formatIls(version.baseSalary)}</bdi>{' '}
                       <span className="text-gray-500">
                         {PAY_BASIS_LABELS[version.payBasis].toLowerCase()}
                       </span>
@@ -199,7 +200,7 @@ export function TermsTab({ worker, canEdit, onChange }: Props): ReactElement {
                     <Term label={t('Global overtime')}>
                       {version.globalOvertimeAmount == null
                         ? '—'
-                        : `${formatIls(version.globalOvertimeAmount)}${version.globalOvertimePensionable ? ` (${t('pensionable')})` : ''}`}
+                        : `${ltr(formatIls(version.globalOvertimeAmount))}${version.globalOvertimePensionable ? ` (${t('pensionable')})` : ''}`}
                     </Term>
                     <Term label={t('Recorded')}>
                       {new Date(version.createdAt).toLocaleDateString(numericDateLocale)}
@@ -210,7 +211,8 @@ export function TermsTab({ worker, canEdit, onChange }: Props): ReactElement {
                       <span className="text-gray-500">{t('Allowances:')}</span>
                       {version.allowances.map(allowance => (
                         <Badge key={allowance.code} variant="outline">
-                          {allowance.label || allowance.code} {formatIls(allowance.amount, 0)}
+                          {allowance.label || allowance.code}{' '}
+                          <bdi dir="ltr">{formatIls(allowance.amount, 0)}</bdi>
                           {allowance.pensionable ? ` · ${t('pensionable')}` : ''}
                           {allowance.taxable ? '' : ` · ${t('tax-free')}`}
                         </Badge>
@@ -222,7 +224,8 @@ export function TermsTab({ worker, canEdit, onChange }: Props): ReactElement {
                       <span className="text-gray-500">{t('Benefits in kind:')}</span>
                       {version.benefits.map(benefit => (
                         <Badge key={benefit.code} variant="outline">
-                          {benefit.label || benefit.code} {formatIls(benefit.value, 0)}
+                          {benefit.label || benefit.code}{' '}
+                          <bdi dir="ltr">{formatIls(benefit.value, 0)}</bdi>
                         </Badge>
                       ))}
                     </div>
@@ -319,12 +322,11 @@ function TermsForm({
           <div className="grid gap-3 md:grid-cols-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="terms-from">{t('Effective from')}</Label>
-              <Input
+              <PayrollMonthInput
                 id="terms-from"
-                type="month"
-                value={form.effectiveFrom}
-                onChange={event => set('effectiveFrom', event.target.value)}
-                required
+                className="w-full"
+                month={isPayrollMonth(form.effectiveFrom) ? form.effectiveFrom : null}
+                onChange={month => set('effectiveFrom', month)}
               />
             </div>
             <div className="flex flex-col gap-1.5">

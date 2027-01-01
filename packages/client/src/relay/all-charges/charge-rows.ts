@@ -6,9 +6,9 @@ import type { CounterpartyProps } from '../../components/charges/cells/counterpa
 import { getDateProps } from '../../components/charges/cells/date.js';
 import type { ChargeRow } from '../../components/charges/charges-table.js';
 import {
-  shouldHaveCounterparty,
   shouldHaveTaxCategory,
   shouldHaveVat,
+  showsCounterparty,
 } from '../../components/charges/utils.js';
 
 /**
@@ -207,7 +207,7 @@ export function toChargeRow(
           amountValue: charge.totalAmount?.raw,
         }
       : undefined,
-    counterparty: shouldHaveCounterparty(type)
+    counterparty: showsCounterparty(type, charge.counterparty)
       ? {
           counterparty: charge.counterparty ? toEntity(charge.counterparty) : undefined,
           counterparties:

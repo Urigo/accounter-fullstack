@@ -1,0 +1,9 @@
+<fiparserplugin scriptid="customscript_accounter_bank_feed_parser">
+  <description>Turns the transactions the Accounter Bank Feed downloaded into bank data</description>
+  <isinactive>F</isinactive>
+  <loglevel>ERROR</loglevel>
+  <name>Accounter Bank Feed Parser</name>
+  <notifyowner>T</notifyowner>
+  <scriptfile>[/SuiteScripts/accounter/accounter_bank_feed_parser.js]</scriptfile>
+  <status>TESTING</status>
+</fiparserplugin>

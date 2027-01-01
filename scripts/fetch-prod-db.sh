@@ -7,7 +7,11 @@
 #
 # Usage:
 #   scripts/fetch-prod-db.sh                 # dump prod, restore as a new timestamped database
-#   scripts/fetch-prod-db.sh --keep-dump     # same, but keep the dump files afterwards
+#   scripts/fetch-prod-db.sh --firewall      # same, opening the server's firewall to your public IP
+#                                            # only while it dumps (needs `az login`)
+#   scripts/fetch-prod-db.sh --az            # same as --firewall, and signing in to the database with
+#                                            # your Azure account (Microsoft Entra), not a password
+#   scripts/fetch-prod-db.sh --keep-dump     # keep the dump files afterwards (combines with the above)
 #   scripts/fetch-prod-db.sh list            # list local prod copies
 #   scripts/fetch-prod-db.sh drop <name>     # drop one local prod copy
 #   scripts/fetch-prod-db.sh migrate <name>  # apply the repo's migrations to a copy (as postgres),
@@ -21,12 +25,16 @@
 #   PROD_DUMP_HOST   production server host
 #   PROD_DUMP_DB     production database name
 #   PROD_DUMP_USER   a read-only role that bypasses RLS (the guide's accounter_dump role) -- a
-#                    tenant role fails, and an admin role works but gets a warning
-# The password is always prompted for. It reaches the Postgres client containers only through a
-# private, temporary pgpass file -- never a command line, a container's environment or a file
-# that outlives the run.
+#                    tenant role fails, and an admin role works but gets a warning. With --az it
+#                    defaults to the account `az` is signed in as
+# The password is prompted for, or with --az is a short-lived token from `az`. It reaches the
+# Postgres client containers only through a private, temporary pgpass file -- never a command line,
+# a container's environment or a file that outlives the run.
 # Optional:
 #   PROD_DUMP_PORT        default 5432
+#   PROD_DUMP_TUNNEL_PORT the port of this machine where a tunnel to the server is open. The script
+#                         then goes through it and leaves the firewall alone, also with --firewall
+#                         or --az
 #   PROD_DUMP_SSLMODE     default verify-full (checks the server certificate against the image's
 #                         system CAs). Anything weaker is refused unless PROD_DUMP_HOST is local
 #                         (localhost, 127.0.0.1, ::1, host.docker.internal), for testing the script
@@ -223,6 +231,65 @@ CONTAINER_DUMP=""
 COPY_NAME=""
 SUCCEEDED=0
 REACHED_PROD=0
+# The firewall rule open_firewall() opened, while it may exist.
+FIREWALL_RULE=""
+FIREWALL_GROUP=""
+FIREWALL_SERVER=""
+# What a closed rule points at: an address reserved for documentation (RFC 5737), which no machine
+# has. Never 0.0.0.0, which Azure reads as "every Azure service".
+CLOSED_IP="192.0.2.1"
+
+# Creates the rule, or changes it when it exists.
+set_firewall_rule() {
+  az postgres flexible-server firewall-rule create --only-show-errors --output none \
+    --resource-group "$FIREWALL_GROUP" --server-name "$FIREWALL_SERVER" --name "$FIREWALL_RULE" \
+    --start-ip-address "$1" --end-ip-address "$1"
+}
+
+# Let this machine's public IP through the production server's firewall, under your own rule.
+open_firewall() {
+  local servers ip user
+  info "Looking up $PROD_DUMP_HOST in Azure"
+  servers="$(az postgres flexible-server list --only-show-errors --output tsv \
+    --query "[?fullyQualifiedDomainName=='$PROD_DUMP_HOST'].[resourceGroup, name]")" \
+    || die "could not list the Azure Postgres servers; run: az login"
+  [[ -n "$servers" ]] \
+    || die "$PROD_DUMP_HOST is not in your current Azure subscription; pick its subscription with: az account set -s <name>"
+  IFS=$'\t' read -r FIREWALL_GROUP FIREWALL_SERVER <<< "$servers"
+
+  ip="$(curl -4fsS --max-time 10 https://api.ipify.org)" || die "could not find out your public IP (api.ipify.org)"
+  [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ && "$ip" != "0.0.0.0" ]] || die "api.ipify.org did not answer with an IPv4 address"
+
+  user="$(id -un | tr -cd 'a-zA-Z0-9_-')"
+  info "Opening the production firewall to $ip for this dump"
+  # Set before the call: an interrupted create may still go through, and cleanup() must close it.
+  FIREWALL_RULE="local-dump-${user}"
+  set_firewall_rule "$ip" \
+    || die "could not open the firewall (your Azure account needs permission to change the server's firewall rules)"
+}
+
+# Point the rule at an address nobody has. It is not deleted: the production server has a delete
+# lock, which covers its firewall rules too, and allows changing them. One rule per person is reused,
+# so they do not pile up. Azure refuses a change while another is in progress, so retry.
+close_firewall() {
+  [[ -n "$FIREWALL_RULE" ]] || return 0
+  # A second Ctrl-C must not leave the rule behind.
+  trap '' INT TERM HUP
+  info "Closing the production firewall (rule $FIREWALL_RULE)"
+  local attempt
+  for attempt in 1 2 3; do
+    if set_firewall_rule "$CLOSED_IP"; then
+      FIREWALL_RULE=""
+      break
+    fi
+    [[ "$attempt" == "3" ]] || sleep 5
+  done
+  trap 'exit 130' INT TERM HUP
+  [[ -n "$FIREWALL_RULE" ]] || return 0
+  echo "warning: THE PRODUCTION FIREWALL MAY STILL BE OPEN to your IP. Close it yourself:" >&2
+  echo "      az postgres flexible-server firewall-rule create -g $FIREWALL_GROUP -s $FIREWALL_SERVER --name $FIREWALL_RULE --start-ip-address $CLOSED_IP --end-ip-address $CLOSED_IP" >&2
+  return 1
+}
 
 cleanup() {
   [[ -n "$SECRETS_DIR" ]] && rm -rf "$SECRETS_DIR"
@@ -237,10 +304,12 @@ cleanup() {
     docker exec "$CONTAINER" dropdb -U postgres --if-exists "$COPY_NAME" > /dev/null 2>&1 || true
     echo "==> Dropped the incomplete local database $COPY_NAME" >&2
   fi
+  # Last, and it may take a while: everything above is local and quick.
+  close_firewall || true
   # A firewall rule left open is the easiest thing to forget, and a failed run needs closing too.
   if [[ "$REACHED_PROD" == "1" ]]; then
     echo "==> If you opened the production firewall for this run, close it now:" >&2
-    echo "      az postgres flexible-server firewall-rule delete -g <resource-group> -n <server-name> --rule-name <rule-name>" >&2
+    echo "      az postgres flexible-server firewall-rule create -g <resource-group> -s <server-name> --name <rule-name> --start-ip-address $CLOSED_IP --end-ip-address $CLOSED_IP" >&2
     echo "    (guide: \"Close the firewall\")" >&2
   fi
 }
@@ -253,13 +322,33 @@ pgpass_escape() {
 
 cmd_fetch() {
   KEEP_DUMP="$1"
+  local use_az="$2" manage_firewall="$3"
   trap cleanup EXIT
-  trap 'exit 130' INT TERM
+  trap 'exit 130' INT TERM HUP
+
+  # The password prompt needs a person anyway. --az asks nothing, so without this check a script or
+  # an AI agent could copy production on its own.
+  [[ -t 0 ]] || die "run this from an interactive terminal: a person starts every copy of production"
 
   : "${PROD_DUMP_HOST:?set PROD_DUMP_HOST (see docs/operations/prod-db-local-copy.md)}"
   : "${PROD_DUMP_DB:?set PROD_DUMP_DB}"
+  local tunnel_port="${PROD_DUMP_TUNNEL_PORT:-}"
+  if [[ -n "$tunnel_port" ]]; then
+    [[ "$tunnel_port" =~ ^[0-9]{1,5}$ ]] || die "PROD_DUMP_TUNNEL_PORT is not a port: $tunnel_port"
+    manage_firewall=0
+  fi
+  if [[ "$use_az" == "1" || "$manage_firewall" == "1" ]]; then
+    command -v az > /dev/null || die "--firewall and --az need the Azure CLI (az), which is not installed"
+  fi
+  if [[ "$manage_firewall" == "1" ]]; then
+    command -v curl > /dev/null || die "--firewall and --az need curl, which is not installed"
+  fi
+  if [[ "$use_az" == "1" && -z "${PROD_DUMP_USER:-}" ]]; then
+    PROD_DUMP_USER="$(az account show --query user.name --output tsv)" \
+      || die "could not read your Azure account; run: az login"
+  fi
   : "${PROD_DUMP_USER:?set PROD_DUMP_USER}"
-  local port="${PROD_DUMP_PORT:-5432}"
+  local port="${tunnel_port:-${PROD_DUMP_PORT:-5432}}"
   local sslmode="${PROD_DUMP_SSLMODE:-verify-full}"
   local image="${PROD_DUMP_PG_IMAGE:-$PG_CLIENT_IMAGE}"
   local backups_dir="${ACCOUNTER_BACKUPS_DIR:-$HOME/accounter-backups}"
@@ -294,11 +383,18 @@ cmd_fetch() {
     die "local database $copy_name already exists; wait a minute and re-run"
   fi
 
-  [[ -t 0 ]] || die "run this from an interactive terminal; it prompts for the password"
   local password
-  read -rsp "Password for $PROD_DUMP_USER@$PROD_DUMP_HOST: " password
-  echo
-  [[ -n "$password" ]] || die "no password entered"
+  if [[ "$use_az" == "1" ]]; then
+    info "Getting an access token for $PROD_DUMP_USER from az"
+    # The server checks the token only when a connection opens, so a long dump may outlive it.
+    password="$(az account get-access-token --resource https://ossrdbms-aad.database.windows.net \
+      --query accessToken --output tsv)" || die "could not get an access token; run: az login"
+    [[ -n "$password" ]] || die "az returned an empty access token; run: az login"
+  else
+    read -rsp "Password for $PROD_DUMP_USER@$PROD_DUMP_HOST: " password
+    echo
+    [[ -n "$password" ]] || die "no password entered"
+  fi
   SECRETS_DIR="$(mktemp -d)"
   printf '*:*:*:*:%s\n' "$(pgpass_escape "$password")" > "$SECRETS_DIR/pgpass"
   unset password
@@ -311,10 +407,46 @@ cmd_fetch() {
   fi
   local remote=(docker run --rm --user "$(id -u):$(id -g)"
   -v "$SECRETS_DIR/pgpass":/run/pgpass:ro -e PGPASSFILE=/run/pgpass
-  -v "$backups_dir":/out "$image")
+  -v "$backups_dir":/out)
+  if [[ -n "$tunnel_port" ]]; then
+    info "Going through the tunnel at port $tunnel_port; the firewall stays as it is"
+    # The tunnel ends on this machine, so in the container the server's name has to lead here. The
+    # certificate is still checked for that name.
+    if [[ "$(uname -s)" == "Linux" ]]; then
+      # There, a container reaches this machine's 127.0.0.1 only when it shares its network.
+      remote+=(--network host --add-host "$PROD_DUMP_HOST:127.0.0.1")
+    else
+      remote+=(--add-host "$PROD_DUMP_HOST:host-gateway")
+    fi
+  fi
+  remote+=("$image")
+
+  if [[ "$manage_firewall" == "1" ]]; then
+    open_firewall
+    info "Waiting for the firewall to let this machine through"
+    local attempt ready_status reachable=0
+    for attempt in {1..12}; do
+      ready_status=0
+      # -U is needed: the container has no name for our uid, and without one pg_isready never connects.
+      "${remote[@]}" pg_isready -q -h "$PROD_DUMP_HOST" -p "$port" -U "$PROD_DUMP_USER" -d "$PROD_DUMP_DB" -t 5 \
+        || ready_status=$?
+      if [[ "$ready_status" == "0" ]]; then
+        reachable=1
+        break
+      fi
+      # 1: refusing connections for now, 2: no answer. Anything else is not about the firewall.
+      [[ "$ready_status" == "1" || "$ready_status" == "2" ]] \
+        || die "could not check whether $PROD_DUMP_HOST answers (pg_isready exit $ready_status)"
+      sleep 5
+    done
+    [[ "$reachable" == "1" ]] \
+      || die "$PROD_DUMP_HOST does not answer, though the firewall was opened (does a VPN send this traffic from another IP?)"
+  elif [[ -z "$tunnel_port" ]]; then
+    # Only then may someone have opened the firewall by hand.
+    REACHED_PROD=1
+  fi
 
   info "Checking that $PROD_DUMP_USER can read every tenant's rows"
-  REACHED_PROD=1
   # can_bypass: the role reads every tenant's rows. more_than_read: it can also create roles or
   # databases or is a superuser or Azure admin -- more than a dump needs, so it gets a warning.
   local role_info can_bypass more_than_read
@@ -323,7 +455,7 @@ cmd_fetch() {
            rolsuper OR rolcreaterole OR rolcreatedb
              OR coalesce(pg_has_role(current_user, to_regrole('azure_pg_admin'), 'MEMBER'), false)
     FROM pg_roles WHERE rolname = current_user")" \
-    || die "could not connect to $PROD_DUMP_HOST (is your IP allowed in the server's firewall? For a certificate error, see the guide's Troubleshooting)"
+    || die "could not connect to $PROD_DUMP_HOST as $PROD_DUMP_USER; the error above says why (no answer: the firewall, or the tunnel; a rejected login or a certificate: the guide's Troubleshooting)"
   IFS='|' read -r can_bypass more_than_read <<< "$role_info"
   [[ "$can_bypass" == "t" ]] \
     || die "$PROD_DUMP_USER is subject to row-level security; tables use FORCE RLS, so the dump would fail. Use the accounter_dump role from the guide"
@@ -339,6 +471,8 @@ cmd_fetch() {
   [[ -f "$dump_dir/toc.dat" ]] || die "dump finished without toc.dat; it is incomplete"
   rm -rf "$SECRETS_DIR"
   SECRETS_DIR=""
+  # The rest is local. If this fails, cleanup() tries again and repeats the warning.
+  close_firewall || true
 
   info "Restoring into local database $copy_name"
   CONTAINER="$container"
@@ -402,8 +536,23 @@ case "${1:-}" in
   lockdown) cmd_lockdown "${2:-}" ;;
   migrate) cmd_migrate "${2:-}" ;;
   analyze) cmd_analyze "${2:-}" ;;
-  --keep-dump) cmd_fetch 1 ;;
-  "") cmd_fetch 0 ;;
+  "" | --az | --firewall | --keep-dump)
+    keep_dump=0
+    use_az=0
+    manage_firewall=0
+    for arg in "$@"; do
+      case "$arg" in
+        --az)
+          use_az=1
+          manage_firewall=1
+          ;;
+        --firewall) manage_firewall=1 ;;
+        --keep-dump) keep_dump=1 ;;
+        *) die "unknown argument '$arg' (try --help)" ;;
+      esac
+    done
+    cmd_fetch "$keep_dump" "$use_az" "$manage_firewall"
+    ;;
   -h | --help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
   *) die "unknown argument '$1' (try --help)" ;;
 esac

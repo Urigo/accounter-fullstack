@@ -7,6 +7,7 @@ import {
   PayrollFormValidationError,
   pensionDepositFileName,
   pensionDepositTotal,
+  type PensionDepositEmployee,
   type PensionDepositFileData,
 } from '../src/index.js';
 
@@ -95,6 +96,38 @@ describe('generatePensionDepositFile', () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(xml).toContain('<MISPAR-OVED-ETZEL-MAASIK xsi:nil="true" />');
     expect(xml).toContain('xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"');
+  });
+
+  it('writes section 14 with the date it started or stopped to apply', () => {
+    const [deposit] = examplePensionDeposits.deposits;
+    const withSection14 = (
+      section14: Pick<PensionDepositEmployee, 'section14' | 'section14Date'>,
+    ): PensionDepositFileData => ({
+      ...examplePensionDeposits,
+      deposits: [{ ...deposit, employees: [{ ...deposit.employees[0], ...section14 }] }],
+    });
+    const written = (section14: Parameters<typeof withSection14>[0]): string[][] => {
+      const file = generatePensionDepositFile(withSection14(section14));
+      return [
+        tagValues(file, 'SEIF-ARBA-ESRE-LAOVED'),
+        tagValues(file, 'SEIF-ARBA-ESRE-TAHRIH-KNISA-LETOKEF'),
+      ];
+    };
+    expect(written({ section14: 'from-start' })).toEqual([['1'], []]);
+    expect(written({ section14: 'from-date', section14Date: '2025-09-01' })).toEqual([
+      ['2'],
+      ['2025-09-01'],
+    ]);
+    expect(written({ section14: 'not-signed' })).toEqual([['3'], []]);
+    expect(written({ section14: 'no-longer', section14Date: '2025-09-01' })).toEqual([
+      ['4'],
+      ['2025-09-01'],
+    ]);
+    for (const section14 of ['from-date', 'no-longer'] as const) {
+      expect(issuesOf(() => generatePensionDepositFile(withSection14({ section14 })))).toEqual([
+        expect.stringContaining('deposits[0].employees[0].section14Date'),
+      ]);
+    }
   });
 
   it('escapes text', () => {

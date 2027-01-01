@@ -78,9 +78,10 @@ export class CloudinaryProvider {
         folder: ownerId,
       });
 
-      const fileUrl = res.url;
+      // `url` is the same address without encryption.
+      const fileUrl = res.secure_url;
 
-      const imageUrl = res.url.split('.').slice(0, -1).join('.') + '.jpg';
+      const imageUrl = fileUrl.split('.').slice(0, -1).join('.') + '.jpg';
 
       return {
         fileUrl,

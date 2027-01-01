@@ -5,11 +5,11 @@ import {
   type MissingAccount,
   type MissingAccounts,
 } from '../../shared/ws-protocol.js';
-import type { ScraperUploadResult } from './client.js';
+import type { TaskResult } from '../task-result.js';
 import { GraphQLRequestError } from './http.js';
 
 /**
- * A failed upload to the Accounter server, with a message meant for the task row.
+ * A failed upload to the Accounter server, with a message meant for the user.
  *
  * It keeps the server's message and code, and nothing of the payload: no query and none of
  * the uploaded transactions (account numbers, amounts, balances, descriptions), which a log
@@ -21,8 +21,12 @@ import { GraphQLRequestError } from './http.js';
 export class UploadError extends Error {
   override name = 'UploadError';
 
-  /** The accounts the server refused the upload for because they aren't set up in Accounter. */
-  readonly missingAccounts?: MissingAccounts;
+  /**
+   * The accounts the server refused the upload for because they aren't set up in Accounter, by
+   * the business they were uploaded to. One upload names one business; a task's error can name
+   * several.
+   */
+  readonly missingAccounts?: readonly MissingAccounts[];
 
   /** The server's error code (`extensions.code` of its first error that has one), if it sent one. */
   readonly code?: string;
@@ -34,7 +38,7 @@ export class UploadError extends Error {
    * What the task uploaded before it failed, when some of its uploads went through: the run's
    * totals and history count those rows, which are in Accounter.
    */
-  partialResult?: ScraperUploadResult;
+  partialResult?: TaskResult;
 
   constructor(
     message: string,
@@ -42,7 +46,7 @@ export class UploadError extends Error {
     readonly details?: string,
     options?: {
       cause?: unknown;
-      missingAccounts?: MissingAccounts;
+      missingAccounts?: readonly MissingAccounts[];
       code?: string;
       serverMessage?: string;
     },
@@ -83,6 +87,7 @@ const AccountNotSetUpExtensionsSchema = z.object({
  */
 function missingAccountsOf(
   errors: readonly { extensions?: unknown }[],
+  businessName: string | undefined,
 ): MissingAccounts | undefined {
   let businessId: string | undefined;
   const accounts: MissingAccount[] = [];
@@ -114,13 +119,15 @@ function missingAccountsOf(
       accounts.push(missing);
     }
   }
-  return businessId && accounts.length > 0 ? { businessId, accounts } : undefined;
+  return businessId && accounts.length > 0
+    ? { businessId, ...(businessName && { businessName }), accounts }
+    : undefined;
 }
 
 /** Whether `error` is an upload refused for accounts that aren't set up in Accounter. */
 export function isAccountNotSetUp(
   error: unknown,
-): error is UploadError & { missingAccounts: MissingAccounts } {
+): error is UploadError & { missingAccounts: readonly MissingAccounts[] } {
   return error instanceof UploadError && error.missingAccounts !== undefined;
 }
 
@@ -131,13 +138,18 @@ type ServerErrorExtensions = {
   constraint?: unknown;
 };
 
-function describeRequestError(error: GraphQLRequestError, operation: string): UploadError {
+function describeRequestError(
+  error: GraphQLRequestError,
+  operation: string,
+  businessName: string | undefined,
+): UploadError {
   const { status, errors } = error.response;
 
   if (status === 401 || status === 403) {
+    const key = businessName ? `the API key of ${businessName}` : 'the API key';
     return new UploadError(
-      `Accounter server rejected the API key (HTTP ${status}) while running ${operation}`,
-      'Check the API key in the scraper settings.',
+      `Accounter server rejected ${key} (HTTP ${status}) while running ${operation}`,
+      'Check the API key in Businesses.',
     );
   }
 
@@ -159,23 +171,34 @@ function describeRequestError(error: GraphQLRequestError, operation: string): Up
     if (typeof ext.constraint === 'string') details.add(`Constraint: ${ext.constraint}`);
   }
 
-  const missingAccounts = missingAccountsOf(errors);
+  const missingAccounts = missingAccountsOf(errors, businessName);
   return new UploadError(
     // The server already prefixes its own messages with the operation name.
     message.startsWith(operation) ? message : `${operation} failed: ${message}`,
     details.size > 0 ? [...details].join('\n') : undefined,
-    { ...(missingAccounts && { missingAccounts }), ...(code && { code }), serverMessage: message },
+    {
+      ...(missingAccounts && { missingAccounts: [missingAccounts] }),
+      ...(code && { code }),
+      serverMessage: message,
+    },
   );
 }
 
 /**
  * Turns anything thrown by a `requestGraphQL` call into an {@link UploadError}.
  * `serverUrl` is only used to say where the request was headed when it never got
- * a response.
+ * a response, and `businessName` to say which business's key was used.
  */
-export function toUploadError(error: unknown, operation: string, serverUrl: string): UploadError {
+export function toUploadError(
+  error: unknown,
+  operation: string,
+  serverUrl: string,
+  businessName?: string,
+): UploadError {
   if (error instanceof UploadError) return error;
-  if (error instanceof GraphQLRequestError) return describeRequestError(error, operation);
+  if (error instanceof GraphQLRequestError) {
+    return describeRequestError(error, operation, businessName);
+  }
 
   const reason = error instanceof Error ? error.message : String(error);
   const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : null;

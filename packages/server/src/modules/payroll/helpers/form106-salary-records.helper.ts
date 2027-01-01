@@ -9,19 +9,22 @@ import type { YtdState } from './payroll-engine.js';
 import { depositWage, salaryRowGross, type SalaryHistoryRow } from './ytd-state.helper.js';
 
 /**
- * Form 106 of months that were not paid through a payroll run. Their figures are what the salary
- * records say was paid, withheld and deposited: nothing is calculated again, so the form agrees
- * with what the employee received.
+ * Forms 106 and 126 of months that were not paid through a payroll run. Their figures are what the
+ * salary records say was paid, withheld and deposited: nothing is calculated again, so the forms
+ * agree with what the employee received.
  */
 
-/** What Form 106 takes from the salary record of one month. */
+/** What Forms 106 and 126 take from the salary record of one month. */
 export interface RecordedFormMonth {
   month: YearMonth;
+  gross: number;
   /** gross pay and the imputed income (Hebrew: זקיפות) */
   taxableSalary: number;
   incomeTax: number;
   nationalInsurance: number;
   health: number;
+  nationalInsuranceEmployer: number;
+  pensionFundId: string | null;
   /** the wage the pension and severance deposits were made on */
   pensionWage: number;
   pensionEmployee: number;
@@ -29,10 +32,17 @@ export interface RecordedFormMonth {
   pensionEmployer: number;
   severance: number;
   trainingFundWage: number;
+  trainingFundEmployee: number;
   trainingFundEmployer: number;
   creditPoints: number;
+  /** what the points are worth in tax */
+  creditPointsValue: number;
   /** the taxable parts of the employer's deposits, already in `taxableSalary` */
   excess: { employerPension: number; trainingFund: number; severance: number };
+  /** the rest of the imputed income: benefits in kind, which a record does not tell apart */
+  otherImputed: number;
+  /** bonus and convalescence pay: Bituach Leumi spreads them, and a record does not say how */
+  oneOffPay: number;
 }
 
 const num = (value: string | number | null | undefined): number => {
@@ -58,7 +68,7 @@ function recordedDepositWage(
 }
 
 /**
- * The months of `year` that `rows` (one worker's salary records) add to Form 106, oldest first. A
+ * The months of `year` that `rows` (one worker's salary records) add to the forms, oldest first. A
  * month with a finalized payslip is taken from the payslip, so its record is left out.
  */
 export function recordedFormMonths(params: {
@@ -90,7 +100,9 @@ export function recordedFormMonths(params: {
     }
     previous = month;
 
-    const { pensionTax } = getRules(month, { allowFallbackToLatestYear: true });
+    const { pensionTax, incomeTax } = getRules(month, { allowFallbackToLatestYear: true });
+    const gross = salaryRowGross(row);
+    const creditPoints = params.creditPointsOfMonth(month);
     const pensionEmployee = num(row.pension_employee_amount);
     const pensionEmployer = num(row.pension_employer_amount);
     const severance = num(row.compensations_employer_amount);
@@ -155,25 +167,33 @@ export function recordedFormMonths(params: {
       imputed -= part;
       return part;
     };
+    const taxedExcess = {
+      employerPension: taxedPart(employerPension.benefit),
+      trainingFund: taxedPart(trainingFund.benefit),
+      severance: taxedPart(severancePay.benefit),
+    };
 
     return {
       month,
-      taxableSalary: salaryRowGross(row) + num(row.zkufot),
+      gross,
+      taxableSalary: gross + num(row.zkufot),
       incomeTax: num(row.tax_amount),
       nationalInsurance: num(row.social_security_amount_employee),
       health: num(row.health_payment_amount),
+      nationalInsuranceEmployer: num(row.social_security_amount_employer),
+      pensionFundId: row.pension_fund_id ?? null,
       pensionWage,
       pensionEmployee,
       pensionEmployer,
       severance,
       trainingFundWage,
+      trainingFundEmployee,
       trainingFundEmployer,
-      creditPoints: params.creditPointsOfMonth(month),
-      excess: {
-        employerPension: taxedPart(employerPension.benefit),
-        trainingFund: taxedPart(trainingFund.benefit),
-        severance: taxedPart(severancePay.benefit),
-      },
+      creditPoints,
+      creditPointsValue: creditPoints * incomeTax.creditPointValue,
+      excess: taxedExcess,
+      otherImputed: imputed,
+      oneOffPay: num(row.bonus) + num(row.recovery),
     };
   });
 }

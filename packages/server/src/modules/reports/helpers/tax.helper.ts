@@ -1,12 +1,17 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { differenceInTimelessDays } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
+import { BusinessTripAttendeesProvider } from '../../business-trips/providers/business-trips-attendees.provider.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { businessTripSummary } from '../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { BusinessTripProto } from '../../business-trips/types.js';
+import { ChargePriorPeriodProvider } from '../../charges/providers/charge-prior-period.provider.js';
+import { computeDonationsTaxCredit } from '../../corporate-taxes/helpers/donations-tax-credit.helper.js';
 import { CorporateTaxesProvider } from '../../corporate-taxes/providers/corporate-taxes.provider.js';
+import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import {
   getSortCodeTaxTreatments,
@@ -14,11 +19,24 @@ import {
 } from '../../sort-codes/helpers/tax-treatment.helper.js';
 import type { CommentaryProto } from '../types.js';
 import {
+  collectForeignTaxWithheld,
+  foreignTaxCreditWarnings,
+  type ForeignTaxOnIncome,
+  type LockedForeignTaxCredit,
+} from './foreign-tax-withheld.helper.js';
+import {
   amountByFinancialEntityIdAndSortCodeValidations,
   FilteringOptions,
   recordsByFinancialEntityIdAndSortCodeValidations,
 } from './misc.helper.js';
-import { DecoratedLedgerRecord, getProfitLossReportAmounts } from './profit-and-loss.helper.js';
+import { tripExcessWithoutPriorPeriods } from './prior-period-trips.helper.js';
+import { splitPriorPeriodRecords } from './prior-period.helper.js';
+import {
+  DecoratedLedgerRecord,
+  getProfitLossReportAmounts,
+  isResearchAndDevelopmentSortCode,
+  PROFIT_LOSS_SORT_CODES,
+} from './profit-and-loss.helper.js';
 
 /**
  * First tax year that keeps reserves (the sort codes with the `RESERVES` tax treatment, 931 in the
@@ -119,10 +137,32 @@ export async function calculateYearTax(
   );
 
   // the reported business's own sort codes, like its tax categories
-  const sortCodeTaxTreatments = await getSortCodeTaxTreatments(injector, ownerAdminContext.ownerId);
+  // as they were in each tax year: the year itself and the two before it (section 20A)
+  const [twoYearsBefore, yearBefore, sortCodeTaxTreatments] = await Promise.all(
+    [year - 2, year - 1, year].map(treatmentsYear =>
+      getSortCodeTaxTreatments(injector, ownerAdminContext.ownerId, treatmentsYear),
+    ),
+  );
+  const reservesByYear = new Map([
+    [year - 2, twoYearsBefore.RESERVES],
+    [year - 1, yearBefore.RESERVES],
+    [year, sortCodeTaxTreatments.RESERVES],
+  ]);
+
+  // What the marked charges book for an earlier year is no income or expense of these years for
+  // tax: it is taken out whole, and every other adjustment is of the rest only, so that nothing
+  // is added back twice. The books' profit stays the starting point.
+  const priorPeriod = splitPriorPeriodRecords(
+    [year - 2, year - 1, year],
+    decoratedLedgerByYear,
+    profitLossByYear,
+    await injector
+      .get(ChargePriorPeriodProvider)
+      .getYearsByOwnerIdLoader.load(ownerAdminContext.ownerId),
+  );
 
   const researchAndDevelopment = researchAndDevelopmentForTax(
-    profitAndLoss.researchAndDevelopmentExpenses,
+    priorPeriod.profitLossForTax(year).researchAndDevelopmentExpenses,
     year,
     sortCodeTaxTreatments.RESERVES,
   );
@@ -130,20 +170,22 @@ export async function calculateYearTax(
   const taxableCumulativeResearchAndDevelopment =
     calculateCumulativeRnDExpenses(
       year,
-      decoratedLedgerByYear,
-      sortCodeTaxTreatments.RESERVES,
-      profitLossByYear,
+      priorPeriod.ledgerForTax,
+      rndYear => reservesByYear.get(rndYear) ?? sortCodeTaxTreatments.RESERVES,
+      priorPeriod.profitLossByYearForTax,
     ) / 3;
 
   const taxAmounts = await calculateTaxAmounts(
     injector,
     year,
-    decoratedLedgerRecords,
+    priorPeriod.ledgerForTax.get(year) ?? [],
     researchAndDevelopmentAddBack,
     taxableCumulativeResearchAndDevelopment,
     profitAndLoss.profitBeforeTax.amount,
     sortCodeTaxTreatments,
     ownerAdminContext,
+    priorPeriod.recordsOfPriorPeriods(year),
+    priorPeriod.chargesOfPriorPeriods(year),
   );
 
   return {
@@ -172,6 +214,13 @@ export async function calculateTaxAmounts(
   sortCodeTaxTreatments?: SortCodeTaxTreatments,
   /** The reported business's admin context; defaults to the session's active business */
   adminContext?: AdminContext,
+  /**
+   * The year's records that belong to an earlier year. They are in `profitBeforeTaxAmount` but not
+   * in `decoratedLedgerRecords`: they are taken out of the profit whole, and adjusted for nothing else
+   */
+  priorPeriodRecords: DecoratedLedgerRecord[] = [],
+  /** Every charge that belongs to an earlier year, also those that book nothing in this one */
+  chargesOfPriorPeriods: ReadonlySet<string> = new Set(),
 ) {
   const ownerAdminContext = await resolveTaxAdminContext(injector, adminContext);
   const ownerId = ownerAdminContext.ownerId.toLowerCase();
@@ -181,7 +230,7 @@ export async function calculateTaxAmounts(
     REGULAR_RATE_INCOME: regularRateIncomeSortCodes,
     BUSINESS_TRIPS: businessTripsSortCodes,
     NON_DEDUCTIBLE_RND: nonDeductibleRndSortCodes,
-  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector, ownerId));
+  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector, ownerId, year));
 
   const {
     general: {
@@ -193,6 +242,7 @@ export async function calculateTaxAmounts(
       },
     },
     foreignSecurities: { taxCategories: securitiesTaxCategories },
+    authorities: { taxBusinessId },
   } = ownerAdminContext;
 
   // the rates of the reported business: a business under a tax incentive regime has its own, and
@@ -200,6 +250,29 @@ export async function calculateTaxAmounts(
   const taxRateVariablesPromise = injector
     .get(CorporateTaxesProvider)
     .getCorporateTaxByCorporateIdAndDate(ownerId, `${year}-01-01` as TimelessDateString);
+  // the excess of a trip, without the part of the charges of earlier years
+  const summarizeTrip = async (
+    trip: BusinessTripProto,
+    priorPeriodChargeIds: ReadonlySet<string>,
+  ) => {
+    const summary = await businessTripSummary(injector, trip);
+    const { excess, uncheckedRefund } = await tripExcessWithoutPriorPeriods(
+      injector,
+      trip,
+      summary,
+      priorPeriodChargeIds,
+      ownerAdminContext,
+    );
+    return {
+      name: trip.name ?? trip.id,
+      excessExpenses: excess,
+      uncheckedRefund,
+      hasErrors: !!summary.errors?.length,
+    };
+  };
+  const chargesTakenOut = new Set(
+    priorPeriodRecords.map(record => record.charge_id).filter(id => id !== null),
+  );
   const businessTripsPromise = injector
     .get(BusinessTripsProvider)
     .getBusinessTripsByDates({
@@ -208,16 +281,47 @@ export async function calculateTaxAmounts(
       // row-level security lets the trips of every business in the read scope through
       ownerId,
     })
-    .then(
-      async businessTrips =>
-        await Promise.all(
-          businessTrips.map(trip => businessTripSummary(injector, trip as BusinessTripProto)),
-        ),
+    .then(trips =>
+      Promise.all(trips.map(trip => summarizeTrip(trip as BusinessTripProto, chargesTakenOut))),
     );
-  const [taxRateVariables, businessTrips] = await Promise.all([
-    taxRateVariablesPromise,
-    businessTripsPromise,
-  ]);
+  // trips with no attendee dates are in no year for the query above: they are only named
+  const undatedBusinessTripsPromise = injector
+    .get(BusinessTripsProvider)
+    .getUndatedBusinessTripsWithLedgerByDates({
+      fromDate: `${year}-01-01` as TimelessDateString,
+      toDate: `${year}-12-31` as TimelessDateString,
+      ownerId,
+    });
+  // trips that cross the start or the end of the year: the year gets the part of its days. A
+  // charge booked in another year of the trip counts in that part, unless it belongs to a year
+  // before this one. A locked year leaves these trips out, so a mark never changes its amount
+  const yearEndBusinessTripsPromise = injector
+    .get(BusinessTripsProvider)
+    .getBusinessTripsCrossingDates({
+      fromDate: `${year}-01-01` as TimelessDateString,
+      toDate: `${year}-12-31` as TimelessDateString,
+      ownerId,
+    })
+    .then(trips =>
+      Promise.all(
+        trips.map(async (trip): Promise<YearEndBusinessTrip & { uncheckedRefund: boolean }> => {
+          const [summarized, attendees] = await Promise.all([
+            summarizeTrip(trip as BusinessTripProto, chargesOfPriorPeriods),
+            injector
+              .get(BusinessTripAttendeesProvider)
+              .getBusinessTripsAttendeesByBusinessTripIdLoader.load(trip.id),
+          ]);
+          return { ...summarized, attendees: attendees ?? [] };
+        }),
+      ),
+    );
+  const [taxRateVariables, businessTrips, undatedBusinessTrips, yearEndBusinessTrips] =
+    await Promise.all([
+      taxRateVariablesPromise,
+      businessTripsPromise,
+      undatedBusinessTripsPromise,
+      yearEndBusinessTripsPromise,
+    ]);
 
   if (!taxRateVariables) {
     throw new GraphQLError('No tax rate for year');
@@ -225,10 +329,12 @@ export async function calculateTaxAmounts(
 
   // read over the whole scope, but only matched by id against the entities of the business's own
   // ledger records, so another business's categories never count
+  // The flag as it was in the tax year, not as it is now.
+  const classificationTimeline = await injector.get(ClassificationHistoryProvider).getTimeline();
   const excludedTaxCategories = await injector
     .get(TaxCategoriesProvider)
     .getAllTaxCategories()
-    .then(res => res.filter(tc => !!tc.tax_excluded).map(tc => tc.id));
+    .then(res => res.filter(tc => classificationTimeline.taxExcludedAt(tc, year)).map(tc => tc.id));
 
   const untaxableGiftsFilter: FilteringOptions = {
     rule: taxCategoryId => taxCategoryId === untaxableGiftsTaxCategoryId,
@@ -238,25 +344,34 @@ export async function calculateTaxAmounts(
     rule: taxCategoryId => taxCategoryId === fineTaxCategoryId,
     negate: true,
   };
-  // Donations (6111 line 183): not a deductible expense, they earn a section 46 credit instead.
-  // Until that credit is computed they stay out of taxable income, which taxes them as if
-  // deducted; adding them back without the credit would overstate the tax by about rate × amount
-  const donationsFilter: FilteringOptions = {
-    rule: taxCategoryId => !!donationsTaxCategoryId && taxCategoryId === donationsTaxCategoryId,
-    negate: true,
-  };
+  // Donations (6111 line 183): not a deductible expense, so they are added back. They earn a
+  // section 46 credit instead (`computeDonationsTaxCredit`), which the year's tax is after.
+  // A category that is already added back in another role is not added back again as donations, and
+  // earns no credit
+  const donationsAddedBackApart =
+    !!donationsTaxCategoryId &&
+    donationsTaxCategoryId !== fineTaxCategoryId &&
+    donationsTaxCategoryId !== untaxableGiftsTaxCategoryId &&
+    donationsTaxCategoryId !== salaryExcessExpensesTaxCategoryId;
+  const isDonations = (financialEntityId: string) =>
+    donationsAddedBackApart && financialEntityId === donationsTaxCategoryId;
+  const donationsFilter: FilteringOptions = { rule: isDonations, negate: true };
   // The salary excess expenses category (non-taxable salary expenses) is added back on a line of
-  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too
+  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too. The
+  // same goes for the donations, here and in the filters below that go by sort code
   const reservesFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
       reservesSortCodes.has(sortCode) &&
       !excludedTaxCategories.includes(financialEntityId) &&
-      financialEntityId !== salaryExcessExpensesTaxCategoryId,
+      financialEntityId !== salaryExcessExpensesTaxCategoryId &&
+      !isDonations(financialEntityId),
     negate: true,
   };
   const nontaxableLinkageFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
-      nontaxableLinkageSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId),
+      nontaxableLinkageSortCodes.has(sortCode) &&
+      excludedTaxCategories.includes(financialEntityId) &&
+      !isDonations(financialEntityId),
     negate: true,
   };
   // The unrealized gain or loss of the year-end securities fair value charge (and its reversal at
@@ -301,10 +416,11 @@ export async function calculateTaxAmounts(
   // reduced `tax_rate` the rest of the income gets, and so is the result of securities sales. The
   // unrealized securities amounts above are not income of either rate, so they are left out here:
   // `securitiesFairValue` takes them out of the profit, and counting them here too would move
-  // them into the income taxed at `tax_rate`
+  // them into the income taxed at `tax_rate`. Donations on such a sort code are left out too: they
+  // are not deductible from either income, and the add-back takes them out of the profit
   const specialTaxableIncomeFilter: FilteringOptions = {
     rule: (taxCategoryId, sortCode) =>
-      (regularRateIncomeSortCodes.has(sortCode) ||
+      ((regularRateIncomeSortCodes.has(sortCode) && !isDonations(taxCategoryId)) ||
         securitiesCapitalTaxCategoryIds.has(taxCategoryId)) &&
       !securitiesFairValueTaxCategoryIds.has(taxCategoryId),
     negate: false,
@@ -345,16 +461,95 @@ export async function calculateTaxAmounts(
     securitiesIncomeFilter,
   ]);
 
+  // An expense of an earlier year is added back and an income of one deducted
+  const [priorPeriodAdjustments] = recordsByFinancialEntityIdAndSortCodeValidations(
+    priorPeriodRecords,
+    [{ rule: (_, sortCode) => PROFIT_LOSS_SORT_CODES.includes(sortCode), negate: true }],
+  );
+
+  // What is taken out whole gets no relief of its own either; the reports warn of it
+  // (`priorPeriodReliefWarnings`)
+  const reliefsByCharge = await Promise.all(
+    Map.groupBy(priorPeriodRecords, record => record.charge_id)
+      .values()
+      .map(async records => {
+        const withheld = await collectForeignTaxWithheld(injector, {
+          ownerId,
+          taxBusinessId,
+          taxCategories: securitiesTaxCategories,
+          records,
+        });
+        const [donations, researchAndDevelopment, securitiesLoss] =
+          amountByFinancialEntityIdAndSortCodeValidations(records, [
+            donationsFilter,
+            {
+              rule: (_, sortCode) =>
+                isResearchAndDevelopmentSortCode(sortCode) && !reservesSortCodes.has(sortCode),
+              negate: true,
+            },
+            { ...securitiesCapitalResultFilter, negate: true },
+          ]);
+        return {
+          foreignTax: withheld.income.reduce((sum, kind) => sum + kind.foreignTax, 0),
+          israeliTax: withheld.israeliTax,
+          donations,
+          researchAndDevelopment,
+          securitiesLoss,
+        };
+      }),
+  );
+  // Each charge on its own: a refund on one must not hide what another gives up
+  const givenUp = (relief: keyof PriorPeriodReliefs) =>
+    reliefsByCharge.reduce((sum, reliefs) => sum + Math.max(reliefs[relief], 0), 0);
+  // Tax withheld and its reversal are two charges, and leave nothing to give up
+  const netWithheld = (relief: 'foreignTax' | 'israeliTax') =>
+    reliefsByCharge.reduce((sum, reliefs) => sum + reliefs[relief], 0);
+  const priorPeriodReliefs: PriorPeriodReliefs = {
+    foreignTax: netWithheld('foreignTax'),
+    israeliTax: netWithheld('israeliTax'),
+    donations: givenUp('donations'),
+    researchAndDevelopment: givenUp('researchAndDevelopment'),
+    securitiesLoss: givenUp('securitiesLoss'),
+  };
+
   let businessTripsExcessExpensesAmount = 0;
-  businessTrips.map(summary => {
-    const amount = summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0;
-    businessTripsExcessExpensesAmount += amount;
-  });
+  // A trip whose summary reports errors (no tax variables for its dates, a flight without a
+  // class, ...) has no total row, or one that lacks a part. A trip without attendee dates that has
+  // ledger in the year is not summarised at all. Either way its excess expenses are missing from
+  // the amount, and the reports that use the amount say so (`unsummarisedBusinessTripsWarning`).
+  const unsummarisedBusinessTrips: string[] = undatedBusinessTrips.map(trip => trip.name);
+  for (const { name, excessExpenses, hasErrors } of businessTrips) {
+    businessTripsExcessExpensesAmount += excessExpenses;
+    if (hasErrors) {
+      unsummarisedBusinessTrips.push(name);
+    }
+  }
+
+  // A year whose ledger is locked stays as it was reported
+  const yearLocked =
+    !!ownerAdminContext.ledgerLock && ownerAdminContext.ledgerLock >= `${year}-12-31`;
+
+  // A trip that crosses the year end adds the part of its days in this year. A year whose ledger
+  // is locked was reported without it and stays so: the part is only named.
+  const yearEnd = yearEndBusinessTripParts(yearEndBusinessTrips, year, yearLocked);
+  businessTripsExcessExpensesAmount += yearEnd.amount;
+  unsummarisedBusinessTrips.push(...yearEnd.unsummarised);
+
+  const tripsWithUncheckedRefunds = [
+    ...businessTrips,
+    ...yearEndBusinessTrips.filter(
+      trip => !yearLocked && businessTripDaysShareInYear(trip.attendees, year) > 0,
+    ),
+  ]
+    .filter(trip => trip.uncheckedRefund)
+    .map(trip => trip.name);
 
   const businessTripsExcludedFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
       return (
-        businessTripsSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+        businessTripsSortCodes.has(sortCode) &&
+        excludedTaxCategories.includes(financialEntityId) &&
+        !isDonations(financialEntityId)
       );
     },
     negate: true,
@@ -366,7 +561,9 @@ export async function calculateTaxAmounts(
   const yearlyRndExcludedRndFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
       return (
-        nonDeductibleRndSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+        nonDeductibleRndSortCodes.has(sortCode) &&
+        excludedTaxCategories.includes(financialEntityId) &&
+        !isDonations(financialEntityId)
       );
     },
     negate: true,
@@ -382,35 +579,26 @@ export async function calculateTaxAmounts(
 
   // The foreign securities income by kind, each with the foreign tax withheld on it: the tax is
   // credited against the Israeli tax on that kind of income only. The withheld tax is what the
-  // year's ledger debited on the withholding tax category, on any sort code. The record by which
-  // the tax expenses charge settles the credit against the tax authority is not a refund of
-  // withheld tax: it is left out, so that booking the credit does not undo it
-  const withheldTaxLedgerRecords = decoratedLedgerRecords.filter(
-    record => record.reference1 !== FOREIGN_TAX_CREDIT_REFERENCE,
-  );
-  const securitiesIncomeForeignTax = (
-    [
-      ['FOREIGN_DIVIDEND_INCOME', 'FOREIGN_DIVIDEND_WITHHOLDING_TAX'],
-      ['FOREIGN_BOND_INTEREST_INCOME', 'FOREIGN_BOND_WITHHOLDING_TAX'],
-    ] as const
-  ).flatMap(([incomeKey, withholdingKey]) => {
-    const incomeId = securitiesTaxCategories[incomeKey];
-    const withholdingId = securitiesTaxCategories[withholdingKey];
-    if (!incomeId || !withholdingId) {
-      return [];
-    }
-    const [income] = amountByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
-      {
-        rule: (taxCategoryId, sortCode) =>
-          taxCategoryId === incomeId && regularRateIncomeSortCodes.has(sortCode),
-        negate: false,
-      },
-    ]);
-    const [foreignTax] = amountByFinancialEntityIdAndSortCodeValidations(withheldTaxLedgerRecords, [
-      { rule: taxCategoryId => taxCategoryId === withholdingId, negate: true },
-    ]);
-    return [{ income, foreignTax, withholdingTaxCategoryId: withholdingId }];
+  // year's ledger debited on the withholding tax category, on any sort code, without the Israeli
+  // tax and the tax on redemptions that are booked on it too (`collectForeignTaxWithheld`). The
+  // record by which the tax expenses charge settles the credit against the tax authority is not a
+  // refund of withheld tax: it is left out, so that booking the credit does not undo it
+  const foreignTaxWithheld = await collectForeignTaxWithheld(injector, {
+    ownerId,
+    taxBusinessId,
+    taxCategories: securitiesTaxCategories,
+    records: decoratedLedgerRecords.filter(
+      record => record.reference1 !== FOREIGN_TAX_CREDIT_REFERENCE,
+    ),
   });
+  const securitiesIncomeAmounts = amountByFinancialEntityIdAndSortCodeValidations(
+    decoratedLedgerRecords,
+    foreignTaxWithheld.income.map(({ incomeTaxCategoryId }) => ({
+      rule: (taxCategoryId: string, sortCode: number) =>
+        taxCategoryId === incomeTaxCategoryId && regularRateIncomeSortCodes.has(sortCode),
+      negate: false,
+    })),
+  );
 
   const researchAndDevelopmentExpensesForTax =
     threeYearsResearchAndDevelopmentExpensesForTax + yearlyRndExcludedRnd;
@@ -424,6 +612,8 @@ export async function calculateTaxAmounts(
     salaryExcessExpensesAmount +
     reserves.amount +
     nontaxableLinkage.amount +
+    donations.amount +
+    priorPeriodAdjustments.amount +
     securitiesFairValue.amount +
     researchAndDevelopmentExpensesForTax -
     specialTaxableIncome.amount;
@@ -437,22 +627,72 @@ export async function calculateTaxAmounts(
   // client already use for the rate of that "special" income)
   const regularTaxRate = Number(taxRateVariables.original_tax_rate) / 100;
 
-  const currentTax = computeCurrentTax({
-    taxableIncomeAmount,
-    taxRate,
-    specialTaxableIncomeAmount: specialTaxableIncome.amount,
-    specialTaxRate: regularTaxRate,
-    capitalResultAmount: securitiesCapitalResult.amount,
-    capitalLossOffsetRoom: securitiesIncome.amount,
-    securitiesIncomeForeignTax,
+  const securitiesIncomeWith = (foreignTaxOf: (kind: ForeignTaxOnIncome) => number) =>
+    foreignTaxWithheld.income.map((income, index) => ({
+      kind: income.kind,
+      income: securitiesIncomeAmounts[index],
+      foreignTax: foreignTaxOf(income),
+      withholdingTaxCategoryId: income.withholdingTaxCategoryId,
+    }));
+  const currentTaxWith = (securitiesIncomeForeignTax: ReturnType<typeof securitiesIncomeWith>) =>
+    computeCurrentTax({
+      taxableIncomeAmount,
+      taxRate,
+      specialTaxableIncomeAmount: specialTaxableIncome.amount,
+      specialTaxRate: regularTaxRate,
+      capitalResultAmount: securitiesCapitalResult.amount,
+      capitalLossOffsetRoom: securitiesIncome.amount,
+      securitiesIncomeForeignTax,
+    });
+  const correctSecuritiesIncome = securitiesIncomeWith(kind => kind.foreignTax);
+  const correctTax = currentTaxWith(correctSecuritiesIncome);
+  // A locked year was reported with everything on the withholding categories credited as foreign
+  // tax, and stays so: what it would be is only named
+  const creditsAllWithheldTax = yearLocked;
+  const securitiesIncomeForeignTax = creditsAllWithheldTax
+    ? securitiesIncomeWith(kind => kind.balance)
+    : correctSecuritiesIncome;
+  const currentTax = creditsAllWithheldTax
+    ? currentTaxWith(securitiesIncomeForeignTax)
+    : correctTax;
+  const lockedForeignTaxCredit: LockedForeignTaxCredit | null = creditsAllWithheldTax
+    ? { reported: currentTax, corrected: correctTax }
+    : null;
+
+  const donationsTaxCredit = computeDonationsTaxCredit({
+    year,
+    // TODO(section 46): every booked donation is taken to be to an approved institution, as the books
+    // do not say
+    donations: donations.amount,
+    // TODO(section 46): assumed that the 30% ceiling is of the income at both rates, without netting
+    // a loss at one rate against income at the other
+    taxableIncome: totalTaxableIncome(currentTax.taxBaskets),
+    // TODO(section 46): assumed that the foreign tax credit is used before this one
+    taxDue: currentTax.currentTaxExpense - currentTax.foreignTaxCredit,
+    // TODO(section 46): assumed for a preferred enterprise too, as the section names the rate of
+    // section 126(a), whatever rate the income is taxed at
+    corporateTaxRate: regularTaxRate,
   });
+
+  const foreignTaxCreditMessages = foreignTaxCreditWarnings(
+    year,
+    foreignTaxWithheld,
+    lockedForeignTaxCredit,
+  );
 
   return {
     researchAndDevelopmentExpensesForTax,
     fines,
     untaxableGifts,
     donations,
+    priorPeriodAdjustments,
+    /** The parts of the prior-period adjustments that would have given a relief */
+    priorPeriodReliefs,
     businessTripsExcessExpensesAmount,
+    unsummarisedBusinessTrips,
+    yearEndBusinessTripsLeftOut: yearEnd.leftOut,
+    /** Trips whose excess is not computed without a marked refund, see `uncheckedRefund` */
+    tripsWithUncheckedRefunds,
     salaryExcessExpensesAmount,
     reserves,
     nontaxableLinkage,
@@ -463,7 +703,212 @@ export async function calculateTaxAmounts(
     specialTaxRate: regularTaxRate,
     securitiesCapitalResult,
     ...currentTax,
+    /** The foreign securities income by kind: the tax on it that the credit counts, and the credit */
+    securitiesIncomeForeignTax: securitiesIncomeForeignTax.map((income, index) => ({
+      ...income,
+      credited: currentTax.foreignTaxCreditByIncome[index],
+    })),
+    /** Whether that tax is all that is booked on the withholding categories, Israeli tax included */
+    creditsAllWithheldTax,
+    /** The year's tax after the credit for donations; before the foreign tax credit */
+    currentTaxExpense: currentTax.currentTaxExpense - donationsTaxCredit.credit,
+    donationsTaxCredit,
+    foreignTaxCreditWarnings: foreignTaxCreditMessages.warnings,
+    /** What is not credited and where it goes, with nothing wrong in the figures */
+    foreignTaxCreditNotes: foreignTaxCreditMessages.notes,
   };
+}
+
+/**
+ * The warning the tax report and the annual forms (6111 line 110, 1214 code 072) show when some of
+ * the year's business trips could not be summarised: their excess expenses are missing from the
+ * tax computation. `null` when every trip was summarised.
+ */
+export function unsummarisedBusinessTripsWarning(
+  year: number,
+  tripNames: readonly string[] | undefined,
+): string | null {
+  if (!tripNames?.length) {
+    return null;
+  }
+  const names = tripNames.join(', ');
+  return `The excess expenses of ${year} may be too low: these business trips could not be summarised in full, so their excess expenses may be missing: ${names}. Complete the trips' attendees, dates and expenses`;
+}
+
+/** A trip that has days in the tax year and days in another one. */
+export type YearEndBusinessTrip = {
+  name: string;
+  /** The excess expenses of the whole trip, as its summary computes them */
+  excessExpenses: number;
+  /** The summary reported a problem: the excess may lack a part */
+  hasErrors: boolean;
+  attendees: ReadonlyArray<{
+    arrival: TimelessDateString | null;
+    departure: TimelessDateString | null;
+  }>;
+};
+
+/**
+ * The share of a trip's days that fall in `year`, from 0 to 1. A day counts once per attendee who
+ * is on the trip that day, from arrival to departure inclusive, as the trip summary counts days
+ * for the daily ceilings. An attendee without both dates has no days.
+ */
+export function businessTripDaysShareInYear(
+  attendees: YearEndBusinessTrip['attendees'],
+  year: number,
+): number {
+  const yearStart = `${year}-01-01` as TimelessDateString;
+  const yearEnd = `${year}-12-31` as TimelessDateString;
+  let days = 0;
+  let daysInYear = 0;
+  for (const { arrival, departure } of attendees) {
+    if (!arrival || !departure || departure < arrival) {
+      continue;
+    }
+    days += differenceInTimelessDays(departure, arrival) + 1;
+    const from = arrival > yearStart ? arrival : yearStart;
+    const to = departure < yearEnd ? departure : yearEnd;
+    if (to >= from) {
+      daysInYear += differenceInTimelessDays(to, from) + 1;
+    }
+  }
+  return days === 0 ? 0 : daysInYear / days;
+}
+
+/**
+ * What the trips that cross the year end add to the excess expenses of `year`.
+ *
+ * The ceilings are applied to the whole trip, as for any trip (the trip summary), and the trip's
+ * excess is then divided between its years by its days in each (`businessTripDaysShareInYear`).
+ * Dividing the expenses themselves by their dates would compare each year's payments with that
+ * year's days, and a trip is seldom paid for on the days it is taken: flights are bought ahead and
+ * a card is debited weeks later.
+ *
+ * `locked`: the ledger of the year is locked. The year was reported without these trips, so its
+ * part is left out of the amount and listed in `leftOut` for a warning.
+ */
+export function yearEndBusinessTripParts(
+  trips: ReadonlyArray<YearEndBusinessTrip>,
+  year: number,
+  locked: boolean,
+): {
+  amount: number;
+  leftOut: Array<{ name: string; amount: number }>;
+  unsummarised: string[];
+} {
+  let amount = 0;
+  const leftOut: Array<{ name: string; amount: number }> = [];
+  const unsummarised: string[] = [];
+  for (const trip of trips) {
+    const share = businessTripDaysShareInYear(trip.attendees, year);
+    if (share === 0) {
+      continue;
+    }
+    if (trip.hasErrors) {
+      unsummarised.push(trip.name);
+    }
+    const part = trip.excessExpenses * share;
+    if (part === 0) {
+      continue;
+    }
+    if (locked) {
+      leftOut.push({ name: trip.name, amount: part });
+    } else {
+      amount += part;
+    }
+  }
+  return { amount, leftOut, unsummarised };
+}
+
+/**
+ * The warning the tax report and the annual forms show for a locked year that has trips crossing
+ * its end: their part of the excess expenses is not in the year's amount. `null` when there is
+ * none.
+ */
+export function yearEndBusinessTripsLeftOutWarning(
+  year: number,
+  leftOut: ReadonlyArray<{ name: string; amount: number }> | undefined,
+): string | null {
+  if (!leftOut?.length) {
+    return null;
+  }
+  const total = Math.round(leftOut.reduce((sum, trip) => sum + trip.amount, 0));
+  const names = leftOut.map(trip => trip.name).join(', ');
+  return `The excess expenses of ${year} leave out ${total} of business trips that cross the year end: ${names}. This is the trips' excess expenses for their days in ${year}. The ledger of ${year} is locked, so the year stays as it was reported: decide with the accountant whether to amend it`;
+}
+
+/** The warning about trips with a refund that is a prior-period adjustment and whose excess is not computed again */
+function uncheckedTripRefundsWarning(
+  year: number,
+  names: readonly string[] | undefined,
+): string | null {
+  return names?.length
+    ? `The excess expenses of ${year} may be too low: a refund of accommodation, a first class flight or school fees in these business trips is marked as belonging to an earlier year, and their excess expenses are not computed again without it: ${names.join(', ')}. Check the trips' excess expenses by hand`
+    : null;
+}
+
+/** Every warning about the business trips behind a year's excess expenses, for the reports. */
+export function businessTripsExcessExpensesWarnings(
+  year: number,
+  taxAmounts:
+    | {
+        unsummarisedBusinessTrips?: readonly string[];
+        yearEndBusinessTripsLeftOut?: ReadonlyArray<{ name: string; amount: number }>;
+        tripsWithUncheckedRefunds?: readonly string[];
+      }
+    | undefined,
+): string[] {
+  return [
+    unsummarisedBusinessTripsWarning(year, taxAmounts?.unsummarisedBusinessTrips),
+    yearEndBusinessTripsLeftOutWarning(year, taxAmounts?.yearEndBusinessTripsLeftOut),
+    uncheckedTripRefundsWarning(year, taxAmounts?.tripsWithUncheckedRefunds),
+  ].filter(warning => warning !== null);
+}
+
+/** What the prior-period adjustments of a year hold that would have given a relief, or tax paid */
+export type PriorPeriodReliefs = Record<
+  'foreignTax' | 'israeliTax' | 'donations' | 'researchAndDevelopment' | 'securitiesLoss',
+  number
+>;
+
+/**
+ * The warnings about reliefs that marking a charge as a prior-period adjustment gives up: its
+ * amounts are taken out of the year whole, so no credit or spread is computed on them, and nothing
+ * is computed for the year they belong to.
+ */
+export function priorPeriodReliefWarnings(year: number, reliefs: PriorPeriodReliefs): string[] {
+  const foreignTax = Math.round(reliefs.foreignTax);
+  const israeliTax = Math.round(reliefs.israeliTax);
+  const donations = Math.round(reliefs.donations);
+  const researchAndDevelopment = Math.round(reliefs.researchAndDevelopment);
+  const securitiesLoss = Math.round(reliefs.securitiesLoss);
+  const warnings: string[] = [];
+  if (foreignTax > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${foreignTax} of foreign tax withheld, which is credited in no year: decide with the accountant whether to amend the year it belongs to`,
+    );
+  }
+  if (israeliTax > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${israeliTax} of Israeli tax the bank withheld on foreign securities, a payment on account of tax: decide with the accountant which year it counts in`,
+    );
+  }
+  if (donations > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${donations} of donations, which earn no tax credit in any year: decide with the accountant whether to amend the year they belong to`,
+    );
+  }
+  if (researchAndDevelopment > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${researchAndDevelopment} of research and development expenses, which are in no three-year spread: decide with the accountant whether to amend the year they belong to`,
+    );
+  }
+  if (securitiesLoss > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${securitiesLoss} of losses and expenses of securities, which are offset against no gain and carried forward to no year: decide with the accountant whether to amend the year they belong to`,
+    );
+  }
+  return warnings;
 }
 
 /**
@@ -489,6 +934,11 @@ export type TaxBasket = {
   /** The tax the loss will save once income of the same basket absorbs it: `loss` × `rate` */
   lossTax: number;
 };
+
+/** The taxable income of the baskets with a profit: a loss of one offsets nothing of another */
+export function totalTaxableIncome(taxBaskets: readonly Pick<TaxBasket, 'income'>[]): number {
+  return taxBaskets.reduce((total, { income }) => total + Math.max(0, income), 0);
+}
 
 function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGain = 0): TaxBasket {
   const loss = Math.max(0, -income);
@@ -524,18 +974,21 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  * capital gains only (section 92(b)), which no other income of this year or a later one absorbs.
  *
  * Foreign tax withheld on securities income (`securitiesIncomeForeignTax`) is credited against the
- * Israeli tax on that kind of income, up to that tax. The income whose tax the credit covers
- * (the credit ÷ the rate) is not offset by the capital loss: the offset would save no tax there,
- * and would use up loss that can be carried forward.
+ * Israeli tax on that kind of income, up to that tax. Israeli tax withheld on it is no part of it:
+ * that is a payment on account, and changes neither the credit nor the loss offset. The income
+ * whose tax the credit covers (the credit ÷ the rate) is not offset by the capital loss: the offset
+ * would save no tax there, and would use up loss that can be carried forward.
  *
  * - `taxBaskets`: the baskets with their income, tax and loss.
  * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
- *   `computeDeferredTax`) and before the foreign tax credit; never negative.
+ *   `computeDeferredTax`), before the foreign tax credit and before the credit for donations;
+ *   never negative.
  * - `foreignTaxCredit`: the foreign tax credited against `currentTaxExpense`: a part of the year's
  *   tax that was already paid abroad, never more than the tax of the basket the income is in.
  * - `foreignTaxCreditByTaxCategory`: that credit by the withholding tax category the foreign tax
  *   is booked on (the kinds that name one), each to the cent. When the tax of the basket caps the
- *   credit, the kinds use it in their order.
+ *   credit, the kinds use it in their order. Two kinds can be booked on one category, so
+ *   `foreignTaxCreditByIncome` has the same credit by the order of `securitiesIncomeForeignTax`.
  * - `taxableLoss`: the year's losses over its baskets, as a positive amount, or 0.
  * - `taxableIncomeLoss` / `specialTaxableIncomeLoss`: the loss of each income, or 0, without the
  *   capital loss. With one rate the single loss is reported as `taxableIncomeLoss`.
@@ -612,10 +1065,12 @@ export function computeCurrentTax({
   const foreignTaxCredit = Math.min(creditableForeignTax, securitiesBasketTax);
   let foreignTaxCreditLeft = foreignTaxCredit;
   const foreignTaxCreditByTaxCategory: { taxCategoryId: string; amount: number }[] = [];
+  const foreignTaxCreditByIncome: number[] = [];
   securitiesIncomeForeignTax.forEach(({ withholdingTaxCategoryId }, index) => {
     const amount = Math.min(creditableForeignTaxByKind[index], foreignTaxCreditLeft);
     foreignTaxCreditLeft -= amount;
     const cents = Math.round(amount * 100) / 100;
+    foreignTaxCreditByIncome.push(cents);
     if (withholdingTaxCategoryId && cents > 0) {
       foreignTaxCreditByTaxCategory.push({
         taxCategoryId: withholdingTaxCategoryId,
@@ -634,6 +1089,7 @@ export function computeCurrentTax({
     capitalLoss,
     foreignTaxCredit,
     foreignTaxCreditByTaxCategory,
+    foreignTaxCreditByIncome,
     mixedRateLoss:
       separateBaskets &&
       rateBaskets.some(({ loss }) => loss > 0) &&
@@ -662,13 +1118,16 @@ export type DeferredTaxByBasket = Partial<Record<TaxBasketKey, number>>;
  *
  * The asset is used at the amount it was booked at; a change in the tax rate between the loss year
  * and the year that uses it is not adjusted for.
+ *
+ * `incomeOffsetByLosses` is the year's income whose tax the used asset covers, for the baskets that
+ * name their rate.
  */
 export function computeDeferredTax({
   taxBaskets,
   openingDeferredTaxAsset,
 }: {
   taxBaskets: readonly (Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'> &
-    Partial<Pick<TaxBasket, 'capitalGainTax'>>)[];
+    Partial<Pick<TaxBasket, 'capitalGainTax' | 'rate'>>)[];
   openingDeferredTaxAsset: DeferredTaxByBasket;
 }) {
   // the deferred amounts are booked to the cent, so that no residue is left on the asset
@@ -689,7 +1148,8 @@ export function computeDeferredTax({
   const deferredTaxAssetUtilized: DeferredTaxByBasket = {};
   let tax = 0;
   let utilized = 0;
-  for (const { basket, tax: basketTax, lossTax, capitalGainTax = 0 } of taxBaskets) {
+  let incomeOffsetByLosses = 0;
+  for (const { basket, tax: basketTax, lossTax, capitalGainTax = 0, rate = 0 } of taxBaskets) {
     add(deferredTaxAssetCreated, basket, toCents(lossTax));
     tax += basketTax;
     let taxLeft = basketTax;
@@ -711,6 +1171,9 @@ export function computeDeferredTax({
         use(asset, taxLeft);
       }
     }
+    if (rate > 0) {
+      incomeOffsetByLosses += (basketTax - taxLeft) / rate;
+    }
   }
 
   return {
@@ -718,13 +1181,15 @@ export function computeDeferredTax({
     currentTaxExpense: utilized > 0 ? Math.max(0, toCents(tax - utilized)) : tax,
     deferredTaxAssetCreated,
     deferredTaxAssetUtilized,
+    incomeOffsetByLosses,
   };
 }
 
 export function calculateCumulativeRnDExpenses(
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
-  reservesSortCodes: ReadonlySet<number>,
+  /** The reserves sort codes, or the ones of each of the three years when they differ by year */
+  reservesSortCodes: ReadonlySet<number> | ((year: number) => ReadonlySet<number>),
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
 ): number {
   let cumulativeResearchAndDevelopmentExpensesAmount = 0;
@@ -739,7 +1204,7 @@ export function calculateCumulativeRnDExpenses(
     cumulativeResearchAndDevelopmentExpensesAmount += researchAndDevelopmentForTax(
       profitLossHelperReportAmounts.researchAndDevelopmentExpenses,
       rndYear,
-      reservesSortCodes,
+      typeof reservesSortCodes === 'function' ? reservesSortCodes(rndYear) : reservesSortCodes,
     ).amount;
   }
 

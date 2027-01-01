@@ -86,9 +86,24 @@ export const chargeExpansionFragment = graphql`
               end
             }
             purpose
+            kind
             destination {
               id
+              code
               name
+            }
+            destinationCity
+            stops {
+              id
+              country {
+                id
+                code
+                name
+              }
+              city
+              fromDate
+              toDate
+              businessDays
             }
             ... on BusinessTrip {
               id
@@ -97,6 +112,7 @@ export const chargeExpansionFragment = graphql`
           }
           ... on BusinessTrip {
             id
+            kind
             ...ChargeExpansionDeferredBusinessTrip_businessTrip @defer
           }
         }
@@ -692,32 +708,32 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
     fragment: graphql`
       fragment ChargeExpansionDeferredBusinessTrip_businessTrip on BusinessTrip {
         summary {
-          excessExpenditure {
-            formatted
-          }
-          excessTax
           rows {
             type
+            quantity
             totalForeignCurrency {
-              formatted
+              raw
+              currency
             }
             totalLocalCurrency {
-              formatted
+              raw
+              currency
             }
             taxableForeignCurrency {
-              formatted
+              raw
+              currency
             }
             taxableLocalCurrency {
-              formatted
+              raw
+              currency
             }
             maxTaxableForeignCurrency {
-              formatted
-            }
-            maxTaxableLocalCurrency {
-              formatted
+              raw
+              currency
             }
             excessExpenditure {
-              formatted
+              raw
+              currency
             }
           }
           errors
@@ -757,6 +773,7 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
           }
           validate {
             errors
+            warnings
             missingSecuritiesTaxCategories
             missingAdminContextTaxCategories
             missingSecurityPrices {

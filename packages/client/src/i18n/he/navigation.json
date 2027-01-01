@@ -30,6 +30,7 @@
   "Form 1214 Report": "טופס 1214",
   "Form 901A Report": "טופס 901א",
   "Form 973 Report": "טופס 973",
+  "Form 1344 Report": "טופס 1344",
   "IRS Codes Report": "דו\"ח קודי 6111",
   "Securities Semi-Annual Report": "דו\"ח חצי-שנתי על ניירות ערך",
   "Generate Uniform Files": "הפקת קבצים במבנה אחיד",
@@ -45,7 +46,6 @@
   "Dynamic Report": "דו\"ח דינמי",
   "Charts": "תרשימים",
   "Main": "ראשי",
-  "Monthly Income/Expense": "הכנסות והוצאות חודשיות",
   "Year-End Closing": "סגירת שנה",
   "Annual Audit": "ביקורת שנתית",
   "{year} Annual Audit": "ביקורת שנתית {year}",
@@ -62,7 +62,6 @@
   "Super Admin": "מנהל-על",
   "Agent Feedback": "משוב סוכנים",
   "Login": "כניסה",
-  "Processing Login...": "מתבצעת כניסה...",
   "Accept Invitation": "אישור הזמנה",
   "Welcome": "ברוכים הבאים",
   "Missing Info": "מידע חסר",
@@ -77,7 +76,6 @@
   "Access Management": "ניהול הרשאות",
   "Clients Contracts": "חוזי לקוחות",
   "Business Trip Details": "פרטי נסיעת עסקים",
-  "Income/Expense": "הכנסות/הוצאות",
   "Trial Balance": "מאזן בוחן",
   "VAT Monthly": "מע\"מ חודשי",
   "Profit & Loss": "רווח והפסד",
@@ -89,6 +87,7 @@
   "Form 1214": "טופס 1214",
   "Form 901א": "טופס 901א",
   "Form 973": "טופס 973",
+  "Form 1344": "טופס 1344",
   "IRS Codes": "קודי 6111",
   "Yearly Ledger": "כרטסת שנתית",
   "Tax Ruling": "החלטת מיסוי",
@@ -107,5 +106,7 @@
   "Year": "שנה",
   "Month": "חודש",
   "Tax Category": "קטגוריית מס",
-  "Language": "שפה"
+  "Language": "שפה",
+  "Forms 1322 and 1325": "טפסים 1322 ו־1325",
+  "Form 1323": "טופס 1323"
 }

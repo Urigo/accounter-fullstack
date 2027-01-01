@@ -310,8 +310,9 @@ describe('scripts/seed-demo-data.ts', () => {
         'SELECT current_database() AS database',
         expect.stringMatching(/^TRUNCATE TABLE accounter_schema\.ledger_records, /),
         expect.stringMatching(/^INSERT INTO accounter_schema\.businesses_admin /),
-        // the use-cases
+        // the use-cases, and the bank details of their accounts
         'BEGIN',
+        expect.stringMatching(/^INSERT INTO accounter_schema\.financial_bank_accounts /),
         'COMMIT',
         // the demo company
         'BEGIN',

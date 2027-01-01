@@ -87,16 +87,18 @@ export const AnnualRevenueRecord = ({
         </div>
         <div className="invisible md:visible md:text-end flex-shrink-0">
           <p className="text-sm font-medium text-foreground">
-            {formatCurrency(record.amountILS, Currency.Ils)}
+            <bdi dir="ltr">{formatCurrency(record.amountILS, Currency.Ils)}</bdi>
           </p>
           <p className="text-xs text-muted-foreground">
-            {formatCurrency(record.amountUSD, Currency.Usd)}
+            <bdi dir="ltr">{formatCurrency(record.amountUSD, Currency.Usd)}</bdi>
           </p>
-          <p className="text-xs text-muted-foreground">{record.originalAmount}</p>
+          <p className="text-xs text-muted-foreground">
+            <bdi dir="ltr">{record.originalAmount}</bdi>
+          </p>
         </div>
         <div className="md:invisible ms-2 text-end">
           <p className="text-xs font-medium text-foreground">
-            {formatCurrency(record.amountILS, Currency.Ils)}
+            <bdi dir="ltr">{formatCurrency(record.amountILS, Currency.Ils)}</bdi>
           </p>
         </div>
       </Link>

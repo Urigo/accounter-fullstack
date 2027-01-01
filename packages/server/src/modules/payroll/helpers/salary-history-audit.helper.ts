@@ -1,6 +1,12 @@
 import type { RecordedPayslip } from '@accounter/israeli-payroll';
+import { isEmployedInMonth, nextMonth, yearOf } from './month.helper.js';
 import type { AuditFinding, EngineWorkerMonth, PayComponent } from './payroll-engine.js';
-import type { SalaryHistoryRow } from './ytd-state.helper.js';
+import {
+  countedMonthsOf,
+  monthsLeftOutBy,
+  type SalaryHistoryRow,
+  type StoredPayslip,
+} from './ytd-state.helper.js';
 
 /**
  * Splits the audited range into the months in which something was audited and the months in which
@@ -190,4 +196,55 @@ export function copiedSalaryMonthFindings(
     }
   }
   return findings;
+}
+
+/** The finalized payslips of a worker, of the audited months and of any other. */
+export interface PayslipsOfWorker {
+  workerId: string;
+  startDate: string;
+  endDate: string | null;
+  payslips: readonly StoredPayslip[];
+}
+
+/**
+ * Finalized payslips of the audited months whose year-to-date amounts leave out an earlier month of
+ * the tax year, because nothing was stored of it when they were calculated. A finalized payslip
+ * does not change: a later one of the year makes up for it, once the month is stored. The finding
+ * names that payslip, or warns that there is none yet.
+ */
+export function incompleteYtdFindings(
+  { workerId, startDate, endDate, payslips }: PayslipsOfWorker,
+  months: readonly string[],
+): AuditFinding[] {
+  const inOrder = [...payslips].sort((a, b) => a.month.localeCompare(b.month));
+  return inOrder.flatMap(payslip => {
+    const { month } = payslip;
+    const leftOut = months.includes(month) ? monthsLeftOutBy(payslip, startDate) : [];
+    if (!leftOut.length) {
+      return [];
+    }
+    const missing = leftOut.join(', ');
+    // the months a payslip counts are those of its own tax year
+    const madeUpBy = inOrder.find(
+      later => later.month > month && leftOut.every(out => countedMonthsOf(later).includes(out)),
+    );
+    const next = nextMonth(month);
+    const isLastOfYear =
+      yearOf(next) > yearOf(month) || !isEmployedInMonth(startDate, endDate, next);
+    let message = `The finalized payslip of ${month} was calculated without any record of ${missing}, so its year-to-date amounts are incomplete. The next payslip of the tax year makes up for it once the missing payroll is stored.`;
+    if (madeUpBy) {
+      message = `The finalized payslip of ${month} was calculated without any record of ${missing}, so its year-to-date amounts are incomplete. The payslip of ${madeUpBy.month} makes up for it.`;
+    } else if (isLastOfYear) {
+      message = `The finalized payslip of ${month} was calculated without any record of ${missing}, so its year-to-date amounts are incomplete. No payslip of the tax year comes after it to make up for that.`;
+    }
+    return [
+      {
+        workerId,
+        month,
+        code: 'YTD_MONTH_MISSING',
+        severity: madeUpBy ? ('INFO' as const) : ('WARNING' as const),
+        message,
+      },
+    ];
+  });
 }

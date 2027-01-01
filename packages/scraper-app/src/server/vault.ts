@@ -27,17 +27,17 @@ export const PoalimAccountSchema = z.object({
       isBusinessAccount: z.boolean().optional(),
       fetchSecurities: z.boolean().optional(),
       fetchDepositsTaxEvents: z.boolean().optional(),
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /** @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`). */
       acceptedAccountNumbers: z.array(z.string()).optional(),
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /** @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`). */
       acceptedBranchNumbers: z.array(z.string()).optional(),
       /**
-       * @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`).
+       * @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`).
        * An entry no known account matches stays until Poalim lists that account.
        */
       ignoredAccountNumbers: z.array(z.string()).optional(),
       /**
-       * @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`).
+       * @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`).
        * An entry no known account matches stays until Poalim lists that account.
        */
       ignoredBranchNumbers: z.array(z.string()).optional(),
@@ -61,9 +61,9 @@ export const IsracardAmexAccountSchema = z.object({
   last6Digits: z.string(),
   options: z
     .object({
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /** @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`). */
       acceptedCardNumbers: z.array(z.string()).optional(),
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /** @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
       /** @deprecated Ported from the CLI scraper that came before this app, and kept so saving a source keeps it; nothing reads it. */
       cardNumberMapping: z.record(z.string(), z.string()).optional(),
@@ -79,9 +79,9 @@ export const CalAccountSchema = z.object({
   last4Digits: z.string(),
   options: z
     .object({
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /** @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`). */
       acceptedCardNumbers: z.array(z.string()).optional(),
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /** @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
     })
     .optional(),
@@ -94,9 +94,9 @@ export const MaxAccountSchema = z.object({
   password: z.string(),
   options: z
     .object({
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /** @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`). */
       acceptedCardNumbers: z.array(z.string()).optional(),
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /** @deprecated Moved into `accountRecords` when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
     })
     .optional(),
@@ -146,6 +146,7 @@ export const SettingsSchema = z.object({
   persistHistory: z.boolean().default(false),
   historyFilePath: z.string().default('./history.json'),
   serverUrl: z.string().optional(),
+  /** @deprecated The one key of a vault from before `businesses`: moved there when it opens. */
   apiKey: z.string().optional(),
   /**
    * The Accounter web app's address (e.g. `http://localhost:3001`), for links into it, such as
@@ -157,7 +158,23 @@ export const SettingsSchema = z.object({
     .optional(),
 });
 
-export type Settings = z.infer<typeof SettingsSchema>;
+export type Settings = Omit<z.infer<typeof SettingsSchema>, 'apiKey'>;
+
+/**
+ * A business in Accounter that accounts are uploaded to. An Accounter API key belongs to exactly
+ * one business, so each has its own, and choosing an account's business is choosing its key.
+ */
+export const BusinessSchema = z.object({
+  /** The vault's own id, which account records refer to. */
+  id: z.string(),
+  /** Accounter's name for it. Missing until Accounter was asked (see `businesses.ts`). */
+  name: z.string().optional(),
+  apiKey: z.string(),
+  /** Its id in Accounter, learned from the key, so that a key of another business is noticed. */
+  accounterId: z.string().optional(),
+});
+
+export type Business = z.infer<typeof BusinessSchema>;
 
 export const AccountRecordSchema = z.object({
   id: z.string(),
@@ -178,6 +195,11 @@ export const AccountRecordSchema = z.object({
   accountNumber: z.string(),
   branchNumber: z.string().optional(),
   status: z.enum(['accepted', 'ignored', 'pending']).default('pending'),
+  /**
+   * The vault business (`Business.id`) an accepted account is uploaded to. A run stops and asks
+   * for an accepted account without one, so it never picks a business by itself.
+   */
+  businessId: z.string().optional(),
 });
 
 export type AccountRecord = z.infer<typeof AccountRecordSchema>;
@@ -192,6 +214,7 @@ export const VaultSchema = z.object({
   otsarHahayalAccounts: z.array(OtsarHahayalAccountSchema).default([]),
   leumiAccounts: z.array(LeumiAccountSchema).default([]),
   payoneerAccounts: z.array(PayoneerAccountSchema).default([]),
+  businesses: z.array(BusinessSchema).default([]),
   accountRecords: z.array(AccountRecordSchema).default([]),
   settings: SettingsSchema.default({
     showBrowser: false,

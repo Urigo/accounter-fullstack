@@ -4,8 +4,10 @@ import {
   auditPayslips,
   buildForm102,
   calculatePayslip,
+  catchUpCreditPoints,
   creditPointsFromForm101,
   daysInMonth,
+  dischargedSoldierPoints,
   employedDaysInMonth,
   emptyYtd,
   monthsBetween,
@@ -29,7 +31,7 @@ import {
   type TaxCoordination,
 } from '@accounter/israeli-payroll';
 import { statutoryVacationAccrual } from '../../salaries/helpers/leave-balance.helper.js';
-import type { YearMonth } from './month.helper.js';
+import { yearOf, type YearMonth } from './month.helper.js';
 
 /**
  * The payroll module's mapping to and from the calculator `@accounter/israeli-payroll`.
@@ -104,6 +106,12 @@ export interface EngineTaxProfile {
   maritalStatus: string | null;
   spouseHasIncome: boolean | null;
   singleParent: boolean;
+  /** the other parent died or is not registered */
+  soleParent: boolean;
+  /** share in the cost of children who live with the other parent, percent */
+  childMaintenancePercent: number | null;
+  /** days of reserve duty as a combat soldier in the year before the tax year */
+  combatReserveDaysPreviousYear: number | null;
   children: TaxProfileChild[];
   disabled: boolean;
   newImmigrantSince: string | null;
@@ -113,6 +121,7 @@ export interface EngineTaxProfile {
   degrees: TaxProfileDegree[];
   eligibleTown: string | null;
   eligibleTownSince: string | null;
+  /** alimony to a former spouse, not child support */
   paysAlimony: boolean;
   mainEmployer: boolean;
   hasOtherIncome: boolean;
@@ -168,6 +177,11 @@ export interface YtdState extends EngineYtd {
   /** vacation and sick-day balances after the month; null when unknown (no history) */
   vacationBalance: number | null;
   sickBalance: number | null;
+  /**
+   * The months of the tax year that the amounts count, oldest first: `payslips` of them. Payslips
+   * stored before the list was kept lack it: see `countedMonthsOf`.
+   */
+  countedMonths: YearMonth[];
   /** where the state the calculation started from came from */
   source: 'EMPTY' | 'PAYSLIPS' | 'SALARY_RECORDS' | 'MIXED';
 }
@@ -239,6 +253,11 @@ export interface PayslipResult {
   sickUsed: number;
   sickBalance: number | null;
   warnings: string[];
+  /**
+   * Earlier months of the tax year that this payslip makes up for: see `lateMonthsOfYear`. Payslips
+   * stored before the list was kept lack it, and make up for none.
+   */
+  lateMonths?: YearMonth[];
   /** the year-to-date state after this month */
   ytd: YtdState;
   /** the calculator's full result, for forms and files */
@@ -263,8 +282,12 @@ export interface AuditHistoryEntry {
   worker: EngineWorkerMonth;
   /** what the stored payslip or salary record says was deducted and deposited */
   recorded: RecordedPayslip;
-  /** the state before the month; only the first month of each worker uses it */
-  ytdBefore: YtdState;
+  /**
+   * The state before the month, or null to carry on from the worker's month before it as recorded.
+   * The first month of a worker needs one, and so does a payslip that counts months the payslip
+   * before it left out: what was recorded until then does not lead to its amounts.
+   */
+  ytdBefore: YtdState | null;
 }
 
 export interface Form102Totals {
@@ -287,6 +310,7 @@ export function emptyYtdState(taxYear: number): YtdState {
     imputedIncome: 0,
     vacationBalance: null,
     sickBalance: null,
+    countedMonths: [],
     source: 'EMPTY',
   };
 }
@@ -297,6 +321,7 @@ export function engineYtdOf(state: YtdState): EngineYtd {
     imputedIncome: _imputed,
     vacationBalance: _vacation,
     sickBalance: _sick,
+    countedMonths: _months,
     source: _source,
     ...engine
   } = state;
@@ -415,6 +440,21 @@ const DEGREE_KIND: Record<AcademicDegreeKind, { kind: DegreeFact['kind']; studyY
   PROFESSIONAL_CERTIFICATE: { kind: 'bachelor', studyYears: 1 },
 };
 
+/** A degree or certificate of the tax profile, as the calculator takes it. */
+export function degreeFactOf(degree: TaxProfileDegree): DegreeFact {
+  return { ...DEGREE_KIND[degree.kind], completedYear: Number(degree.completedOn.slice(0, 4)) };
+}
+
+/**
+ * Whether alimony gives a credit point (section 40א): only to a divorced employee who has married
+ * someone else, so an employee who pays a former spouse and is married now.
+ */
+export function alimonyGivesPoint(
+  profile: Pick<EngineTaxProfile, 'paysAlimony' | 'maritalStatus'>,
+): boolean {
+  return profile.paysAlimony && profile.maritalStatus === 'MARRIED';
+}
+
 /** Form 101 facts of a tax profile, for the credit points. */
 export function form101FactsOf(params: {
   gender: 'male' | 'female';
@@ -436,14 +476,20 @@ export function form101FactsOf(params: {
   if (profile.singleParent) {
     facts.singleParent = true;
   }
-  if (profile.paysAlimony) {
+  if (profile.soleParent) {
+    facts.soleParent = true;
+  }
+  if (profile.childMaintenancePercent) {
+    facts.childMaintenanceShare = profile.childMaintenancePercent / 100;
+  }
+  if (profile.combatReserveDaysPreviousYear) {
+    facts.combatReserveDaysPreviousYear = profile.combatReserveDaysPreviousYear;
+  }
+  if (alimonyGivesPoint(profile)) {
     facts.paysAlimonyRemarried = true;
   }
   if (profile.degrees.length) {
-    facts.degrees = profile.degrees.map(degree => ({
-      ...DEGREE_KIND[degree.kind],
-      completedYear: Number(degree.completedOn.slice(0, 4)),
-    }));
+    facts.degrees = profile.degrees.map(degreeFactOf);
   }
   if (profile.dischargedSoldierRelease) {
     facts.dischargedSoldier = {
@@ -653,6 +699,29 @@ export function buildPayslipInput(worker: EngineWorkerMonth, ytdBefore: YtdState
       israelResident: worker.israelResident,
       taxProfile,
     });
+    if (taxProfile?.paysAlimony && !alimonyGivesPoint(taxProfile)) {
+      warnings.push(
+        'Alimony gives no credit point here: the law gives it only to an employee who has remarried, and the marital status is not married',
+      );
+    }
+    if (form101.dischargedSoldier && taxProfile?.militaryServiceMonths == null) {
+      // what a full service would give, also for the earlier months that this payslip makes up for
+      const fullService = {
+        ...form101,
+        dischargedSoldier: { ...form101.dischargedSoldier, serviceMonths: 24 },
+      };
+      const { entitledToDate } = catchUpCreditPoints({
+        month,
+        startDate: worker.startDate,
+        entitlement: m => dischargedSoldierPoints(fullService, m),
+        appliedBefore: 0,
+      });
+      if (entitledToDate > 0) {
+        warnings.push(
+          'Discharged-soldier credit points are not given: enter the months of service in the tax profile',
+        );
+      }
+    }
   }
   if (taxProfile?.eligibleTown) {
     warnings.push(
@@ -805,6 +874,7 @@ export function mapPayslipResult(params: {
       imputedIncome: round2((sameTaxYear ? ytdBefore.imputedIncome : 0) + imputedIncome),
       vacationBalance,
       sickBalance,
+      countedMonths: [...(sameTaxYear ? ytdBefore.countedMonths : []), month],
       source: ytdBefore.source,
     },
     engine,
@@ -918,31 +988,31 @@ export function recordedPayslipOf(payslip: PayslipResult): RecordedPayslip {
  * as they are now, so a fact corrected after the payslip was finalized shows as a difference.
  */
 export function auditHistory(history: readonly AuditHistoryEntry[]): AuditFinding[] {
-  const firstMonth = new Map<string, string>();
-  for (const entry of history) {
-    const first = firstMonth.get(entry.worker.workerId);
-    if (!first || entry.worker.month < first) {
-      firstMonth.set(entry.worker.workerId, entry.worker.month);
+  // The calculator's audit starts from the state of its first month and then carries the recorded
+  // history itself, so each month with a state of its own starts another audit of the worker.
+  const audits = new Map<string, AuditEntry[][]>();
+  const inOrder = history.toSorted((a, b) => a.worker.month.localeCompare(b.worker.month));
+  for (const { worker, recorded, ytdBefore } of inOrder) {
+    const ofWorker = audits.get(worker.workerId) ?? [];
+    audits.set(worker.workerId, ofWorker);
+    if (ytdBefore || !ofWorker.length) {
+      ofWorker.push([]);
     }
+    const { input } = buildPayslipInput(worker, ytdBefore ?? emptyYtdState(yearOf(worker.month)));
+    ofWorker.at(-1)!.push({ input, recorded });
   }
-  const entries: AuditEntry[] = history.map(entry => {
-    const { input } = buildPayslipInput(entry.worker, entry.ytdBefore);
-    if (firstMonth.get(entry.worker.workerId) === entry.worker.month) {
-      return { input, recorded: entry.recorded };
-    }
-    // later months: the audit carries the recorded history itself
-    const { ytd: _ytd, ...withoutYtd } = input;
-    return { input: withoutYtd, recorded: entry.recorded };
-  });
-  return auditPayslips(entries).map(issue => ({
-    workerId: issue.employeeId,
-    month: issue.month as YearMonth,
-    code: issue.code,
-    severity: SEVERITY[issue.severity],
-    message: issue.message,
-    expected: issue.expected ?? null,
-    actual: issue.actual ?? null,
-  }));
+  return [...audits.values()]
+    .flat()
+    .flatMap(entries => auditPayslips(entries))
+    .map(issue => ({
+      workerId: issue.employeeId,
+      month: issue.month as YearMonth,
+      code: issue.code,
+      severity: SEVERITY[issue.severity],
+      message: issue.message,
+      expected: issue.expected ?? null,
+      actual: issue.actual ?? null,
+    }));
 }
 
 /** Keeps the Bituach Leumi months a payment in `month` may still be spread over (the 11 before). */

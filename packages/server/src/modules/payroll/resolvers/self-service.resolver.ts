@@ -1,7 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { dateToTimelessDateString } from '../../../shared/helpers/index.js';
-import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
+import { monthClosedFor } from '../helpers/closed-month.helper.js';
 import {
   assertPortion,
   leaveDatesInRange,
@@ -33,21 +33,14 @@ function assertDays(value: number | null | undefined, name: string) {
   }
 }
 
-/** A month is closed once its payroll is finalized or the worker has salary records for it. */
 async function isMonthClosed(
   injector: Injector,
   ownerId: string,
   workerId: string,
   month: YearMonth,
 ): Promise<boolean> {
-  const run = await injector.get(PayrollRunsProvider).getPayrollRunByMonth(ownerId, month);
-  if (run?.status === 'FINALIZED') {
-    return true;
-  }
-  const records = await injector
-    .get(SalariesProvider)
-    .getSalaryRecordsByMonthLoader.load({ ownerId, month });
-  return records.some(record => record.employee_id === workerId);
+  const isClosedFor = await monthClosedFor(injector, ownerId, month);
+  return isClosedFor(workerId);
 }
 
 /** Last month while it is open, otherwise this month. */
@@ -71,7 +64,11 @@ function monthClosedError(month: string) {
   });
 }
 
-/** Adds up each month's logged days into its month inputs, which go to the owner for approval. */
+/**
+ * Adds up each month's logged days into its month inputs, which go to the owner for approval. A
+ * month whose last logged day was removed has zero days, but the employee did not report that there
+ * were none (`submitMyMonthInputs`).
+ */
 async function submitLeaveTotals(
   injector: Injector,
   worker: { owner_id: string; business_id: string },
@@ -97,6 +94,7 @@ async function submitLeaveTotals(
       ...leaveTotals(logged, month),
       note: existing.find(row => row.month === month)?.employee_note ?? null,
       userId,
+      reported: logged.some(day => monthOfDate(day.date) === month),
     });
   }
 }
@@ -166,6 +164,7 @@ export const selfServiceResolvers: PayrollModule.Resolvers = {
         reserveDays: reserveDays ?? 0,
         note: blankToNull(note),
         userId: caller.userId!,
+        reported: true,
       });
     },
     logMyLeaveDays: async (_, { from, to, kind, portion, note }, { injector }) => {

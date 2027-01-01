@@ -18,7 +18,7 @@ export default gql`
     payrollRunFiles(month: String!): [PayrollRunFile!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Re-check stored payroll history of a range of months (YYYY-MM, both included) against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax, and more "
+    " Re-check stored payroll history of a range of months (YYYY-MM, both included) against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax, finalized payslips that were calculated without an earlier month of the tax year (and which later payslip makes up for it), and more "
     payrollAudit(fromMonth: String!, toMonth: String!): PayrollAudit!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -26,7 +26,7 @@ export default gql`
     payrollMonthSalaryCharges(month: String!): [Charge!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " A payroll form as a PDF. FORM_101, FORM_106 and PAYSLIP are per worker (workerId required; month required for PAYSLIP); FORM_102 is per month and FORM_126 per year. An employee may download their own FORM_101, FORM_106 and payslips "
+    " A payroll form as a PDF. FORM_101, FORM_106 and PAYSLIP are per worker (workerId required; month required for PAYSLIP); FORM_102 is per month and FORM_126 per year. FORM_101 is a pre-filled draft from the worker's tax profile of the year, or of the latest earlier year when that one has none, and the form then says which. FORM_106 covers the months of the year with a finalized payslip or a salary record: its warnings name the months it leaves out, and a year with no recorded pay is refused. An employee may download their own FORM_101, FORM_106 and payslips "
     payrollForm(
       workerId: UUID
       form: PayrollFormKind!
@@ -36,10 +36,13 @@ export default gql`
     ): PayrollFormFile!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant", "employee"])
-    " The annual Form 126 file of a tax year (the fixed-width text file the Tax Authority takes), from the year's finalized payslips. The summary PDF is payrollForm with FORM_126 "
-    payrollForm126File(year: Int!): PayrollFormFile!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " The Form 126 file of a tax year, as the Tax Authority and Bituach Leumi take it (fixed width, Hebrew in code page 862), from the year's finalized payslips and, for months that were not paid through a payroll run, their salary records. Its warnings name the fields to check. The summary PDF is payrollForm with FORM_126 "
+    payrollForm126File(
+      year: Int!
+      report: PayrollForm126Report! = ANNUAL
+      " true for a file that replaces a report of the same kind that was already sent to Bituach Leumi "
+      correction: Boolean! = false
+    ): PayrollFormFile! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
     " The employer's payroll registrations: deduction file, Bituach Leumi file, MASAV codes, the contact and bank account of the pension file. Null until set "
     payrollEmployerSettings: PayrollEmployerSettings
       @requiresAuth
@@ -78,16 +81,30 @@ export default gql`
     finalizePayrollRun(month: String!, chargeId: UUID!): PayrollRun!
       @requiresAuth
       @requiresRole(role: "business_owner")
-    " Produce the files of a finalized run (YYYY-MM): a uniform pension file per fund, the Bituach Leumi monthly report, the Form 102 PDF and the MASAV salary transfer. Replaces the run's earlier generated files; a file whose data is missing is skipped with the reason. Finalizing produces them too "
+    " Produce the files of an approved or finalized run (YYYY-MM): a uniform pension file per fund, the Bituach Leumi monthly report, the Form 102 PDF and the MASAV salary transfer. Replaces the run's earlier generated files; a file whose data is missing is skipped with the reason. Finalizing produces them too, and calculating the run again removes them "
     generatePayrollRunFiles(
       month: String!
       " the salary payment date of the MASAV file; defaults to the 9th of the next month "
       paymentDate: TimelessDate
+      " the day the pension and training funds were paid, for their uniform files; defaults to the payment of the fund on the run's salary charge, or to the 15th of the next month "
+      fundsPaymentDate: TimelessDate
+      " the bank's reference (Hebrew: אסמכתא) of that payment; defaults to the one on the run's salary charge, or to one made of the employer, the fund and the date "
+      fundsPaymentReference: String
     ): PayrollRunFilesResult! @requiresAuth @requiresRole(role: "business_owner")
     " Set the employer's payroll registrations "
     updatePayrollEmployerSettings(input: PayrollEmployerSettingsInput!): PayrollEmployerSettings!
       @requiresAuth
       @requiresRole(role: "business_owner")
+  }
+
+  " the reports of a tax year that a Form 126 file is sent as "
+  enum PayrollForm126Report {
+    " the final report of the year: the same file goes to the Tax Authority and to Bituach Leumi, by April 30 of the next year "
+    ANNUAL
+    " the first report of the whole year to Bituach Leumi, by January 18 of the next year "
+    BITUACH_LEUMI_YEAR
+    " January to June, to Bituach Leumi, by July 18 of the same year "
+    BITUACH_LEUMI_HALF_YEAR
   }
 
   " the employer's payroll registrations "
@@ -160,7 +177,7 @@ export default gql`
 
   " a payroll form "
   enum PayrollFormKind {
-    " employee tax card, pre-filled for signing "
+    " employee tax card, as a pre-filled draft: the employee copies it to the Tax Authority's official form and signs that one "
     FORM_101
     " annual statement of an employee's pay and deductions "
     FORM_106
@@ -345,6 +362,15 @@ export default gql`
     reason: String!
   }
 
+  " an earlier month of the tax year, and the workers on a month's payroll it is listed for "
+  type PayrollEarlierMonth {
+    " YYYY-MM "
+    month: String!
+    workers: [Worker!]!
+    " whether the workers are everyone on the payroll who was employed in the month "
+    allWorkers: Boolean!
+  }
+
   " a month's payroll, calculated but not stored "
   type PayrollPreview {
     id: ID!
@@ -354,8 +380,17 @@ export default gql`
     payslips: [Payslip!]!
     totals: PayrollTotals!
     skippedWorkers: [PayrollSkippedWorker!]!
-    " workers whose inputs for the month are submitted but not approved yet "
+    " earlier months of the tax year that a worker was employed in and has no payslip or salary record of, oldest first; empty when none is missing. The payslips' year-to-date amounts leave them out, so the cumulative income tax counts them as months without income. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords) "
+    missingMonths: [PayrollEarlierMonth!]!
+    " earlier months of the tax year that these payslips make up for, oldest first; empty when there are none. They were stored only after a later month was finalized without them. Finalized payslips do not change, so what they left out comes in here: this month's income tax, credit points and taxable benefits can be higher or lower than a regular month's, and the tax year ends as if every month had been counted in time. Each payslip concerned says so in its warnings "
+    lateMonths: [PayrollEarlierMonth!]!
+    " always empty: a month that a finalized payslip was calculated without is in missingMonths until it is stored, and in lateMonths from then on "
+    incompletePayslips: [PayrollEarlierMonth!]!
+      @deprecated(reason: "Always empty: later payslips make up for the month. Use lateMonths")
+    " workers whose inputs for the month are submitted but not approved yet. The payslips count them already, and each says so in its warnings "
     unapprovedInputs: [PayrollMonthInputs!]!
+    " employees on the month's payroll who have not reported their days off yet: they neither submitted vacation, sick or reserve-duty days nor said that they had none (submitMyMonthInputs with zeros). Days that the owner entered are not the employee's report. Empty for a future month, and without employees whose month is paid or finalized "
+    unreportedWorkers: [Worker!]!
     " changes per worker against the previous month's finalized run "
     previousMonthDiff: [PayrollWorkerDiff!]!
   }
@@ -456,7 +491,7 @@ export default gql`
     mimeType: String!
     " the file as base64 "
     encodedContent: String!
-    " what the file leaves out or could not cover, e.g. Form 126 omits months with salary records but no finalized payroll run; empty when nothing is missing "
+    " what the file leaves out or could not fill, by field, worker and month, e.g. Form 126 fields that salary records do not hold, or months without recorded pay that a Form 106 does not cover; empty when nothing is missing "
     warnings: [String!]!
   }
 
@@ -509,7 +544,9 @@ export default gql`
     NO_WORKERS
     " the payslips cannot be written as salary records "
     CANNOT_RECORD
-    " the payslips pay what the charge paid; generating the charge's ledger attaches them "
+    " the payslips' year-to-date amounts leave out an earlier month of the tax year, so they are not attached: a worker has no payslip or salary record of a month they were employed in, or that month was stored only after the run was approved. The reason names the missing months, and the workers when others have the month. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords); a run approved before that has to be calculated and approved again. A finalized month takes no more records: when a worker is missing from one, the business owner finalizes this month's run by hand "
+    EARLIER_MONTH_MISSING
+    " the payslips pay what the charge paid: they are ready to be attached (see SalaryCharge.calculatedPayroll) "
     MATCHES
     " the payslips do not pay what the charge paid, so they are not attached "
     DIFFERS
@@ -536,7 +573,7 @@ export default gql`
   }
 
   extend type SalaryCharge {
-    " for a charge with no salary records: the payroll of its month (its approved run, else a calculation) against what it paid. When they match, generating the charge's ledger finalizes that payroll onto it "
+    " for a charge with no salary records: the payroll of its month (its approved run, else a calculation) against what it paid. When they match, the business owner or the accountant attaches that payroll by generating the charge's ledger in the app (regenerateLedgerRecords), which finalizes the month. The earlier months of the tax year come first, as each month's payroll is calculated from them. Reading never attaches it: until then Ledger.validate and Ledger.balance answer for the ledger that attaching it gives "
     calculatedPayroll: ChargeCalculatedPayroll!
     " the finalized payroll run written to this charge; null for salary records entered another way "
     payrollRun: PayrollRun

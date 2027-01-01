@@ -37,9 +37,19 @@ const missingFieldHandlers: MissingFieldHandler[] = [
  * An object whose id is only unique inside its parent is filed under the parent instead. A row of a
  * dynamic report has the id of its account, and the draft and each saved baseline have a row for the
  * same account, in another place or under another name. An asset in the depreciation report has the
- * id of its depreciation record in every year's report, with other amounts in each.
+ * id of its depreciation record in every year's report, with other amounts in each. The financial
+ * statements of a year are read as the draft and as the finalized copy, two documents of one year:
+ * filed by the read that asked for them, neither can overwrite the other, whatever their ids. A
+ * traveller of a business trip has the id of the person, on every trip they went on and in every
+ * lodging they stayed in.
  */
-const OWNED_BY_PARENT = new Set(['DynamicReportNode', 'DepreciationReportRecord']);
+const OWNED_BY_PARENT = new Set([
+  'DynamicReportNode',
+  'DepreciationReportRecord',
+  'FinancialStatements',
+  'BusinessTripAttendee',
+  'BusinessTripAttendeeStay',
+]);
 
 export function getDataID(fieldValue: { [key: string]: unknown }, typeName: string): unknown {
   const { id } = fieldValue;

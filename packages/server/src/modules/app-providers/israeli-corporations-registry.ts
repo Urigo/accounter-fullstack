@@ -4,47 +4,16 @@ import { TIMELESS_DATE_REGEX } from '../../shared/constants.js';
 import { getCacheInstance } from '../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../shared/types/index.js';
 
-/** Israeli Corporations Authority (רשם החברות) public registry search. Public, no key; it backs
- * https://ica.justice.gov.il/GenericCorporarionInfo/SearchCorporation?unit=8 */
-const REGISTRY_URL = 'https://ica.justice.gov.il/GenericCorporarionInfo/SearchGenericCorporation';
+/**
+ * The registries of companies, non-profits and partnerships as the Ministry of Justice publishes
+ * them on data.gov.il: public, no key, a snapshot renewed every day, read through CKAN's
+ * `datastore_search`. The registry's own website searches live data, but it turns servers away.
+ */
+const OPEN_DATA_URL = 'https://data.gov.il/api/3/action/datastore_search';
 const USER_AGENT = 'accounter-server (+https://github.com/Urigo/accounter-fullstack)';
 const REQUEST_TIMEOUT_MS = 15_000;
-/** The registry's corporation type for companies (חברות) */
-const CORPORATION_TYPE_COMPANY = '3';
-const CORPORATION_NUMBER_REGEX = /^\d{9}$/;
 
-const RegistryStringSchema = zod.string().nullish();
-
-const RegistryCorporationSchema = zod.object({
-  DisplayId: zod.string().min(1),
-  DisplayName: zod.string().min(1),
-  DisplayEnglishName: RegistryStringSchema,
-  StatusString: RegistryStringSchema,
-  DisplayCompanySubStatus: RegistryStringSchema,
-  DisplayCompanyType: RegistryStringSchema,
-  DisplayContactType: RegistryStringSchema,
-  DisplayCompanyLimitType: RegistryStringSchema,
-  DisplayCompanyPurpose: RegistryStringSchema,
-  PurposeDescription: RegistryStringSchema,
-  DisplayCompanyRegistrationDate: RegistryStringSchema,
-  DisplayCompanyViolates: RegistryStringSchema,
-  LastYearlyReport: zod.number().int().nullish(),
-  IsGovernmental: zod.boolean().nullish(),
-  Address: zod
-    .object({
-      StreetName: RegistryStringSchema,
-      HouseNumber: RegistryStringSchema,
-      CityName: RegistryStringSchema,
-      ZipCode: zod.union([zod.number(), zod.string()]).nullish(),
-      CountryName: RegistryStringSchema,
-    })
-    .nullish(),
-});
-
-const RegistryResponseSchema = zod.object({
-  Data: zod.array(RegistryCorporationSchema).nullish(),
-  Success: zod.boolean(),
-});
+export type IsraeliCorporationKind = 'COMPANY' | 'NON_PROFIT' | 'PARTNERSHIP';
 
 export type IsraeliCorporationAddress = {
   street: string | null;
@@ -56,6 +25,7 @@ export type IsraeliCorporationAddress = {
 
 export type IsraeliCorporation = {
   id: string;
+  kind: IsraeliCorporationKind;
   name: string;
   englishName: string | null;
   status: string | null;
@@ -71,17 +41,120 @@ export type IsraeliCorporation = {
   address: IsraeliCorporationAddress | null;
 };
 
-/** The registry pads its values with runs of spaces (e.g. `"הדקלים              "`) */
-function clean(value: string | number | null | undefined): string | null {
+type RegistryRow = Record<string, unknown>;
+type RegistryDetails = Omit<IsraeliCorporation, 'id' | 'kind' | 'name'> & { name: string | null };
+
+const REGISTRIES: Record<
+  IsraeliCorporationKind,
+  { resourceId: string; numberField: string; parseRow: (row: RegistryRow) => RegistryDetails }
+> = {
+  // https://data.gov.il/dataset/ica_companies
+  COMPANY: {
+    resourceId: 'f004176c-b85f-4542-8901-7b3176f9a054',
+    numberField: 'מספר חברה',
+    parseRow: parseCompany,
+  },
+  // https://data.gov.il/dataset/moj-amutot
+  NON_PROFIT: {
+    resourceId: 'be5b7935-3922-45d4-9638-08871b17ec95',
+    numberField: 'מספר עמותה',
+    parseRow: parseNonProfit,
+  },
+  // https://data.gov.il/dataset/ica_partnerships
+  PARTNERSHIP: {
+    resourceId: '139aa193-fabb-4f6b-a71b-0bb40fd73eb2',
+    numberField: 'מספר שותפות',
+    parseRow: parsePartnership,
+  },
+};
+
+const OpenDataResponseSchema = zod.object({
+  success: zod.boolean(),
+  result: zod
+    .object({
+      records: zod.array(zod.record(zod.string(), zod.unknown())),
+    })
+    .nullish(),
+});
+
+/** Strips the spaces and dashes people type into company numbers (e.g. `51-623267-5`) */
+export function normalizeCorporationNumber(raw: string): string {
+  return raw.replace(/[\s-]/g, '');
+}
+
+/**
+ * The registry that lists a number. A corporation's has 9 digits and starts with 5: non-profits are
+ * 58…, partnerships 53…, 54… and 55…, and companies the rest. Null for any other number: it may be
+ * the ID number of a person, which no registry lists and which must not be sent to one.
+ */
+export function corporationKindForNumber(corporationNumber: string): IsraeliCorporationKind | null {
+  if (!/^5\d{8}$/.test(corporationNumber)) {
+    return null;
+  }
+  if (corporationNumber.startsWith('58')) {
+    return 'NON_PROFIT';
+  }
+  return /^5[345]/.test(corporationNumber) ? 'PARTNERSHIP' : 'COMPANY';
+}
+
+/** Some texts carry XML escapes; `&#x0D;` is a line break */
+const XML_ESCAPES: Record<string, string> = {
+  '&#x0D;': ' ',
+  '&amp;': '&',
+  '&gt;': '>',
+  '&lt;': '<',
+};
+
+/** A value without its padding (runs of spaces); null when nothing is left */
+function clean(value: unknown): string | null {
   if (value == null) {
     return null;
   }
-  const cleaned = String(value).replace(/\s+/g, ' ').trim();
+  const cleaned = String(value)
+    .replaceAll(/&(?:#x0D|amp|gt|lt);/g, escape => XML_ESCAPES[escape] ?? escape)
+    .replaceAll(/\s+/g, ' ')
+    .trim();
   return cleaned === '' ? null : cleaned;
 }
 
+/** The registries of companies and partnerships write `"` as `~`: `בע~מ` */
+function parseText(value: unknown): string | null {
+  return clean(value)?.replaceAll(/~+/g, '"') ?? null;
+}
+
+/**
+ * The registry of non-profits writes both `"` and `,` as `~`. One that ends a word is a comma
+ * (`אהל יצחק~ אשדוד`), unless it closes a quotation (`~אור חדש~`); any other is `"` (`ע~ר`).
+ */
+function parseNonProfitText(value: unknown): string | null {
+  const text = clean(value);
+  if (!text) {
+    return null;
+  }
+  let inQuotation = false;
+  return text.replaceAll(/~+/g, (tildes, index: number) => {
+    const before = text.slice(0, index);
+    const after = text.slice(index + tildes.length);
+    const endsWord = /^(?:$|[\s).-])/.test(after);
+    if (!endsWord) {
+      // A quotation opens where a word does, or after its one-letter prefix: `ב~היי טק~`
+      const opensQuotation =
+        /(?:^|[\s(-])$/.test(before) ||
+        (/(?:^|[\s(-])[ובלהמשכ]$/.test(before) && /^[א-ת]{2}/.test(after));
+      inQuotation ||= opensQuotation;
+      return '"';
+    }
+    if (inQuotation) {
+      inQuotation = false;
+      return tildes.length > 1 ? '",' : '"';
+    }
+    // Nothing follows a comma that ends the text: it is an abbreviation that was cut off
+    return after === '' ? '"' : ',';
+  });
+}
+
 /** `dd/MM/yyyy` → `yyyy-MM-dd` */
-function parseRegistryDate(value: string | null | undefined): TimelessDateString | null {
+function parseDate(value: unknown): TimelessDateString | null {
   const match = clean(value)?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (!match) {
     return null;
@@ -91,56 +164,127 @@ function parseRegistryDate(value: string | null | undefined): TimelessDateString
   return TIMELESS_DATE_REGEX.test(date) ? (date as TimelessDateString) : null;
 }
 
-/** Strips the spaces and dashes people type into company numbers (e.g. `51-623267-5`) */
-export function normalizeCorporationNumber(raw: string): string {
-  return raw.replace(/[\s-]/g, '');
+function parseYear(value: unknown): number | null {
+  const year = Number(clean(value));
+  return Number.isInteger(year) && year > 0 ? year : null;
+}
+
+function parseAddress(address: IsraeliCorporationAddress): IsraeliCorporationAddress | null {
+  return Object.values(address).some(Boolean) ? address : null;
+}
+
+function parseCompany(row: RegistryRow): RegistryDetails {
+  // e.g. `ישראלית חברה פרטית`: where the company is from, then its legal form
+  const type = parseText(row['סוג תאגיד']);
+  const [, origin, legalForm] = type?.match(/^(\S+) (.+)$/) ?? [];
+  return {
+    name: parseText(row['שם חברה']),
+    englishName: parseText(row['שם באנגלית']),
+    status: parseText(row['סטטוס חברה']),
+    subStatus: parseText(row['תת סטטוס']),
+    corporationType: origin ?? type,
+    contactType: legalForm ?? 'חברה',
+    limitType: parseText(row['מגבלות']),
+    purpose: parseText(row['מטרת החברה']) ?? parseText(row['תאור חברה']),
+    registrationDate: parseDate(row['תאריך התאגדות']),
+    lastAnnualReport: parseYear(row['שנה אחרונה של דוח שנתי (שהוגש)']),
+    isGovernmental: clean(row['חברה ממשלתית']) === 'כן',
+    violations: parseText(row['מפרה']),
+    address: parseAddress({
+      street: parseText(row['שם רחוב']),
+      houseNumber: parseText(row['מספר בית']),
+      city: parseText(row['שם עיר']),
+      zipCode: parseText(row['מיקוד']),
+      country: parseText(row['מדינה']),
+    }),
+  };
+}
+
+function parseNonProfit(row: RegistryRow): RegistryDetails {
+  // A house number or postcode that is missing is 0
+  const parseNumber = (value: unknown) => {
+    const number = parseNonProfitText(value);
+    return number === '0' ? null : number;
+  };
+  return {
+    name: parseNonProfitText(row['שם עמותה בעברית']),
+    englishName: parseNonProfitText(row['שם עמותה באנגלית']),
+    status: parseNonProfitText(row['סטטוס עמותה']),
+    subStatus: null,
+    corporationType: parseNonProfitText(row['סיווג פעילות ענפי']),
+    contactType: 'עמותה',
+    limitType: null,
+    purpose: parseNonProfitText(row['מטרות עמותה']),
+    registrationDate: parseDate(row['תאריך רישום עמותה']),
+    lastAnnualReport: parseYear(row['שנת דיווח דוח כספי אחרון']),
+    isGovernmental: false,
+    violations: null,
+    address: parseAddress({
+      street: parseNonProfitText(row['כתובת - רחוב']),
+      // Named "apartment number", but it holds the number of the house
+      houseNumber: parseNumber(row['כתובת - מספר דירה']),
+      city: parseNonProfitText(row['כתובת - ישוב']),
+      zipCode: parseNumber(row['כתובת - מיקוד']),
+      country: null,
+    }),
+  };
+}
+
+function parsePartnership(row: RegistryRow): RegistryDetails {
+  return {
+    name: parseText(row['שם שותפות']),
+    englishName: parseText(row['שם באנגלית']),
+    status: parseText(row['סטטוס תאגיד']),
+    subStatus: null,
+    corporationType: parseText(row['סוג תאגיד']),
+    contactType: 'שותפות',
+    limitType: null,
+    purpose: null,
+    registrationDate: parseDate(row['תאריך התאגדות']),
+    lastAnnualReport: null,
+    isGovernmental: false,
+    violations: null,
+    address: parseAddress({
+      street: parseText(row['רחוב']),
+      houseNumber: parseText(row['מספר בית']),
+      city: parseText(row['ישוב']),
+      zipCode: parseText(row['מיקוד']),
+      country: parseText(row['מדינה']),
+    }),
+  };
 }
 
 /**
- * Parses a `SearchGenericCorporation` response.
- * Returns null when the registry has no company under `corporationNumber`, and throws when the
- * payload shape drifts, so a silent API change surfaces as an error rather than as "not found".
+ * Parses a `datastore_search` response of one registry.
+ * Returns null when the registry lists nothing under `corporationNumber`, and throws when the
+ * payload shape drifts or the resource is gone, so that isn't reported as "not found".
  */
-export function parseRegistryResponse(
+export function parseOpenDataResponse(
   json: unknown,
+  kind: IsraeliCorporationKind,
   corporationNumber: string,
 ): IsraeliCorporation | null {
-  const parsed = RegistryResponseSchema.safeParse(json);
+  const parsed = OpenDataResponseSchema.safeParse(json);
   if (!parsed.success) {
-    throw new Error(`Unexpected Israeli corporations registry response: ${parsed.error.message}`);
+    throw new Error(`Unexpected Israeli open-data registry response: ${parsed.error.message}`);
   }
-  const row = parsed.data.Data?.find(
-    corporation => clean(corporation.DisplayId) === corporationNumber,
+  if (!parsed.data.success || !parsed.data.result) {
+    throw new Error('Israeli open-data registry request failed or its resource is missing');
+  }
+  const { numberField, parseRow } = REGISTRIES[kind];
+  const row = parsed.data.result.records.find(
+    record => clean(record[numberField]) === corporationNumber,
   );
-  if (!parsed.data.Success || !row) {
+  if (!row) {
     return null;
   }
-
-  const address = row.Address
-    ? {
-        street: clean(row.Address.StreetName),
-        houseNumber: clean(row.Address.HouseNumber),
-        city: clean(row.Address.CityName),
-        zipCode: clean(row.Address.ZipCode),
-        country: clean(row.Address.CountryName),
-      }
-    : null;
-
+  const details = parseRow(row);
   return {
+    ...details,
     id: corporationNumber,
-    name: clean(row.DisplayName) ?? corporationNumber,
-    englishName: clean(row.DisplayEnglishName),
-    status: clean(row.StatusString),
-    subStatus: clean(row.DisplayCompanySubStatus),
-    corporationType: clean(row.DisplayCompanyType),
-    contactType: clean(row.DisplayContactType),
-    limitType: clean(row.DisplayCompanyLimitType),
-    purpose: clean(row.DisplayCompanyPurpose) ?? clean(row.PurposeDescription),
-    registrationDate: parseRegistryDate(row.DisplayCompanyRegistrationDate),
-    lastAnnualReport: row.LastYearlyReport ?? null,
-    isGovernmental: row.IsGovernmental ?? false,
-    violations: clean(row.DisplayCompanyViolates),
-    address: address && Object.values(address).some(Boolean) ? address : null,
+    kind,
+    // A few old corporations have no Hebrew name in the registry
+    name: details.name ?? details.englishName ?? corporationNumber,
   };
 }
 
@@ -155,13 +299,13 @@ export class IsraeliCorporationsRegistryClient {
   });
 
   /**
-   * Looks a company up by its registration number (ח.פ.).
-   * Returns null when the number isn't a 9-digit company number, or the registry doesn't list it.
+   * Looks a company, non-profit or partnership up by its registration number.
+   * Returns null when the number isn't a corporation's, or its registry doesn't list it.
    */
   public async getCorporationByNumber(rawNumber: string): Promise<IsraeliCorporation | null> {
     const corporationNumber = normalizeCorporationNumber(rawNumber);
-    if (!CORPORATION_NUMBER_REGEX.test(corporationNumber)) {
-      // The registry answers a malformed number with an empty body
+    const kind = corporationKindForNumber(corporationNumber);
+    if (!kind) {
       return null;
     }
 
@@ -170,53 +314,47 @@ export class IsraeliCorporationsRegistryClient {
       return cached;
     }
 
-    const corporation = parseRegistryResponse(
-      await this.search(corporationNumber),
+    const corporation = parseOpenDataResponse(
+      await this.search(kind, corporationNumber),
+      kind,
       corporationNumber,
     );
     this.cache.set(corporationNumber, corporation);
     return corporation;
   }
 
-  private async search(corporationNumber: string): Promise<unknown> {
-    const body = new URLSearchParams({
-      corporationType: CORPORATION_TYPE_COMPANY,
-      corporationNumber,
-      corporationName: '',
-    });
+  private async search(kind: IsraeliCorporationKind, corporationNumber: string): Promise<unknown> {
+    const { resourceId, numberField } = REGISTRIES[kind];
+    const url = new URL(OPEN_DATA_URL);
+    url.searchParams.set('resource_id', resourceId);
+    // The number columns are integers: a JSON string filter matches nothing.
+    url.searchParams.set('filters', JSON.stringify({ [numberField]: Number(corporationNumber) }));
 
     let res: Response;
     try {
-      res = await fetch(REGISTRY_URL, {
-        method: 'POST',
+      res = await fetch(url, {
         headers: {
-          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
           Accept: 'application/json',
           'User-Agent': USER_AGENT,
-          'X-Requested-With': 'XMLHttpRequest',
         },
-        body,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
-      throw new Error(
-        `Failed searching the Israeli corporations registry for ${corporationNumber}`,
-        {
-          cause: error,
-        },
-      );
+      throw new Error(`Failed searching the Israeli open-data registry for ${corporationNumber}`, {
+        cause: error,
+      });
     }
     if (!res.ok) {
       throw new Error(
-        `Israeli corporations registry responded with ${res.status} for ${corporationNumber}`,
+        `Israeli open-data registry responded with ${res.status} for ${corporationNumber}`,
       );
     }
     try {
       return await res.json();
     } catch (error) {
-      // e.g. a WAF block page served as HTML with status 200
+      // e.g. a firewall's block page, served as HTML with status 200
       throw new Error(
-        `Israeli corporations registry returned a non-JSON response for ${corporationNumber}`,
+        `Israeli open-data registry returned a non-JSON response for ${corporationNumber}`,
         { cause: error },
       );
     }

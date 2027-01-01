@@ -15,6 +15,7 @@ import { pcn874Resolvers } from './resolvers/pcn874.resolver.js';
 import { reportXlsxResolvers } from './resolvers/report-xlsx.resolver.js';
 import { reportsResolvers } from './resolvers/reports.resolver.js';
 import { savedReportViewsResolver } from './resolvers/saved-report-views.resolver.js';
+import { securitiesAnnualTurnoverResolvers } from './resolvers/securities-annual-turnover.resolver.js';
 import { securitiesSemiAnnualReportResolvers } from './resolvers/securities-semi-annual-report.resolver.js';
 import { shaam6111Resolvers } from './resolvers/shaam6111.resolver.js';
 import annualRevenue from './typeDefs/annual-revenue.graphql.js';
@@ -28,8 +29,10 @@ import pcn from './typeDefs/pcn.graphql.js';
 import profitAndLoss from './typeDefs/profit-and-loss.graphql.js';
 import reportXlsx from './typeDefs/report-xlsx.graphql.js';
 import savedReportViews from './typeDefs/saved-report-views.graphql.js';
+import securitiesAnnualTurnover from './typeDefs/securities-annual-turnover.graphql.js';
 import securitiesSemiAnnualReport from './typeDefs/securities-semi-annual-report.graphql.js';
 import shaam6111Report from './typeDefs/shaam6111-report.graphql.js';
+import taxFormSignature from './typeDefs/tax-form-signature.graphql.js';
 import taxReport from './typeDefs/tax-report.graphql.js';
 import uniformFormat from './typeDefs/uniform-format.graphql.js';
 import vatReport from './typeDefs/vat-report.graphql.js';
@@ -53,9 +56,11 @@ export const reportsModule = createModule({
     savedReportViews,
     depreciationReport,
     shaam6111Report,
+    taxFormSignature,
     uniformFormat,
     annualRevenue,
     securitiesSemiAnnualReport,
+    securitiesAnnualTurnover,
     irsCodesReport,
     reportXlsx,
   ],
@@ -70,6 +75,7 @@ export const reportsModule = createModule({
     shaam6111Resolvers,
     annualRevenueResolvers,
     securitiesSemiAnnualReportResolvers,
+    securitiesAnnualTurnoverResolvers,
     reportXlsxResolvers,
   ],
   providers: () => [

@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -10,6 +12,7 @@ import type {
   IGetSalaryReimbursementsByReimbursedChargeIdsQuery,
   IGetSalaryReimbursementsBySalaryChargeIdsQuery,
   IGetSalaryReimbursementsBySalaryChargeIdsResult,
+  IReplaceChargeOfSalaryReimbursementsQuery,
   IUpsertSalaryReimbursementQuery,
 } from '../types.js';
 
@@ -40,6 +43,35 @@ const deleteSalaryReimbursement = sql<IDeleteSalaryReimbursementQuery>`
   DELETE FROM accounter_schema.salary_reimbursements
   WHERE id = $id!
   RETURNING *;`;
+
+/**
+ * Where a salary refunded both charges, their refunds become one. A refund between the two charges
+ * themselves is gone: a charge cannot refund itself.
+ */
+const replaceChargeOfSalaryReimbursements = sql<IReplaceChargeOfSalaryReimbursementsQuery>`
+  WITH moved AS (
+    DELETE FROM accounter_schema.salary_reimbursements
+    WHERE salary_charge_id = $replaceChargeID!
+      OR reimbursed_charge_id = $replaceChargeID!
+    RETURNING owner_id, employee_id, amount, created_at,
+      CASE salary_charge_id
+        WHEN $replaceChargeID! THEN $assertChargeID!
+        ELSE salary_charge_id
+      END AS salary_charge_id,
+      CASE reimbursed_charge_id
+        WHEN $replaceChargeID! THEN $assertChargeID!
+        ELSE reimbursed_charge_id
+      END AS reimbursed_charge_id
+  )
+  INSERT INTO accounter_schema.salary_reimbursements AS existing
+    (owner_id, salary_charge_id, employee_id, reimbursed_charge_id, amount, created_at)
+  SELECT owner_id, salary_charge_id, employee_id, reimbursed_charge_id, SUM(amount), MIN(created_at)
+  FROM moved
+  WHERE salary_charge_id <> reimbursed_charge_id
+  GROUP BY owner_id, salary_charge_id, employee_id, reimbursed_charge_id
+  ON CONFLICT (salary_charge_id, employee_id, reimbursed_charge_id)
+    DO UPDATE SET amount = existing.amount + EXCLUDED.amount
+  RETURNING id;`;
 
 /**
  * What each employee is still owed by the business's charges that are not salary charges: per
@@ -120,14 +152,29 @@ export class SalaryReimbursementsProvider {
     return this.byReimbursedCharge.load(reimbursedChargeId);
   }
 
-  public async upsert(params: {
-    ownerId: string;
-    salaryChargeId: string;
-    employeeId: string;
-    reimbursedChargeId: string;
-    amount: number;
-  }): Promise<SalaryReimbursementRow> {
-    const [row] = await upsertSalaryReimbursement.run(params, this.db);
+  /** Whether a salary refunded an employee any of what they paid on a charge, as it is now. */
+  public async isRefunded(
+    { chargeId, employeeId }: { chargeId: string; employeeId: string },
+    client: PoolClient,
+  ): Promise<boolean> {
+    const refunds = await getSalaryReimbursementsByReimbursedChargeIds.run(
+      { reimbursedChargeIds: [chargeId] },
+      client,
+    );
+    return refunds.some(refund => refund.employee_id === employeeId);
+  }
+
+  public async upsert(
+    params: {
+      ownerId: string;
+      salaryChargeId: string;
+      employeeId: string;
+      reimbursedChargeId: string;
+      amount: number;
+    },
+    client?: PoolClient,
+  ): Promise<SalaryReimbursementRow> {
+    const [row] = await upsertSalaryReimbursement.run(params, client ?? this.db);
     this.clearCache();
     return row;
   }
@@ -136,6 +183,15 @@ export class SalaryReimbursementsProvider {
     const [row] = await deleteSalaryReimbursement.run({ id }, this.db);
     this.clearCache();
     return row;
+  }
+
+  /** Follows a charge that was merged into another, which would take its refunds away with it. */
+  public async replaceCharge(
+    params: { assertChargeID: string; replaceChargeID: string },
+    client?: PoolClient,
+  ): Promise<void> {
+    await replaceChargeOfSalaryReimbursements.run(params, client ?? this.db);
+    this.clearCache();
   }
 
   /** what the employees are still owed by expense charges, per charge */

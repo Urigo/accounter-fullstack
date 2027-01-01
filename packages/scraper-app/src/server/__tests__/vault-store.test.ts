@@ -57,7 +57,7 @@ describe('vault-store', () => {
     expect(getChanges()).toEqual({ dirty: false, neverSaved: false, items: [] });
   });
 
-  it('moves the accepted/ignored lists of an older vault into the Accounts tab, as a change to save', async () => {
+  it('moves the accepted/ignored lists of an older vault into its account records, as a change to save', async () => {
     const vault = seeded();
     vault.maxAccounts[0]!.options = { ignoredCardNumbers: ['1234'] };
     expect(await openVault(await encryptVault(vault, PASSWORD), PASSWORD, 'old.vault')).toBe('ok');
@@ -67,6 +67,67 @@ describe('vault-store', () => {
     ]);
     expect(getVault().maxAccounts[0]!.options).toBeUndefined();
     expect(getChanges().dirty).toBe(true);
+  });
+
+  describe('a vault from before businesses, with one API key', () => {
+    const oldVault = (): Vault => {
+      const vault = seeded();
+      vault.settings.serverUrl = 'http://x/graphql';
+      Object.assign(vault.settings, { apiKey: 'only-key' });
+      vault.accountRecords = (['accepted', 'ignored', 'pending'] as const).map((status, i) => ({
+        id: `rec-${i}`,
+        sourceId: 'max-1',
+        sourceType: 'max',
+        accountNumber: `000${i}`,
+        status,
+      }));
+      return vault;
+    };
+    const open = async (vault: Vault) =>
+      openVault(await encryptVault(vault, PASSWORD), PASSWORD, 'old.vault');
+
+    it('sends the accepted accounts to a business with that key, with nothing to save', async () => {
+      await open(oldVault());
+
+      const { businesses, accountRecords, settings } = getVault();
+      expect(businesses).toEqual([{ id: expect.any(String), apiKey: 'only-key' }]);
+      const id = businesses[0]!.id;
+      expect(accountRecords.map(r => [r.status, r.businessId])).toEqual([
+        ['accepted', id],
+        ['ignored', undefined],
+        ['pending', undefined],
+      ]);
+      expect(settings).not.toHaveProperty('apiKey');
+      expect(getChanges()).toEqual({ dirty: false, neverSaved: false, items: [] });
+    });
+
+    it('includes the accounts an even older list accepts', async () => {
+      const vault = oldVault();
+      vault.accountRecords = [];
+      vault.maxAccounts[0]!.options = { acceptedCardNumbers: ['1234'] };
+      await open(vault);
+      expect(getVault().accountRecords).toMatchObject([
+        { accountNumber: '1234', status: 'accepted', businessId: getVault().businesses[0]!.id },
+      ]);
+    });
+
+    it('is saved with the business, and keeps it when opened again', async () => {
+      await open(oldVault());
+      const { businesses, accountRecords } = getVault();
+      const { blob } = await exportVault();
+      closeVault();
+      await openVault(blob, PASSWORD, 'old.vault');
+      expect(getVault()).toMatchObject({ businesses, accountRecords });
+      expect(getVault().businesses).toHaveLength(1);
+    });
+
+    it('gets no business from an empty key', async () => {
+      const vault = oldVault();
+      Object.assign(vault.settings, { apiKey: '' });
+      await open(vault);
+      expect(getVault().businesses).toEqual([]);
+      expect(getVault().settings).not.toHaveProperty('apiKey');
+    });
   });
 
   it('rejects a wrong password and leaves the store locked', async () => {
@@ -84,7 +145,7 @@ describe('vault-store', () => {
     await openSeeded();
     const { sessionId } = getSessionInfo();
     expect(await openSeeded()).toBe('already-open');
-    expect(createVault(PASSWORD, '', '')).toBe(false);
+    expect(createVault(PASSWORD)).toBe(false);
     expect(getSessionInfo().sessionId).toBe(sessionId);
   });
 
@@ -97,7 +158,7 @@ describe('vault-store', () => {
   });
 
   it('creates a new vault that has never been saved', () => {
-    expect(createVault(PASSWORD, 'http://x/graphql', 'key')).toBe(true);
+    expect(createVault(PASSWORD, { serverUrl: 'http://x/graphql', business: { apiKey: 'key' } })).toBe(true);
     expect(getSessionInfo().origin).toBe('new');
     const changes = getChanges();
     expect(changes).toMatchObject({ dirty: true, neverSaved: true });
@@ -167,7 +228,7 @@ describe('vault-store', () => {
     });
 
     it('a new vault stops being "never saved" after its first save', async () => {
-      createVault(PASSWORD, '', '');
+      createVault(PASSWORD);
       const { revision } = await exportVault();
       markSaved(revision, 'picked-name.vault');
       expect(getChanges()).toEqual({ dirty: false, neverSaved: false, items: [] });

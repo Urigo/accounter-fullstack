@@ -7,6 +7,7 @@ import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestDatabase } from '../../../__tests__/helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, RLS_TEST_ROLE } from '../../../__tests__/helpers/rls-role.js';
+import { ensureUserAccount } from '../../../__tests__/helpers/seed-helpers.js';
 import { qualifyTable, testDbConfig } from '../../../__tests__/helpers/test-db-config.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../../../environment.js';
@@ -67,7 +68,6 @@ const OPERATOR_ID = makeUUID('user', 'agent-feedback-operator');
 const OUTSIDE_USER_ID = makeUUID('user', 'agent-feedback-outside-user');
 const USER_IDS = [USER_ID, COLLEAGUE_ID, OPERATOR_ID, OUTSIDE_USER_ID];
 
-const OPERATOR_AUTH0_ID = 'auth0|agent-feedback-operator';
 /** An API key of OWNER, as the caller sends it. Only its hash is stored. */
 const API_KEY = 'agent-feedback-integration-test-key';
 const API_KEY_HASH = createHash('sha256').update(API_KEY).digest('hex');
@@ -244,9 +244,7 @@ const removeFeedback = () =>
 async function removeFixtures() {
   const pool = db.getPool();
   await removeFeedback();
-  await pool.query(`DELETE FROM ${qualifyTable('super_admins')} WHERE auth0_user_id = $1`, [
-    OPERATOR_AUTH0_ID,
-  ]);
+  await pool.query(`DELETE FROM ${qualifyTable('super_admins')} WHERE user_id = $1`, [OPERATOR_ID]);
   await pool.query(`DELETE FROM ${qualifyTable('api_keys')} WHERE key_hash = $1`, [API_KEY_HASH]);
   await pool.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = ANY($1)`, [
     USER_IDS,
@@ -298,25 +296,26 @@ beforeAll(async () => {
   await ensureBusiness(OUTSIDE_OWNER_ID, 'Agent feedback outside owner');
 
   // A user's primary business is the membership updated last: OWNER for the operator.
-  const memberships: Array<[string, string, string, string | null, string]> = [
-    [USER_ID, OWNER_ID, 'business_owner', null, '0 seconds'],
-    [COLLEAGUE_ID, OWNER_ID, 'employee', null, '0 seconds'],
-    [OPERATOR_ID, OWNER_ID, 'business_owner', OPERATOR_AUTH0_ID, '0 seconds'],
-    [OPERATOR_ID, SECOND_OWNER_ID, 'business_owner', OPERATOR_AUTH0_ID, '1 day'],
-    [OUTSIDE_USER_ID, OUTSIDE_OWNER_ID, 'business_owner', null, '0 seconds'],
+  const memberships: Array<[string, string, string, string]> = [
+    [USER_ID, OWNER_ID, 'business_owner', '0 seconds'],
+    [COLLEAGUE_ID, OWNER_ID, 'employee', '0 seconds'],
+    [OPERATOR_ID, OWNER_ID, 'business_owner', '0 seconds'],
+    [OPERATOR_ID, SECOND_OWNER_ID, 'business_owner', '1 day'],
+    [OUTSIDE_USER_ID, OUTSIDE_OWNER_ID, 'business_owner', '0 seconds'],
   ];
-  for (const [userId, businessId, roleId, auth0UserId, age] of memberships) {
+  for (const [userId, businessId, roleId, age] of memberships) {
+    await ensureUserAccount(pool, userId);
     await pool.query(
       `INSERT INTO ${qualifyTable('business_users')}
-         (user_id, business_id, role_id, auth0_user_id, updated_at)
-       VALUES ($1, $2, $3, $4, now() - $5::interval)`,
-      [userId, businessId, roleId, auth0UserId, age],
+         (user_id, business_id, role_id, updated_at)
+       VALUES ($1, $2, $3, now() - $4::interval)`,
+      [userId, businessId, roleId, age],
     );
   }
   await pool.query(
-    `INSERT INTO ${qualifyTable('super_admins')} (auth0_user_id, note)
+    `INSERT INTO ${qualifyTable('super_admins')} (user_id, note)
      VALUES ($1, 'agent feedback integration test')`,
-    [OPERATOR_AUTH0_ID],
+    [OPERATOR_ID],
   );
   await pool.query(
     `INSERT INTO ${qualifyTable('api_keys')} (business_id, role_id, key_hash, name)
@@ -559,9 +558,15 @@ describe('agentFeedback', () => {
     const second = await submit(asApiKey, { summary: 'second, from an API key' });
     const third = await submit(asColleague, { summary: 'third, from a colleague' });
 
-    for (const caller of [asUser, asColleague, asApiKey]) {
+    for (const caller of [asUser, asApiKey]) {
       expect(await list(caller)).toEqual([third, second, first]);
     }
+  });
+
+  it('is not shown to an employee, who may send feedback and not read it', async () => {
+    await submit(asUser, { summary: 'about a charge of the business' });
+
+    expect((await fails(asColleague, LIST)).code).toBe('FORBIDDEN');
   });
 
   it('shows a business nothing of another business', async () => {
@@ -629,7 +634,8 @@ describe('setAgentFeedbackStatus', () => {
   it('refuses everyone who is not a super admin, and changes nothing', async () => {
     const [id] = await seed(1);
 
-    for (const caller of [asUser, asColleague, asApiKey]) {
+    expect((await fails(asColleague, SET_STATUS, { id, status: 'DONE' })).code).toBe('FORBIDDEN');
+    for (const caller of [asUser, asApiKey]) {
       const error = await fails(caller, SET_STATUS, { id, status: 'DONE' });
       expect(error.code).toBe('FORBIDDEN');
       expect(error.message).toBe(
@@ -775,7 +781,7 @@ describe('row-level security (non-superuser connections)', () => {
    */
   function sessionOf(businessIds: string[], userId = USER_ID): AgentFeedbackProvider {
     const authContext: AuthContext = {
-      authType: 'jwt',
+      authType: 'session',
       user: {
         userId,
         email: '',

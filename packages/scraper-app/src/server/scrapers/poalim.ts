@@ -305,11 +305,13 @@ export async function scrapePoalimSession(
   let closing: Promise<void> | undefined;
   const closeOnce = () => (closing ??= close());
 
-  // calculate duration based on dateFrom and today. return number of months between the two dates, with a minimum of 1 month
+  // For the foreign statement, which is always read up to today: the months from today back to
+  // `dateFrom`, also when the range ends earlier. The other statements get the range itself.
+  const today = new Date();
   const months = Math.max(
     1,
-    (dateTo.getFullYear() - dateFrom.getFullYear()) * 12 +
-      (dateTo.getMonth() - dateFrom.getMonth()) +
+    (today.getFullYear() - dateFrom.getFullYear()) * 12 +
+      (today.getMonth() - dateFrom.getMonth()) +
       1,
   );
 
@@ -378,13 +380,13 @@ export async function scrapePoalimSession(
     } else {
       // Register any newly discovered accounts as pending, then re-read to avoid stale closure
       await registerDiscoveredAccounts('poalim', creds.id, accounts);
-      const currentAccountRecords = getVault().accountRecords;
+      const vault = getVault();
 
       // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
       const allUnknown: string[] = [];
       const allIgnored: string[] = [];
       for (const account of accounts) {
-        const check = checkAccounts('poalim', account, currentAccountRecords);
+        const check = checkAccounts('poalim', account, vault);
         allUnknown.push(...check.unknown);
         allIgnored.push(...check.ignored);
       }
@@ -399,7 +401,7 @@ export async function scrapePoalimSession(
       }
       ignored = new Set(allIgnored);
     }
-    // An account ignored in the Accounts tab is not read at all.
+    // An account the user ignored is not read at all.
     const acceptedAccounts: HapoalimAccountData = [];
     for (const account of accounts) {
       const isIgnored = ignored.has(accountId(account));
@@ -451,7 +453,7 @@ export async function scrapePoalimSession(
         const { result: ilsResult, warning: ilsFetchWarning } = await fetchOrWarn(
           'ILS transactions',
           accountId,
-          () => scraper.getILSTransactions(accountRef),
+          () => scraper.getILSTransactions(accountRef, { fromDate: dateFrom, toDate: dateTo }),
         );
         let ilsPayloadWarning: string | undefined;
         if (ilsResult?.data) {
@@ -468,6 +470,8 @@ export async function scrapePoalimSession(
           ilsFetchWarning ??
             ilsPayloadWarning ??
             validationWarning('ILS transactions', accountId, ilsResult),
+          ilsResult?.truncated &&
+            `Poalim ILS transactions for account ${accountId} are incomplete, and what is missing was NOT uploaded: ${ilsResult.truncated}`,
         );
       };
 

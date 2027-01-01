@@ -29,6 +29,7 @@ import { Label } from '../../ui/label.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { Textarea } from '../../ui/textarea.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
+import { PayrollMonthInput } from '../period-pickers.js';
 
 const leaveBalancesQuery = graphql`
   query LeaveBalancesTabQuery($employeeId: UUID!) {
@@ -101,8 +102,8 @@ export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): React
             <TableHeader>
               <TableRow>
                 <TableHead>{t('End of month')}</TableHead>
-                <TableHead className="text-end">{t('Vacation days')}</TableHead>
-                <TableHead className="text-end">{t('Sick days')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Vacation days')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Sick days')}</TableHead>
                 <TableHead>{t('Note')}</TableHead>
                 <TableHead />
               </TableRow>
@@ -118,10 +119,10 @@ export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): React
                 entries.map(entry => (
                   <TableRow key={entry.id} data-testid="leave-balance-row">
                     <TableCell>{formatMonth(entry.asOfMonth)}</TableCell>
-                    <TableCell className="text-end tabular-nums">
+                    <TableCell className="text-end rtl:text-start tabular-nums">
                       {entry.vacationDays == null ? '—' : formatNumber(entry.vacationDays)}
                     </TableCell>
-                    <TableCell className="text-end tabular-nums">
+                    <TableCell className="text-end rtl:text-start tabular-nums">
                       {entry.sicknessDays == null ? '—' : formatNumber(entry.sicknessDays)}
                     </TableCell>
                     <TableCell className="max-w-64 text-sm text-gray-600">
@@ -234,13 +235,12 @@ function LeaveBalanceDialog({
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="leave-month">{t('End of month')}</Label>
-              <Input
+              <PayrollMonthInput
                 id="leave-month"
-                type="month"
-                value={form.asOfMonth}
+                className="w-full"
+                month={isPayrollMonth(form.asOfMonth) ? form.asOfMonth : null}
                 disabled={!!current.asOfMonth}
-                onChange={event => setForm({ ...form, asOfMonth: event.target.value })}
-                required
+                onChange={asOfMonth => setForm({ ...form, asOfMonth })}
               />
             </div>
             <div className="flex flex-col gap-1.5">

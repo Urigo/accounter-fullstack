@@ -18,31 +18,12 @@ import { graphqlUrlFor } from '../helpers/graphql-url.js';
 import { resetMutationDedupe } from '../helpers/mutation-dedupe.js';
 import { noteMutationAnswered } from '../helpers/mutation-generation.js';
 import { translateErrors, withServerText } from '../i18n/server-text.js';
+import { API_FETCH_OPTIONS, authMode } from '../lib/auth-mode.js';
+import { noteSessionEnded, opensSignedIn, personOfThisPage } from '../lib/cookie-session.js';
 import { requestInteractiveReauth } from '../lib/reauth-coordinator.js';
 import { ROUTES } from '../router/routes.js';
 import { handleUrqlError } from './urql-error-handler.js';
 import { deferAbortFetch } from './urql-fetch.js';
-
-export type TokenCacheMode = 'on' | 'off';
-
-export type AccessTokenResolution =
-  | {
-      status: 'token';
-      token: string;
-    }
-  | {
-      status: 'unauthenticated';
-    }
-  | {
-      status: 'error';
-      error: unknown;
-    };
-
-export type AccessTokenProviderResult = string | null | AccessTokenResolution;
-
-export type AccessTokenProvider = (options?: {
-  cacheMode?: TokenCacheMode;
-}) => Promise<AccessTokenProviderResult>;
 
 const BUSINESS_SCOPE_LS_KEY = 'urql:businessScope';
 
@@ -87,13 +68,30 @@ const GRAPHQL_ACCEPT = 'application/json, text/event-stream, multipart/mixed';
 export function operationContextForBusiness(businessId: string): Partial<OperationContext> {
   return {
     [SKIP_BUSINESS_SCOPE]: true,
-    // An operation's `fetchOptions` replace the client's, so `accept` is repeated here.
-    fetchOptions: { headers: { accept: GRAPHQL_ACCEPT, 'x-business-scope': businessId } },
+    // An operation's `fetchOptions` replace the client's, so those are repeated here.
+    fetchOptions: {
+      ...API_FETCH_OPTIONS,
+      headers: { accept: GRAPHQL_ACCEPT, 'x-business-scope': businessId },
+    },
   };
 }
 
-let accessTokenProvider: AccessTokenProvider | null = null;
-let bearerToken: string | null = null;
+const devAuthUserId = import.meta.env.VITE_DEV_AUTH_USER_ID?.trim() ?? '';
+
+/** Who a request is from under dev auth. In every other build the session cookie says it. */
+function devAuthHeader(): Record<string, string> {
+  if (authMode !== 'dev') {
+    return {};
+  }
+  if (!devAuthUserId) {
+    console.warn(
+      'VITE_DEV_AUTH is enabled but VITE_DEV_AUTH_USER_ID is not set. Dev auth header will be omitted.',
+    );
+    return {};
+  }
+  return { 'X-Dev-Auth': devAuthUserId };
+}
+
 let loginRedirectInProgress = false;
 let businessScope: string | null = (() => {
   try {
@@ -107,9 +105,9 @@ let onClientReset: ((client: Client) => void) | null = null;
 const clientResetListeners = new Set<() => void>();
 
 /**
- * Calls `listener` whenever the GraphQL client is discarded: the user or the business scope
- * changed, so nothing fetched before is valid any more. For a second client that must follow the
- * same rule (the Relay environment of the screens that use Relay). Returns the unsubscribe.
+ * Calls `listener` whenever the GraphQL client is discarded: the business scope changed, so nothing
+ * fetched before is valid any more. For a second client that must follow the same rule (the Relay
+ * environment of the screens that use Relay). Returns the unsubscribe.
  */
 export function onGraphqlClientReset(listener: () => void): () => void {
   clientResetListeners.add(listener);
@@ -118,51 +116,16 @@ export function onGraphqlClientReset(listener: () => void): () => void {
   };
 }
 
-let markTokenProviderRegistered: () => void = () => {};
 /**
- * Settles once a token provider is first registered. The router starts its loaders while the
- * module graph evaluates, before the Auth0 bridge has rendered and registered one.
- */
-const tokenProviderRegistered = new Promise<void>(resolve => {
-  markTokenProviderRegistered = resolve;
-});
-
-/** How long a loader waits for a token provider before giving up on an early request. */
-const TOKEN_PROVIDER_WAIT_MS = 5000;
-
-/**
- * Whether a request sent now would carry credentials, for route loaders that start a query
- * before the app has rendered.
+ * Whether a request sent now would carry credentials, for route loaders that start a query before
+ * the app has rendered.
  *
- * A loader must not send a query without them: the server would answer UNAUTHENTICATED, and the
- * auth exchange would respond to that with the interactive re-login flow, for a request no
- * screen asked for yet. So this waits for the token provider, and answers false when there is no
- * session (or none turns up in time); the screen then makes its own request as usual.
+ * A loader must not send a query without them: the server would answer UNAUTHENTICATED, and the auth
+ * exchange would respond to that with the interactive re-login flow, for a request no screen asked
+ * for yet.
  */
-export async function canSendAuthenticatedRequests(): Promise<boolean> {
-  if (import.meta.env.VITE_DEV_AUTH === '1') {
-    return !!import.meta.env.VITE_DEV_AUTH_USER_ID?.trim();
-  }
-  const registered = await Promise.race([
-    tokenProviderRegistered.then(() => true),
-    new Promise<false>(resolve => setTimeout(() => resolve(false), TOKEN_PROVIDER_WAIT_MS)),
-  ]);
-  if (!registered) {
-    return false;
-  }
-  const token = await getAccessToken();
-  return token.status === 'token';
-}
-
-export function setUrqlAccessTokenProvider(provider: AccessTokenProvider | null): void {
-  accessTokenProvider = provider;
-  if (provider) {
-    markTokenProviderRegistered();
-  } else {
-    bearerToken = null;
-    loginRedirectInProgress = false;
-  }
-}
+export const canSendAuthenticatedRequests = (): boolean =>
+  authMode === 'dev' ? !!devAuthUserId : opensSignedIn;
 
 export function getBusinessScopeIds(): string[] {
   if (!businessScope) return [];
@@ -185,8 +148,7 @@ export function setBusinessScope(ids: string[]): void {
 
 /**
  * The `x-business-scope` header for an operation, or nothing when no scope is
- * set or the operation opted out. One helper for both auth branches so they
- * cannot drift apart.
+ * set or the operation opted out.
  */
 function businessScopeHeader(operation: Operation<unknown, AnyVariables>): Record<string, string> {
   if (!businessScope) {
@@ -198,92 +160,9 @@ function businessScopeHeader(operation: Operation<unknown, AnyVariables>): Recor
   return { 'x-business-scope': businessScope };
 }
 
-function normalizeAccessTokenResult(result: AccessTokenProviderResult): AccessTokenResolution {
-  if (typeof result === 'string') {
-    return { status: 'token', token: result };
-  }
-
-  if (!result) {
-    return { status: 'unauthenticated' };
-  }
-
-  if (result.status === 'token') {
-    return { status: 'token', token: result.token };
-  }
-
-  if (result.status === 'unauthenticated') {
-    return { status: 'unauthenticated' };
-  }
-
-  return { status: 'error', error: result.error };
-}
-
-async function getAccessToken(options?: {
-  cacheMode?: TokenCacheMode;
-}): Promise<AccessTokenResolution> {
-  if (!accessTokenProvider) {
-    return { status: 'unauthenticated' };
-  }
-
-  try {
-    const result = await accessTokenProvider(options);
-    return normalizeAccessTokenResult(result);
-  } catch (error) {
-    return { status: 'error', error };
-  }
-}
-
-function toError(error: unknown): Error {
-  if (error instanceof Error) {
-    return error;
-  }
-
-  return new Error('Failed to refresh access token');
-}
-
-function redirectToLogin(): void {
-  if (loginRedirectInProgress) {
-    return;
-  }
-
-  if (typeof window !== 'undefined' && window.location) {
-    if (
-      window.location.pathname === ROUTES.LOGIN ||
-      window.location.pathname === ROUTES.AUTH_CALLBACK
-    ) {
-      return;
-    }
-
-    try {
-      if (window.sessionStorage) {
-        const { pathname, search, hash } = window.location;
-        const returnTo = `${pathname}${search}${hash}`;
-        window.sessionStorage.setItem('auth:returnTo', returnTo);
-      }
-    } catch {
-      // Ignore storage errors and continue with redirect
-    }
-
-    loginRedirectInProgress = true;
-    window.location.href = `${ROUTES.LOGIN}?reauth=1`;
-    return;
-  }
-
-  if (typeof globalThis !== 'undefined' && 'location' in globalThis && globalThis.location) {
-    if (
-      globalThis.location.pathname === ROUTES.LOGIN ||
-      globalThis.location.pathname === ROUTES.AUTH_CALLBACK
-    ) {
-      return;
-    }
-
-    loginRedirectInProgress = true;
-    globalThis.location.href = `${ROUTES.LOGIN}?reauth=1`;
-  }
-}
-
-const isDevAuthEnabled = import.meta.env.VITE_DEV_AUTH === '1';
-const devAuthUserId = import.meta.env.VITE_DEV_AUTH_USER_ID?.trim() ?? '';
+/** Pages somebody signs in on. A refused request must not take them away from one. */
+const isSignInPage = (pathname: string): boolean =>
+  pathname === ROUTES.LOGIN || pathname === ROUTES.SIGN_IN_EMAIL;
 
 /** Whether a response is the server saying the credentials it was sent are not valid (any more). */
 export function hasUnauthenticatedError(
@@ -295,73 +174,59 @@ export function hasUnauthenticatedError(
 let authRefresh: Promise<void> | null = null;
 
 /**
- * Gets a fresh token after the server answered UNAUTHENTICATED: silently when the session allows
- * it, otherwise through the in-place re-login, and as a last resort the login page. Callers that
- * ask while a refresh is running share it, so two clients never open two re-login prompts.
+ * Has the person sign in again after the server answered UNAUTHENTICATED: in place where that can be
+ * done, otherwise on the sign-in screen. Callers that ask while this is under way share it, so two
+ * clients never open two prompts.
  */
-export function refreshAuth(): Promise<void> {
-  authRefresh ??= refreshBearerToken().finally(() => {
+export async function refreshAuth(): Promise<void> {
+  if (authMode === 'dev') {
+    // Nobody signs in: the request named no user, or one the server does not know.
+    return;
+  }
+  authRefresh ??= signInOverEndedSession().finally(() => {
     authRefresh = null;
   });
-  return authRefresh;
+  await authRefresh;
 }
 
-async function refreshBearerToken(): Promise<void> {
-  if (isDevAuthEnabled) {
+/**
+ * The session was refused: it ended, and nothing renews it but signing in. A page that shows
+ * somebody's data waits for them behind a dialog and keeps what they typed. One that showed nothing
+ * yet goes to the sign-in screen, which leads back to it.
+ */
+async function signInOverEndedSession(): Promise<void> {
+  const { pathname, search, hash } = window.location;
+  const reason = noteSessionEnded();
+  if (isSignInPage(pathname) || loginRedirectInProgress) {
     return;
   }
-
-  const refreshedToken = await getAccessToken({ cacheMode: 'off' });
-
-  if (refreshedToken.status === 'error') {
-    // Preserve current bearer token on transient provider failures.
-    throw toError(refreshedToken.error);
-  }
-
-  if (refreshedToken.status === 'unauthenticated') {
-    bearerToken = null;
-
-    // Offer in-place re-authentication (modal + Auth0 popup) so queued operations
-    // can resume without losing page state. Falls back to a full-page redirect.
-    const outcome = await requestInteractiveReauth();
-    if (outcome === 'authenticated') {
-      const fresh = await getAccessToken({ cacheMode: 'off' });
-      if (fresh.status === 'token') {
-        loginRedirectInProgress = false;
-        bearerToken = `Bearer ${fresh.token}`;
-        return;
-      }
-    }
-
-    redirectToLogin();
+  if (personOfThisPage() && (await requestInteractiveReauth()) === 'authenticated') {
     return;
   }
-
-  loginRedirectInProgress = false;
-  bearerToken = `Bearer ${refreshedToken.token}`;
+  loginRedirectInProgress = true;
+  const query = new URLSearchParams({ returnTo: pathname + search + hash });
+  if (reason === 'never-kept') {
+    query.set('error', 'SESSION_NOT_KEPT');
+  } else {
+    query.set('reauth', '1');
+  }
+  window.location.assign(`${ROUTES.LOGIN}?${query}`);
 }
 
 /**
  * The credentials and business scope of a request, as urql's auth exchange adds them to its own
  * operations. For a client that does its own fetching (the Relay network layer), so both send the
- * same headers. Empty when there is no session. `unscoped` leaves the business scope out, as
- * `UNSCOPED_OPERATION_CONTEXT` does for a urql operation; `businessId` names another business in its
- * place, as `operationContextForBusiness` does.
+ * same. The session itself is a cookie, which {@link API_FETCH_OPTIONS} has the browser send.
+ * `unscoped` leaves the business scope out, as `UNSCOPED_OPERATION_CONTEXT` does for a urql
+ * operation; `businessId` names another business in its place, as `operationContextForBusiness`
+ * does.
  */
-export async function getAuthHeaders({
+export function getAuthHeaders({
   unscoped = false,
   businessId,
-}: { unscoped?: boolean; businessId?: string } = {}): Promise<Record<string, string>> {
+}: { unscoped?: boolean; businessId?: string } = {}): Record<string, string> {
   const scopeId = businessId ?? (unscoped ? null : businessScope);
-  const scope: Record<string, string> = scopeId ? { 'x-business-scope': scopeId } : {};
-  if (isDevAuthEnabled) {
-    return devAuthUserId ? { 'X-Dev-Auth': devAuthUserId, ...scope } : {};
-  }
-  if (!bearerToken) {
-    const token = await getAccessToken();
-    bearerToken = token.status === 'token' ? `Bearer ${token.token}` : null;
-  }
-  return bearerToken ? { Authorization: bearerToken, ...scope } : {};
+  return { ...devAuthHeader(), ...(scopeId ? { 'x-business-scope': scopeId } : {}) };
 }
 
 /**
@@ -415,7 +280,7 @@ export function getUrqlClient(): Client {
     // urql's default sends queries as GET with the query and variables in the URL, so every new
     // page or filter was a new URL and paid a preflight round trip of its own.
     preferGetMethod: false,
-    fetchOptions: { headers: { accept: GRAPHQL_ACCEPT } },
+    fetchOptions: { ...API_FETCH_OPTIONS, headers: { accept: GRAPHQL_ACCEPT } },
     // Aborts a request a task after urql does, so ending a deferred query mid-stream logs no
     // uncaught AbortError. See `urql-fetch.ts`.
     // Its answer waits for the Hebrew of server messages, when that is the language.
@@ -438,49 +303,22 @@ export function getUrqlClient(): Client {
       // No document cache: an explicit `exchanges` array means urql installs none of its own, so
       // a query goes to the network and a screen refetches after its own mutations. The user
       // context and the pickers' lists are read through Relay (`relay/lookup-query.ts`).
-      authExchange(async utils => {
-        if (!isDevAuthEnabled) {
-          const initialToken = await getAccessToken();
-          bearerToken = initialToken.status === 'token' ? `Bearer ${initialToken.token}` : null;
-        }
-
-        return {
-          willAuthError(): boolean {
-            // Avoid eager refresh loops; refresh only after explicit UNAUTHENTICATED responses.
-            return false;
-          },
-          addAuthToOperation(operation): Operation<void, AnyVariables> {
-            if (isDevAuthEnabled) {
-              if (!devAuthUserId) {
-                console.warn(
-                  'VITE_DEV_AUTH is enabled but VITE_DEV_AUTH_USER_ID is not set. Dev auth header will be omitted.',
-                );
-                return operation;
-              }
-
-              const devHeaders: Record<string, string> = {
-                'X-Dev-Auth': devAuthUserId,
-                ...businessScopeHeader(operation),
-              };
-              return utils.appendHeaders(operation, devHeaders);
-            }
-
-            if (!bearerToken) {
-              return operation;
-            }
-
-            const headers: Record<string, string> = {
-              Authorization: bearerToken,
-              ...businessScopeHeader(operation),
-            };
-            return utils.appendHeaders(operation, headers);
-          },
-          didAuthError(error): boolean {
-            return hasUnauthenticatedError(error.graphQLErrors);
-          },
-          refreshAuth,
-        };
-      }),
+      authExchange(async utils => ({
+        willAuthError(): boolean {
+          // Avoid eager refresh loops; refresh only after explicit UNAUTHENTICATED responses.
+          return false;
+        },
+        addAuthToOperation(operation): Operation<void, AnyVariables> {
+          return utils.appendHeaders(operation, {
+            ...devAuthHeader(),
+            ...businessScopeHeader(operation),
+          });
+        },
+        didAuthError(error): boolean {
+          return hasUnauthenticatedError(error.graphQLErrors);
+        },
+        refreshAuth,
+      })),
       // After `authExchange`, deliberately: auth then sees a single settled result
       // rather than every retry attempt, so a retry can never drive
       // `didAuthError`/`refreshAuth`.
@@ -502,11 +340,10 @@ export function getUrqlClient(): Client {
 }
 
 /**
- * Reset the global client (useful for tests or logout)
+ * Reset the global client (useful for tests)
  */
 export function resetUrqlClient(): void {
   globalClient = null;
-  bearerToken = null;
   loginRedirectInProgress = false;
 }
 
@@ -515,13 +352,11 @@ export function resetUrqlClient(): void {
  *
  * `resetUrqlClient` alone only clears the singleton, so anything already
  * holding the old `Client` — every mounted `useQuery`, via the Provider — keeps
- * using it, along with its bearer token and any cache an exchange is holding.
- * Both callers need the swap as well, so they share this rather than each
- * remembering to make the second call.
+ * using it, along with any cache an exchange is holding.
  */
-export function resetUrqlClientAndNotify(): void {
+function resetUrqlClientAndNotify(): void {
   resetUrqlClient();
-  // A new scope or user: an identical mutation is no longer a duplicate of the last one.
+  // In a new scope an identical mutation is no longer a duplicate of the last one.
   resetMutationDedupe();
   onClientReset?.(getUrqlClient());
   for (const listener of clientResetListeners) {

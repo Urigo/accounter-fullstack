@@ -25,6 +25,8 @@ import { TestDatabase } from './helpers/db-setup.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { queryPastLedgerLockTrigger } from './helpers/locked-ledger-records.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * The ledger lock locks ledger records, not charges (#5742, gap 1). A charge with dates on both sides
@@ -241,7 +243,8 @@ async function setLedgerLock(date: string | null) {
       `UPDATE ${qualifyTable('businesses_admin')} SET ledger_lock = $1 WHERE id = $2`,
       [date, OWNER_ID],
     );
-    await client.query(
+    await queryPastLedgerLockTrigger(
+      client,
       `UPDATE ${qualifyTable('ledger_records')}
        SET locked = ($1::date IS NOT NULL AND (invoice_date <= $1::date OR value_date <= $1::date))
        WHERE owner_id = $2`,
@@ -290,7 +293,10 @@ async function removeOwner() {
       'financial_accounts',
       'tax_categories',
     ]) {
-      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
+      const sql = `DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`;
+      await (table === 'ledger_records'
+        ? queryPastLedgerLockTrigger(client, sql, [OWNER_ID])
+        : client.query(sql, [OWNER_ID]));
     }
     await client.query(`DELETE FROM ${qualifyTable('audit_logs')} WHERE business_id = $1`, [
       OWNER_ID,
@@ -318,9 +324,11 @@ async function removeOwner() {
 /** The source rows as seeded, no stored ledger, and no lock. */
 async function reset() {
   await withSuperuserClient(async client => {
-    await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`, [
-      OWNER_ID,
-    ]);
+    await queryPastLedgerLockTrigger(
+      client,
+      `DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`,
+      [OWNER_ID],
+    );
     await client.query(`DELETE FROM ${qualifyTable('transactions')} WHERE id = ANY($1)`, [
       OPEN_YEAR_PAYMENTS,
     ]);
@@ -368,6 +376,7 @@ beforeAll(async () => {
       [OWNER_ID],
     );
     await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,
@@ -640,6 +649,52 @@ describe('locking a year (step 8 of the annual audit)', () => {
         blockers: [{ chargeId: SPANNING_CHARGE, reason: 'STALE_LEDGER' }],
       },
     });
+  });
+
+  it('is refused for a year-end charge that is still an estimate, unless with a reason', async () => {
+    await storeAllLedgers();
+    const register = (kind: string) =>
+      withSuperuserClient(client =>
+        client.query(
+          `INSERT INTO ${qualifyTable('year_end_financial_charges')} (owner_id, kind, period, charge_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (charge_id) DO UPDATE SET kind = EXCLUDED.kind`,
+          [OWNER_ID, kind, LOCK_DATE, LOCK_DAY_CHARGE],
+        ),
+      );
+    await register('DEPRECIATION');
+    try {
+      // the year is over and nothing the charge needs is missing: a charge like any other
+      expect((await readiness(LOCK_DATE)).blockers).toEqual([]);
+
+      // on the last day of the year its ledger is what a generation produces, and an estimate
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2024-12-31T10:00:00Z') });
+      const estimate = [{ charge: { id: LOCK_DAY_CHARGE }, reason: 'ESTIMATE' }];
+      expect((await readiness(LOCK_DATE)).blockers).toEqual(estimate);
+      expect((await lock(LOCK_DATE)).errors![0]!.message).toContain(
+        '1 year-end charge(s) still an estimate',
+      );
+      expect(await storedLock()).toBeNull();
+      vi.useRealTimers();
+
+      // after the year too while data it needs is missing: no corporate tax rate is stored
+      await register('TAX_EXPENSES');
+      expect((await readiness(LOCK_DATE)).blockers).toEqual(estimate);
+
+      expect((await lock(LOCK_DATE, 'filed on the estimate')).errors).toBeUndefined();
+      expect(await storedLock()).toBe(LOCK_DATE);
+      expect(await lockAuditDetails()).toMatchObject({
+        override: { blockers: [{ chargeId: LOCK_DAY_CHARGE, reason: 'ESTIMATE' }] },
+      });
+    } finally {
+      vi.useRealTimers();
+      await withSuperuserClient(client =>
+        client.query(
+          `DELETE FROM ${qualifyTable('year_end_financial_charges')} WHERE owner_id = $1`,
+          [OWNER_ID],
+        ),
+      );
+    }
   });
 
   it('is not blocked by a record still missing after the date', async () => {

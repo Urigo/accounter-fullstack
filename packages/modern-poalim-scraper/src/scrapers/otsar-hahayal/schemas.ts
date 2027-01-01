@@ -507,7 +507,7 @@ export const ilsTransactionSchema = z
     CorrespondentBank: z.number().int().min(0).max(99),
     CorrespondentBranch: z.number().int().min(0).max(999),
     creditAmount: z.number().nonnegative(),
-    CustomerName: whitespaceStringSchema,
+    CustomerName: whitespaceStringSchema.nullable(), // null on some transactions
     dateOfBusinessDay: isoDateTimeSchema,
     dateOfRegistration: isoDateTimeSchema,
     debitAmount: z.number().nonnegative(),
@@ -517,14 +517,14 @@ export const ilsTransactionSchema = z
     drillDownData: drillDownDataSchema.optional(), // synthetic field for storing parsed drillDownData from the drillDownUrl
     firstTransactionOfDay: z.boolean(),
     lastTransactionOfDay: z.boolean(),
-    Name: whitespaceStringSchema,
+    Name: whitespaceStringSchema.nullable(), // null on some transactions
     openingBalance: z.number(),
     OprationSource: whitespaceStringSchema,
     originReference: z.string().optional(), // synthetic field to ensure unique transaction ID
     reference: z.number().int().nonnegative(),
     SalaryInd: z.literal(0),
     transactionSource: whitespaceStringSchema,
-    TransactionReason: whitespaceStringSchema,
+    TransactionReason: whitespaceStringSchema.nullable(), // null on some transactions
   })
   .strict();
 

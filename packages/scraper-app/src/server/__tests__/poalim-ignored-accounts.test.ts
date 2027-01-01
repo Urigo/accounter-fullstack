@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import type { OtpManager } from '../otp-manager.js';
 import { scrapePoalim } from '../scrapers/poalim.js';
-import type { AccountRecord } from '../vault.js';
+import type { AccountRecord, Business } from '../vault.js';
+import { vaultOf } from './helpers/business.js';
 
 /**
- * An account ignored in the Accounts tab is not read at all: none of its transactions are
+ * An account the user ignored is not read at all: none of its transactions are
  * fetched, so a payload of its that fails validation can't fail the run either.
  */
 
@@ -19,7 +20,7 @@ const { scraper, vault } = vi.hoisted(() => {
       getForeignTransactions: vi.fn(async () => empty),
       getForeignSwiftTransactions: vi.fn(async () => empty),
     },
-    vault: { accountRecords: [] as AccountRecord[] },
+    vault: { accountRecords: [] as AccountRecord[], businesses: [] as Business[] },
   };
 });
 
@@ -62,7 +63,7 @@ beforeEach(() => {
   });
 });
 
-describe('Poalim and the Accounts tab', () => {
+describe('Poalim and the accounts of the vault', () => {
   it('reads only the accounts the gate does not report as ignored', async () => {
     const gate = vi.fn(async () => new Set(['600-222']));
 
@@ -85,7 +86,7 @@ describe('Poalim and the Accounts tab', () => {
       accountNumber,
       status,
     });
-    vault.accountRecords = [record('600-111', 'ignored'), record('600-222', 'accepted')];
+    Object.assign(vault, vaultOf([record('600-111', 'ignored'), record('600-222', 'accepted')]));
 
     await run();
 

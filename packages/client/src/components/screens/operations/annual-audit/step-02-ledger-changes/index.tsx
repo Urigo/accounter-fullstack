@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Loader2, Settings } from 'lucide-react';
 import { useQuery } from 'urql';
-import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible.js';
+import { Collapsible } from '@/components/ui/collapsible.js';
 import {
   AnnualAuditStepStatus,
   ChargeSortByField,
@@ -19,6 +19,7 @@ import {
   type StepAction,
   type StepStatus,
 } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -41,7 +42,7 @@ export function Step02LedgerChanges(props: Step02Props) {
   const [pendingChanges, setPendingChanges] = useState<number>(Infinity);
   const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
   const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
-  const { year, adminBusinessId, onStatusChange, id } = props;
+  const { year, adminBusinessId, onStatusChange, id, refetchManualData } = props;
 
   const [{ data, fetching, error }, fetchStatus] = useQuery({
     query: LedgerValidationStatusDocument,
@@ -134,6 +135,15 @@ export function Step02LedgerChanges(props: Step02Props) {
   const finalStatus = overriddenStatus ?? status;
   const statusMismatch = overriddenStatus && overriddenStatus !== status;
 
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setOverriddenStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
+
   return (
     <BaseStepCard
       {...props}
@@ -186,7 +196,7 @@ export function Step02LedgerChanges(props: Step02Props) {
         </CardContent>
       )}
       <Collapsible open={isDetailsExpanded}>
-        <CollapsibleContent>
+        <StepDetails open={isDetailsExpanded}>
           {adminBusinessId && (
             <div className="px-6 pb-4 pt-2 border-t">
               <ApprovalControl
@@ -197,11 +207,11 @@ export function Step02LedgerChanges(props: Step02Props) {
                   (persistedStep02Record?.status as AnnualAuditStepStatus | undefined) ?? undefined
                 }
                 initialNotes={persistedManualNotes}
-                onSaved={status => setOverriddenStatus(status)}
+                onSaved={onApprovalSaved}
               />
             </div>
           )}
-        </CollapsibleContent>
+        </StepDetails>
       </Collapsible>
     </BaseStepCard>
   );

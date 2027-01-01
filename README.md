@@ -27,11 +27,10 @@ cp packages/server/.env.template packages/server/.env
 cp packages/client/.env.template packages/client/.env
 ```
 
-The root `.env` holds what several packages share (database, Auth0 domain and audience, scraper
-credentials); `packages/server/.env` and `packages/client/.env` hold each app's own settings. Set
-shared values once, in the root `.env`: the package templates list them commented out, because a
-value in a package `.env` overrides the root one for that package only. Each template documents its
-variables.
+The root `.env` holds what several packages share (database, dev auth, scraper credentials);
+`packages/server/.env` and `packages/client/.env` hold each app's own settings. Set shared values
+once, in the root `.env`: the package templates list them commented out, because a value in a
+package `.env` overrides the root one for that package only. Each template documents its variables.
 
 > **Warning:** the root `.env` is for a **local** database only. Never put production credentials,
 > or those of any other deployed database, in it. Codegen, migrations, seeds and every DB-backed
@@ -73,11 +72,9 @@ yarn generate:watch
 Or use the VSCode Terminals extension: `fabiospampinato.vscode-terminals` to run all this for you in
 different terminals.
 
-6. Visit [http://localhost:3001/](http://localhost:3001/) and sign in via Auth0 Universal Login.
-   Configure Auth0 before running the app: `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` and
-   `AUTH0_FRONTEND_CLIENT_ID`: the first two in the root `.env` (the server and the client share
-   them), the third in `packages/client/.env`. Then set `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` and
-   `AUTH0_MANAGEMENT_AUDIENCE` in `packages/server/.env`.
+6. Visit [http://localhost:3001/](http://localhost:3001/) and sign in with a link to your email
+   address. That needs no account anywhere, and nothing is sent: with `EMAIL_PROVIDER=console`, as
+   the template has it, the email and its link are in the server's log.
 
 7. Seed the database with your business details. Edit `scripts/seed.ts` with your info, set the
    `SEED_*` variables (bank accounts, cards, currencies; see `.env.template`) in the root `.env`,
@@ -92,15 +89,14 @@ yarn workspace @accounter/scraper-app scraper:dev
 
 9. Generate businesses by visiting http://localhost:4000/graphql
 
-Set your headers at the bottom:
+Make an access token that may make changes on your account page, http://localhost:3001/account, and
+set it in the headers at the bottom:
 
 ```json
 {
-  "authorization": "Basic [YOUR_TOKEN]"
+  "authorization": "Bearer [YOUR_TOKEN]"
 }
 ```
-
-You can find `YOUR_TOKEN` by in the GraphQL request headers in your browser's `Network` tab.
 
 Then run this mutation:
 
@@ -113,13 +109,13 @@ mutation {
 }
 ```
 
-## Local tenant without Auth0
+## Local tenant
 
 `yarn local:tenant` creates a tenant in a local database that is ready to receive a scrape: the
 business with its admin context (the same one `yarn seed:admin-context` creates), an owner user and
 the owner's membership, a scraper-role API key, and the full countries table. It prints the ids, the
-API key (once: only its hash is stored), and the commands that start the server and the client with
-dev auth as that owner, so neither Auth0 nor a super-admin is needed.
+API key (once: only its hash is stored), and the commands that start the server and the client as
+that owner, so no super-admin is needed.
 
 ```sh
 docker compose -f docker/docker-compose.dev.yml up -d db
@@ -133,6 +129,8 @@ yarn local:tenant --name "Acme Ltd"
   nothing overrides that.
 - Running it again with the same `--name` reports the existing tenant. The API key cannot be shown
   again; `--rotate-api-key` revokes it and prints a new one.
+- The printed commands use dev auth, which signs nobody in. With `--owner-email you@example.com`
+  they use the real sign-in instead, and that address is the owner's.
 - The server honours the printed `X-Dev-Auth` header only when it is started with
   `ALLOW_DEV_AUTH=1`, as the printed command does. Never set that on a deployed server.
 - It creates no bank accounts or credit cards; add those as in step 7 of
@@ -171,9 +169,9 @@ yarn stack down [<name>] --remove-worktree [--force]
   (`SERVER_PORT`) and its client on `3001 + 10 × slot`; a slot whose ports another program holds is
   skipped. The plain `yarn server:dev` and `yarn client:dev` keep 4000 and 3001.
 - **Isolation**: nothing reads the repo `.env`. The server and the client get every setting on their
-  command line: the stack's database and port, dev auth as the tenant's owner, Auth0, Hive and
-  tracing off, and the exchange-rate and price-index syncs off. The data is a fresh local tenant,
-  never a production copy.
+  command line: the stack's database and port, dev auth as the tenant's owner, Hive and tracing off,
+  and the exchange-rate and price-index syncs off. The data is a fresh local tenant, never a
+  production copy.
 - **Database safety**: only the local docker Postgres is used, with no override, and `down` drops
   only `accounter_stack_*` databases that a stack's state lists. `--keep-db` keeps it; `--fresh` on
   `up` starts from an empty one.
@@ -184,11 +182,14 @@ yarn stack down [<name>] --remove-worktree [--force]
 
 ## Authentication
 
-Accounter uses Auth0 for user authentication. See:
+People sign in at Accounter itself, with Google, a passkey or an emailed link.
 
-- [Architecture Documentation](docs/architecture/authentication.md)
-- [Operations Runbook](docs/operations/auth0-runbook.md)
-- [Auth0 Setup Guide](docs/user-authentication-plan/auth0-setup.md)
+- [Architecture](docs/architecture/authentication.md): how each caller is recognized, what it may
+  do, and how to set it up
+- [Sign-in runbook](docs/operations/sign-in-runbook.md): someone cannot sign in, ending someone's
+  access, changing secrets
+- [Moving off Auth0](docs/operations/moving-off-auth0.md): for a deployment that still signs people
+  in with it
 
 ## Super-Admin & Client Onboarding
 
@@ -204,6 +205,18 @@ DB table — not through the app.
   categorised charges, per-bank notes, and what to watch for (also packaged for coding agents as the
   `onboard-user` skill)
 
+## Employee expenses, business trips and NetSuite
+
+Employees send in what they paid, and trips abroad are measured against the tax ceilings. A business
+that keeps its books in Oracle NetSuite can have both, and its bank lines and payments, there.
+
+- [Employee expenses and business trips](docs/employee-expenses/README.md): who does what, setting
+  it up, what is recognised for tax, and an example company to try it on
+- [NetSuite](docs/netsuite/README.md): connecting an account, what goes where, and what to do when
+  something is refused
+- [Bank feed for NetSuite](packages/netsuite-bank-feed/README.md): the plug-ins that bring Israeli
+  bank and card lines into NetSuite
+
 ## AI assistants
 
 AI agents work through the same GraphQL API as the web app, behind a small MCP server.
@@ -217,6 +230,13 @@ AI agents work through the same GraphQL API as the web app, behind a small MCP s
   GraphQL Yoga plugins it is built from
 - [Monthly payroll in Israel](plugins/israeli-payroll/README.md) — an installable agent skill for
   paying salaries, pension funds and Bituach Leumi after the payroll accountant's monthly report
+
+## Releases
+
+Merging to `main` deploys staging. Moving `prod` forward to a commit of `main` releases it to
+production: the servers with their migrations, and then the web app. See
+[docs/operations/releases.md](docs/operations/releases.md) for how it works, what it asks of a
+migration, and how to go back.
 
 ## Testing
 
@@ -268,6 +288,16 @@ charge's ledger under two versions of the code, on throwaway clones of a local d
 what the head would change: ledgers that generate or fail, records and account totals that move,
 missing-info reasons, and where the charge page and the All Charges filter disagree. See
 [docs/operations/ledger-replay.md](docs/operations/ledger-replay.md).
+
+### Replaying a change over the tax reports
+
+`yarn taxes:replay --source <local database> --base origin/main --head <branch>` produces every tax
+report under two versions of the code, on throwaway read-only clones of a local database, and lists
+the figures the head would change, per business, report and period: the VAT report and PCN874 file
+of each month, and each year's tax adjustment report, forms 6111, 1214 and 1342, financial
+statements, trial balance and uniform format export. Ledgers are read as stored;
+`yarn ledger:replay` is the one that regenerates them. See
+[docs/operations/taxes-replay.md](docs/operations/taxes-replay.md).
 
 ### Running Tests
 
@@ -323,11 +353,11 @@ migrations may rely on what Postgres 18 offers, such as SQL-standard function bo
 (`BEGIN ATOMIC`).
 
 Every Postgres the repo starts runs the same major version: the dev database
-(`docker/docker-compose.dev.yml`), the service containers in `.github/workflows/` and the client
-image of `scripts/fetch-prod-db.sh`. `scripts/__tests__/postgres-version.test.ts` holds the major
-version and fails if any of them names another. When production moves to a new major version, update
-that constant and every image in the same PR, and see the note in
-[Getting started](#getting-started) about the local data directory.
+(`docker/docker-compose.dev.yml`), the service containers in `.github/workflows/`, the image build
+(`docker/Dockerfile`) and the client image of `scripts/fetch-prod-db.sh`.
+`scripts/__tests__/postgres-version.test.ts` holds the major version and fails if any of them names
+another. When production moves to a new major version, update that constant and every image in the
+same PR, and see the note in [Getting started](#getting-started) about the local data directory.
 
 ## Database safety
 
@@ -402,8 +432,9 @@ what points a command at a deployed database, or reads production's data:
   `claude -p` or `dontAsk` mode, it is refused instead.
 - A command that names a local copy of production (`accounter_prod_*`, made by `yarn db:fetch-prod`;
   see [the guide](docs/operations/prod-db-local-copy.md)) is denied
-  (`.claude/hooks/deny-prod-copy-access.mjs`), apart from dropping one copy on its own. Copies hold
-  real customer and bank data, and what a session reads goes into its conversation.
+  (`.claude/hooks/deny-prod-copy-access.mjs`), apart from dropping one copy on its own. So is
+  fetching a copy with `--az`, which asks for no password. Copies hold real customer and bank data,
+  and what a session reads goes into its conversation.
 
 They load when a session starts, so a session that was already open keeps its earlier settings.
 

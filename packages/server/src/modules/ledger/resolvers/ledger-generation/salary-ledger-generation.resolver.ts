@@ -11,11 +11,10 @@ import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax
 import {
   attachPayrollToCharge,
   incomeTaxCarryOfCharge,
-  refundsOfCharge,
+  payrollForLedger,
 } from '../../../payroll/helpers/charge-payroll.helper.js';
 import { EmployeesProvider } from '../../../salaries/providers/employees.provider.js';
 import { FundsProvider } from '../../../salaries/providers/funds.provider.js';
-import { SalariesProvider } from '../../../salaries/providers/salaries.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { validateExchangeRate } from '../../helpers/exchange-ledger.helper.js';
 import {
@@ -25,9 +24,12 @@ import {
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
 import {
+  employeeOpenBalances,
   generateEntriesFromSalaryRecords,
-  salaryRefundBalances,
+  isSocialSecurityRounding,
   salaryRefundBatchEntries,
+  salaryTransfers,
+  withholdFromCredits,
 } from '../../helpers/salary-charge-ledger.helper.js';
 import {
   generatePartialLedgerEntry,
@@ -46,31 +48,45 @@ import { generateLedgerRecordsForCommonCharge } from './common-ledger-generation
 
 export const generateLedgerRecordsForSalary: LedgerGenerator = async (
   charge,
-  { insertLedgerRecordsIfNotExists },
+  { insertLedgerRecordsIfNotExists, storedByCaller },
   context,
   _info,
 ) => {
   const { injector } = context;
   // A salary charge with no salary records gets its month's payroll when that payroll pays
-  // exactly what the charge paid (see attachPayrollToCharge); otherwise it stays as it is.
-  const ownRecords = await injector
-    .get(SalariesProvider)
-    .getSalaryRecordsByChargeIdLoader.load(charge.id);
-  if (!ownRecords.length && (await attachPayrollToCharge(injector, charge))) {
-    injector.get(SalariesProvider).clearCache();
+  // exactly what the charge paid. Attaching it finalizes the month, so only a ledger that is going
+  // to be stored does that. One that is only read is generated from the same payroll, calculated.
+  const isStored = insertLedgerRecordsIfNotExists || !!storedByCaller;
+  if (isStored) {
+    const attachment = await attachPayrollToCharge(injector, charge);
+    // Without the salaries the stored ledger would be wrong, and it would keep the charge from
+    // getting them when the business owner or the accountant opens it.
+    if (attachment.outcome === 'EARLIER_MONTH_MISSING') {
+      return { __typename: 'CommonError', message: attachment.reason };
+    }
+    if (attachment.outcome === 'NOT_ALLOWED') {
+      return {
+        __typename: 'CommonError',
+        message: `The payroll of ${attachment.month} pays exactly what this charge paid and is ready to be attached to it. Attaching it finalizes the month, so only the business owner or its accountant can do it, by generating the ledger of this charge in the app. Nothing was stored.`,
+      };
+    }
   }
   const { allBusinessIds } = await getChargeBusinesses(charge.id, injector);
   if (allBusinessIds.length === 1) {
     // for one business, use the default ledger generation
     return generateLedgerRecordsForCommonCharge(
       charge,
-      { insertLedgerRecordsIfNotExists },
+      { insertLedgerRecordsIfNotExists, storedByCaller },
       context,
       _info,
     );
   }
+  const { salaryRecords, refunds, missingReason } = await payrollForLedger(injector, charge, {
+    calculate: !isStored,
+  });
   const chargeId = charge.id;
-  const errors: Set<string> = new Set();
+  const transfers = salaryTransfers(salaryRecords, refunds);
+  const errors: Set<string> = new Set(missingReason ? [missingReason] : []);
   const {
     defaultLocalCurrency,
     general: {
@@ -88,10 +104,6 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
     const foreignCurrencySalaryBusinesses = new Set<string>();
 
     // Get relevant data for generation
-    const salaryRecordsPromise = injector
-      .get(SalariesProvider)
-      .getSalaryRecordsByChargeIdLoader.load(chargeId);
-
     const transactionsPromise = injector
       .get(TransactionsProvider)
       .transactionsByChargeIDLoader.load(chargeId);
@@ -104,21 +116,13 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
       .get(BalanceCancellationProvider)
       .getBalanceCancellationByChargesIdLoader.load(chargeId);
 
-    const [
-      salaryRecords,
-      transactions,
-      unbalancedBusinesses,
-      balanceCancellations,
-      adminContext,
-      refunds,
-    ] = await Promise.all([
-      salaryRecordsPromise,
-      transactionsPromise,
-      unbalancedBusinessesPromise,
-      chargeBallanceCancellationsPromise,
-      injector.get(AdminContextProvider).getVerifiedAdminContext(),
-      refundsOfCharge(injector, chargeId),
-    ]);
+    const [transactions, unbalancedBusinesses, balanceCancellations, adminContext] =
+      await Promise.all([
+        transactionsPromise,
+        unbalancedBusinessesPromise,
+        chargeBallanceCancellationsPromise,
+        injector.get(AdminContextProvider).getVerifiedAdminContext(),
+      ]);
 
     // generate ledger from salary records
     try {
@@ -377,17 +381,18 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
                 })
               : [];
 
-          const batchedEntries = [
+          const credits = [
             ...accountingLedgerEntries,
             ...miscExpensesLedgerEntries,
             ...refundEntries,
-          ]
-            .filter(
-              accountingLedgerEntry =>
-                !!accountingLedgerEntry.creditAccountID1 &&
-                unbatchedBusinesses.includes(accountingLedgerEntry.creditAccountID1),
-            )
-            .map(accountingLedgerEntry => {
+          ].filter(
+            accountingLedgerEntry =>
+              !!accountingLedgerEntry.creditAccountID1 &&
+              unbatchedBusinesses.includes(accountingLedgerEntry.creditAccountID1),
+          );
+
+          const batchedEntries = withholdFromCredits(credits, transfers).map(
+            accountingLedgerEntry => {
               const externalPayments = financialAccountLedgerEntries
                 .filter(
                   financialAccountEntry =>
@@ -418,12 +423,13 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
                   externalPayments - accountingLedgerEntry.localCurrencyDebitAmount1,
                 debitAccountID1: accountingLedgerEntry.creditAccountID1,
               };
-            });
+            },
+          );
 
           const balance = batchedEntries
             .map(entry => entry.localCurrencyCreditAmount1)
             .reduce((a, b) => a + b, 0);
-          if (balance !== partialEntry.localCurrencyCreditAmount1) {
+          if (Math.abs(balance - partialEntry.localCurrencyCreditAmount1) >= 0.005) {
             throw new LedgerError(
               `Batched business ID="${transaction.business_id}" cannot be unbatched as it is not balanced`,
             );
@@ -475,8 +481,31 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
 
     await Promise.all(entriesPromises);
 
+    // The rounding of the Bituach Leumi payment is closed without being asked to, unless the charge
+    // says what to do with that balance.
+    const { socialSecurityBusinessId } = adminContext.authorities;
+    const handledByCharge = [...balanceCancellations, ...unbalancedBusinesses].some(
+      ({ business_id }) => business_id === socialSecurityBusinessId,
+    );
+    const roundingCancellations =
+      !handledByCharge &&
+      isSocialSecurityRounding({
+        socialSecurityBusinessId,
+        ledgerBalance,
+        salaryRecordsCount: salaryRecords.length,
+        paymentEntries: financialAccountLedgerEntries,
+      })
+        ? [
+            {
+              business_id: socialSecurityBusinessId,
+              charge_id: chargeId,
+              description: 'Social security rounding',
+            },
+          ]
+        : [];
+
     // generate ledger from balance cancellation
-    for (const balanceCancellation of balanceCancellations) {
+    for (const balanceCancellation of [...balanceCancellations, ...roundingCancellations]) {
       try {
         const entityBalance = ledgerBalance.get(balanceCancellation.business_id);
         if (!entityBalance) {
@@ -552,19 +581,19 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
           ?.amount
       : undefined;
     if (taxDeductionsBusinessId && taxBalance && Math.abs(taxBalance) >= 0.005) {
-      const { deferred, carried } = await incomeTaxCarryOfCharge(injector, chargeId);
+      const { deferred, carried } = await incomeTaxCarryOfCharge(injector, chargeId, salaryRecords);
       const carry = deferred || carried;
       if (carry && Math.abs(Math.abs(taxBalance) - carry) <= 1) {
         allowedUnbalancedBusinesses.add(taxDeductionsBusinessId);
       }
     }
-    // An employee refunded expenses with the salary is paid more than the salary records say:
-    // what the charge of the expense owes them. They may stay open by exactly the refund.
-    const refundBalances = salaryRefundBalances(refunds, ledgerBalance);
-    for (const employeeId of refundBalances.allowed) {
+    // An employee may stay open by exactly what their transfer differs from the salary records: a
+    // refunded expense, a voluntary deduction, or a net below zero.
+    const openBalances = employeeOpenBalances(transfers, refunds, ledgerBalance);
+    for (const employeeId of openBalances.allowed) {
       allowedUnbalancedBusinesses.add(employeeId);
     }
-    for (const error of refundBalances.errors) {
+    for (const error of openBalances.errors) {
       errors.add(error);
     }
     const ledgerBalanceInfo = await getLedgerBalanceInfo(

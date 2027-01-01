@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useLandingContent } from './landing-i18n.js';
 import { LandingScreen } from './landing-screen.js';
+import { publicPath } from './landing-seo.js';
 import { Section, SectionHeading } from './landing-ui.js';
 
 /**
@@ -8,7 +9,7 @@ import { Section, SectionHeading } from './landing-ui.js';
  * the list, and a list of codes is scanned down its first column.
  */
 export function LandingCompliance(): ReactElement {
-  const { content } = useLandingContent();
+  const { lang, content } = useLandingContent();
   const { compliance } = content;
 
   return (
@@ -38,7 +39,18 @@ export function LandingCompliance(): ReactElement {
                 </th>
                 <td className="px-5 py-3.5 align-baseline">
                   <div className="flex flex-col gap-x-6 gap-y-1 lg:flex-row lg:items-baseline">
-                    <span className="hc-heading text-hc-fg lg:w-72 lg:shrink-0">{row.title}</span>
+                    <span className="hc-heading text-hc-fg lg:w-72 lg:shrink-0">
+                      {row.topic ? (
+                        <a
+                          href={publicPath({ lang, topic: row.topic })}
+                          className="hc-focus rounded-hc-xs underline decoration-hc-accent-edge decoration-2 underline-offset-4"
+                        >
+                          {row.title}
+                        </a>
+                      ) : (
+                        row.title
+                      )}
+                    </span>
                     <span className="hc-voice-body text-hc-fg-2">{row.description}</span>
                   </div>
                 </td>

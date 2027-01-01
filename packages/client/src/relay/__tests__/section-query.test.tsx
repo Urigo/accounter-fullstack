@@ -1,4 +1,4 @@
-import { act, type ReactElement } from 'react';
+import { act, useLayoutEffect, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   commitLocalUpdate,
@@ -13,6 +13,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaxCategoryQuery } from '../__generated__/TaxCategoryQuery.graphql.js';
 import { taxCategoryQuery } from '../../components/screens/tax-categories/tax-category.js';
+import { noteMutationAnswered } from '../../helpers/mutation-generation.js';
 import { noteFetched } from '../network.js';
 import {
   fetchSectionQuery,
@@ -50,6 +51,8 @@ let names: Record<string, string>;
 const requests: Variables[] = [];
 /** When set, answers wait in `pending` until a test lets them through. */
 let delayAnswers: boolean;
+/** When set, a delayed answer leaves its request open: its end waits in `pending` in turn. */
+let endLater: boolean;
 /** When set, the server cannot be reached. */
 let failing: boolean;
 const pending: (() => void)[] = [];
@@ -69,7 +72,11 @@ function createEnvironment(): Environment {
       return Observable.create(sink => {
         pending.push(() => {
           sink.next(answer);
-          sink.complete();
+          if (endLater) {
+            pending.push(() => sink.complete());
+          } else {
+            sink.complete();
+          }
         });
       });
     }),
@@ -82,13 +89,13 @@ let container: HTMLDivElement;
 let seen: SectionQueryResult<{ financialEntity: { name: string } }>[];
 let refetch: () => Promise<void>;
 
-type ReaderProps = { id: string; keep?: boolean; asAnswered?: boolean };
+type ReaderProps = { id: string; keep?: boolean; asAnswered?: boolean; pause?: boolean };
 
-function Reader({ id, keep = false, asAnswered = false }: ReaderProps): ReactElement {
+function Reader({ id, keep, asAnswered, pause }: ReaderProps): ReactElement {
   const [result, refetchIt] = useSectionQuery<TaxCategoryQuery>(
     taxCategoryQuery,
     { taxCategoryId: id },
-    { keepPreviousData: keep, asAnswered },
+    { keepPreviousData: keep, asAnswered, pause },
   );
   seen.push(result as (typeof seen)[number]);
   refetch = refetchIt;
@@ -107,11 +114,22 @@ async function answerPending(): Promise<void> {
   });
 }
 
+/** Lets the answers through after the render it is part of, before that render's effects run. */
+function AnswerOnLayout(): null {
+  useLayoutEffect(() => {
+    for (const answer of pending.splice(0)) {
+      answer();
+    }
+  }, []);
+  return null;
+}
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   current.environment = createEnvironment();
   names = { 'tc-1': 'Office supplies', 'tc-2': 'Travel' };
   delayAnswers = false;
+  endLater = false;
   failing = false;
   pending.length = 0;
   requests.length = 0;
@@ -155,6 +173,51 @@ describe('useSectionQuery', () => {
 
     expect(requests).toHaveLength(2);
     expect(container.textContent).toBe('Office equipment');
+  });
+
+  it('asks again when a refetch joined a request sent before the last save', async () => {
+    delayAnswers = true;
+    await render('tc-1');
+    await answerPending();
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    // one refetch is under way when something is saved, and the save asks for another
+    await act(async () => void refetch());
+    noteMutationAnswered();
+    names['tc-1'] = 'Renamed';
+    const sentBefore = requests.length;
+    await act(async () => void refetch());
+    expect(requests).toHaveLength(sentBefore);
+    await answerPending();
+    expect(requests).toHaveLength(sentBefore + 1);
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    await answerPending();
+    expect(container.textContent).toBe('Renamed');
+    expect(requests).toHaveLength(sentBefore + 1);
+  });
+
+  it('waits for the rest of a request sent before the last save, then asks again', async () => {
+    delayAnswers = true;
+    endLater = true;
+    await render('tc-1');
+    await answerPending();
+    await answerPending();
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    // a refetch has its first part, and deferred parts are still to come, when something is saved
+    await act(async () => void refetch());
+    await answerPending();
+    noteMutationAnswered();
+    names['tc-1'] = 'Renamed';
+    const sentBefore = requests.length;
+    await act(async () => void refetch());
+    expect(requests).toHaveLength(sentBefore);
+
+    // the old request ends: only now can the new one be sent and not join it
+    await answerPending();
+    expect(requests).toHaveLength(sentBefore + 1);
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    await answerPending();
+    expect(container.textContent).toBe('Renamed');
+    expect(requests).toHaveLength(sentBefore + 1);
   });
 
   it('reads again when the variables change, and never shows the other read’s data', async () => {
@@ -258,6 +321,59 @@ describe('prefetchSectionQuery', () => {
 
     expect(requests).toEqual([]);
     expect(seen[0]).toMatchObject({ fetching: false });
+    expect(container.textContent).toBe('Prefetched');
+  });
+
+  describe('when the answer arrives between the render of the section and its effects', () => {
+    const openAsTheAnswerArrives = async (id: string) => {
+      names[id] = 'Prefetched';
+      delayAnswers = true;
+      void prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, { taxCategoryId: id });
+      noteFetched(taxCategoryQuery, { taxCategoryId: id });
+      await act(async () =>
+        root.render(
+          <>
+            <Reader id={id} />
+            <AnswerOnLayout />
+          </>,
+        ),
+      );
+    };
+
+    it('shows it, and sends nothing', async () => {
+      await openAsTheAnswerArrives('tc-6');
+
+      expect(requests).toEqual([{ taxCategoryId: 'tc-6' }]);
+      expect(seen[0]).toMatchObject({ data: undefined, fetching: true });
+      expect(seen.at(-1)).toMatchObject({ fetching: false, hasNext: false });
+      expect(container.textContent).toBe('Prefetched');
+    });
+
+    it('follows a request that has more to come', async () => {
+      endLater = true;
+      await openAsTheAnswerArrives('tc-7');
+
+      expect(container.textContent).toBe('Prefetched');
+      expect(seen.at(-1)).toMatchObject({ fetching: false, hasNext: true });
+
+      await answerPending();
+      expect(seen.at(-1)?.hasNext).toBe(false);
+      expect(requests).toHaveLength(1);
+    });
+  });
+
+  it('fetches for a section that waits to be opened, which then sends nothing', async () => {
+    names['tc-8'] = 'Prefetched';
+    await act(async () => root.render(<Reader id="tc-8" pause />));
+    await act(async () => {
+      await prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, { taxCategoryId: 'tc-8' });
+    });
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-8' });
+    expect(container.textContent).toBe('-');
+
+    await act(async () => root.render(<Reader id="tc-8" />));
+
+    expect(requests).toHaveLength(1);
     expect(container.textContent).toBe('Prefetched');
   });
 

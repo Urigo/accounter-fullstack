@@ -432,6 +432,104 @@ function measureAgentCatalog(): SourceReport {
   return report;
 }
 
+export type FirstPartyDocument = {
+  source: string;
+  /** The operation's name, or where it is when it has none. */
+  operation: string;
+  /** Repo-relative path of the file that defines it, with the line where that is known. */
+  file: string;
+  type: OperationDefinitionNode['operation'];
+  /** The operation with the fragments it spreads and no others: a document the server accepts. */
+  document: DocumentNode;
+};
+
+/** The fragments an operation spreads, directly or through other fragments. */
+function fragmentsOf(
+  operation: OperationDefinitionNode,
+  fragments: ReadonlyMap<string, Located<FragmentDefinitionNode>>,
+): FragmentDefinitionNode[] {
+  const used = new Map<string, FragmentDefinitionNode>();
+  const follow = (node: OperationDefinitionNode | FragmentDefinitionNode): void => {
+    visit(node, {
+      FragmentSpread(spread) {
+        const fragment = fragments.get(spread.name.value)?.node;
+        if (fragment && !used.has(spread.name.value)) {
+          used.set(spread.name.value, fragment);
+          follow(fragment);
+        }
+      },
+    });
+  };
+  follow(operation);
+  return [...used.values()];
+}
+
+/**
+ * The documents the web client sends, each one ready to execute: for a test that runs them
+ * against the real schema, where the measurements above only count their fields.
+ *
+ * The urql documents are read from the source, as above. Relay's are read from the compiler's
+ * artifacts, because a Relay source document is not what is sent: it carries directives only the
+ * compiler knows, and arguments the compiler turns into variables. The artifacts are generated
+ * (`yarn generate`) and git-ignored; without them this reports a problem instead of leaving
+ * Relay's operations out.
+ */
+export function clientDocuments(repoRoot: string): {
+  documents: FirstPartyDocument[];
+  problems: string[];
+} {
+  const problems: string[] = [];
+  const documents: FirstPartyDocument[] = [];
+
+  const urql = FIRST_PARTY_SOURCES.find(({ name }) => name === 'client (urql)')!;
+  const { operations, fragments } = collectDefinitions(repoRoot, urql, problems);
+  for (const { node, file, line } of operations) {
+    const where = `${file}:${line}`;
+    const unknown = unknownFragments(node, fragments);
+    if (unknown.length) {
+      problems.push(`${node.name?.value ?? where} spreads unknown ${unknown.join(', ')}`);
+      continue;
+    }
+    documents.push({
+      source: urql.name,
+      operation: node.name?.value ?? `(anonymous at ${where})`,
+      file: where,
+      type: node.operation,
+      document: { kind: Kind.DOCUMENT, definitions: [node, ...fragmentsOf(node, fragments)] },
+    });
+  }
+
+  const directory = join(repoRoot, RELAY_ARTIFACTS.directory);
+  if (!existsSync(directory)) {
+    problems.push(`${RELAY_ARTIFACTS.directory} does not exist: run \`yarn generate\` first.`);
+    return { documents, problems };
+  }
+  for (const name of readdirSync(directory).sort()) {
+    const text = /^\s*"text": (".*"),?$/m.exec(readFileSync(join(directory, name), 'utf8'))?.[1];
+    if (!text) {
+      continue;
+    }
+    const file = `${RELAY_ARTIFACTS.directory}/${name}`;
+    try {
+      const document = parse(JSON.parse(text) as string, { noLocation: true });
+      for (const definition of document.definitions) {
+        if (definition.kind === Kind.OPERATION_DEFINITION) {
+          documents.push({
+            source: RELAY_ARTIFACTS.name,
+            operation: definition.name?.value ?? `(anonymous in ${file})`,
+            file,
+            type: definition.operation,
+            document,
+          });
+        }
+      }
+    } catch (error) {
+      problems.push(`${file}: cannot read its request text (${(error as Error).message})`);
+    }
+  }
+  return { documents, problems };
+}
+
 /** Measures every first-party operation, one report per source. */
 export function measureFirstPartyOperations(repoRoot: string): SourceReport[] {
   const reports = [

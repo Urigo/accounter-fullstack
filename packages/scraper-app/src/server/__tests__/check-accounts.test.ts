@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkAccounts } from '../check-accounts.js';
+import { BUSINESS, vaultOf } from './helpers/business.js';
 import { makeIsracardPayload } from './fixtures/isracard.js';
 import { makePoalimAccount } from './fixtures/poalim.js';
 import type { AccountRecord } from '../check-accounts.js';
@@ -51,7 +52,7 @@ function makeRecord(
 describe('checkAccounts — poalim', () => {
   it('accepted when account is in known list with accepted status', () => {
     const known = [makeRecord('poalim', '600-100000', 'accepted')];
-    const result = checkAccounts('poalim', poalimPayload, known);
+    const result = checkAccounts('poalim', poalimPayload, vaultOf(known));
     expect(result.accepted).toEqual(['600-100000']);
     expect(result.ignored).toEqual([]);
     expect(result.unknown).toEqual([]);
@@ -59,28 +60,38 @@ describe('checkAccounts — poalim', () => {
 
   it('unknown when account has pending status', () => {
     const known = [makeRecord('poalim', '600-100000', 'pending')];
-    const result = checkAccounts('poalim', poalimPayload, known);
+    const result = checkAccounts('poalim', poalimPayload, vaultOf(known));
     expect(result.accepted).toEqual([]);
     expect(result.unknown).toEqual(['600-100000']);
   });
 
   it('unknown when account is not in known list', () => {
-    const result = checkAccounts('poalim', poalimPayload, []);
+    const result = checkAccounts('poalim', poalimPayload, vaultOf([]));
     expect(result.unknown).toEqual(['600-100000']);
     expect(result.accepted).toEqual([]);
   });
 
   it('ignored when account status is ignored', () => {
     const known = [makeRecord('poalim', '600-100000', 'ignored')];
-    const result = checkAccounts('poalim', poalimPayload, known);
+    const result = checkAccounts('poalim', poalimPayload, vaultOf(known));
     expect(result.ignored).toEqual(['600-100000']);
     expect(result.accepted).toEqual([]);
     expect(result.unknown).toEqual([]);
   });
 
+  it('unknown when no business is chosen for an accepted account, or its business is gone', () => {
+    const accepted = makeRecord('poalim', '600-100000', 'accepted');
+    const check = (record: AccountRecord) =>
+      checkAccounts('poalim', poalimPayload, { businesses: [BUSINESS], accountRecords: [record] });
+
+    expect(check(accepted).unknown).toEqual(['600-100000']);
+    expect(check({ ...accepted, businessId: 'removed' }).unknown).toEqual(['600-100000']);
+    expect(check({ ...accepted, businessId: BUSINESS.id }).accepted).toEqual(['600-100000']);
+  });
+
   it('does not match account from a different sourceType', () => {
     const known = [makeRecord('discount', '600-100000', 'accepted')];
-    const result = checkAccounts('poalim', poalimPayload, known);
+    const result = checkAccounts('poalim', poalimPayload, vaultOf(known));
     expect(result.unknown).toEqual(['600-100000']);
   });
 });
@@ -91,14 +102,14 @@ describe('checkAccounts — discount', () => {
       makeRecord('discount', 'ACC-001', 'accepted'),
       makeRecord('discount', 'ACC-002', 'ignored'),
     ];
-    const result = checkAccounts('discount', discountPayload, known);
+    const result = checkAccounts('discount', discountPayload, vaultOf(known));
     expect(result.accepted).toEqual(['ACC-001']);
     expect(result.ignored).toEqual(['ACC-002']);
     expect(result.unknown).toEqual([]);
   });
 
   it('returns unknown for unrecognised accountNumber', () => {
-    const result = checkAccounts('discount', discountPayload, []);
+    const result = checkAccounts('discount', discountPayload, vaultOf([]));
     expect(result.unknown).toEqual(['ACC-001', 'ACC-002']);
     expect(result.accepted).toEqual([]);
   });
@@ -108,7 +119,7 @@ describe('checkAccounts — discount', () => {
       { accountNumber: 'ACC-001', month: '2024-01', balance: 5000, transactions: [] },
       { accountNumber: 'ACC-001', month: '2024-02', balance: 4800, transactions: [] },
     ];
-    const result = checkAccounts('discount', sameAccountTwoMonths, []);
+    const result = checkAccounts('discount', sameAccountTwoMonths, vaultOf([]));
     expect(result.unknown).toEqual(['ACC-001']);
   });
 });
@@ -119,7 +130,7 @@ describe('checkAccounts — isracard / amex', () => {
       makeRecord('isracard', '4545', 'accepted'),
       makeRecord('isracard', '9876', 'ignored'),
     ];
-    const result = checkAccounts('isracard', isracardPayload, known);
+    const result = checkAccounts('isracard', isracardPayload, vaultOf(known));
     expect(result.accepted).toEqual(['4545']);
     expect(result.ignored).toEqual(['9876']);
     expect(result.unknown).toEqual([]);
@@ -127,13 +138,13 @@ describe('checkAccounts — isracard / amex', () => {
 
   it('returns unknown cards not in known list', () => {
     const known = [makeRecord('isracard', '9876', 'accepted')];
-    const result = checkAccounts('isracard', isracardPayload, known);
+    const result = checkAccounts('isracard', isracardPayload, vaultOf(known));
     expect(result.unknown).toEqual(['4545']);
   });
 
   it('works the same for amex payload type', () => {
     const known = [makeRecord('amex', '4545', 'ignored')];
-    const result = checkAccounts('amex', isracardPayload, known);
+    const result = checkAccounts('amex', isracardPayload, vaultOf(known));
     expect(result.ignored).toEqual(['4545']);
     expect(result.unknown).toEqual(['9876']);
   });
@@ -143,7 +154,7 @@ describe('checkAccounts — isracard / amex', () => {
       cardNumberList: [],
       Index0: { '@AllCards': 'AllCards', CurrentCardTransactions: [] },
     });
-    const result = checkAccounts('isracard', emptyPayload, []);
+    const result = checkAccounts('isracard', emptyPayload, vaultOf([]));
     expect(result).toEqual({ accepted: [], ignored: [], unknown: [] });
   });
 
@@ -163,7 +174,7 @@ describe('checkAccounts — isracard / amex', () => {
         CurrentCardTransactions: [{ '@cardTransactions': 'CARD-C' }],
       },
     });
-    const result = checkAccounts('isracard', multiIndexPayload, []);
+    const result = checkAccounts('isracard', multiIndexPayload, vaultOf([]));
     expect(result.unknown.sort()).toEqual(['1111', '2222', '3333']);
   });
 
@@ -177,7 +188,7 @@ describe('checkAccounts — isracard / amex', () => {
       cardIdx: '0',
       card0: { some: 'data' },
     });
-    const result = checkAccounts('isracard', payloadWithExtraKeys, []);
+    const result = checkAccounts('isracard', payloadWithExtraKeys, vaultOf([]));
     expect(result.unknown).toEqual(['0101']);
   });
 });
@@ -188,14 +199,14 @@ describe('checkAccounts — cal', () => {
       makeRecord('cal', 'ACC-1', 'accepted'),
       makeRecord('cal', 'ACC-2', 'ignored'),
     ];
-    const result = checkAccounts('cal', calPayload, known);
+    const result = checkAccounts('cal', calPayload, vaultOf(known));
     expect(result.accepted).toEqual(['ACC-1']);
     expect(result.ignored).toEqual(['ACC-2']);
     expect(result.unknown).toEqual([]);
   });
 
   it('returns unknown for unrecognised card', () => {
-    const result = checkAccounts('cal', calPayload, []);
+    const result = checkAccounts('cal', calPayload, vaultOf([]));
     expect(result.unknown).toEqual(['ACC-1', 'ACC-2']);
   });
 });
@@ -206,7 +217,7 @@ describe('checkAccounts — max', () => {
       makeRecord('max', '7', 'accepted'),
       makeRecord('max', '8', 'ignored'),
     ];
-    const result = checkAccounts('max', maxPayload, known);
+    const result = checkAccounts('max', maxPayload, vaultOf(known));
     expect(result.accepted).toEqual(['7']);
     expect(result.ignored).toEqual(['8']);
     expect(result.unknown).toEqual([]);
@@ -217,12 +228,12 @@ describe('checkAccounts — max', () => {
       { accountNumber: '7', txns: [] },
       { accountNumber: '7', txns: [] },
     ];
-    const result = checkAccounts('max', twoEntriesSameCard, []);
+    const result = checkAccounts('max', twoEntriesSameCard, vaultOf([]));
     expect(result.unknown).toEqual(['7']);
   });
 
   it('returns empty arrays when there are no accounts', () => {
-    const result = checkAccounts('max', [], []);
+    const result = checkAccounts('max', [], vaultOf([]));
     expect(result).toEqual({ accepted: [], ignored: [], unknown: [] });
   });
 });
@@ -241,12 +252,12 @@ describe('runner integration — task-blocked on unknown accounts', () => {
       nickname: 'poalim-src',
       type: 'poalim',
       run: async () => {
-        const check = checkAccounts('poalim', poalimPayload, []);
+        const check = checkAccounts('poalim', poalimPayload, vaultOf([]));
         if (check.unknown.length > 0) {
           emit({ type: 'task-blocked', sourceId: 'poalim-src', sourceType: 'poalim', unknownAccounts: check.unknown });
-          return { inserted: 0, skipped: 0, insertedIds: [], changedTransactions: [], insertedTransactions: [] };
+          return { inserted: 0, skipped: 0, insertedIds: [], changedTransactions: [], insertedTransactions: [], businesses: [] };
         }
-        return { inserted: 1, skipped: 0, insertedIds: ['x'], changedTransactions: [], insertedTransactions: [] };
+        return { inserted: 1, skipped: 0, insertedIds: ['x'], changedTransactions: [], insertedTransactions: [], businesses: [] };
       },
     };
 
@@ -267,12 +278,12 @@ describe('runner integration — task-blocked on unknown accounts', () => {
       nickname: 'src-1',
       type: 'poalim',
       run: async () => {
-        const check = checkAccounts('poalim', poalimPayload, []);
+        const check = checkAccounts('poalim', poalimPayload, vaultOf([]));
         if (check.unknown.length > 0) {
           emit({ type: 'task-blocked', sourceId: 'src-1', sourceType: 'poalim', unknownAccounts: check.unknown });
-          return { inserted: 0, skipped: 0, insertedIds: [], changedTransactions: [], insertedTransactions: [] };
+          return { inserted: 0, skipped: 0, insertedIds: [], changedTransactions: [], insertedTransactions: [], businesses: [] };
         }
-        return { inserted: 1, skipped: 0, insertedIds: ['x'], changedTransactions: [], insertedTransactions: [] };
+        return { inserted: 1, skipped: 0, insertedIds: ['x'], changedTransactions: [], insertedTransactions: [], businesses: [] };
       },
     };
 
@@ -280,7 +291,7 @@ describe('runner integration — task-blocked on unknown accounts', () => {
       sourceId: 'src-2',
       nickname: 'src-2',
       type: 'poalim',
-      run: async () => ({ inserted: 2, skipped: 1, insertedIds: ['a', 'b'], changedTransactions: [], insertedTransactions: [] }),
+      run: async () => ({ inserted: 2, skipped: 1, insertedIds: ['a', 'b'], changedTransactions: [], insertedTransactions: [], businesses: [] }),
     };
 
     await startRun([blockedTask, normalTask], false, emit);

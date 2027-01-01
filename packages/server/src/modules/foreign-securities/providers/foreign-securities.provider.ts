@@ -465,6 +465,25 @@ function ownedKey(ownerId: string, securityKey: string): string {
   return `${ownerId}:${securityKey}`;
 }
 
+/**
+ * The days an execution that could pair with one of the transactions can carry, or null when none
+ * of them has a date: a transaction with no date at all can never pair up.
+ *
+ * An execution's value date is at most the settlement window before the day its cash moves, and its
+ * trade is never after it — so those bound the days worth fetching.
+ */
+function candidateDates(transactions: readonly MatchableTransaction[]) {
+  const cashDates = transactions.flatMap(transaction => transactionCashDates(transaction));
+  const earliestCashDate = minTimelessDate(...cashDates);
+  const latestCashDate = maxTimelessDate(...cashDates);
+  return earliestCashDate && latestCashDate
+    ? {
+        fromDate: addDaysToTimelessDate(earliestCashDate, -CASH_SETTLEMENT_WINDOW_DAYS),
+        toDate: latestCashDate,
+      }
+    : null;
+}
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -582,13 +601,8 @@ export class ForeignSecuritiesProvider {
       return null;
     }
 
-    // An execution's value date is at most the settlement window before the day its cash moves,
-    // and its trade is never after it — so those bound the days worth fetching. A transaction with
-    // no date at all can never pair up.
-    const cashDates = transactions.flatMap(transaction => transactionCashDates(transaction));
-    const earliestCashDate = minTimelessDate(...cashDates);
-    const latestCashDate = maxTimelessDate(...cashDates);
-    if (!earliestCashDate || !latestCashDate) {
+    const window = candidateDates(transactions);
+    if (!window) {
       return null;
     }
 
@@ -599,8 +613,7 @@ export class ForeignSecuritiesProvider {
         bankNumbers: [...new Set(tuples.map(tuple => tuple.bankNumber))],
         branchNumbers: [...new Set(tuples.map(tuple => tuple.branchNumber))],
         accountNumbers: [...new Set(tuples.map(tuple => tuple.accountNumber))],
-        fromDate: addDaysToTimelessDate(earliestCashDate, -CASH_SETTLEMENT_WINDOW_DAYS),
-        toDate: latestCashDate,
+        ...window,
       },
       this.db,
     );
@@ -672,9 +685,6 @@ export class ForeignSecuritiesProvider {
     this.batchExecutionsByChargeIds(chargeIds),
   );
 
-  /** Memo for {@link getChargeExecutionsByTransactionId}; the provider lives for one operation. */
-  private chargeExecutionsCache = new Map<string, Promise<Map<string, SecurityExecutionRow>>>();
-
   /**
    * The execution behind each of a charge's main (non-fee) transactions, keyed by transaction id —
    * what the ledger needs to tell a dividend from a redemption. A transaction without an entry has
@@ -684,55 +694,74 @@ export class ForeignSecuritiesProvider {
    * of an execution, so letting one compete could only take a match away from the real one.
    * Executions of other owners in the request's business scope are left out too — the bank's key
    * is only unique within one owner.
+   *
+   * Batched: the charges asked for together cost one query of executions.
    */
   public getChargeExecutionsByTransactionId(
     chargeId: string,
     ownerId: string,
   ): Promise<Map<string, SecurityExecutionRow>> {
-    const cacheKey = ownedKey(ownerId, chargeId);
-    const cached = this.chargeExecutionsCache.getOrInsertComputed(cacheKey, () =>
-      this.loadChargeExecutionsByTransactionId(chargeId, ownerId),
-    );
-    return cached;
+    return this.chargeExecutionsLoader.load({ chargeId, ownerId });
   }
 
-  private async loadChargeExecutionsByTransactionId(
-    chargeId: string,
-    ownerId: string,
-  ): Promise<Map<string, SecurityExecutionRow>> {
-    const transactions = (
-      await this.transactionsProvider.transactionsByChargeIDLoader.load(chargeId)
-    ).filter(transaction => !transaction.is_fee);
+  private chargeExecutionsLoader = new DataLoader(
+    (keys: readonly { chargeId: string; ownerId: string }[]) =>
+      this.batchChargeExecutionsByTransactionId(keys),
+    { cacheKeyFn: ({ chargeId, ownerId }) => ownedKey(ownerId, chargeId) },
+  );
 
-    const securityKeys = [
-      ...new Set(transactions.flatMap(transaction => extractTransactionSecurityKeys(transaction))),
-    ];
-    if (securityKeys.length === 0) {
-      return new Map();
-    }
+  private async batchChargeExecutionsByTransactionId(
+    keys: readonly { chargeId: string; ownerId: string }[],
+  ): Promise<Map<string, SecurityExecutionRow>[]> {
+    const charges = await Promise.all(
+      keys.map(async ({ chargeId, ownerId }) => {
+        const transactions = (
+          await this.transactionsProvider.transactionsByChargeIDLoader.load(chargeId)
+        ).filter(transaction => !transaction.is_fee);
+        const securityKeys = new Set(
+          transactions.flatMap(transaction => extractTransactionSecurityKeys(transaction)),
+        );
+        // a charge that names no security has no execution to pair
+        return { ownerId, securityKeys, transactions: securityKeys.size > 0 ? transactions : [] };
+      }),
+    );
 
-    const candidateExecutions = await this.getCandidateExecutions(transactions, securityKeys);
+    const candidateExecutions = await this.getCandidateExecutions(
+      charges.flatMap(({ transactions }) => transactions),
+      [...new Set(charges.flatMap(({ securityKeys }) => [...securityKeys]))],
+    );
     if (!candidateExecutions) {
-      return new Map();
+      return keys.map(() => new Map());
     }
 
-    const transactionByExecutionId = matchExecutionsToTransactions(
-      transactions,
-      candidateExecutions.candidates.filter(execution => execution.owner_id === ownerId),
-      candidateExecutions.accountTuples,
-    );
-
-    const executionsById = new Map(
-      candidateExecutions.candidates.map(execution => [execution.id, execution]),
-    );
-    const executionByTransactionId = new Map<string, SecurityExecutionRow>();
-    for (const [executionId, transaction] of transactionByExecutionId) {
-      const execution = executionsById.get(executionId);
-      if (execution) {
-        executionByTransactionId.set(transaction.id, execution);
+    const { candidates, accountTuples } = candidateExecutions;
+    const candidatesBySecurity = Map.groupBy(candidates, execution => execution.security);
+    return charges.map(({ ownerId, securityKeys, transactions }) => {
+      const executionByTransactionId = new Map<string, SecurityExecutionRow>();
+      const window = candidateDates(transactions);
+      if (!window) {
+        return executionByTransactionId;
       }
-    }
-    return executionByTransactionId;
+      // the query spans all the charges: each is paired with the candidates it would get alone
+      const own = [...securityKeys]
+        .flatMap(key => candidatesBySecurity.get(key) ?? [])
+        .filter(
+          execution =>
+            execution.owner_id === ownerId &&
+            compareTimelessDates(execution.value_date ?? execution.trade_date, window.fromDate) >=
+              0 &&
+            compareTimelessDates(execution.trade_date, window.toDate) <= 0,
+        );
+      const executionsById = new Map(own.map(execution => [execution.id, execution]));
+      const matches = matchExecutionsToTransactions(transactions, own, accountTuples);
+      for (const [executionId, transaction] of matches) {
+        const execution = executionsById.get(executionId);
+        if (execution) {
+          executionByTransactionId.set(transaction.id, execution);
+        }
+      }
+      return executionByTransactionId;
+    });
   }
 
   /**

@@ -158,3 +158,14 @@ timeouts are still measured in minutes.
 `'error'` listener to checked-out connections. pg removes its own idle-client error handler while a
 client is checked out, so without that listener a terminated backend raises an unhandled `'error'`
 event, which becomes an `uncaughtException` and takes the process down. Do not remove that listener.
+
+`TenantAwareDBClient` attaches it to the connection of a request. Code that takes a connection of
+its own from the pool, such as a sync, uses `holdConnection`
+(`packages/server/src/modules/app-providers/hold-connection.ts`), which does the same, instead of
+`pool.connect()`.
+
+A request can only attach its listener a moment after the pool has removed its own, and a connection
+that Postgres ends just as it opens can drop in between. `listenToConnections` (same file), called
+where `index.ts` creates the pool, keeps a listener on every connection for that. All three log a
+drop as `db-checked-out-client-error`, with Postgres's reason; the last one only when no other
+listener does.

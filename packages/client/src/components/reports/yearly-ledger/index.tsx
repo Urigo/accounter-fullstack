@@ -8,7 +8,7 @@ import {
 import { Currency } from '../../../gql/graphql.js';
 import { getCurrencyFormatter } from '../../../helpers/index.js';
 import { useReportYearBounds } from '../../../hooks/use-report-year-bounds.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import type {
   YearlyLedgerQuery,
@@ -29,6 +29,9 @@ const yearlyLedgerQuery = graphql`
     yearlyLedgerReport(year: $year) {
       id
       year
+      retainedEarningsAccount {
+        id
+      }
       priorYearsResult {
         raw
       }
@@ -134,7 +137,11 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
     cell: ({ row }) => {
       const amount = row.original.amount.raw;
 
-      return amount < 0 ? <div className="font-medium">{formatter.format(amount * -1)}</div> : null;
+      return amount < 0 ? (
+        <div className="font-medium">
+          <bdi dir="ltr">{formatter.format(amount * -1)}</bdi>
+        </div>
+      ) : null;
     },
   },
   {
@@ -143,7 +150,11 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
     cell: ({ row }) => {
       const amount = row.original.amount.raw;
 
-      return amount >= 0 ? <div className="font-medium">{formatter.format(amount)}</div> : null;
+      return amount >= 0 ? (
+        <div className="font-medium">
+          <bdi dir="ltr">{formatter.format(amount)}</bdi>
+        </div>
+      ) : null;
     },
   },
   {
@@ -151,7 +162,9 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
     accessorKey: 'balance',
     header: t('Balance'),
     cell: ({ row }) => (
-      <div className="font-medium">{formatter.format(row.getValue('balance'))}</div>
+      <div className="font-medium">
+        <bdi dir="ltr">{formatter.format(row.getValue('balance'))}</bdi>
+      </div>
     ),
   },
 ];
@@ -171,7 +184,12 @@ export const YearlyLedgerReport = (): ReactElement => {
   );
 
   const reportData = data?.yearlyLedgerReport;
-  const { financialEntitiesInfo, year: reportYear, priorYearsResult } = reportData ?? {};
+  const {
+    financialEntitiesInfo,
+    year: reportYear,
+    priorYearsResult,
+    retainedEarningsAccount,
+  } = reportData ?? {};
 
   const unclassified = useMemo(
     () => unclassifiedAccountsWithOpening(financialEntitiesInfo ?? []),
@@ -333,7 +351,8 @@ export const YearlyLedgerReport = (): ReactElement => {
                 );
               })}
               {/* After the last card, as on the trial balance: on the last page only. */}
-              {priorYearsResult && !table.getCanNextPage() && (
+              {/* on the retained earnings account's card when the business has one set */}
+              {priorYearsResult && !retainedEarningsAccount && !table.getCanNextPage() && (
                 <PriorYearsResultRows amount={priorYearsResult.raw} />
               )}
             </TableBody>
@@ -376,7 +395,9 @@ function EntityOpeningRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
         <TableCell />
         <TableCell />
         <TableCell>
-          <div className="font-medium">{formatter.format(row.original.openingBalance.raw)}</div>
+          <div className="font-medium">
+            <bdi dir="ltr">{formatter.format(row.original.openingBalance.raw)}</bdi>
+          </div>
         </TableCell>
       </TableRow>
     </>
@@ -405,7 +426,9 @@ function PriorYearsResultRows({ amount }: { amount: number }) {
           <div className="font-medium">{t('Opening Balance')}</div>
         </TableCell>
         <TableCell>
-          <div className="font-medium">{formatter.format(amount)}</div>
+          <div className="font-medium">
+            <bdi dir="ltr">{formatter.format(amount)}</bdi>
+          </div>
         </TableCell>
       </TableRow>
       <TableRow className="bg-gray-200">
@@ -413,7 +436,9 @@ function PriorYearsResultRows({ amount }: { amount: number }) {
           <div className="font-medium">{t('Total')}</div>
         </TableCell>
         <TableCell>
-          <div className="font-medium">{formatter.format(amount)}</div>
+          <div className="font-medium">
+            <bdi dir="ltr">{formatter.format(amount)}</bdi>
+          </div>
         </TableCell>
       </TableRow>
     </>
@@ -437,7 +462,7 @@ function EntityClosingRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
         <TableCell />
         <TableCell>
           <div className="font-medium">
-            {t('{amount} Debit', { amount: formatter.format(row.original.totalDebit.raw) })}
+            {t('{amount} Debit', { amount: ltr(formatter.format(row.original.totalDebit.raw)) })}
           </div>
         </TableCell>
         <TableCell />
@@ -452,11 +477,13 @@ function EntityClosingRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
         <TableCell />
         <TableCell>
           <div className="font-medium">
-            {t('{amount} Credit', { amount: formatter.format(row.original.totalCredit.raw) })}
+            {t('{amount} Credit', { amount: ltr(formatter.format(row.original.totalCredit.raw)) })}
           </div>
         </TableCell>
         <TableCell>
-          <div className="font-medium">{formatter.format(row.original.closingBalance.raw)}</div>
+          <div className="font-medium">
+            <bdi dir="ltr">{formatter.format(row.original.closingBalance.raw)}</bdi>
+          </div>
         </TableCell>
       </TableRow>
       <TableRow key={`${row.id}-totals3`} className="bg-gray-200">
@@ -470,7 +497,9 @@ function EntityClosingRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
         <TableCell>
           <div className="font-medium">
             {t('{amount} Diff', {
-              amount: formatter.format(row.original.totalCredit.raw - row.original.totalDebit.raw),
+              amount: ltr(
+                formatter.format(row.original.totalCredit.raw - row.original.totalDebit.raw),
+              ),
             })}
           </div>
         </TableCell>

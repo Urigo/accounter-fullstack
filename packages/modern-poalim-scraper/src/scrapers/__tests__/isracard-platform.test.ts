@@ -1,6 +1,7 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { failedAnswer, inPageResponse, webPageAnswer } from '../../__tests__/helpers/in-page-response.js';
+import { abroadTxn, isracardMonth, israelTxn } from '../../__tests__/helpers/isracard-month.js';
 
 import { amex } from '../amex.js';
 import { isracard } from '../isracard.js';
@@ -220,6 +221,33 @@ describe.each(issuers)('$name platform flow', ({ name, scrape, baseUrl }) => {
       expect(transactions.data).toBeNull();
       expect(transactions.errors?.length).toBeGreaterThan(0);
       expect(dashboard.isValid).toBe(false);
+    });
+
+    it('checks a month card by card when validateSchema is on', async () => {
+      const { page } = fakePage({
+        dataResponse: isracardMonth([
+          { israel: [israelTxn()] },
+          { abroad: [abroadTxn({ currencyId: 'GBP' })] },
+        ]),
+      });
+      const scraper = await scrape(page, credentials, { validateSchema: true });
+
+      const month = await scraper.getMonthTransactions(new Date(2024, 0, 1));
+
+      expect(month.isValid).toBe(false);
+      expect(month.data?.Header.Status).toBe('1');
+      expect(month.unreadCards).toEqual([
+        { index: 1, errors: [expect.stringContaining('currencyId')] },
+      ]);
+    });
+
+    it('says with which status the bank refused a month', async () => {
+      const { page } = fakePage({ dataResponse: failedAnswer(429, 'Too Many Requests') });
+      const scraper = await scrape(page, credentials);
+
+      await expect(scraper.getMonthTransactions(new Date(2024, 2, 1))).rejects.toMatchObject({
+        status: 429,
+      });
     });
 
     it('rejects a month the bank answers with a failed status or a web page', async () => {

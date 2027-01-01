@@ -110,13 +110,13 @@ export const AnnualRevenueCountry = ({
           <div>
             <p className="text-sm text-muted-foreground mb-1">ILS</p>
             <p className="font-semibold text-foreground">
-              {formatCurrency(country.revenues.ILS, Currency.Ils)}
+              <bdi dir="ltr">{formatCurrency(country.revenues.ILS, Currency.Ils)}</bdi>
             </p>
           </div>
           <div>
             <p className="text-sm text-muted-foreground mb-1">USD</p>
             <p className="font-semibold text-foreground">
-              {formatCurrency(country.revenues.USD, Currency.Usd)}
+              <bdi dir="ltr">{formatCurrency(country.revenues.USD, Currency.Usd)}</bdi>
             </p>
           </div>
         </div>
@@ -127,13 +127,13 @@ export const AnnualRevenueCountry = ({
         <div>
           <p className="text-xs text-muted-foreground mb-1">ILS</p>
           <p className="font-semibold text-foreground">
-            {formatCurrency(country.revenues.ILS, Currency.Ils)}
+            <bdi dir="ltr">{formatCurrency(country.revenues.ILS, Currency.Ils)}</bdi>
           </p>
         </div>
         <div>
           <p className="text-xs text-muted-foreground mb-1">USD</p>
           <p className="font-semibold text-foreground">
-            {formatCurrency(country.revenues.USD, Currency.Usd)}
+            <bdi dir="ltr">{formatCurrency(country.revenues.USD, Currency.Usd)}</bdi>
           </p>
         </div>
       </div>
@@ -153,21 +153,21 @@ export const AnnualRevenueCountry = ({
                 <div className="hidden md:grid grid-cols-2 gap-4 text-end">
                   <div>
                     <p className="font-semibold text-foreground">
-                      {formatCurrency(totalClientsRevenue.ILS, Currency.Ils)}
+                      <bdi dir="ltr">{formatCurrency(totalClientsRevenue.ILS, Currency.Ils)}</bdi>
                     </p>
                   </div>
                   <div>
                     <p className="font-semibold text-foreground">
-                      {formatCurrency(totalClientsRevenue.USD, Currency.Usd)}
+                      <bdi dir="ltr">{formatCurrency(totalClientsRevenue.USD, Currency.Usd)}</bdi>
                     </p>
                   </div>
                 </div>
                 <div className="md:hidden ms-4 text-end">
                   <p className="text-sm font-semibold text-foreground">
-                    {formatCurrency(totalClientsRevenue.ILS, Currency.Ils)}
+                    <bdi dir="ltr">{formatCurrency(totalClientsRevenue.ILS, Currency.Ils)}</bdi>
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {formatCurrency(totalClientsRevenue.USD, Currency.Usd)}
+                    <bdi dir="ltr">{formatCurrency(totalClientsRevenue.USD, Currency.Usd)}</bdi>
                   </p>
                 </div>
               </div>

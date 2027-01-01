@@ -4,9 +4,12 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
+import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { calculateTaxAmounts, FOREIGN_TAX_CREDIT_REFERENCE } from '../tax.helper.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 /*
  * The unrealized gain or loss of the year-end securities fair value charge is in the books but not
@@ -36,12 +39,15 @@ function mockInjector(
   rates = { tax_rate: '23', original_tax_rate: '23' },
 ): Injector {
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {
         getVerifiedAdminContext: async () => ({
           ownerId: 'owner',
           general: { taxCategories: {} },
+          authorities: { taxBusinessId: 'tax-authority' },
           foreignSecurities: {
             taxCategories: {
               FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: ADJUSTMENT,
@@ -66,8 +72,16 @@ function mockInjector(
         getCorporateTaxByCorporateIdAndDate: async () => rates,
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [
+      BusinessTripsProvider,
+      {
+        getBusinessTripsByDates: async () => [],
+        getUndatedBusinessTripsWithLedgerByDates: async () => [], getBusinessTripsCrossingDates: async () => [],
+      },
+    ],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
+    // no record is traced to a payment of the bank: withheld tax is foreign tax, as it is booked
+    [ForeignSecuritiesProvider, { executionsByChargeIdLoader: { load: async () => [] } }],
     // no sort code has a tax treatment, unless given
     [SortCodesProvider, { getSortCodesByOwnerIdLoader: { load: async () => sortCodes } }],
   ]);

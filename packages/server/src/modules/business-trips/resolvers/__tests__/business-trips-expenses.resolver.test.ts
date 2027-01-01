@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Injector } from 'graphql-modules';
+import { EmployeeExpensesProvider } from '../../../employee-expenses/providers/employee-expenses.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { BusinessTripExpensesTransactionsMatchProvider } from '../../providers/business-trips-expenses-transactions-match.provider.js';
 import { BusinessTripExpensesProvider } from '../../providers/business-trips-expenses.provider.js';
@@ -48,6 +49,8 @@ function makeInjector(options: { expense?: object | null; transaction?: object |
       },
     ],
     [BusinessTripExpensesTransactionsMatchProvider, { insertBusinessTripExpenseMatch }],
+    // the expense was entered on the trip itself
+    [EmployeeExpensesProvider, { bookedExpenseLoader: { load: async () => undefined } }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
   return { injector, insertBusinessTripExpenseMatch };

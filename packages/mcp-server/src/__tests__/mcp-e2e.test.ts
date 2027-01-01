@@ -23,11 +23,11 @@ import { setNativeUpstream } from '../native/upstream.js';
  * real production code.
  */
 
-// --- Mock the Auth0 verifier: map opaque test tokens to principals. ---------
+// --- Mock the verifier: map opaque test tokens to principals. ---------------
 vi.mock('../auth/verifier.js', () => ({
   verifyAccessToken: vi.fn(async (token: string): Promise<AuthPrincipal> => {
     const base = {
-      issuer: 'https://tenant.auth0.com/',
+      issuer: 'https://api.example.com',
       audience: 'mcp-api',
       expiresAt: undefined,
     };
@@ -116,8 +116,8 @@ let baseUrl: string;
 
 beforeAll(async () => {
   vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-  vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-  vi.stubEnv('AUTH0_AUDIENCE', 'mcp-api');
+  vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+  vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
   vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
   vi.stubEnv('MCP_ENABLED', '1');
   const { resetEnvCache } = await import('../config/env.js');
@@ -203,19 +203,24 @@ describe('discovery and the 401 challenge', () => {
     expect(((await res.json()) as JsonRecord).status).toBe('ok');
   });
 
-  it('serves OAuth protected-resource metadata', async () => {
-    const res = await getPath('/.well-known/oauth-protected-resource');
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as JsonRecord;
-    expect(body.resource).toBe('https://mcp.example.com');
-    expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
+  it('serves OAuth protected-resource metadata at both well-known paths', async () => {
+    for (const path of [
+      '/.well-known/oauth-protected-resource',
+      '/.well-known/oauth-protected-resource/mcp',
+    ]) {
+      const res = await getPath(path);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as JsonRecord;
+      expect(body.resource).toBe('https://mcp.example.com/mcp');
+      expect(body.authorization_servers).toEqual(['https://api.example.com']);
+    }
   });
 
   it('challenges an unauthenticated POST /mcp with 401 + resource_metadata pointer', async () => {
     const res = await rpc('tools/list');
     expect(res.status).toBe(401);
     expect(res.headers.get('www-authenticate')).toContain(
-      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"',
+      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"',
     );
   });
 

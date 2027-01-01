@@ -89,6 +89,12 @@ function styleXml(workbook: Workbook, address: string): string {
   return [...cellXfs.matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)][styleIndex][0];
 }
 
+/**
+ * The built-in number formats this workbook uses. A built-in format has a reserved id and no
+ * `<numFmt>` entry of its own (ECMA-376 part 1, 18.8.30)
+ */
+const BUILT_IN_NUMBER_FORMATS: Record<string, string> = { '9': '0%', '10': '0.00%' };
+
 /** The number format of a cell, from its style */
 function numberFormat(workbook: Workbook, address: string): string | undefined {
   const formatId = /numFmtId="(\d+)"/.exec(styleXml(workbook, address))?.[1];
@@ -98,7 +104,7 @@ function numberFormat(workbook: Workbook, address: string): string | undefined {
   const code = new RegExp(`<numFmt numFmtId="${formatId}" formatCode="([^"]+)"`).exec(
     workbook.stylesXml,
   )?.[1];
-  return code === undefined ? undefined : decodeXml(code);
+  return code === undefined ? BUILT_IN_NUMBER_FORMATS[formatId] : decodeXml(code);
 }
 
 function isBold(workbook: Workbook, address: string): boolean {

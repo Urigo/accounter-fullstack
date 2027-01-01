@@ -19,7 +19,10 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
+import {
+  chargesEmptiedByMove,
+  deleteChargesIfEmpty,
+} from '../../charges/helpers/delete-empty-charges.helper.js';
 import { mergeChargesExecutor } from '../../charges/helpers/merge-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
@@ -31,8 +34,9 @@ import {
   postingDate,
 } from '../../foreign-securities/helpers/security-cancellations.helper.js';
 import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
-import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
+import { findChargesWithFrozenRecords } from '../../ledger/helpers/ledger-lock.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
+import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
 import {
   matchBusinessByBeneficiary,
   withBusiness,
@@ -296,7 +300,8 @@ async function* mergeTransferFeeCharges(
  * Merges the two sides of each transfer between the owner's own accounts into the withdrawal's
  * charge (the deposit's, if only that one has a description), and gives both their counterparty.
  * See `buildOwnTransferPlans` for what is certain enough, and how equal transfers are paired.
- * Transfers that would change a locked charge are left as they are.
+ * A charge with a locked ledger record is the one that is kept, unless that would lose the other
+ * one's description or tags; transfers between two such charges are left as they are.
  */
 async function* mergeOwnAccountTransfers(
   injector: Injector,
@@ -313,10 +318,11 @@ async function* mergeOwnAccountTransfers(
     transfer.depositChargeId,
   ];
   const chargeById = await loadCharges(injector, transfers.flatMap(chargeIdsOf));
-  const lockedIds = await findLockedCharges(injector, chargeById);
+  const frozenIds = await findFrozenCharges(injector, chargeById);
   const { plans, equalTransfers, counterparties, skipped } = buildOwnTransferPlans(
-    transfers.filter(transfer => !chargeIdsOf(transfer).some(id => lockedIds.has(id))),
+    transfers,
     await loadTransferCharges(injector, chargeById),
+    frozenIds,
   );
 
   const chargeIdByTransaction = new Map(
@@ -393,7 +399,10 @@ async function* mergeOwnAccountTransfers(
   );
   const outcome = yield* executeMergePlans(
     injector,
-    [...plans, ...equalPlans].map(plan => keepDescribedCharge(plan, chargeById)),
+    [...plans, ...equalPlans].map(plan =>
+      // a frozen charge is kept: it cannot be merged, and the other one has no description to lose
+      frozenIds.has(plan.baseChargeId) ? plan : keepDescribedCharge(plan, chargeById),
+    ),
     [...transactions.values()],
     chargeById,
     errors,
@@ -408,15 +417,23 @@ async function loadTransferCharges(
   chargeById: ReadonlyMap<string, IGetChargesByIdsResult>,
 ): Promise<Map<string, TransferCharge>> {
   const { transactionsByChargeIDLoader } = injector.get(TransactionsProvider);
+  const { getTagsByChargeIDLoader } = injector.get(ChargeTagsProvider);
   return new Map(
     await Promise.all(
-      [...chargeById.values()].map(async (charge): Promise<[string, TransferCharge]> => [
-        charge.id,
-        {
-          transactions: await transactionsByChargeIDLoader.load(charge.id),
-          isDescribed: !!charge.user_description?.trim(),
-        },
-      ]),
+      [...chargeById.values()].map(async (charge): Promise<[string, TransferCharge]> => {
+        const [transactions, tags] = await Promise.all([
+          transactionsByChargeIDLoader.load(charge.id),
+          getTagsByChargeIDLoader.load(charge.id),
+        ]);
+        return [
+          charge.id,
+          {
+            transactions,
+            isDescribed: !!charge.user_description?.trim(),
+            isTagged: tags.length > 0,
+          },
+        ];
+      }),
     ),
   );
 }
@@ -456,7 +473,8 @@ function keepDescribedCharge(
 /**
  * Merges each incoming payment that names an invoice the owner issued into the invoice's charge, and
  * gives it the invoice's customer as its counterparty. See `buildInvoicePaymentMergePlans` for when
- * a payment is left alone. Payments that would change a locked charge are left as they are.
+ * a payment is left alone. A payment whose own charge has a locked ledger record is left as it is;
+ * an invoice of a locked year still takes its payment.
  */
 async function* mergeInvoicePayments(
   injector: Injector,
@@ -469,12 +487,9 @@ async function* mergeInvoicePayments(
     injector,
     candidates.flatMap(candidate => [candidate.charge_id, candidate.invoice_charge_id]),
   );
-  const lockedIds = await findLockedCharges(injector, chargeById);
   const { plans, skipped } = buildInvoicePaymentMergePlans(
-    candidates.filter(
-      candidate =>
-        !lockedIds.has(candidate.charge_id) && !lockedIds.has(candidate.invoice_charge_id),
-    ),
+    candidates,
+    await findFrozenCharges(injector, chargeById),
   );
   // One row per payment and invoice: keep each payment once for the snapshots
   const payments = new Map(candidates.map(candidate => [candidate.id, candidate]));
@@ -488,18 +503,13 @@ async function* mergeInvoicePayments(
   );
 }
 
-/** The ids of the charges with a date on or before the ledger lock. */
-async function findLockedCharges(
+/** The ids of the charges with a frozen ledger record: they cannot be merged into another one. */
+async function findFrozenCharges(
   injector: Injector,
   chargeById: ReadonlyMap<string, IGetChargesByIdsResult>,
 ): Promise<Set<string>> {
   const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-  const locked = await Promise.all(
-    [...chargeById.values()].map(async charge =>
-      (await isChargeLocked(charge, injector, ledgerLock ?? undefined)) ? [charge.id] : [],
-    ),
-  );
-  return new Set(locked.flat());
+  return findChargesWithFrozenRecords(chargeById.keys(), injector, ledgerLock);
 }
 
 async function setCounterparties(
@@ -523,7 +533,8 @@ const EARLIEST_CORRECTION_DATE = '2000-01-01';
  * and flags the refunded commission as a fee. A correction once merged into the original payment's
  * charge is moved out of it. See `buildDividendCorrectionPlans` for what goes in and when a
  * correction is left alone. Corrections posted on or before the ledger lock, and corrections that
- * would change a locked charge, are left as they are.
+ * would change a locked ledger record, are left as they are. The correction's cash is debited on
+ * the original payment's day, so its charges often reach into a locked year without a record there.
  */
 async function* mergeDividendCorrectionCharges(
   injector: Injector,
@@ -581,15 +592,24 @@ async function* mergeDividendCorrectionCharges(
       ...plan.chargeIdsToMerge,
       ...plan.splitChargeIds,
     ];
-    const locked = await Promise.all(
-      involvedIds.map(async id => {
-        const charge = chargeById.get(id);
-        return !charge || (await isChargeLocked(charge, injector, ledgerLock ?? undefined));
-      }),
-    );
-    if (locked.some(Boolean)) {
+    // Charges the plan deletes: those merged, and those that moving the correction out empties. A
+    // locked record can stay where it is in the base charge and in a charge that keeps other
+    // movements.
+    const deletedIds = [
+      ...plan.chargeIdsToMerge,
+      ...(plan.splitChargeIds.length > 0
+        ? await chargesEmptiedByMove(
+            plan.splitChargeIds,
+            { transactionIds: plan.transactionIdsToMove },
+            injector,
+          )
+        : []),
+    ];
+    const frozenIds = await findChargesWithFrozenRecords(deletedIds, injector, ledgerLock);
+    const blockingId = involvedIds.find(id => !chargeById.has(id) || frozenIds.has(id));
+    if (blockingId) {
       errors.push(
-        `Left the correction "${plan.reference}" as it is: charge ID=${involvedIds[locked.indexOf(true)]} is locked or was not found`,
+        `Left the correction "${plan.reference}" as it is: charge ID=${blockingId} has locked ledger records or was not found`,
       );
       continue;
     }
@@ -973,7 +993,7 @@ async function* fillBusinessDetailsFromTransferOrders(
           country: fill.country ?? null,
         });
         if (updated) {
-          await businessesProvider.invalidateBusinessById(candidate.business_id);
+          businessesProvider.invalidateBusinessById(candidate.business_id);
           filledCount++;
           yield {
             __typename: 'BusinessDetailsFilledFromTransferOrder',

@@ -19,9 +19,13 @@ const payrollFormQuery = graphql`
       fileName
       mimeType
       encodedContent
+      warnings
     }
   }
 `;
+
+/** What the file leaves out or could not fill, as the server wrote it; null when it did not download. */
+type DownloadWarnings = readonly string[] | null;
 
 /**
  * Downloads a payroll form (Form 101, 106, 102, 126 or a payslip) as a PDF. The form is generated
@@ -29,12 +33,12 @@ const payrollFormQuery = graphql`
  */
 export function useDownloadPayrollForm(): {
   downloading: boolean;
-  downloadForm: (variables: UseDownloadPayrollFormQuery['variables']) => Promise<boolean>;
+  downloadForm: (variables: UseDownloadPayrollFormQuery['variables']) => Promise<DownloadWarnings>;
 } {
   const [downloading, setDownloading] = useState(false);
 
   const downloadForm = useCallback(
-    async (variables: UseDownloadPayrollFormQuery['variables']): Promise<boolean> => {
+    async (variables: UseDownloadPayrollFormQuery['variables']): Promise<DownloadWarnings> => {
       const id = `payrollForm-${variables.form}-${variables.workerId ?? ''}-${variables.year}-${variables.month ?? ''}`;
       setDownloading(true);
       toast.loading(t('Preparing the form'), { id });
@@ -45,7 +49,7 @@ export function useDownloadPayrollForm(): {
         );
         downloadEncodedFile(payrollForm);
         toast.success(t('Downloaded'), { id, description: payrollForm.fileName });
-        return true;
+        return payrollForm.warnings;
       } catch (error) {
         toast.error(t('Could not download the form'), {
           id,
@@ -53,7 +57,7 @@ export function useDownloadPayrollForm(): {
           duration: 100_000,
           closeButton: true,
         });
-        return false;
+        return null;
       } finally {
         setDownloading(false);
       }
@@ -65,50 +69,63 @@ export function useDownloadPayrollForm(): {
 }
 
 const payrollForm126FileQuery = graphql`
-  query UseDownloadPayrollForm126FileQuery($year: Int!) {
-    payrollForm126File(year: $year) {
+  query UseDownloadPayrollForm126FileQuery(
+    $year: Int!
+    $report: PayrollForm126Report!
+    $correction: Boolean!
+  ) {
+    payrollForm126File(year: $year, report: $report, correction: $correction) {
       id
       fileName
       mimeType
       encodedContent
+      warnings
     }
   }
 `;
 
 /**
- * Downloads the annual Form 126 file of a tax year: the fixed-width text file the Tax Authority
- * takes, built from the year's finalized payslips.
+ * Downloads a Form 126 file of a tax year, as the Tax Authority and Bituach Leumi take it, built
+ * from the year's finalized payslips and salary records.
  */
 export function useDownloadForm126File(): {
   downloading: boolean;
-  downloadForm126File: (year: number) => Promise<boolean>;
+  downloadForm126File: (
+    variables: UseDownloadPayrollForm126FileQuery['variables'],
+  ) => Promise<DownloadWarnings>;
 } {
   const [downloading, setDownloading] = useState(false);
 
-  const downloadForm126File = useCallback(async (year: number): Promise<boolean> => {
-    const id = `payrollForm126File-${year}`;
-    setDownloading(true);
-    toast.loading(t('Preparing the Form 126 file'), { id });
-    try {
-      const { payrollForm126File } = await fetchCompleteAnswer<UseDownloadPayrollForm126FileQuery>(
-        payrollForm126FileQuery,
-        { year },
-      );
-      downloadEncodedFile(payrollForm126File);
-      toast.success(t('Downloaded'), { id, description: payrollForm126File.fileName });
-      return true;
-    } catch (error) {
-      toast.error(t('Could not download the Form 126 file'), {
-        id,
-        description: describePayrollError(error).message,
-        duration: 100_000,
-        closeButton: true,
-      });
-      return false;
-    } finally {
-      setDownloading(false);
-    }
-  }, []);
+  const downloadForm126File = useCallback(
+    async (
+      variables: UseDownloadPayrollForm126FileQuery['variables'],
+    ): Promise<DownloadWarnings> => {
+      const id = `payrollForm126File-${variables.year}`;
+      setDownloading(true);
+      toast.loading(t('Preparing the Form 126 file'), { id });
+      try {
+        const { payrollForm126File } =
+          await fetchCompleteAnswer<UseDownloadPayrollForm126FileQuery>(
+            payrollForm126FileQuery,
+            variables,
+          );
+        downloadEncodedFile(payrollForm126File);
+        toast.success(t('Downloaded'), { id, description: payrollForm126File.fileName });
+        return payrollForm126File.warnings;
+      } catch (error) {
+        toast.error(t('Could not download the Form 126 file'), {
+          id,
+          description: describePayrollError(error).message,
+          duration: 100_000,
+          closeButton: true,
+        });
+        return null;
+      } finally {
+        setDownloading(false);
+      }
+    },
+    [],
+  );
 
   return { downloading, downloadForm126File };
 }

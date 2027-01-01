@@ -56,11 +56,11 @@
     "@whatwg-node/promise-helpers": "2.0.2"
   },
   "devDependencies": {
-    "@graphql-yoga/plugin-defer-stream": "4.2.0",
+    "@graphql-yoga/plugin-defer-stream": "4.2.1",
     "@types/node": "26.6.12",
     "graphql": "17.1.0",
     "graphql-yoga": "6.2.1",
-    "oxlint": "1.98.0",
+    "oxlint": "1.99.0",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   },

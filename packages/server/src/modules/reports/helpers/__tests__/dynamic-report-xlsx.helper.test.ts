@@ -88,6 +88,53 @@ describe('dynamicReportSheets', () => {
     ]);
   });
 
+  it('shows the accounts a branch sends to the other side where the report shows them', async () => {
+    const suppliers: DynamicReportNodeType = {
+      ...heading('suppliers', 'liabilities', 'Suppliers'),
+      data: {
+        nodeType: 'synthetic-branch',
+        isOpen: true,
+        oppositeSide: { side: 'debit', branchId: 'advances' },
+      },
+    };
+    const { Report } = await writeAndRead(
+      dynamicReportSheets({
+        ...INPUT,
+        template: [
+          heading('assets', 'report', 'Assets'),
+          heading('advances', 'assets', 'Advances to suppliers'),
+          heading('liabilities', 'report', 'Liabilities'),
+          suppliers,
+          account('owed', 'suppliers'),
+          account('paid-ahead', 'suppliers'),
+        ],
+        balances: [
+          { id: 'owed', balance: 500 },
+          { id: 'paid-ahead', balance: -120 },
+        ],
+        entities: [
+          { id: 'owed', name: 'Owed', sort_code: null, irs_code: null },
+          { id: 'paid-ahead', name: 'Paid ahead', sort_code: null, irs_code: null },
+        ],
+      }),
+    );
+    expect(
+      Report.map(row => [
+        row['Report line'],
+        row['Name'],
+        row['Amount (ILS)'],
+        row['Placed in the template under'],
+      ]),
+    ).toEqual([
+      ['Assets', 'Assets', 120, null],
+      ['Assets > Advances to suppliers', 'Advances to suppliers', 120, null],
+      ['Assets > Advances to suppliers', 'Paid ahead', 120, 'Suppliers (debit balance shown here)'],
+      ['Liabilities', 'Liabilities', -500, null],
+      ['Liabilities > Suppliers', 'Suppliers', -500, null],
+      ['Liabilities > Suppliers', 'Owed', -500, null],
+    ]);
+  });
+
   it('says so when the report leaves nothing out', async () => {
     const { 'Not in the report': rows } = await writeAndRead(
       dynamicReportSheets({ ...INPUT, balances: INPUT.balances.slice(0, 4) }),

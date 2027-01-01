@@ -1,8 +1,10 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { addMonths, type YearMonth } from '@accounter/israeli-payroll';
 import { AVERAGE_MONTHLY_WORK_DAYS } from '../../../shared/constants.js';
 import { endOfTimelessYear, getTimelessDateYear } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { AdminContext } from '../../admin-context/types.js';
 import type {
   IGetFundAccountsByWorkerIdsResult,
   IGetTermsByWorkerIdsResult,
@@ -23,6 +25,7 @@ import { LeaveBalancesProvider } from '../../salaries/providers/leave-balances.p
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
 import type { IGetSalaryRecordsByDatesResult } from '../../salaries/types.js';
 import { LedgerProvider } from '../providers/ledger.provider.js';
+import { isYearEndEstimate } from './year-end-estimate.helper.js';
 
 /** Working days in a month for the daily wage of a 5-day week, when the business sets none. */
 export const DEFAULT_DIVISOR_FIVE_DAY_WEEK = AVERAGE_MONTHLY_WORK_DAYS;
@@ -73,7 +76,10 @@ export interface VacationReserveLineProto {
   /** Year-end vacation balance in full working days; null when it cannot be known. */
   days: number | null;
   workDaysPerWeek: number;
-  /** The month of the salary record the wage is checked against: December of the year. */
+  /**
+   * The month of the salary record the wage is checked against: December of the year, or while the
+   * year is running the latest month with one.
+   */
   wageMonth: string | null;
   /** A full-time day's wage; null when it cannot be calculated. */
   dailyWage: number | null;
@@ -153,6 +159,8 @@ type WageResult = { dailyWage: number; basis: string; warnings: string[] } | { p
  *
  * The employee must have a salary record for December of the year: no earlier month stands in
  * for it, since a missing December means payroll is not complete.
+ * While the year is running there is no such record yet: the caller names the latest month that has
+ * one (`wageMonth`), and the wage is an estimate from it, read as December's is below.
  * - Hourly (job percentage 0 in December, or hourly employment terms): the higher of the average
  *   hourly pay of the last 3 months and of the year (Annual Leave Law, section 10), times a full
  *   day of a 42-hour week. The hourly rate of the terms is used only when no month has hours.
@@ -164,22 +172,25 @@ type WageResult = { dailyWage: number; basis: string; warnings: string[] } | { p
  */
 export function vacationDailyWage(params: {
   year: number;
-  /** The employee's salary records of the year. */
+  /** YYYY-MM of the salary record to value by; December of the year when left out. */
+  wageMonth?: string;
+  /** The employee's salary records of the year (of `wageMonth`'s year, when given). */
   rows: readonly SalaryRow[];
   /** The employee's employment terms versions. */
   terms: readonly TermsVersion[];
   workDaysPerWeek: number;
   settings?: Pick<VacationReserveSettings, 'divisorFiveDayWeek' | 'divisorSixDayWeek'>;
 }): WageResult {
-  const { year, rows, workDaysPerWeek, settings } = params;
-  const december = `${year}-12`;
+  const { rows, workDaysPerWeek, settings } = params;
+  const december = params.wageMonth ?? `${params.year}-12`;
+  const year = Number(december.slice(0, 4));
   const decemberRow = rows.find(row => row.month.slice(0, 7) === december);
   if (!decemberRow) {
     return {
       problem: `no salary record for ${december}: the daily wage is checked against the December salary record`,
     };
   }
-  const terms = versionInMonth(params.terms, december);
+  const terms = versionInMonth(params.terms, `${params.year}-12`);
   const divisor = monthlyWorkDays(workDaysPerWeek, settings);
   const termsShare = terms ? num(terms.job_percentage) / 100 : 0;
 
@@ -191,7 +202,8 @@ export function vacationDailyWage(params: {
   if (hourly) {
     // a day of the 5- or 6-day week the balance is counted in, as the accrual and the divisor
     const hoursPerDay = round2(FULL_TIME_WEEKLY_HOURS / (workDaysPerWeek >= 6 ? 6 : 5));
-    const lastThree = averageHourlyRate(rows.filter(row => row.month.slice(0, 7) >= `${year}-10`));
+    const lastThreeFrom = addMonths(december as YearMonth, -2);
+    const lastThree = averageHourlyRate(rows.filter(row => row.month.slice(0, 7) >= lastThreeFrom));
     const wholeYear = averageHourlyRate(rows);
     const rate = Math.max(lastThree ?? 0, wholeYear ?? 0);
     if (rate > 0) {
@@ -259,13 +271,13 @@ export function vacationDailyWage(params: {
  *   the base salary when the record has no rate.
  * - Severance only under section 14: without it, severance is a liability of its own on the final
  *   salary, and adding it here would count it twice. Taken as section 14 unless the employee's
- *   pension fund account says otherwise.
+ *   pension fund account says otherwise: none, or only from a later month.
  * Health tax is the employee's alone.
  */
 export function employerCostRate(params: {
   decemberRow: SalaryRow | undefined;
   /** The pension fund account in force in December, when recorded. */
-  pensionAccount?: Pick<IGetFundAccountsByWorkerIdsResult, 'section_14'> | null;
+  pensionAccount?: Pick<IGetFundAccountsByWorkerIdsResult, 'section_14' | 'section_14_from'> | null;
   settings?: Pick<VacationReserveSettings, 'employerCostRate'>;
 }): { rate: number; basis: string; warnings: string[] } | null {
   const { decemberRow, pensionAccount, settings } = params;
@@ -293,7 +305,10 @@ export function employerCostRate(params: {
     decemberRow.pension_employer_amount,
     decemberRow.pension_employer_percentage,
   );
-  const section14 = pensionAccount?.section_14 !== false;
+  const december = decemberRow.month.slice(0, 7);
+  const section14 =
+    pensionAccount?.section_14 !== false &&
+    (pensionAccount?.section_14_from ?? '').slice(0, 7) <= december;
   const severance = section14
     ? rateOf(
         decemberRow.compensations_employer_amount,
@@ -313,11 +328,11 @@ export function employerCostRate(params: {
   ];
   return {
     rate,
-    basis: `employer contributions of ${decemberRow.month.slice(0, 7)}: ${parts.join(', ')}`,
+    basis: `employer contributions of ${december}: ${parts.join(', ')}`,
     warnings:
       rate === 0
         ? [
-            `the salary record of ${decemberRow.month.slice(0, 7)} has no employer contributions: no employer costs are added`,
+            `the salary record of ${december} has no employer contributions: no employer costs are added`,
           ]
         : [],
   };
@@ -330,10 +345,16 @@ export function employerCostRate(params: {
  *
  * The provision is the balance times a full-time day's wage (see `vacationDailyWage`), plus the
  * employer's costs on that pay when the business includes them (see `employerCostRate`).
+ *
+ * While the year is running it is an estimate: the balance as of the latest salary record, at that
+ * record's wage.
+ *
+ * @param adminContext the business it is for; the request's primary one when left out
  */
 export async function buildVacationReserveSchedule(
   injector: Injector,
   year: number,
+  adminContext?: AdminContext,
 ): Promise<VacationReserveScheduleProto> {
   const {
     ownerId,
@@ -345,7 +366,7 @@ export async function buildVacationReserveSchedule(
       vacationReserveEmployerCostRate,
       vacationReserveIncludeEmployerCosts,
     },
-  } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  } = adminContext ?? (await injector.get(AdminContextProvider).getVerifiedAdminContext());
   const settings: VacationReserveSettings = {
     divisorFiveDayWeek: vacationReserveDivisorFiveDayWeek ?? null,
     divisorSixDayWeek: vacationReserveDivisorSixDayWeek ?? null,
@@ -361,6 +382,7 @@ export async function buildVacationReserveSchedule(
 
   const yearEnd = endOfTimelessYear(year);
   const throughMonth = `${year}-12`;
+  const isEstimate = isYearEndEstimate(yearEnd);
 
   const [salaries, allEmployees, openings, vacationLedgerRecords] = await Promise.all([
     injector
@@ -414,10 +436,20 @@ export async function buildVacationReserveSchedule(
     const warnings = walk.warnings.map(describeLeaveIssue);
 
     const workDaysPerWeek = workDaysOf(throughMonth);
-    const yearRows = rows.filter(row => row.month.slice(0, 4) === String(year));
-    const decemberRow = yearRows.find(row => row.month.slice(0, 7) === throughMonth);
+    // December's record, or while the year is running the latest one there is
+    const wageMonth = isEstimate
+      ? rows.reduce<string | undefined>((latest, row) => {
+          const month = row.month.slice(0, 7);
+          return latest && latest > month ? latest : month;
+        }, undefined)
+      : throughMonth;
+    const yearRows = rows.filter(
+      row => row.month.slice(0, 4) === (wageMonth ?? throughMonth).slice(0, 4),
+    );
+    const decemberRow = yearRows.find(row => row.month.slice(0, 7) === wageMonth);
     const wage = vacationDailyWage({
       year,
+      wageMonth,
       rows: yearRows,
       terms: termsLists[index],
       workDaysPerWeek,
@@ -431,6 +463,9 @@ export async function buildVacationReserveSchedule(
       dailyWage = wage.dailyWage;
       dailyWageBasis = wage.basis;
       warnings.push(...wage.warnings);
+      if (wageMonth && wageMonth !== throughMonth) {
+        warnings.push(estimatedWageWarning(throughMonth, wageMonth));
+      }
     }
     const pensionAccount = versionInMonth(
       fundLists[index].filter(account => account.fund_kind === 'PENSION'),
@@ -471,7 +506,7 @@ export async function buildVacationReserveSchedule(
       redeemed: walk.redeemed,
       days: walk.balance,
       workDaysPerWeek,
-      wageMonth: decemberRow ? throughMonth : null,
+      wageMonth: decemberRow ? (wageMonth ?? null) : null,
       dailyWage: dailyWage === null ? null : round2(dailyWage),
       dailyWageBasis,
       vacationPay,
@@ -531,4 +566,8 @@ export async function calculateVacationReserveAmount(injector: Injector, year: n
     );
   }
   return { vacationReserveAmount: schedule.change };
+}
+
+function estimatedWageWarning(missingMonth: string, usedMonth: string): string {
+  return `there is no salary record for ${missingMonth} yet: an estimate, valued at the one of ${usedMonth}`;
 }

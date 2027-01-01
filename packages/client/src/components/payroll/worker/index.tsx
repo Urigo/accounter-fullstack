@@ -136,7 +136,7 @@ function WorkerDetails(): ReactElement {
           <>
             <Fact label={tc('national', 'ID')}>{worker.nationalId ?? '—'}</Fact>
             <Fact label={t('Base salary')}>
-              {formatIls(worker.terms?.baseSalary)}
+              <bdi dir="ltr">{formatIls(worker.terms?.baseSalary)}</bdi>
               {worker.terms && worker.terms.jobPercentage !== 100
                 ? ` (${formatPercent(worker.terms.jobPercentage)})`
                 : ''}

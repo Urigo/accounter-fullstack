@@ -21,6 +21,8 @@ export type TransferCharge = {
   transactions: readonly ChargeTransaction[];
   /** Whether a person gave the charge a description */
   isDescribed: boolean;
+  /** Whether the charge has tags */
+  isTagged: boolean;
 };
 
 export type FeeMove = {

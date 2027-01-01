@@ -1,11 +1,11 @@
-import { Fragment, useMemo, type ReactElement } from 'react';
+import { Fragment, useMemo, type ReactElement, type ReactNode } from 'react';
 import { ChevronRight, Home } from 'lucide-react';
 import { Link, useLocation, useMatches } from 'react-router';
-import type { RouteHandle } from '@/router/types.js';
+import type { BreadcrumbItem, RouteHandle } from '@/router/types.js';
 import { t } from '../../i18n/index.js';
 
 interface Crumb {
-  title: string;
+  title: ReactNode;
   path: string;
   isLast: boolean;
 }
@@ -13,7 +13,7 @@ interface Crumb {
 /**
  * Breadcrumbs component - displays navigation path
  * Reads breadcrumb data from route handles. A breadcrumb function gets the route's params, its
- * loader data and the current search params.
+ * loader data and the current search params, and may return several crumbs.
  */
 export function Breadcrumbs(): ReactElement {
   const matches = useMatches();
@@ -26,19 +26,18 @@ export function Breadcrumbs(): ReactElement {
       const handle = match.handle as RouteHandle | undefined;
       return handle?.breadcrumb;
     })
-    .map((match, index, array) => {
+    .flatMap((match): Omit<Crumb, 'isLast'>[] => {
       const handle = match.handle as RouteHandle;
-      const title =
+      const breadcrumb =
         typeof handle.breadcrumb === 'function'
           ? handle.breadcrumb(match.params, { data: match.loaderData, searchParams })
           : handle.breadcrumb || t('Page');
 
-      return {
-        title,
-        path: match.pathname,
-        isLast: index === array.length - 1,
-      };
-    });
+      const items: BreadcrumbItem[] =
+        typeof breadcrumb === 'string' ? [{ title: breadcrumb }] : breadcrumb;
+      return items.map(({ title, path = match.pathname }) => ({ title, path }));
+    })
+    .map((crumb, index, array) => ({ ...crumb, isLast: index === array.length - 1 }));
 
   // Don't render if no breadcrumbs
   if (crumbs.length === 0) {

@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "erasableSyntaxOnly": true,
+    "lib": ["es2024"],
+    "noEmit": true,
+    "rootDir": ".",
+    "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/tax-form-pdf.tsbuildinfo"
+  },
+  "include": ["src", "tests", "scripts", "vitest.config.ts"]
+}

@@ -20,6 +20,8 @@ type Entry = {
   id: string;
   field: Field;
   value: number;
+  /** What the server stored, when not `value`: null for a code the entity inherits instead. */
+  stored?: null;
   /** The write has not finished. */
   pending: boolean;
   /** Identifies the write, so a late answer never settles a newer write of the same entity. */
@@ -71,7 +73,10 @@ function pruneSettled(
   for (const [key, entry] of entries) {
     if (entry.pending) continue;
     const loaded = byId.get(entry.id);
-    if (loaded === undefined || loaded[entry.field] === entry.value) {
+    if (
+      loaded === undefined ||
+      loaded[entry.field] === (entry.stored === null ? null : entry.value)
+    ) {
       next ??= new Map(entries);
       next.delete(key);
     }
@@ -144,6 +149,8 @@ export function useClassificationMoves({
       toMove: readonly ClassificationEntity[],
       field: Field,
       code: number,
+      /** The tax year the change starts from; every year without it */
+      fromYear?: number,
     ): Promise<ClassifyResult> => {
       const token = ++tokenRef.current;
       setEntries(prev => {
@@ -170,16 +177,22 @@ export function useClassificationMoves({
         businessIds: toMove.filter(e => e.kind === 'business').map(e => e.id),
         taxCategoryIds: toMove.filter(e => e.kind === 'tax-category').map(e => e.id),
         ...(sortCodeItems.length > 0 ? { sortCodes: sortCodeItems } : {}),
+        ...(fromYear === undefined ? {} : { fromYear }),
       });
 
       const failed = new Set(result.failedIds);
+      const inheriting = new Set(result.inheritingIds);
       setEntries(prev => {
         const next = new Map<string, Entry>();
         for (const [key, entry] of prev) {
           if (entry.token !== token) {
             next.set(key, entry);
           } else if (!failed.has(entry.id)) {
-            next.set(key, { ...entry, pending: false });
+            next.set(key, {
+              ...entry,
+              pending: false,
+              ...(inheriting.has(entry.id) ? { stored: null } : {}),
+            });
           }
         }
         return next;
@@ -215,13 +228,44 @@ export function useClassificationMoves({
         return { movedIds: [] };
       }
 
-      const { failedIds, error, lockRefused } = await write(toMove, field, targetCode);
+      const { failedIds, inheritingIds, error, lockRefused, earliestFromYear } = await write(
+        toMove,
+        field,
+        targetCode,
+      );
       // Whatever happened, the server decides: a failed call may have written part of its chunk.
       refetchFresh();
       const failed = new Set(failedIds);
       const moved = toMove.filter(entity => !failed.has(entity.id));
 
       const itemsMoved = hasSortCodes(toMove);
+      /** Moves the refused ones from a tax year on, so the locked years keep their classification. */
+      const moveFromYear = async (year: number): Promise<void> => {
+        const refused = toMove.filter(entity => failed.has(entity.id));
+        const result = await write(refused, field, targetCode, year);
+        refetchFresh();
+        if (result.failedIds.length > 0) {
+          toast.error(
+            t('Could not move {failed} of {total} {what}', {
+              failed: result.failedIds.length,
+              total: refused.length,
+              what: nouns(itemsMoved),
+            }),
+            result.lockRefused
+              ? { description: result.error, duration: Infinity, closeButton: true }
+              : { description: result.error, duration: 10_000 },
+          );
+        }
+        const done = refused.length - result.failedIds.length;
+        if (done > 0) {
+          toast.success(
+            t('Moved {what} from {year} on; earlier years stay as they were reported', {
+              what: plural(done, itemsMoved),
+              year,
+            }),
+          );
+        }
+      };
       if (failed.size > 0) {
         toast.error(
           t('Could not move {failed} of {total} {what}', {
@@ -232,16 +276,50 @@ export function useClassificationMoves({
           // The ledger lock's refusal says what to do about it (which entities, the date to reopen
           // the ledger to): it stays until the user closes it.
           lockRefused
-            ? { description: error, duration: Infinity, closeButton: true }
+            ? {
+                description: error,
+                duration: Infinity,
+                closeButton: true,
+                // The other way forward: leave the locked years as they were reported.
+                ...(earliestFromYear
+                  ? {
+                      action: {
+                        label: t('Apply from {year} on', { year: earliestFromYear }),
+                        onClick: () => void moveFromYear(earliestFromYear),
+                      },
+                    }
+                  : {}),
+              }
             : { description: error, duration: 10_000 },
         );
       }
       if (moved.length === 0) return { movedIds: [] };
+      const movedIds = moved.map(entity => entity.id);
 
       const targetLabel =
         field === 'irsCode'
           ? formatIrsCode(targetCode)
           : sortCodeLabel(targetCode, latest.current.sortCodes);
+      // The server stores no code that repeats the sort code's default. An entity that had none of
+      // its own already followed it, so nothing changed for it.
+      const inheriting = new Set(inheritingIds);
+      const unchanged = moved.filter(entity => inheriting.has(entity.id) && entity[field] == null);
+      const changed = moved.filter(entity => !unchanged.includes(entity));
+      if (unchanged.length > 0) {
+        toast.info(
+          t("Nothing to change for {what}: {target} is already the sort code's default", {
+            what: plural(unchanged.length),
+            target: targetLabel,
+          }),
+          { duration: 8000 },
+        );
+      }
+      if (changed.length === 0) return { movedIds };
+      const followNote = changed.some(entity => inheriting.has(entity.id))
+        ? t(
+            "Where it is the sort code's default, the entity follows its sort code and has no IRS code of its own.",
+          )
+        : undefined;
       const inheritedNote =
         field === 'sortCode' && moved.some(entity => entity.irsCode == null)
           ? t('Their inherited IRS code changes with the sort code.')
@@ -250,12 +328,13 @@ export function useClassificationMoves({
         ? t('Entities without an IRS code of their own under these sort codes follow them.')
         : undefined;
       const description =
-        [inheritedNote, sortCodeNote, skippedNote].filter(Boolean).join(' ') || undefined;
+        [followNote, inheritedNote, sortCodeNote, skippedNote].filter(Boolean).join(' ') ||
+        undefined;
 
       // The previous own values to write back; none when any entity had no value to go back to.
       const previous = new Map<number, ClassificationEntity[]>();
       let canUndo = true;
-      for (const entity of moved) {
+      for (const entity of changed) {
         const value = entity[field];
         if (value == null) {
           canUndo = false;
@@ -279,7 +358,7 @@ export function useClassificationMoves({
           toast.error(
             t('Could not undo {failed} of {total} {what}', {
               failed: failedCount,
-              total: moved.length,
+              total: changed.length,
               what: nouns(itemsMoved),
             }),
             lockRefusedUndo
@@ -287,13 +366,13 @@ export function useClassificationMoves({
               : { description: firstError, duration: 10_000 },
           );
         } else {
-          toast.success(t('Moved {what} back', { what: plural(moved.length, itemsMoved) }));
+          toast.success(t('Moved {what} back', { what: plural(changed.length, itemsMoved) }));
         }
       };
 
       toast.success(
         t('Moved {what} to {target}', {
-          what: plural(moved.length, itemsMoved),
+          what: plural(changed.length, itemsMoved),
           target: targetLabel,
         }),
         {
@@ -302,7 +381,7 @@ export function useClassificationMoves({
           ...(canUndo ? { action: { label: t('Undo'), onClick: () => void undo() } } : {}),
         },
       );
-      return { movedIds: moved.map(entity => entity.id) };
+      return { movedIds };
     },
     [write, refetchFresh],
   );

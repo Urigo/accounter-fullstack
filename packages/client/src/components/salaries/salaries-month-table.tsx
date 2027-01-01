@@ -3,8 +3,9 @@ import { Pencil, Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import { formatIls, formatMonth } from '../../helpers/payroll.js';
-import { t } from '../../i18n/index.js';
+import { formatStringifyAmount } from '../../helpers/numbers.js';
+import { formatMonth } from '../../helpers/payroll.js';
+import { ltr, t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import type { SalariesQuery } from '../../relay/__generated__/SalariesQuery.graphql.js';
 import { ROUTES } from '../../router/routes.js';
@@ -104,17 +105,27 @@ export function sumFigures(records: readonly SalaryRecord[]): Figures {
   return total;
 }
 
+/** Without the ₪, which the table's corner has: sixteen columns of them do not fit a laptop. */
 function Money({ value, muted }: { value: number; muted?: boolean }): ReactElement {
   return (
     <span className={cn('tabular-nums', muted && value === 0 && 'text-gray-300')}>
-      {formatIls(value)}
+      <bdi dir="ltr">{formatStringifyAmount(value)}</bdi>
     </span>
   );
 }
 
+/**
+ * Where the table is wider than its screen, the name and the edit button stay in view. A pixel past
+ * the edge: at 0, a zoomed browser shows a sliver of the scrolled amounts beside them.
+ */
+const PINNED: Record<string, string> = {
+  employee: 'sticky -start-px z-10 bg-card group-hover:bg-hc-hover',
+  actions: 'sticky -end-px z-10 bg-card group-hover:bg-hc-hover',
+};
+
 /** A column group's header, e.g. "Deductions", over the columns' own headers. */
 const GROUPS: { label: string; columns: number; className?: string }[] = [
-  { label: '', columns: 1 },
+  { label: '₪', columns: 1, className: PINNED.employee },
   { label: t('Pay'), columns: 4, className: 'bg-gray-50' },
   { label: t('Deductions'), columns: 3 },
   { label: t('Pension'), columns: 3, className: 'bg-gray-50' },
@@ -185,7 +196,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
             [t('Travel'), row.travelAndSubsistence],
           ];
           return parts
-            .flatMap(([label, amount]) => (amount?.raw ? `${label}: ${amount.formatted}` : []))
+            .flatMap(([label, amount]) => (amount?.raw ? `${label}: ${ltr(amount.formatted)}` : []))
             .join('\n');
         },
       }),
@@ -210,7 +221,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
         title: row =>
           row.voluntaryDeductions?.raw
             ? t('Transferred less voluntary deductions of {amount}', {
-                amount: row.voluntaryDeductions.formatted,
+                amount: ltr(row.voluntaryDeductions.formatted),
               })
             : '',
       }),
@@ -251,7 +262,8 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold">
           {formatMonth(payrollMonth)}
-          <span className="ms-2 text-sm font-normal text-gray-500">
+          {/* A block of its own: in Hebrew the count would join the year before it */}
+          <span className="ms-2 inline-block text-sm font-normal text-gray-500">
             {records.length === 1
               ? t('1 employee')
               : t('{count} employees', { count: records.length })}
@@ -268,7 +280,8 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
         </div>
       </div>
       <div className="overflow-x-auto rounded-md border">
-        <Table>
+        {/* The lines belong to the cells: a pinned cell would hide those of its row. */}
+        <Table className="border-separate border-spacing-0 [&_tbody_td]:border-b [&_td]:px-1.5 [&_th]:border-b [&_th]:px-1.5 [&_th]:whitespace-normal">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               {GROUPS.map((group, index) => (
@@ -283,13 +296,14 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
               ))}
             </TableRow>
             {table.getHeaderGroups().map(headerGroup => (
-              <TableRow key={headerGroup.id}>
+              <TableRow key={headerGroup.id} className="group">
                 {headerGroup.headers.map(header => (
                   <TableHead
                     key={header.id}
                     className={cn(
-                      header.column.id !== 'employee' && 'text-end',
+                      header.column.id !== 'employee' && 'text-end rtl:text-start',
                       header.column.getCanSort() && 'cursor-pointer select-none',
+                      PINNED[header.column.id],
                     )}
                     onClick={header.column.getToggleSortingHandler()}
                   >
@@ -302,11 +316,14 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
           </TableHeader>
           <TableBody>
             {table.getRowModel().rows.map(row => (
-              <TableRow key={row.id} data-testid="salary-row">
+              <TableRow key={row.id} className="group" data-testid="salary-row">
                 {row.getVisibleCells().map(cell => (
                   <TableCell
                     key={cell.id}
-                    className={cn(cell.column.id !== 'employee' && 'text-end')}
+                    className={cn(
+                      cell.column.id !== 'employee' && 'text-end rtl:text-start',
+                      PINNED[cell.column.id],
+                    )}
                   >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
@@ -315,10 +332,10 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
             ))}
           </TableBody>
           <TableFooter>
-            <TableRow data-testid="salaries-month-total">
-              <TableCell>{t('Total')}</TableCell>
+            <TableRow className="group" data-testid="salaries-month-total">
+              <TableCell className={cn(PINNED.employee, 'bg-hc-inset')}>{t('Total')}</TableCell>
               {SUMMED.map(key => (
-                <TableCell key={key} className="text-end">
+                <TableCell key={key} className="text-end rtl:text-start">
                   <Money value={totals[key]} />
                 </TableCell>
               ))}

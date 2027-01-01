@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FORM_126_LAYOUTS } from '@accounter/israeli-payroll-forms';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { generateEntriesFromSalaryRecords } from '../modules/ledger/helpers/salary-charge-ledger.helper.js';
@@ -10,6 +11,8 @@ import { createGraphQLApp } from '../modules-app.js';
 import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { withReadOnlyAccess } from './helpers/read-only-access.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -111,6 +114,23 @@ async function withSuperuserClient<T>(fn: (client: PoolClient) => Promise<T>): P
   }
 }
 
+/** Imports a month's salary records, with no payroll run: those of an earlier month again. */
+async function importMonthLike(
+  from: { chargeId: string; month: string },
+  to: { chargeId: string; month: string },
+) {
+  await withSuperuserClient(client =>
+    client.query(
+      `INSERT INTO ${qualifyTable('salaries')}
+       SELECT (jsonb_populate_record(NULL::${qualifyTable('salaries')},
+                 to_jsonb(s) || jsonb_build_object('charge_id', $3::text, 'month', $4::text))).*
+       FROM ${qualifyTable('salaries')} s
+       WHERE s.charge_id = $1 AND s.month = $2`,
+      [from.chargeId, from.month, to.chargeId, to.month],
+    ),
+  );
+}
+
 async function ensureEntity(client: PoolClient, id: string, name: string, ownerId: string) {
   await client.query(
     `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
@@ -181,6 +201,7 @@ beforeAll(async () => {
       [OWNER_USER, 'business_owner'],
       [ACCOUNTANT_USER, 'accountant'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
@@ -535,11 +556,11 @@ describe('a payroll month end to end', () => {
       );
       expect(data.payrollForm.fileName).toContain(form.toLowerCase());
     }
-    const file126 = await execute<{ payrollForm126File: { mimeType: string } }>(
+    const file126 = await execute<{ payrollForm126File: { fileName: string } }>(
       ACCOUNTANT_USER,
-      `query { payrollForm126File(year: 2026) { mimeType } }`,
+      `query { payrollForm126File(year: 2026) { fileName } }`,
     );
-    expect(file126.payrollForm126File.mimeType).toBe('text/plain');
+    expect(file126.payrollForm126File.fileName).toMatch(/^\d{8}\.026$/);
   });
 
   it('finds nothing wrong in the month when it audits it', async () => {
@@ -588,17 +609,10 @@ describe('a payroll month end to end', () => {
   });
 
   it('audits a month paid outside Accounter from its salary records', async () => {
-    // February as another payroll system would have paid it: January's figures again, imported
-    // as salary records, with no payroll run
-    await withSuperuserClient(client =>
-      client.query(
-        `INSERT INTO ${qualifyTable('salaries')}
-         SELECT (jsonb_populate_record(NULL::${qualifyTable('salaries')},
-                   to_jsonb(s) || '{"month": "2026-02"}'::jsonb)).*
-         FROM ${qualifyTable('salaries')} s
-         WHERE s.charge_id = $1 AND s.month = $2`,
-        [CHARGE_ID, MONTH],
-      ),
+    // February as another payroll system would have paid it: January's figures again
+    await importMonthLike(
+      { chargeId: CHARGE_ID, month: MONTH },
+      { chargeId: CHARGE_ID, month: '2026-02' },
     );
     const audit = () =>
       execute<{
@@ -640,6 +654,111 @@ describe('a payroll month end to end', () => {
           f.salaryCharge?.id === CHARGE_ID,
       ),
     ).toBe(true);
+  });
+
+  describe('Form 126 of months paid outside payroll runs', () => {
+    /** The file of a year, as its records by type, and its warnings. */
+    async function form126(year: number, report = 'ANNUAL') {
+      const { payrollForm126File: file } = await execute<{
+        payrollForm126File: { encodedContent: string; warnings: string[] };
+      }>(
+        ACCOUNTANT_USER,
+        `query { payrollForm126File(year: ${year}, report: ${report}) { encodedContent warnings } }`,
+      );
+      // one character for each byte
+      const records = Buffer.from(file.encodedContent, 'base64')
+        .toString('latin1')
+        .split('\r\n')
+        .filter(Boolean);
+      const ofType = (type: 10 | 20 | 50) =>
+        records.filter(record => record.slice(11, 13) === String(type));
+      return {
+        employer: ofType(10)[0],
+        employees: ofType(20),
+        months: ofType(50),
+        warnings: file.warnings,
+      };
+    }
+    const field = (record: string, type: 10 | 20 | 50, name: string) => {
+      const { start, length } = FORM_126_LAYOUTS[type].find(spec => spec.field === name)!;
+      return record.slice(start - 1, start - 1 + length).trim();
+    };
+
+    it('adds them to the months of the payroll runs', async () => {
+      // January is a finalized run and February has only salary records
+      const { employees, months, warnings } = await form126(2026);
+      expect(employees).toHaveLength(2);
+      for (const employee of employees) {
+        expect(field(employee, 20, '24')).toBe('0102');
+      }
+      expect(months.map(month => Number(field(month, 50, '7')))).toEqual([
+        2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ]);
+      expect(field(months[1], 50, '8')).toBe(field(months[0], 50, '8'));
+      // both are married, and the details of a spouse are not kept
+      expect(warnings).toEqual([expect.stringMatching(/^Fields 19 to 21 /)]);
+
+      const summary = await execute<{ payrollForm: { warnings: string[] } }>(
+        ACCOUNTANT_USER,
+        'query { payrollForm(form: FORM_126, year: 2026) { warnings } }',
+      );
+      expect(summary.payrollForm.warnings).toEqual(warnings);
+
+      const halfYear = await form126(2026, 'BITUACH_LEUMI_HALF_YEAR');
+      expect(field(halfYear.employer, 10, '23א')).toBe('01');
+      expect(halfYear.employees).toEqual(employees);
+    });
+
+    it('covers a year with no payroll run, and names what is missing', async () => {
+      const setMaritalStatus = (status: string | null) =>
+        withSuperuserClient(client =>
+          client.query(
+            `UPDATE ${qualifyTable('employees')} SET family_status = $1 WHERE business_id = $2`,
+            [status, WORKER_A],
+          ),
+        );
+      await importMonthLike(
+        { chargeId: CHARGE_ID, month: MONTH },
+        { chargeId: CHARGE_ID, month: '2025-11' },
+      );
+      try {
+        const errorOf = async (query: string) => {
+          const response = await apps.get(ACCOUNTANT_USER)!.fetch('http://localhost/graphql', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ query }),
+          });
+          const { errors } = (await response.json()) as GraphQLResponse<unknown>;
+          return errors?.[0];
+        };
+        // 2025 has no tax profile, which is where the marital status of both workers is
+        const missing = await errorOf('query { payrollForm126File(year: 2025) { id } }');
+        expect(missing?.extensions?.code).toBe('PAYROLL_FORM_INVALID');
+        expect(missing?.message).toContain('Alpha Example is not in Form 126');
+        expect(missing?.message).toContain('marital status');
+
+        await setMaritalStatus('married');
+        // November is after the months of the half-year report
+        const halfYear = await errorOf(
+          'query { payrollForm126File(year: 2025, report: BITUACH_LEUMI_HALF_YEAR) { id } }',
+        );
+        expect(halfYear?.message).toContain('must list at least one employee');
+        const { employees, months, warnings } = await form126(2025);
+        expect(employees).toHaveLength(1);
+        expect(field(employees[0], 20, '24')).toBe('11');
+        expect(Number(field(months[10], 50, '7'))).toBe(1);
+        expect(warnings[0]).toContain('Bravo Example is not in Form 126');
+        expect(warnings.some(warning => warning.startsWith('Field 122ה'))).toBe(true);
+      } finally {
+        await setMaritalStatus(null);
+        await withSuperuserClient(client =>
+          client.query(
+            `DELETE FROM ${qualifyTable('salaries')} WHERE charge_id = $1 AND month = '2025-11'`,
+            [CHARGE_ID],
+          ),
+        );
+      }
+    });
   });
 });
 
@@ -806,6 +925,15 @@ describe('a salary charge paid outside Accounter', () => {
     });
     expect(await salaryRowsOf(MARCH_CHARGE)).toEqual([]);
 
+    // Validating the ledger generates it, and stores nothing: not for access that only reads either.
+    await withReadOnlyAccess(() =>
+      execute(
+        OWNER_USER,
+        `query { charge(chargeId: "${MARCH_CHARGE}") { ledger { validate { errors } } } }`,
+      ),
+    );
+    expect(await salaryRowsOf(MARCH_CHARGE)).toEqual([]);
+
     await regenerate(MARCH_CHARGE);
 
     const rows = await salaryRowsOf(MARCH_CHARGE);
@@ -855,6 +983,11 @@ describe('a salary charge paid outside Accounter', () => {
   });
 
   it('counts an expense refunded with the salary as paid to the employee', async () => {
+    // April's records are entered from its payslips: May is attached only after it
+    await importMonthLike(
+      { chargeId: MARCH_CHARGE, month: '2026-03' },
+      { chargeId: APRIL_CHARGE, month: '2026-04' },
+    );
     const may = await preview('2026-05');
     // worker A is transferred 300 more than the net salary: a refund of an expense they paid
     await paidCharge(MAY_CHARGE, '2026-06-08', may, -300);
@@ -1036,6 +1169,110 @@ describe('the salary records of a finalized month', () => {
   });
 });
 
+describe('salary records typed by hand', () => {
+  type SalaryRecord = {
+    month: string;
+    directAmount: { raw: number };
+    jobPercentage: number;
+    hours: number | null;
+    hourlyRate: { raw: number } | null;
+  };
+  type Outcome = {
+    __typename: string;
+    message?: string;
+    salaryRecords?: SalaryRecord[];
+    salaryRecord?: SalaryRecord;
+  };
+
+  const FULL_TIME_MONTH = '2024-05';
+  const HOURLY_MONTH = '2024-06';
+  const FIELDS = `
+    __typename
+    ... on CommonError { message }
+    ... on InsertSalaryRecordsSuccessfulResult { salaryRecords { ...Typed } }
+    ... on UpdateSalaryRecordSuccessfulResult { salaryRecord { ...Typed } }
+  `;
+
+  async function salaryMutation(field: string, argument: string): Promise<Outcome> {
+    const onOutcome =
+      field === 'updateSalaryRecord'
+        ? FIELDS.replace(/.*InsertSalaryRecordsSuccessfulResult.*\n/, '')
+        : FIELDS.replace(/.*UpdateSalaryRecordSuccessfulResult.*\n/, '');
+    const data = await execute<Record<string, Outcome>>(
+      OWNER_USER,
+      `mutation { ${field}(${argument}) { ${onOutcome} } }
+       fragment Typed on Salary { month directAmount { raw } jobPercentage hours hourlyRate { raw } }`,
+    );
+    return data[field];
+  }
+
+  afterAll(async () => {
+    await withSuperuserClient(client =>
+      client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE month = ANY($1) AND employee_id = $2`, [
+        [FULL_TIME_MONTH, HOURLY_MONTH],
+        WORKER_B,
+      ]),
+    );
+  });
+
+  it('adds a month with no pay from the required fields alone, as a full-time job', async () => {
+    expect(
+      await salaryMutation(
+        'insertSalaryRecords',
+        `salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${FULL_TIME_MONTH}-01", directPaymentAmount: 0 }]`,
+      ),
+    ).toEqual({
+      __typename: 'InsertSalaryRecordsSuccessfulResult',
+      salaryRecords: [
+        {
+          month: FULL_TIME_MONTH,
+          directAmount: { raw: 0 },
+          jobPercentage: 100,
+          hours: null,
+          hourlyRate: null,
+        },
+      ],
+    });
+  });
+
+  it('adds the month of a worker paid by the hour, and corrects its job percentage', async () => {
+    const hourly = {
+      month: HOURLY_MONTH,
+      directAmount: { raw: 4000 },
+      jobPercentage: 0,
+      hours: 80,
+      hourlyRate: { raw: 55.5 },
+    };
+    expect(
+      await salaryMutation(
+        'insertOrUpdateSalaryRecords',
+        `salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${HOURLY_MONTH}", directPaymentAmount: 4000, jobPercentage: 0, hours: 80, hourlyRate: 55.5 }]`,
+      ),
+    ).toEqual({ __typename: 'InsertSalaryRecordsSuccessfulResult', salaryRecords: [hourly] });
+
+    expect(
+      await salaryMutation(
+        'updateSalaryRecord',
+        `salaryRecord: { employeeId: "${WORKER_B}", month: "${HOURLY_MONTH}", jobPercentage: 45 }`,
+      ),
+    ).toEqual({
+      __typename: 'UpdateSalaryRecordSuccessfulResult',
+      salaryRecord: { ...hourly, jobPercentage: 45 },
+    });
+
+    // left out of an update it keeps its value, the default is for a new record
+    expect(
+      await salaryMutation(
+        'insertOrUpdateSalaryRecords',
+        `salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${HOURLY_MONTH}", directPaymentAmount: 4100 }]`,
+      ),
+    ).toEqual({
+      __typename: 'InsertSalaryRecordsSuccessfulResult',
+      salaryRecords: [{ ...hourly, directAmount: { raw: 4100 }, jobPercentage: 45 }],
+    });
+  });
+});
+
 describe('leave fields and opening balances', () => {
   type Outcome = { __typename: string; message?: string };
 
@@ -1190,5 +1427,120 @@ describe('requests that declare an agent client', () => {
 
     expect(result.errors?.[0]?.extensions?.code).toBe('AGENT_FORBIDDEN');
     expect(result.errors?.[0]?.message).toContain(`Mutation.${field}`);
+  });
+});
+
+describe('the facts of an employee', () => {
+  async function asOwner(query: string, variables = {}) {
+    const response = await apps.get(OWNER_USER)!.fetch('http://localhost/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query, variables }),
+    });
+    return (await response.json()) as GraphQLResponse<Record<string, unknown>>;
+  }
+
+  it('keep the parent, child cost and combat reserve facts of a tax profile', async () => {
+    const add = (input: string) =>
+      asOwner(`mutation {
+        addEmployeeTaxProfile(
+          workerId: "${WORKER_A}"
+          input: { taxYear: 2027, effectiveFrom: "2027-01", ${input} }
+        ) { soleParent childMaintenancePercent combatReserveDaysPreviousYear }
+      }`);
+
+    const facts = { soleParent: true, childMaintenancePercent: 37.5, combatReserveDaysPreviousYear: 62 };
+    const added = await add(
+      'soleParent: true, childMaintenancePercent: 37.5, combatReserveDaysPreviousYear: 62',
+    );
+    expect(added.errors).toBeUndefined();
+    expect(added.data).toEqual({ addEmployeeTaxProfile: facts });
+
+    // the same month again replaces it, and a fact left out is not stated
+    const replaced = await add('maritalStatus: SINGLE');
+    expect(replaced.data).toEqual({
+      addEmployeeTaxProfile: {
+        soleParent: false,
+        childMaintenancePercent: null,
+        combatReserveDaysPreviousYear: null,
+      },
+    });
+
+    for (const input of ['childMaintenancePercent: 101', 'combatReserveDaysPreviousYear: 367']) {
+      expect((await add(input)).errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    }
+  });
+
+  it('keep a health fund once it is stated', async () => {
+    const update = async (input: string) => {
+      const { data, errors } = await asOwner(
+        `mutation { updateWorker(id: "${WORKER_A}", input: { ${input} }) { healthFund } }`,
+      );
+      expect(errors).toBeUndefined();
+      return data;
+    };
+    const store = (healthFund: string | null) =>
+      withSuperuserClient(client =>
+        client.query(
+          `UPDATE ${qualifyTable('employees')} SET kupat_holim = $2 WHERE business_id = $1`,
+          [WORKER_A, healthFund],
+        ),
+      );
+
+    await store(null);
+    expect(await update('phone: "0522222222"')).toEqual({ updateWorker: { healthFund: null } });
+    expect(await update('healthFund: MEUHEDET')).toEqual({
+      updateWorker: { healthFund: 'MEUHEDET' },
+    });
+    expect(await update('phone: "0533333333"')).toEqual({
+      updateWorker: { healthFund: 'MEUHEDET' },
+    });
+
+    // free text from before there was a list: read when it names a fund, and never an error
+    await store('כללית');
+    expect(await update('healthFund: null')).toEqual({ updateWorker: { healthFund: 'CLALIT' } });
+    await store('Example Fund');
+    expect(await update('healthFund: null')).toEqual({ updateWorker: { healthFund: null } });
+  });
+
+  it('need an Israeli ID number with a valid check digit', async () => {
+    const update = (id: string, nationalId: string, more = '') =>
+      asOwner(
+        `mutation { updateWorker(id: "${id}", input: { nationalId: "${nationalId}" ${more} }) { nationalId } }`,
+      );
+    const valid = validIsraeliId('12345678');
+    const mistyped = `${valid.slice(0, 8)}${(Number(valid[8]) + 1) % 10}`;
+
+    const refused = await update(WORKER_A, mistyped);
+    expect(refused.errors?.[0]).toMatchObject({
+      message: expect.stringContaining('not a valid Israeli ID number'),
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+    const spaced = await update(WORKER_A, `${valid.slice(0, 3)} ${valid.slice(3, 8)}-${valid[8]}`);
+    expect(spaced.data).toEqual({ updateWorker: { nationalId: valid } });
+
+    // a new employee is checked too, before anything is stored
+    const created = await asOwner(`mutation {
+      createWorker(input: {
+        name: "Mistyped Example", employmentType: ISRAELI_EMPLOYEE, startDate: "2026-01-01",
+        nationalId: "${mistyped}"
+      }) { id }
+    }`);
+    expect(created.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+
+    // an ID stored before the check stays, so that another detail can still be changed
+    await withSuperuserClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('employees')} SET national_id = $2 WHERE business_id = $1`,
+        [WORKER_A, mistyped],
+      ),
+    );
+    const kept = await update(WORKER_A, mistyped, 'phone: "0522222222"');
+    expect(kept.errors).toBeUndefined();
+    expect(kept.data).toEqual({ updateWorker: { nationalId: mistyped } });
+
+    // a worker who is not an Israeli employee may have a foreign ID
+    const foreign = await update(WORKER_A, 'AB-1234 X', 'employmentType: FOREIGN_CONTRACTOR');
+    expect(foreign.data).toEqual({ updateWorker: { nationalId: 'AB-1234 X' } });
   });
 });

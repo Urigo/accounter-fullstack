@@ -10,6 +10,7 @@ import type {
   IInsertDocumentsParams,
 } from '../types.js';
 import { fetchRemoteDocument, RemoteDocumentError } from './fetch-remote-document.helper.js';
+import { storedFileAddress } from './stored-file-address.helper.js';
 import {
   getDocumentFromUrlsAndOcrData,
   getOcrData,
@@ -92,7 +93,7 @@ export async function reprocessDocumentOcr(
     );
   }
 
-  const source = document.file_url ?? document.image_url;
+  const source = storedFileAddress(document.file_url ?? document.image_url);
   if (!source) {
     throw new ReprocessOcrError(`Document ID="${documentId}" has no stored file to re-process`);
   }
@@ -152,7 +153,7 @@ export async function reprocessDocumentOcr(
  * remote-URL ingestion path in the app, not just this caller.
  */
 async function fetchOcrableFile(source: string, document: IGetAllDocumentsResult): Promise<File> {
-  const derivative = document.image_url;
+  const derivative = storedFileAddress(document.image_url);
   let originalProblem: string;
 
   try {

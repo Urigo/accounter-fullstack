@@ -5,14 +5,27 @@ import {
   parse1214,
   validate1214,
 } from '@accounter/opcn1214-generator';
+import {
+  fillOfficial1214,
+  loadTemplate,
+  OFFICIAL_1214_TEMPLATES_DIRECTORY,
+  official1214Template,
+} from '@accounter/opcn1214-generator/official-form';
 import type { AnnualTaxData } from '../../../reports/helpers/annual-tax-data.helper.js';
 import { taxIncentivesForYear } from '../../../tax-incentives/helpers/tax-incentives.helper.js';
 import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import type { Report1214ProfileProto, ShareholderProto } from '../../types.js';
+import { REPORT_1214_DEFAULT_RULES } from '../report-1214-defaults.helper.js';
 import { REPORT_1214_REGIME_RULES } from '../report-1214-regime-defaults.helper.js';
+import {
+  computeForm1344,
+  FORM_1344_FIELDS_1214,
+  type Form1344Column,
+} from '../../../report-1344/domain/form-1344.js';
 import { CODE_SOURCES, type Report1214CodeSources } from '../report-1214-amounts.helper.js';
 import { collectReport1214Issues, issueToGql } from '../report-1214-issues.helper.js';
 import { REPORT_1214_PHONE_PREFIXES } from '../report-1214-profile.helper.js';
+import { payrollSalariesByWorker } from '../shareholder-payroll-salary.helper.js';
 import {
   assembleReport1214Input,
   parseIsraeliPhone,
@@ -20,6 +33,7 @@ import {
   resolveReport1214CompanyDbValues,
   type AssembleReport1214InputParams,
   type Report1214BusinessIdentity,
+  type Report1214TaxDataResult,
 } from '../report-1214-input.helper.js';
 
 const OWNER_ID = '00000000-0000-0000-0000-0000000000aa';
@@ -98,6 +112,8 @@ const completeDeclarations = {
   appliesAccountingStandards: false,
   directorsReceivedOpinion: false,
   tookReportablePosition: false,
+  // agrees with the turnover of the overrides below (094 = 0), so no 834 issue is raised
+  form6111Obligation: 'notObliged' as const,
 };
 
 function profile(overrides: Partial<Report1214ProfileProto> = {}): Report1214ProfileProto {
@@ -114,7 +130,7 @@ function profile(overrides: Partial<Report1214ProfileProto> = {}): Report1214Pro
     qualifyingCompany: {},
     relatedCompanies: [],
     rdInvestments: [],
-    amountOverrides: { '018': 4, '072': 0, '081': 1000, '094': 0, '263': 1 },
+    amountOverrides: { '018': 4, '072': 0, '081': 0, '094': 0, '122': 2, '162': 9, '263': 1 },
     updatedAt: null,
     ...overrides,
   };
@@ -290,57 +306,33 @@ describe('assembleReport1214Input', () => {
     expect(fixed.input!.company.phone).toEqual({ prefix: '052', number: '1111111' });
   });
 
-  it('takes the withholding file from the annual ID of the report year, under the profile override', () => {
-    const annualIds = [
-      { year: YEAR - 1, id: '951400019' },
-      { year: YEAR, id: ' 951400027 ' },
-    ];
-    const withholding = (override?: string) =>
+  it("takes the withholding file from the admin business, not from the year's annual ID", () => {
+    const withholding = (annualIds: Array<{ year: number; id: string }>, override?: string) =>
       assemble({
-        adminBusiness: { company_tax_id: '951400001', withholding_tax_annual_ids: annualIds },
+        adminBusiness: withAnnualIds({ company_tax_id: ' 951400001 ' }, annualIds),
         profile: profile({ company: override ? { withholdingFileNumber: override } : {} }),
       });
 
-    const fromDb = withholding();
-    expect(fromDb.mappingIssues).toEqual([]);
-    // the year's entry wins over the 6111 guess, trimmed
-    expect(fromDb.input!.company.withholdingFileNumber).toBe('951400027');
-    expect(withholding('951400035').input!.company.withholdingFileNumber).toBe('951400035');
-  });
+    // the year has an annual ID, a well-formed file number or a short payment reference: the
+    // admin value, trimmed, with no issue either way
+    for (const id of ['951400027', '951400', '95-1400']) {
+      const withAnnualId = withholding([
+        { year: YEAR - 1, id: '951400019' },
+        { year: YEAR, id },
+      ]);
+      expect(withAnnualId.mappingIssues).toEqual([]);
+      expect(withAnnualId.input!.company.withholdingFileNumber).toBe('951400001');
+    }
 
-  it("falls back to the 6111 withholding file when the year has no annual ID", () => {
-    const { input, mappingIssues } = assemble({
-      adminBusiness: {
-        company_tax_id: '951400001',
-        withholding_tax_annual_ids: [{ year: YEAR - 1, id: '951400019' }],
-      },
-    });
-    expect(mappingIssues).toEqual([]);
-    expect(input!.company.withholdingFileNumber).toBe('951400001');
-  });
+    // the year has none: unchanged
+    const withoutAnnualId = withholding([{ year: YEAR - 1, id: '951400019' }]);
+    expect(withoutAnnualId.mappingIssues).toEqual([]);
+    expect(withoutAnnualId.input!.company.withholdingFileNumber).toBe('951400001');
 
-  it('warns about an annual ID that is not a withholding file number, and falls back', () => {
-    const adminBusiness = {
-      company_tax_id: '951400001',
-      withholding_tax_annual_ids: [{ year: YEAR, id: '95-1400' }],
-    };
-    const bad = assemble({ adminBusiness });
-    expect(bad.input!.company.withholdingFileNumber).toBe('951400001');
-    expect(bad.mappingIssues).toMatchObject([
-      {
-        ruleId: REPORT_1214_MAPPING_RULES.withholdingAnnualIdInvalid,
-        severity: 'warning',
-        path: 'company.withholdingFileNumber',
-      },
-    ]);
-    expect(bad.mappingIssues[0].message).toContain('95-1400');
-
-    // a profile override makes the stored annual ID irrelevant
-    const overridden = assemble({
-      adminBusiness,
-      profile: profile({ company: { withholdingFileNumber: '951400035' } }),
-    });
+    // the profile override wins over the admin value
+    const overridden = withholding([{ year: YEAR, id: '951400027' }], '951400035');
     expect(overridden.mappingIssues).toEqual([]);
+    expect(overridden.input!.company.withholdingFileNumber).toBe('951400035');
   });
 
   it('takes fax, line of business and mailing and books addresses from the admin business', () => {
@@ -477,7 +469,11 @@ describe('assembleReport1214Input', () => {
   it('reports each unanswered required declaration and fills it with false', () => {
     const { input, mappingIssues } = assemble({
       profile: profile({
-        declarations: { hasTaxPlanningAction: true, isHouseCompany: true, form6111Obligation: 'obliged' },
+        declarations: {
+          hasTaxPlanningAction: true,
+          isHouseCompany: true,
+          form6111Obligation: 'notRelevant',
+        },
       }),
     });
     expect(mappingIssues.map(issue => issue.path)).toEqual([
@@ -497,7 +493,7 @@ describe('assembleReport1214Input', () => {
       ...completeDeclarations,
       hasTaxPlanningAction: true,
       isHouseCompany: true,
-      form6111Obligation: 'obliged',
+      form6111Obligation: 'notRelevant',
     });
   });
 
@@ -505,16 +501,21 @@ describe('assembleReport1214Input', () => {
     const derived = getLayout(YEAR).records['1000'].codes.find(def => def.derived)!.code;
     const { input, mappingIssues } = assemble({
       profile: profile({
-        amountOverrides: { '081': 1000, [derived]: 5 } as Report1214ProfileProto['amountOverrides'],
+        amountOverrides: { '018': 4, [derived]: 5 } as Report1214ProfileProto['amountOverrides'],
       }),
     });
-    expect(input!.amounts).toEqual({ '081': 1000 });
+    // the other codes are the fixed defaults
+    expect(input!.amounts).toEqual({ '018': 4, '072': 0, '081': 0, '122': 2, '162': 9, '263': 9 });
     expect(mappingIssues).toEqual([
       expect.objectContaining({
         ruleId: REPORT_1214_MAPPING_RULES.derivedOverrideDropped,
         severity: 'warning',
         path: `amounts["${derived}"]`,
         code: derived,
+      }),
+      expect.objectContaining({
+        ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
+        message: expect.stringContaining('Codes 072 = 0, 081 = 0, 122 = 2, 162 = 9, 263 = 9 are not set'),
       }),
     ]);
   });
@@ -524,17 +525,38 @@ describe('assembleReport1214Input', () => {
     expect(input!.amounts).toMatchObject({ '072': 0, '094': 0 });
   });
 
-  it('lists the amounts as rows sorted by code, all overrides without computed values', () => {
-    const { amounts } = assemble();
-    expect(amounts).toEqual(
-      ['018', '072', '081', '094', '263'].map(code => ({
-        code,
-        amount: profile().amountOverrides[code as '018'],
-        source: 'OVERRIDE',
-        computedAmount: null,
-        label: null,
-      })),
-    );
+  it('lists the amounts as rows sorted by code: the overrides, then the fixed defaults', () => {
+    const { amounts, mappingIssues } = assemble({
+      profile: profile({ amountOverrides: { '018': 4, '072': 0, '081': 0, '094': 0, '263': 1 } }),
+    });
+    const defaults: Record<string, number> = { '072': 0, '081': 0, '122': 2, '162': 9, '263': 9 };
+    const row = (code: string, amount: number, source: string) => ({
+      code,
+      amount,
+      source,
+      computedAmount: null,
+      defaultAmount: defaults[code] ?? null,
+      label: CODE_SOURCES[code as keyof typeof CODE_SOURCES]?.label ?? null,
+    });
+    expect(amounts).toEqual([
+      row('018', 4, 'OVERRIDE'),
+      row('072', 0, 'OVERRIDE'),
+      row('081', 0, 'OVERRIDE'),
+      row('094', 0, 'OVERRIDE'),
+      row('122', 2, 'DEFAULT'),
+      row('162', 9, 'DEFAULT'),
+      row('263', 1, 'OVERRIDE'),
+    ]);
+    // the defaults used are named, as the accountant has yet to confirm them
+    expect(mappingIssues).toEqual([
+      {
+        ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
+        severity: 'info',
+        path: 'amounts',
+        message:
+          'Codes 122 = 2, 162 = 9 are not set and take their defaults, which the accountant has yet to confirm. Set them in the 1214 profile if they do not apply',
+      },
+    ]);
   });
 
   it('computes code 165 from the R&D investments', () => {
@@ -553,6 +575,7 @@ describe('assembleReport1214Input', () => {
       amount: 3000,
       source: 'COMPUTED',
       computedAmount: 3000,
+      defaultAmount: null,
       label: 'סך השקעות בחברות מו"פ',
     });
     const { errors, warnings } = validate1214(input);
@@ -593,7 +616,14 @@ describe('assembleReport1214Input', () => {
   });
 
   it('computes the codes that need the books from the loaded books, under the overrides', () => {
-    const tax = { taxAmounts: { taxableIncomeAmount: 4321.6 } } as unknown as AnnualTaxData;
+    const tax = {
+      profitLoss: { revenue: { amount: 1234.4, records: [] } },
+      taxAmounts: {
+        taxableIncomeAmount: 4321.6,
+        businessTripsExcessExpensesAmount: 0,
+        salaryExcessExpensesAmount: 0,
+      },
+    } as unknown as AnnualTaxData;
     const codeSources: Report1214CodeSources = {
       ...CODE_SOURCES,
       '010': {
@@ -623,6 +653,7 @@ describe('assembleReport1214Input', () => {
       amount: 4322,
       source: 'COMPUTED',
       computedAmount: 4322,
+      defaultAmount: null,
       label: 'בדיקה',
     });
     expect(computed.mappingIssues).toEqual([
@@ -647,6 +678,633 @@ describe('assembleReport1214Input', () => {
 
     // without the books, the code is not computed at all
     expect(assemble({ codeSources }).input!.amounts).not.toHaveProperty('010');
+  });
+
+  describe('a business without losses', () => {
+    const noLosses = computeForm1344(
+      {
+        technologyEnterprise: false,
+        income: { all: 40_000 },
+        capitalResult: 0,
+        capitalLossOffset: 0,
+        deferredTaxAssetCarriedIn: false,
+        lastYearCarried: {},
+        lastYear1214Amounts: {},
+        form1214Amounts: {},
+      },
+      {},
+      null,
+    );
+
+    it.each([
+      ['nothing set by hand', {}],
+      ['losses set by hand', { '086': 777, '225': 5, '299': 3 }],
+    ])('has the same report as without form 1344: %s', (_, losses) => {
+      const stored = profile();
+      const params = {
+        profile: { ...stored, amountOverrides: { ...stored.amountOverrides, ...losses } },
+      };
+      expect(noLosses.required).toBe(false);
+      expect(assemble({ ...params, form1344: noLosses })).toEqual(assemble(params));
+    });
+  });
+
+  describe('the losses of form 1344 on the official form 1214', () => {
+    const columns = Object.entries(FORM_1344_FIELDS_1214) as Array<[Form1344Column, string]>;
+
+    it.each([2024, 2025])('prints each of the seven in its field, in %i', async year => {
+      const openings = columns.map(([column], index) => [`${column}.OPENING`, 1_234_561 + index]);
+      const form1344 = computeForm1344(
+        {
+          technologyEnterprise: false,
+          income: { all: 0 },
+          capitalResult: 0,
+          capitalLossOffset: 0,
+          deferredTaxAssetCarriedIn: false,
+          lastYearCarried: {},
+          lastYear1214Amounts: {},
+          form1214Amounts: {},
+        },
+        Object.fromEntries(openings),
+        'Example merger loss',
+      );
+      const { input } = assemble({ year, form1344 });
+      const file = generate1214(input!);
+      const { placed } = await fillOfficial1214({
+        file: file.bytes,
+        fileName: file.fileName,
+        fileId: '0123456789ab',
+        template: await loadTemplate(official1214Template(year)!, OFFICIAL_1214_TEMPLATES_DIRECTORY),
+        signatories: [],
+        creationDate: new Date('2026-03-31T09:30:00Z'),
+      });
+      const printed = columns.map(([, code]) =>
+        placed.filter(({ ref }) => ref.endsWith(code)).map(({ text }) => text),
+      );
+      expect(printed).toEqual(columns.map((_, index) => [String(1_234_561 + index)]));
+    });
+  });
+
+  describe('turnover (094), the 6111 obligation (834) and the fixed defaults', () => {
+    const books = (revenue: number, excessExpenses = 0): Report1214TaxDataResult => ({
+      tax: {
+        profitLoss: { revenue: { amount: revenue, records: [] } },
+        taxAmounts: {
+          businessTripsExcessExpensesAmount: excessExpenses,
+          salaryExcessExpensesAmount: 0,
+        },
+      } as unknown as AnnualTaxData,
+      issues: [],
+    });
+    // no 094 override and 834 unanswered: both follow the books
+    const { form6111Obligation: _834, ...declarationsWithout834 } = completeDeclarations;
+    const fromBooks = (overrides: Report1214ProfileProto['amountOverrides'] = { '018': 4 }) =>
+      profile({ declarations: declarationsWithout834, amountOverrides: overrides });
+    // the note naming the defaults used: all five without the books (which compute 072), unless a
+    // test overrides some
+    const withBooks = '081 = 0, 122 = 2, 162 = 9, 263 = 9';
+    const defaultsNote = (list = `072 = 0, ${withBooks}`) =>
+      expect.objectContaining({
+        ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
+        severity: 'info',
+        message: expect.stringContaining(`Codes ${list} are not set`),
+      });
+
+    it('computes 094 from the revenue and sets 834 from it', () => {
+      const { input, amounts, mappingIssues } = assemble({
+        taxData: books(1_000_000.4),
+        profile: fromBooks(),
+      });
+      expect(input!.amounts['094']).toBe(1_000_000);
+      expect(amounts.find(row => row.code === '094')).toMatchObject({
+        source: 'COMPUTED',
+        computedAmount: 1_000_000,
+      });
+      expect(input!.declarations.form6111Obligation).toBe('obliged');
+      expect(mappingIssues).toEqual([
+        defaultsNote(withBooks),
+        expect.objectContaining({
+          ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationFromTurnover,
+          severity: 'info',
+        }),
+      ]);
+      expect(validate1214(input).errors).toEqual([]);
+    });
+
+    it('does the same on the 2025 layout: 094, the 834 threshold and the defaults', () => {
+      const answered = { ...declarationsWithout834, fewMembersCompany62A: true };
+      const in2025 = (revenue: number) =>
+        assemble({
+          year: 2025,
+          taxData: books(revenue),
+          profile: profile({ year: 2025, declarations: answered, amountOverrides: { '018': 4 } }),
+        });
+      const above = in2025(256_411);
+      expect(above.input!.amounts).toMatchObject({
+        '094': 256_411,
+        '072': 0,
+        '081': 0,
+        '122': 2,
+        '162': 9,
+        '263': 9,
+      });
+      expect(above.input!.declarations.form6111Obligation).toBe('obliged');
+      expect(above.mappingIssues).toEqual([
+        defaultsNote(withBooks),
+        expect.objectContaining({
+          ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationFromTurnover,
+          message: expect.stringContaining('above the 2025 threshold of 256410'),
+        }),
+      ]);
+      expect(validate1214(above.input).errors).toEqual([]);
+      expect(in2025(256_410).input!.declarations.form6111Obligation).toBe('notObliged');
+    });
+
+    it('is not obliged at or below the threshold', () => {
+      const { input } = assemble({ taxData: books(256_410), profile: fromBooks() });
+      expect(input!.declarations.form6111Obligation).toBe('notObliged');
+    });
+
+    it('lets a 094 override win, and follows it for 834', () => {
+      const { input, amounts } = assemble({
+        taxData: books(1_000_000),
+        profile: fromBooks({ '018': 4, '094': 100 }),
+      });
+      expect(input!.amounts['094']).toBe(100);
+      expect(amounts.find(row => row.code === '094')).toMatchObject({
+        source: 'OVERRIDE',
+        computedAmount: 1_000_000,
+      });
+      expect(input!.declarations.form6111Obligation).toBe('notObliged');
+    });
+
+    it('keeps a stored 834 that disagrees with the turnover, with a warning', () => {
+      const { input, mappingIssues } = assemble({
+        taxData: books(1_000_000),
+        profile: profile({ amountOverrides: { '018': 4 } }), // 834 answered "not obliged"
+      });
+      expect(input!.declarations.form6111Obligation).toBe('notObliged');
+      expect(ruleIds(mappingIssues)).toEqual([
+        REPORT_1214_DEFAULT_RULES.defaultUsed,
+        REPORT_1214_DEFAULT_RULES.form6111ObligationConflict,
+      ]);
+    });
+
+    it('leaves 094 and 834 unset without the books', () => {
+      const { input, mappingIssues } = assemble({ profile: fromBooks() });
+      expect(input!.amounts).not.toHaveProperty('094');
+      expect(input!.declarations.form6111Obligation).toBeUndefined();
+      expect(mappingIssues).toEqual([defaultsNote()]);
+    });
+
+    it.each([
+      ['072', 0],
+      ['081', 0],
+      ['122', 2],
+      ['162', 9],
+      ['263', 9],
+    ])('defaults %s to %s, under an override', (code, value) => {
+      const defaulted = assemble({ profile: fromBooks() });
+      expect(defaulted.input!.amounts[code as '072']).toBe(value);
+      expect(defaulted.amounts.find(row => row.code === code)).toMatchObject({
+        source: 'DEFAULT',
+        defaultAmount: value,
+        computedAmount: null,
+      });
+
+      const overridden = assemble({ profile: fromBooks({ '018': 4, [code]: 1 }) });
+      expect(overridden.input!.amounts[code as '072']).toBe(1);
+      expect(overridden.amounts.find(row => row.code === code)).toMatchObject({
+        source: 'OVERRIDE',
+        defaultAmount: value,
+      });
+    });
+
+    it('notes a non-zero 081 override, and not one of 072, which the books compute', () => {
+      const { mappingIssues } = assemble({
+        profile: fromBooks({ '018': 4, '072': 5, '081': 5 }),
+      });
+      expect(mappingIssues).toEqual([
+        expect.objectContaining({
+          ruleId: REPORT_1214_DEFAULT_RULES.overrideDiffersFromDefault,
+          severity: 'info',
+          code: '081',
+        }),
+        defaultsNote('122 = 2, 162 = 9, 263 = 9'),
+        // an amount in 072, typed or computed, asks to compare it with form 6111
+        {
+          ruleId: REPORT_1214_DEFAULT_RULES.excessExpensesOnForm6111,
+          severity: 'warning',
+          path: 'amounts["072"]',
+          code: '072',
+          message:
+            'Code 072 reports excess expenses of 5. Check that line 110 of form 6111 (the tax adjustment) reports the same amount',
+        },
+      ]);
+    });
+
+    it('computes 072 from the excess expenses of the tax adjustment report, under an override', () => {
+      const computed = assemble({ taxData: books(1_000_000, 1500.4), profile: fromBooks() });
+      expect(computed.input!.amounts['072']).toBe(1500);
+      expect(computed.mappingIssues.map(issue => issue.ruleId)).toContain(
+        REPORT_1214_DEFAULT_RULES.excessExpensesOnForm6111,
+      );
+      expect(computed.amounts.find(row => row.code === '072')).toEqual({
+        code: '072',
+        amount: 1500,
+        source: 'COMPUTED',
+        computedAmount: 1500,
+        defaultAmount: 0,
+        label: CODE_SOURCES['072']!.label,
+      });
+      expect(validate1214(computed.input).errors).toEqual([]);
+
+      // no excess expenses: the required code is reported as 0, as a computed amount
+      const none = assemble({ taxData: books(1_000_000), profile: fromBooks() });
+      expect(none.mappingIssues.map(issue => issue.ruleId)).not.toContain(
+        REPORT_1214_DEFAULT_RULES.excessExpensesOnForm6111,
+      );
+      expect(none.amounts.find(row => row.code === '072')).toMatchObject({
+        amount: 0,
+        source: 'COMPUTED',
+      });
+
+      const overridden = assemble({
+        taxData: books(1_000_000, 1500.4),
+        profile: fromBooks({ '018': 4, '072': 900 }),
+      });
+      expect(overridden.amounts.find(row => row.code === '072')).toMatchObject({
+        amount: 900,
+        source: 'OVERRIDE',
+        computedAmount: 1500,
+      });
+      // the override is used, and the report says that it replaces a different computed amount
+      expect(overridden.mappingIssues).toContainEqual(
+        expect.objectContaining({
+          ruleId: REPORT_1214_MAPPING_RULES.excessExpensesOverridden,
+          severity: 'info',
+          code: '072',
+        }),
+      );
+      expect(ruleIds(computed.mappingIssues)).not.toContain(
+        REPORT_1214_MAPPING_RULES.excessExpensesOverridden,
+      );
+    });
+
+    it('fills the required 263 so a report with no override of it validates', () => {
+      const { input } = assemble({ profile: profile({ amountOverrides: { '018': 4, '094': 0 } }) });
+      expect(input!.amounts).toMatchObject({ '072': 0, '081': 0, '263': 9 });
+      expect(validate1214(input).errors).toEqual([]);
+    });
+
+    it('names a single default used, with its code', () => {
+      const { mappingIssues } = assemble({
+        profile: profile({
+          amountOverrides: { '018': 4, '072': 0, '081': 0, '094': 0, '122': 2, '162': 9 },
+        }),
+      });
+      expect(mappingIssues).toEqual([
+        {
+          ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
+          severity: 'info',
+          path: 'amounts["263"]',
+          code: '263',
+          message:
+            'Code 263 is not set and takes its default of 9, which the accountant has yet to confirm. Set it in the 1214 profile if it does not apply',
+        },
+      ]);
+    });
+  });
+
+  it('fills a salary that is not stored from the payroll of the shareholder', () => {
+    const workerId = '00000000-0000-0000-0000-0000000000cc';
+    const { input } = assemble({
+      shareholders: [
+        shareholder({ dividendRightsPercent: 60, salaryMonths10To12: 0 }),
+        shareholder({ id: 'sh-2', idNumber: '000000018', dividendRightsPercent: 40 }),
+      ],
+      payroll: {
+        workers: [{ business_id: workerId, national_id: '123456782' }],
+        salariesByWorker: new Map([
+          [workerId, { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 }],
+        ]),
+      },
+    });
+    // the stored 0 stays; the shareholder that is not a worker gets no salary
+    expect(input!.shareholders).toEqual([
+      expect.objectContaining({ salaryMonths1To9: 90_000, salaryMonths10To12: 0 }),
+      expect.not.objectContaining({ salaryMonths1To9: expect.anything() }),
+    ]);
+  });
+
+  it('files a payroll salary that has agorot as whole shekels, which the form accepts', () => {
+    const workerId = '00000000-0000-0000-0000-0000000000cc';
+    const { input } = assemble({
+      payroll: {
+        workers: [{ business_id: workerId, national_id: '123456782' }],
+        salariesByWorker: payrollSalariesByWorker(
+          [
+            {
+              month: '2025-03',
+              employee_id: workerId,
+              base_salary: '10000',
+              travel_and_subsistence: '250.55',
+            },
+            { month: '2025-11', employee_id: workerId, base_salary: '10000.49' },
+          ],
+          2025,
+        ),
+      },
+    });
+    expect(input!.shareholders[0]).toMatchObject({
+      salaryMonths1To9: 10_251,
+      salaryMonths10To12: 10_000,
+    });
+    // a fraction is a field.integer error on the shareholder, and the file is not produced
+    expect(
+      validate1214(input).errors.filter(error => error.path.startsWith('shareholders')),
+    ).toEqual([]);
+  });
+
+  describe('payroll salaries of shareholders', () => {
+    const workerId = '00000000-0000-0000-0000-0000000000cc';
+    const otherWorkerId = '00000000-0000-0000-0000-0000000000cd';
+    const shareholderIssues = (build: ReturnType<typeof assemble>) => {
+      const { errors, warnings } = collectReport1214Issues(build);
+      const ofShareholders = (issue: { path: string }) => issue.path.startsWith('shareholders');
+      return { errors: errors.filter(ofShareholders), warnings: warnings.filter(ofShareholders) };
+    };
+
+    it('passes validate1214 with salaries derived from payroll records', () => {
+      const build = assemble({
+        shareholders: [
+          shareholder({ dividendRightsPercent: 60 }),
+          shareholder({ id: 'sh-2', idNumber: '000000018', dividendRightsPercent: 40 }),
+        ],
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: '12345678-2' },
+            { business_id: otherWorkerId, national_id: '18' },
+          ],
+          salariesByWorker: payrollSalariesByWorker(
+            [
+              { month: `${YEAR}-02`, employee_id: workerId, base_salary: '12000.40', bonus: '99.9' },
+              { month: `${YEAR}-12`, employee_id: workerId, base_salary: '12000.40' },
+              { month: `${YEAR}-06`, employee_id: otherWorkerId, base_salary: '7000' },
+            ],
+            YEAR,
+          ),
+        },
+      });
+      expect(build.input!.shareholders).toEqual([
+        expect.objectContaining({ salaryMonths1To9: 12_100, salaryMonths10To12: 12_000 }),
+        expect.objectContaining({ salaryMonths1To9: 7000, salaryMonths10To12: 0 }),
+      ]);
+      expect(validate1214(build.input).errors.filter(e => e.path.startsWith('shareholders'))).toEqual(
+        [],
+      );
+      expect(shareholderIssues(build)).toEqual({ errors: [], warnings: [] });
+    });
+
+    it('blocks the file over a negative payroll salary with an error that names the row and the months', () => {
+      const build = assemble({
+        shareholders: [
+          shareholder({ dividendRightsPercent: 60 }),
+          shareholder({
+            id: 'sh-2',
+            idNumber: '000000018',
+            fullName: 'דנה לדוגמה',
+            dividendRightsPercent: 40,
+          }),
+        ],
+        payroll: {
+          workers: [{ business_id: workerId, national_id: '000000018' }],
+          salariesByWorker: payrollSalariesByWorker(
+            [
+              { month: `${YEAR}-03`, employee_id: workerId, base_salary: '8000' },
+              // a correction month
+              { month: `${YEAR}-11`, employee_id: workerId, base_salary: '-1500.5' },
+            ],
+            YEAR,
+          ),
+        },
+      });
+      // the good months are filed, the negative ones are left out rather than clamped
+      expect(build.input!.shareholders[1]).toMatchObject({ salaryMonths1To9: 8000 });
+      expect(build.input!.shareholders[1]).not.toHaveProperty('salaryMonths10To12');
+      // one error, ours: the generator has no negative field to complain about
+      expect(shareholderIssues(build).errors).toEqual([
+        {
+          ruleId: REPORT_1214_MAPPING_RULES.payrollSalaryNegative,
+          severity: 'error',
+          path: 'shareholders[1].salaryMonths10To12',
+          message:
+            'Shareholder row 2 (דנה לדוגמה): the payroll salary of months 10-12 is negative (-1501), and form 1214 takes no negative salary, so it was left out. Type the salary of months 10-12 in this row by hand (0 when none was paid)',
+        },
+      ]);
+      // a mapping error is what the file resolver refuses on
+      expect(build.mappingIssues.some(issue => issue.severity === 'error')).toBe(true);
+    });
+
+    it('does not report a negative payroll salary that a typed salary replaces', () => {
+      const build = assemble({
+        shareholders: [shareholder({ salaryMonths10To12: 0 })],
+        payroll: {
+          workers: [{ business_id: workerId, national_id: '123456782' }],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 8000, salaryMonths10To12: -1501 }],
+          ]),
+        },
+      });
+      expect(build.input!.shareholders[0]).toMatchObject({
+        salaryMonths1To9: 8000,
+        salaryMonths10To12: 0,
+      });
+      expect(shareholderIssues(build)).toEqual({ errors: [], warnings: [] });
+    });
+
+    it('adds up two workers with the ID number of one shareholder, and says so', () => {
+      const build = assemble({
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: '123456782' },
+            { business_id: otherWorkerId, national_id: '123456782' },
+          ],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 50_000, salaryMonths10To12: 0 }],
+            [otherWorkerId, { salaryMonths1To9: 10_000, salaryMonths10To12: 30_000 }],
+          ]),
+        },
+      });
+      expect(build.input!.shareholders[0]).toMatchObject({
+        salaryMonths1To9: 60_000,
+        salaryMonths10To12: 30_000,
+      });
+      expect(shareholderIssues(build)).toEqual({
+        errors: [],
+        warnings: [
+          expect.objectContaining({
+            ruleId: REPORT_1214_MAPPING_RULES.payrollWorkersSummed,
+            path: 'shareholders[0]',
+            message: expect.stringContaining(
+              `Shareholder row 1 (ישראל ישראלי): 2 workers with a salary in ${YEAR}`,
+            ),
+          }),
+        ],
+      });
+    });
+
+    it('files the salary of one worker on one row only, and says which row lost it', () => {
+      const payroll = {
+        workers: [{ business_id: workerId, national_id: '123456782' }],
+        salariesByWorker: new Map([
+          [workerId, { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 }],
+        ]),
+      };
+      const build = assemble({
+        shareholders: [
+          shareholder({ dividendRightsPercent: 60 }),
+          shareholder({
+            id: 'sh-2',
+            idNumber: '999999964',
+            businessId: workerId,
+            fullName: 'אחזקות לדוגמה',
+            dividendRightsPercent: 40,
+          }),
+        ],
+        payroll,
+      });
+      // the linked row has it; the row that only carries the ID number does not
+      expect(build.input!.shareholders[0]).not.toHaveProperty('salaryMonths1To9');
+      expect(build.input!.shareholders[1]).toMatchObject({
+        salaryMonths1To9: 90_000,
+        salaryMonths10To12: 30_000,
+      });
+      expect(shareholderIssues(build)).toEqual({
+        errors: [],
+        warnings: [
+          expect.objectContaining({
+            ruleId: REPORT_1214_MAPPING_RULES.payrollWorkerCountedElsewhere,
+            path: 'shareholders[0]',
+            message: expect.stringContaining(
+              "a worker with this row's ID number is linked to shareholder row 2 and counted there",
+            ),
+          }),
+        ],
+      });
+
+      // with both salaries typed on the row that lost the worker, there is nothing to say
+      const typed = assemble({
+        shareholders: [
+          shareholder({ dividendRightsPercent: 60, salaryMonths1To9: 0, salaryMonths10To12: 0 }),
+          shareholder({
+            id: 'sh-2',
+            idNumber: '999999964',
+            businessId: workerId,
+            dividendRightsPercent: 40,
+          }),
+        ],
+        payroll,
+      });
+      expect(shareholderIssues(typed)).toEqual({ errors: [], warnings: [] });
+    });
+
+    it('says so when the link and the ID number of a row name different workers', () => {
+      const build = assemble({
+        shareholders: [shareholder({ businessId: workerId })],
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: '000000018' },
+            { business_id: otherWorkerId, national_id: '123456782' },
+          ],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 50_000, salaryMonths10To12: 0 }],
+            [otherWorkerId, { salaryMonths1To9: 10_000, salaryMonths10To12: 30_000 }],
+          ]),
+        },
+      });
+      expect(build.input!.shareholders[0]).toMatchObject({
+        salaryMonths1To9: 60_000,
+        salaryMonths10To12: 30_000,
+      });
+      expect(shareholderIssues(build)).toEqual({
+        errors: [],
+        warnings: [
+          expect.objectContaining({
+            ruleId: REPORT_1214_MAPPING_RULES.payrollLinkAndIdNumberDiffer,
+            path: 'shareholders[0]',
+            message: expect.stringContaining(
+              "the row is linked to a worker whose ID number is 000000018, and another worker has the row's ID number 123456782",
+            ),
+          }),
+        ],
+      });
+    });
+
+    it('names the linked worker as the one left out when another row has it', () => {
+      const build = assemble({
+        shareholders: [
+          shareholder({ idNumber: '999999964', businessId: workerId, dividendRightsPercent: 60 }),
+          shareholder({
+            id: 'sh-2',
+            idNumber: '000000018',
+            businessId: workerId,
+            dividendRightsPercent: 40,
+          }),
+        ],
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: null },
+            { business_id: otherWorkerId, national_id: '000000018' },
+          ],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 50_000, salaryMonths10To12: 0 }],
+            [otherWorkerId, { salaryMonths1To9: 10_000, salaryMonths10To12: 30_000 }],
+          ]),
+        },
+      });
+      // the second row still has the salary of the worker with its ID number
+      expect(build.input!.shareholders[1]).toMatchObject({
+        salaryMonths1To9: 10_000,
+        salaryMonths10To12: 30_000,
+      });
+      expect(shareholderIssues(build).warnings).toEqual([
+        expect.objectContaining({
+          ruleId: REPORT_1214_MAPPING_RULES.payrollWorkerCountedElsewhere,
+          path: 'shareholders[1]',
+          message: expect.stringContaining(
+            "the worker this row is linked to is already counted for shareholder row 1, so that worker's payroll salary is not part of this row's salary",
+          ),
+        }),
+      ]);
+    });
+
+    it('gives no payroll salary to placeholder and all-zero IDs', () => {
+      const build = assemble({
+        shareholders: [
+          shareholder({ idNumber: '999999964', dividendRightsPercent: 30 }),
+          shareholder({ id: 'sh-2', idNumber: '999999964', dividendRightsPercent: 30 }),
+          shareholder({ id: 'sh-3', idNumber: '000000000', dividendRightsPercent: 40 }),
+        ],
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: '999999964' },
+            { business_id: otherWorkerId, national_id: '0' },
+          ],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 }],
+            [otherWorkerId, { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 }],
+          ]),
+        },
+      });
+      for (const filed of build.input!.shareholders) {
+        expect(filed).not.toHaveProperty('salaryMonths1To9');
+        expect(filed).not.toHaveProperty('salaryMonths10To12');
+      }
+      expect(
+        build.mappingIssues.filter(issue => issue.ruleId.includes('payrollSalary')),
+      ).toEqual([]);
+    });
   });
 
   it('maps shareholders to the generator shape', () => {
@@ -735,20 +1393,35 @@ describe('assembleReport1214Input', () => {
   });
 });
 
+type AdminBusiness = NonNullable<AssembleReport1214InputParams['adminBusiness']>;
+
+/**
+ * An admin business row that also carries yearly withholding IDs, as the stored row does. The
+ * report does not read them, so its input type does not list them.
+ */
+function withAnnualIds(
+  adminBusiness: AdminBusiness,
+  annualIds: Array<{ year: number; id: string }>,
+): AdminBusiness {
+  const row = { ...adminBusiness, withholding_tax_annual_ids: annualIds };
+  return row;
+}
+
 describe('resolveReport1214CompanyDbValues', () => {
   it('gives the DB value of each company member for the year', () => {
     expect(
       resolveReport1214CompanyDbValues({
-        year: YEAR,
         business,
-        adminBusiness: {
-          company_tax_id: '951400001',
-          withholding_tax_annual_ids: [{ year: YEAR, id: '951400027' }],
-          fax: 'not a number',
-          occupation_description: 'פיתוח תוכנה',
-          mailing_address: null,
-          books_address: '  ',
-        },
+        adminBusiness: withAnnualIds(
+          {
+            company_tax_id: '951400001',
+            fax: 'not a number',
+            occupation_description: 'פיתוח תוכנה',
+            mailing_address: null,
+            books_address: '  ',
+          },
+          [{ year: YEAR, id: '951400027' }],
+        ),
       }),
     ).toEqual({
       values: {
@@ -759,7 +1432,8 @@ describe('resolveReport1214CompanyDbValues', () => {
         // no admin mailing address: the business address
         mailingAddress: 'רחוב הרצל 1, תל אביב 6100000',
         businessAddress: 'רחוב הרצל 1, תל אביב 6100000',
-        withholdingFileNumber: '951400027',
+        // the admin business's withholding file, not the year's annual ID
+        withholdingFileNumber: '951400001',
       },
       rawPhone: '+972-3-1234567',
       rawFax: 'not a number',
@@ -768,17 +1442,23 @@ describe('resolveReport1214CompanyDbValues', () => {
 
   it('gives nothing without a business or admin business', () => {
     expect(
-      resolveReport1214CompanyDbValues({ year: YEAR, business: null, adminBusiness: undefined }),
+      resolveReport1214CompanyDbValues({ business: null, adminBusiness: undefined }),
     ).toEqual({ values: {} });
   });
 
-  it('reports an unusable annual ID of the year', () => {
-    const { values, invalidWithholdingAnnualId } = resolveReport1214CompanyDbValues({
-      year: YEAR,
+  it("has no withholding file when only the year's annual ID is set", () => {
+    const { values } = resolveReport1214CompanyDbValues({
       business,
-      adminBusiness: { withholding_tax_annual_ids: [{ year: YEAR, id: '1234567890' }] },
+      adminBusiness: withAnnualIds({}, [{ year: YEAR, id: '951400027' }]),
     });
-    expect(invalidWithholdingAnnualId).toBe('1234567890');
+    expect(values).not.toHaveProperty('withholdingFileNumber');
+  });
+
+  it("does not take the company's own number as the withholding file", () => {
+    const { values } = resolveReport1214CompanyDbValues({
+      business,
+      adminBusiness: { company_tax_id: business.vat_number },
+    });
     expect(values).not.toHaveProperty('withholdingFileNumber');
   });
 });
@@ -812,7 +1492,9 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
   it('takes codes 018 and 102 and declarations 849 / 850 from the regime when the profile has none', () => {
     const result = assemble({
       taxIncentives: regimes({}),
-      profile: profile({ amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 } }),
+      profile: profile({
+        amountOverrides: { '072': 0, '081': 0, '094': 0, '122': 2, '162': 9, '263': 1 },
+      }),
     });
     expect(result.mappingIssues.filter(issue => issue.severity !== 'info')).toEqual([]);
     // each declaration filled from the regime is announced as an INFO issue
@@ -851,7 +1533,7 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
       taxIncentives: regimes({}),
       profile: profile({
         declarations: { ...completeDeclarations, preferredEnterprise: false },
-        amountOverrides: { '018': 2, '072': 0, '081': 1000, '094': 0, '263': 1 },
+        amountOverrides: { '018': 2, '072': 0, '081': 0, '094': 0, '263': 1 },
       }),
     });
     expect(result.input!.declarations.preferredEnterprise).toBe(false);
@@ -861,6 +1543,71 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
         .filter(issue => issue.ruleId === REPORT_1214_REGIME_RULES.declarationConflict)
         .map(issue => issue.path),
     ).toEqual(['declarations.preferredEnterprise']);
+  });
+
+  describe('item 9 (849 / 850) in the file', () => {
+    const unsetProfile = () =>
+      profile({ amountOverrides: { '072': 0, '081': 0, '094': 0, '122': 2, '162': 9, '263': 1 } });
+    const fileDeclarations = (result: ReturnType<typeof assemble>) => {
+      expect(result.mappingIssues.filter(issue => issue.severity === 'error')).toEqual([]);
+      expect(validate1214(result.input).errors).toEqual([]);
+      const generated = generate1214(result.input!, { today: () => '2025-03-31' });
+      return parse1214(generated.bytes).report.declarations;
+    };
+
+    it.each([
+      'PREFERRED_ENTERPRISE',
+      'SPECIAL_PREFERRED_ENTERPRISE',
+      'PREFERRED_TECHNOLOGY_ENTERPRISE',
+      'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
+    ] as const)('marks both for a %s regime while the profile leaves them unset', regime => {
+      const result = assemble({ taxIncentives: regimes({ regime }), profile: unsetProfile() });
+      expect(
+        result.mappingIssues.map(issue => [issue.ruleId, issue.severity, issue.path]),
+      ).toEqual([
+        [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.claimsCapitalInvestmentLawBenefits'],
+        [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.preferredEnterprise'],
+      ]);
+      expect(fileDeclarations(result)).toMatchObject({
+        claimsCapitalInvestmentLawBenefits: true,
+        preferredEnterprise: true,
+      });
+    });
+
+    it('keeps a stored "no" to 850 under a preferred enterprise, with a warning', () => {
+      const result = assemble({
+        taxIncentives: regimes({}),
+        profile: profile({
+          declarations: { ...completeDeclarations, preferredEnterprise: false },
+          amountOverrides: { '072': 0, '081': 0, '094': 0, '122': 2, '162': 9, '263': 1 },
+        }),
+      });
+      expect(
+        result.mappingIssues
+          .filter(issue => issue.path === 'declarations.preferredEnterprise')
+          .map(issue => [issue.ruleId, issue.severity]),
+      ).toEqual([[REPORT_1214_REGIME_RULES.declarationConflict, 'warning']]);
+      const declarations = fileDeclarations(result);
+      expect(declarations.claimsCapitalInvestmentLawBenefits).toBe(true);
+      expect(declarations.preferredEnterprise).not.toBe(true);
+    });
+
+    it('marks neither when no regime is recorded for the year', () => {
+      for (const taxIncentives of [regimes(), regimes({ fromYear: YEAR + 1 })]) {
+        // no regime gives code 018 (the company type), so the profile sets it
+        const stored = unsetProfile();
+        const result = assemble({
+          taxIncentives,
+          profile: { ...stored, amountOverrides: { ...stored.amountOverrides, '018': 4 } },
+        });
+        expect(result.mappingIssues.filter(issue => issue.path.startsWith('declarations.'))).toEqual(
+          [],
+        );
+        const declarations = fileDeclarations(result);
+        expect(declarations.claimsCapitalInvestmentLawBenefits).not.toBe(true);
+        expect(declarations.preferredEnterprise).not.toBe(true);
+      }
+    });
   });
 
   it('does not rewrite the stored profile', () => {
@@ -884,7 +1631,7 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
         electionYear: 2024,
         noticeDate: '2024-02-01',
       }),
-      profile: profile({ amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 } }),
+      profile: profile({ amountOverrides: { '072': 0, '081': 0, '094': 0, '263': 1 } }),
     });
     expect(input!.amounts).toMatchObject({ '018': 2, '102': 2 });
     expect(input!.declarations.beneficiaryEnterprise).toEqual({ noticeDate: '2024-02-01' });
@@ -895,7 +1642,7 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
     // 851-852: the generator rejects a notice date before the start of the tax year
     const { input, mappingIssues } = assemble({
       taxIncentives: regimes({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2023-05-01' }),
-      profile: profile({ amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 } }),
+      profile: profile({ amountOverrides: { '072': 0, '081': 0, '094': 0, '263': 1 } }),
     });
     expect(input!.declarations.beneficiaryEnterprise).toBeUndefined();
     expect(
@@ -909,7 +1656,7 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
       taxIncentives: regimes({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2024-02-01' }),
       profile: profile({
         declarations: { ...completeDeclarations, claimsCapitalInvestmentLawBenefits: false },
-        amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 },
+        amountOverrides: { '072': 0, '081': 0, '094': 0, '263': 1 },
       }),
     });
     // 018 is required by the layout, and the company type is a fact about the enterprise

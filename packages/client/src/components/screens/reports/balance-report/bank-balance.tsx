@@ -264,7 +264,7 @@ const accountsFragment = graphql`
 `;
 
 const Usd = ({ value }: { value: number | undefined }): ReactElement => (
-  <TableCell className="text-end tabular-nums">
+  <TableCell className="text-end rtl:text-start tabular-nums">
     {value == null ? '–' : <span dir="ltr">{usd.format(value)}</span>}
   </TableCell>
 );
@@ -293,9 +293,9 @@ export function BankAccountsTable({
         <TableHeader>
           <TableRow>
             <TableHead>{t('Bank account')}</TableHead>
-            <TableHead className="text-end">{t('Opening')}</TableHead>
-            <TableHead className="text-end">{t('Change')}</TableHead>
-            <TableHead className="text-end">{t('Closing')}</TableHead>
+            <TableHead className="text-end rtl:text-start">{t('Opening')}</TableHead>
+            <TableHead className="text-end rtl:text-start">{t('Change')}</TableHead>
+            <TableHead className="text-end rtl:text-start">{t('Closing')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>

@@ -9,14 +9,9 @@ import type { SessionState } from '../../providers/user-context.js';
 import { ROUTES } from '../../router/routes.js';
 import { UserNav } from '../layout/user-nav.js';
 
-const { useAuth0Mock, logoutMock } = vi.hoisted(() => ({
-  useAuth0Mock: vi.fn(),
-  logoutMock: vi.fn(),
-}));
+const { signOutMock } = vi.hoisted(() => ({ signOutMock: vi.fn<() => Promise<void>>() }));
 
-vi.mock('@auth0/auth0-react', () => ({
-  useAuth0: useAuth0Mock,
-}));
+vi.mock('../../lib/sign-out.js', () => ({ signOut: signOutMock }));
 
 // The modal stand-ins render a marker while open, with a button that closes them.
 vi.mock('../common/modals/balance-charge-modal.js', () => ({
@@ -36,10 +31,9 @@ vi.mock('../common/modals/balance-charge-modal.js', () => ({
 
 vi.mock('../ui/avatar.js', () => ({
   Avatar: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  AvatarImage: ({ src, alt }: { src?: string; alt?: string }) => (
-    <img data-slot="avatar-image" src={src} alt={alt} />
+  AvatarFallback: ({ children }: { children?: React.ReactNode }) => (
+    <span data-slot="avatar">{children}</span>
   ),
-  AvatarFallback: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
 
 vi.mock('../ui/dropdown-menu.js', () => ({
@@ -48,7 +42,17 @@ vi.mock('../ui/dropdown-menu.js', () => ({
   DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuLabel: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuSeparator: () => <hr />,
-  DropdownMenuItem: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuItem: ({
+    children,
+    onSelect,
+  }: {
+    children?: React.ReactNode;
+    onSelect?: () => void;
+  }) => (
+    <div role="menuitem" tabIndex={-1} onClick={onSelect}>
+      {children}
+    </div>
+  ),
 }));
 
 vi.mock('../common/modals/sync-green-invoice-documents-modal.js', () => ({
@@ -64,28 +68,11 @@ vi.mock('../common/tooltip.js', () => ({
   Tooltip: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));
 
-vi.mock('../common/buttons/logout-button.js', () => ({
-  LogoutButton: () => (
-    <button
-      onClick={() =>
-        logoutMock({
-          logoutParams: {
-            returnTo: `${window.location.origin}${ROUTES.LOGIN}`,
-          },
-        })
-      }
-    >
-      Log out
-    </button>
-  ),
-}));
-
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const baseUserContext: UserInfo = {
-  username: 'john@example.com',
   context: {
     adminBusinessId: '',
     defaultLocalCurrency: 'ILS',
@@ -126,7 +113,10 @@ function sessionWith(viewer: Partial<NonNullable<SessionState['viewer']>>): Sess
   };
 }
 
-async function renderUserNav(userContext: UserInfo = baseUserContext, session?: SessionState) {
+async function renderUserNav(
+  userContext: UserInfo = baseUserContext,
+  session: SessionState | undefined = sessionWith({}),
+) {
   const container = document.createElement('div');
   document.body.append(container);
 
@@ -164,17 +154,12 @@ async function renderUserNav(userContext: UserInfo = baseUserContext, session?: 
 describe('UserNav super-admin entry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: { name: 'John Doe', email: 'john@example.com' },
-      logout: logoutMock,
-    });
   });
 
   it.each([
     ['a super-admin', sessionWith({ isSuperAdmin: true })],
     ['a member who is not a super-admin', sessionWith({ isSuperAdmin: false })],
-    ['a session that has not loaded', undefined],
+    ['a session that has not loaded', { loaded: false, error: undefined, viewer: null }],
   ])('has no create-tenant entry for %s (it moved to the sidebar)', async (_label, session) => {
     const { container, cleanup } = await renderUserNav(baseUserContext, session);
 
@@ -187,91 +172,38 @@ describe('UserNav super-admin entry', () => {
 describe('UserNav menu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    logoutMock.mockResolvedValue(undefined);
   });
 
-  it('renders null when user is not authenticated', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: false,
-      user: null,
-      logout: logoutMock,
-    });
+  it('says who is signed in and what they are in the business', async () => {
+    const { container, cleanup } = await renderUserNav(contextWithRole('accountant'));
 
-    const { container, cleanup } = await renderUserNav();
-
-    expect(container.innerHTML).toBe('');
+    expect(container.querySelector('[data-slot="avatar"]')?.textContent).toBe('J');
+    expect(container.textContent).toContain('john@example.com');
+    expect(container.textContent).toContain('Role: Accountant');
     await cleanup();
   });
 
-  it('shows avatar image when user.picture is available', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: {
-        name: 'John Doe',
-        email: 'john@example.com',
-        picture: 'https://example.com/john.png',
-      },
-      logout: logoutMock,
-    });
+  it('says so when the account has no email address', async () => {
+    const { container, cleanup } = await renderUserNav(
+      baseUserContext,
+      sessionWith({ email: null }),
+    );
 
-    const { container, cleanup } = await renderUserNav();
-
-    const image = container.querySelector('img[data-slot="avatar-image"]');
-    expect(image).toBeTruthy();
-    expect(image?.getAttribute('src')).toContain('https://example.com/john.png');
-
+    expect(container.querySelector('[data-slot="avatar"] svg')).not.toBeNull();
+    expect(container.textContent).toContain('No email');
     await cleanup();
   });
 
-  it('shows initials fallback when no picture is available', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: {
-        name: 'John Doe',
-        email: 'john@example.com',
-      },
-      logout: logoutMock,
-    });
-
+  it("links to the person's own account", async () => {
     const { container, cleanup } = await renderUserNav();
 
-    expect(container.textContent).toContain('JD');
-    await cleanup();
-  });
-
-  it('shows name and email in dropdown content', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: {
-        name: 'John Doe',
-        email: 'john@example.com',
-      },
-      logout: logoutMock,
-    });
-
-    const { container, cleanup } = await renderUserNav();
-
-    const trigger = container.querySelector('button');
-    expect(trigger).toBeTruthy();
-
-    await act(async () => {
-      trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-
-    expect(document.body.textContent).toContain('John Doe');
-    expect(document.body.textContent).toContain('john@example.com');
-
+    expect(container.querySelector(`a[href="${ROUTES.ACCOUNT}"]`)?.textContent).toBe(
+      'Your account',
+    );
     await cleanup();
   });
 
   it('links to the manual automations screen instead of running the jobs from the menu', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: { name: 'John Doe', email: 'john@example.com' },
-      logout: logoutMock,
-    });
-
     const { container, cleanup } = await renderUserNav(contextWithRole('business_owner'));
 
     const link = container.querySelector(`a[href="${ROUTES.CHARGES.MANUAL_AUTOMATIONS}"]`);
@@ -285,12 +217,6 @@ describe('UserNav menu', () => {
   it.each(['accountant', 'employee'])(
     'hides manual automations from a %s, whom the server would refuse',
     async role => {
-      useAuth0Mock.mockReturnValue({
-        isAuthenticated: true,
-        user: { name: 'John Doe', email: 'john@example.com' },
-        logout: logoutMock,
-      });
-
       const { container, cleanup } = await renderUserNav(contextWithRole(role));
 
       expect(container.querySelector(`a[href="${ROUTES.CHARGES.MANUAL_AUTOMATIONS}"]`)).toBeNull();
@@ -301,11 +227,6 @@ describe('UserNav menu', () => {
   );
 
   it('hides manual automations when the scope includes a business the user does not own', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: { name: 'John Doe', email: 'john@example.com' },
-      logout: logoutMock,
-    });
     const userContext: UserInfo = {
       ...baseUserContext,
       context: {
@@ -326,42 +247,16 @@ describe('UserNav menu', () => {
     await cleanup();
   });
 
-  it('calls logout with login returnTo when log out is clicked', async () => {
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: {
-        name: 'John Doe',
-        email: 'john@example.com',
-      },
-      logout: logoutMock,
-    });
-
+  it('signs out', async () => {
     const { container, cleanup } = await renderUserNav();
-
-    const trigger = container.querySelector('button');
-    expect(trigger).toBeTruthy();
-
-    await act(async () => {
-      trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-
-    const logoutButton = Array.from(document.body.querySelectorAll('button')).find(button =>
-      /log out/i.test(button.textContent ?? ''),
+    // The menu item itself, not something in it: Enter picks the item, and it is wider than its text.
+    const item = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      ({ textContent }) => textContent === 'Log out',
     );
-    expect(logoutButton).toBeTruthy();
 
-    await act(async () => {
-      logoutButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
+    await act(async () => item?.click());
 
-    expect(logoutMock).toHaveBeenCalledWith({
-      logoutParams: {
-        returnTo: `${window.location.origin}${ROUTES.LOGIN}`,
-      },
-    });
-
+    expect(signOutMock).toHaveBeenCalledOnce();
     await cleanup();
   });
 });
@@ -371,11 +266,6 @@ describe.each(['balance-charge', 'pull-documents'] as const)('the %s modal', mod
 
   beforeEach(() => {
     vi.clearAllMocks();
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      user: { name: 'John Doe', email: 'john@example.com' },
-      logout: logoutMock,
-    });
   });
 
   // The menu item a user picks to open this modal. The pull-documents one is an icon button.

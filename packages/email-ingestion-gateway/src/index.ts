@@ -80,4 +80,12 @@ if (process.env.NODE_ENV !== 'test') {
   server.listen(PORT, () => {
     log('info', 'gateway started', { port: PORT });
   });
+
+  // A release stops this version once the next one has taken over. The emails that are being read
+  // are finished first: the Worker that sent them does not send them again.
+  process.once('SIGTERM', () => {
+    log('info', 'gateway stopping');
+    server.close(() => process.exit(0));
+    server.closeIdleConnections();
+  });
 }

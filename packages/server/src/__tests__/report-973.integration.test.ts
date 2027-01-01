@@ -9,6 +9,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -23,8 +24,8 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * and the grand total being absent when the books were not read.
  *
  * It covers the access rules (role, tenant, year), a year with no regime (`required: false`),
- * the profile's answers and overrides in the form, the Part F reconciliation, and the books being
- * skipped for a business that is not the active one.
+ * the profile's answers and overrides in the form, the Part F reconciliation, and the books of a
+ * business that is not the active one failing to load.
  */
 
 const unbuiltPackageStub = vi.hoisted(
@@ -462,6 +463,7 @@ async function createOwners() {
       [WEAK_USER_ID, OWNER_ID, 'business_owner'],
       [ACCOUNTANT_USER_ID, OWNER_ID, 'accountant'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3)`,
@@ -922,12 +924,13 @@ describe('report 973', () => {
     );
   });
 
-  it('skips the books of a business that is not the active one', async () => {
+  it('says so when the tax computation of a business that is not the active one fails', async () => {
     const result = await report(YEAR, OTHER_OWNER_ID);
     expect(result.owner.id).toBe(OTHER_OWNER_ID);
-    expect(result.booksStatus).toBe('SKIPPED');
+    // it was tried, and that business has no corporate tax rate
+    expect(result.booksStatus).toBe('FAILED');
     expect(result.reconciliation).toBeNull();
-    expect(issue(result, '973.books.skipped')).toMatchObject({ severity: 'WARNING', part: 'F' });
+    expect(issue(result, '973.books.failed')).toMatchObject({ severity: 'WARNING', part: 'F' });
     // nothing was read: no total, rather than a zero that looks like a real answer
     expect(result.partF.grandTotal).toBeNull();
     expect(result.partF.totals).toEqual([]);
@@ -974,5 +977,33 @@ describe('report 973', () => {
       const json = await executeRaw(REPORT_QUERY, { ownerId: null, year });
       expect(json.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
     }
+  });
+
+  it('leaves out of the taxable income what a charge marked with an earlier year books', async () => {
+    await insertRegime(preferredInArea('AREA_A'));
+    const mark = (belongsToYear: number | null) =>
+      execute(
+        /* GraphQL */ `
+          mutation Report973IntegrationMark($chargeId: UUID!, $belongsToYear: Int) {
+            setChargePriorPeriodYear(chargeId: $chargeId, belongsToYear: $belongsToYear) {
+              id
+            }
+          }
+        `,
+        { chargeId: CHARGE, belongsToYear },
+      );
+    await mark(YEAR - 1);
+    try {
+      const result = await report();
+      expect(cell(result.partF.cells, 'F.r36.c7_5')?.numberValue).toBe(US_REVENUE);
+      expect(result.reconciliation).toMatchObject({
+        booksTotal: US_REVENUE,
+        formTotal: US_REVENUE,
+        withinTolerance: true,
+      });
+    } finally {
+      await mark(null);
+    }
+    expect((await report()).reconciliation?.booksTotal).toBe(REVENUE);
   });
 });

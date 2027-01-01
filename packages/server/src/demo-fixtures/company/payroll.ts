@@ -261,6 +261,9 @@ const toEngineTaxProfile = (profile: DemoEmployee['taxProfile']): EngineTaxProfi
   maritalStatus: profile.maritalStatus,
   spouseHasIncome: profile.spouseHasIncome,
   singleParent: false,
+  soleParent: false,
+  childMaintenancePercent: null,
+  combatReserveDaysPreviousYear: null,
   children: profile.children,
   disabled: false,
   newImmigrantSince: null,
@@ -434,7 +437,7 @@ export function buildDemoPayroll(options: DemoPayrollOptions): DemoPayroll {
       const past = history.get(employee.id)!;
       const ytdBefore = buildYtdState({
         month,
-        payslips: past.payslips.map(payslip => ({ month: payslip.month, ytd: payslip.ytd })),
+        payslips: past.payslips,
         salaryRows: [],
         context: {
           startDate: employee.startDate,

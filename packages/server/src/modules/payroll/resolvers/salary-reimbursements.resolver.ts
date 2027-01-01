@@ -11,7 +11,7 @@ import {
   calculateChargePayroll,
   reconcileChargePayroll,
 } from '../helpers/charge-payroll.helper.js';
-import { canReviewPayroll, forbidden } from '../helpers/payroll-access.helper.js';
+import { canReadPayroll, forbidden } from '../helpers/payroll-access.helper.js';
 import { narrowReimbursementSuggestions } from '../helpers/reimbursement-suggestions.helper.js';
 import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
 import { SalaryReimbursementsProvider } from '../providers/salary-reimbursements.provider.js';
@@ -138,14 +138,14 @@ export const salaryReimbursementsResolvers: PayrollModule.Resolvers = {
   SalaryCharge: {
     reimbursements: async (charge, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      if (!canReviewPayroll(caller)) {
+      if (!canReadPayroll(caller)) {
         throw forbidden('Only the business owner or its accountant can see payroll');
       }
       return injector.get(SalaryReimbursementsProvider).getBySalaryChargeId(charge.id);
     },
     reimbursementSuggestions: async (charge, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      if (!canReviewPayroll(caller)) {
+      if (!canReadPayroll(caller)) {
         throw forbidden('Only the business owner or its accountant can see payroll');
       }
       const employeeIds = await employeeIdsOf(injector, charge.owner_id);

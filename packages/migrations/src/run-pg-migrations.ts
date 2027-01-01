@@ -288,7 +288,41 @@ import migration_2026_12_22T16_00_00_year_end_financial_charges from './actions/
 import migration_2026_12_23T10_00_00_swift_fee_per_transfer from './actions/2026-12-23T10-00-00.swift-fee-per-transfer.js';
 import migration_2026_12_24T10_00_00_saved_report_views from './actions/2026-12-24T10-00-00.saved-report-views.js';
 import migration_2026_12_24T12_00_00_workspace_requests from './actions/2026-12-24T12-00-00.workspace-requests.js';
-import migration_2026_12_25T10_00_00_index_documents_duplicate_keys from './actions/2026-12-25T10-00-00.index-documents-duplicate-keys.js';
+import migration_2026_12_24T14_00_00_user_accounts_merge_split_identities from './actions/2026-12-24T14-00-00.user-accounts-merge-split-identities.js';
+import migration_2026_12_24T15_00_00_own_sign_in from './actions/2026-12-24T15-00-00.own-sign-in.js';
+import migration_2026_12_24T15_10_00_access_tokens from './actions/2026-12-24T15-10-00.access-tokens.js';
+import migration_2026_12_24T15_20_00_oauth_server from './actions/2026-12-24T15-20-00.oauth-server.js';
+import migration_2026_12_24T15_30_00_people_by_account from './actions/2026-12-24T15-30-00.people-by-account.js';
+import migration_2026_12_26T10_00_00_classification_history from './actions/2026-12-26T10-00-00.classification-history.js';
+import migration_2026_12_27T10_00_00_ledger_records_locked_trigger from './actions/2026-12-27T10-00-00.ledger-records-locked-trigger.js';
+import migration_2026_12_27T12_00_00_retained_earnings_tax_category from './actions/2026-12-27T12-00-00.retained-earnings-tax-category.js';
+import migration_2026_12_27T14_00_00_financial_statements from './actions/2026-12-27T14-00-00.financial-statements.js';
+import migration_2026_12_27T16_00_00_otsar_hahayal_conversions from './actions/2026-12-27T16-00-00.otsar-hahayal-conversions.js';
+import migration_2026_12_27T17_35_00_ledger_year_end_balances from './actions/2026-12-27T17-35-00.ledger-year-end-balances.js';
+import migration_2026_12_27T18_00_00_financial_statements_replaced_finals from './actions/2026-12-27T18-00-00.financial-statements-replaced-finals.js';
+import migration_2026_12_28T10_00_00_form_973_tools_in_israel from './actions/2026-12-28T10-00-00.form-973-tools-in-israel.js';
+import migration_2026_12_28T12_00_00_depreciation_category_accounts from './actions/2026-12-28T12-00-00.depreciation-category-accounts.js';
+import migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees from './actions/2026-12-28T14-00-00.poalim-securities-commissions-are-fees.js';
+import migration_2026_12_28T20_00_00_tax_adjustment_documents from './actions/2026-12-28T20-00-00.tax-adjustment-documents.js';
+import migration_2026_12_29T10_00_00_drop_business_users_auth0_user_id from './actions/2026-12-29T10-00-00.drop-business-users-auth0-user-id.js';
+import migration_2026_12_29T12_00_00_depreciation_categories_official_rates from './actions/2026-12-29T12-00-00.depreciation-categories-official-rates.js';
+import migration_2026_12_29T18_00_00_bank_fees_import_and_financial_charge_check from './actions/2026-12-29T18-00-00.bank-fees-import-and-financial-charge-check.js';
+import migration_2026_12_29T18_15_00_tax_profile_credit_point_facts from './actions/2026-12-29T18-15-00.tax-profile-credit-point-facts.js';
+import migration_2026_12_29T20_00_00_create_demo_viewer_role from './actions/2026-12-29T20-00-00.create-demo-viewer-role.js';
+import migration_2026_12_29T22_00_00_report_1344_profiles from './actions/2026-12-29T22-00-00.report-1344-profiles.js';
+import migration_2026_12_29T23_00_00_report_1322 from './actions/2026-12-29T23-00-00.report-1322.js';
+import migration_2026_12_31T09_00_00_fund_account_section_14_from from './actions/2026-12-31T09-00-00.fund-account-section-14-from.js';
+import migration_2026_12_31T10_30_00_report_1323 from './actions/2026-12-31T10-30-00.report-1323.js';
+import migration_2026_12_31T12_00_00_provider_key_netsuite from './actions/2026-12-31T12-00-00.provider-key-netsuite.js';
+import migration_2026_12_31T12_10_00_business_trip_names_per_owner from './actions/2026-12-31T12-10-00.business-trip-names-per-owner.js';
+import migration_2026_12_31T12_20_00_netsuite_bank_feed_role from './actions/2026-12-31T12-20-00.netsuite-bank-feed-role.js';
+import migration_2026_12_31T12_30_00_netsuite_links from './actions/2026-12-31T12-30-00.netsuite-links.js';
+import migration_2026_12_31T12_40_00_business_trip_travellers from './actions/2026-12-31T12-40-00.business-trip-travellers.js';
+import migration_2026_12_31T12_50_00_employee_expenses from './actions/2026-12-31T12-50-00.employee-expenses.js';
+import migration_2026_12_31T13_00_00_netsuite_two_way_sync from './actions/2026-12-31T13-00-00.netsuite-two-way-sync.js';
+import migration_2026_12_31T13_10_00_employee_expense_charges_complete from './actions/2026-12-31T13-10-00.employee-expense-charges-complete.js';
+import migration_2026_12_31T14_30_00_charge_prior_period_adjustments from './actions/2026-12-31T14-30-00.charge-prior-period-adjustments.js';
+import migration_2027_01_01T16_00_00_index_documents_duplicate_keys from './actions/2027-01-01T16-00-00.index-documents-duplicate-keys.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -581,7 +615,41 @@ export const MIGRATIONS = [
   migration_2026_12_23T10_00_00_swift_fee_per_transfer,
   migration_2026_12_24T10_00_00_saved_report_views,
   migration_2026_12_24T12_00_00_workspace_requests,
-  migration_2026_12_25T10_00_00_index_documents_duplicate_keys,
+  migration_2026_12_26T10_00_00_classification_history,
+  migration_2026_12_27T10_00_00_ledger_records_locked_trigger,
+  migration_2026_12_27T12_00_00_retained_earnings_tax_category,
+  migration_2026_12_27T14_00_00_financial_statements,
+  migration_2026_12_27T16_00_00_otsar_hahayal_conversions,
+  migration_2026_12_27T17_35_00_ledger_year_end_balances,
+  migration_2026_12_27T18_00_00_financial_statements_replaced_finals,
+  migration_2026_12_28T10_00_00_form_973_tools_in_israel,
+  migration_2026_12_28T12_00_00_depreciation_category_accounts,
+  migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees,
+  migration_2026_12_24T14_00_00_user_accounts_merge_split_identities,
+  migration_2026_12_24T15_00_00_own_sign_in,
+  migration_2026_12_24T15_10_00_access_tokens,
+  migration_2026_12_24T15_20_00_oauth_server,
+  migration_2026_12_24T15_30_00_people_by_account,
+  migration_2026_12_28T20_00_00_tax_adjustment_documents,
+  migration_2026_12_29T10_00_00_drop_business_users_auth0_user_id,
+  migration_2026_12_29T12_00_00_depreciation_categories_official_rates,
+  migration_2026_12_29T18_00_00_bank_fees_import_and_financial_charge_check,
+  migration_2026_12_29T18_15_00_tax_profile_credit_point_facts,
+  migration_2026_12_29T20_00_00_create_demo_viewer_role,
+  migration_2026_12_29T22_00_00_report_1344_profiles,
+  migration_2026_12_29T23_00_00_report_1322,
+  migration_2026_12_31T09_00_00_fund_account_section_14_from,
+  migration_2026_12_31T10_30_00_report_1323,
+  migration_2026_12_31T12_00_00_provider_key_netsuite,
+  migration_2026_12_31T12_10_00_business_trip_names_per_owner,
+  migration_2026_12_31T12_20_00_netsuite_bank_feed_role,
+  migration_2026_12_31T12_30_00_netsuite_links,
+  migration_2026_12_31T12_40_00_business_trip_travellers,
+  migration_2026_12_31T12_50_00_employee_expenses,
+  migration_2026_12_31T13_00_00_netsuite_two_way_sync,
+  migration_2026_12_31T13_10_00_employee_expense_charges_complete,
+  migration_2026_12_31T14_30_00_charge_prior_period_adjustments,
+  migration_2027_01_01T16_00_00_index_documents_duplicate_keys,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

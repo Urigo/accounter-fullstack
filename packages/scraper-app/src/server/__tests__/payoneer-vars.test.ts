@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkAccounts, type AccountRecord } from '../check-accounts.js';
 import { payoneerVars, toPayoneerTransactionInput } from '../graphql/mutations.js';
 import type { PayoneerActivityItem } from '../scrapers/payoneer.js';
+import { vaultOf } from './helpers/business.js';
 
 // Made-up values in the shapes Payoneer sends. No real account data.
 const payment: PayoneerActivityItem = {
@@ -122,16 +123,16 @@ describe('checkAccounts for payoneer', () => {
 
   it('accepts a known account, and blocks an unknown one', () => {
     expect(
-      checkAccounts('payoneer', [{ accountId: '10000001' }], [record('accepted')]),
+      checkAccounts('payoneer', [{ accountId: '10000001' }], vaultOf([record('accepted')])),
     ).toMatchObject({ unknown: [], ignored: [] });
-    expect(checkAccounts('payoneer', [{ accountId: '10000001' }], []).unknown).toEqual([
+    expect(checkAccounts('payoneer', [{ accountId: '10000001' }], vaultOf([])).unknown).toEqual([
       '10000001',
     ]);
   });
 
   it('reports an ignored account', () => {
     expect(
-      checkAccounts('payoneer', [{ accountId: '10000001' }], [record('ignored')]).ignored,
+      checkAccounts('payoneer', [{ accountId: '10000001' }], vaultOf([record('ignored')])).ignored,
     ).toEqual(['10000001']);
   });
 });

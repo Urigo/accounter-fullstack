@@ -17,40 +17,47 @@ import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 
+/** The fields shown here, for the query below and the one of the whole section (`salaries-info.tsx`). */
+export const salaryReimbursementsFragment = graphql`
+  fragment SalaryReimbursements_charge on Charge {
+    __typename
+    ... on SalaryCharge {
+      reimbursements {
+        id
+        employee {
+          id
+          name
+        }
+        reimbursedCharge {
+          id
+          userDescription
+        }
+        amount {
+          raw
+        }
+      }
+      reimbursementSuggestions {
+        employee {
+          id
+          name
+        }
+        charge {
+          id
+          userDescription
+          minDocumentsDate
+        }
+        owed {
+          raw
+        }
+      }
+    }
+  }
+`;
+
 const reimbursementsQuery = graphql`
   query SalaryReimbursementsQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
-      __typename
-      ... on SalaryCharge {
-        reimbursements {
-          id
-          employee {
-            id
-            name
-          }
-          reimbursedCharge {
-            id
-            userDescription
-          }
-          amount {
-            raw
-          }
-        }
-        reimbursementSuggestions {
-          employee {
-            id
-            name
-          }
-          charge {
-            id
-            userDescription
-            minDocumentsDate
-          }
-          owed {
-            raw
-          }
-        }
-      }
+      ...SalaryReimbursements_charge @relay(mask: false)
     }
   }
 `;
@@ -181,7 +188,7 @@ export function SalaryChargeReimbursements({
               <TableRow>
                 <TableHead>{t('Employee')}</TableHead>
                 <TableHead>{t('Expense')}</TableHead>
-                <TableHead className="text-end">{t('Refunded')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Refunded')}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -197,8 +204,8 @@ export function SalaryChargeReimbursements({
                       {chargeLabel(row.reimbursedCharge)}
                     </Link>
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {formatIls(row.amount.raw)}
+                  <TableCell className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(row.amount.raw)}</bdi>
                   </TableCell>
                   <TableCell className="text-end">
                     <Button
@@ -226,7 +233,7 @@ export function SalaryChargeReimbursements({
               <TableRow>
                 <TableHead>{t('Still owed to')}</TableHead>
                 <TableHead>{t('Expense')}</TableHead>
-                <TableHead className="text-end">{t('Owed')}</TableHead>
+                <TableHead className="text-end rtl:text-start">{t('Owed')}</TableHead>
                 <TableHead className="text-end">{t('Refunded here')}</TableHead>
                 <TableHead />
               </TableRow>
@@ -250,8 +257,8 @@ export function SalaryChargeReimbursements({
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className="text-end tabular-nums">
-                      {formatIls(suggestion.owed.raw)}
+                    <TableCell className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(suggestion.owed.raw)}</bdi>
                     </TableCell>
                     <TableCell className="text-end">
                       <Input

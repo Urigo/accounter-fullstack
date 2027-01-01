@@ -14,7 +14,7 @@ import {
 
 const { getAuthHeaders, refreshAuth, toastError } = vi.hoisted(() => ({
   getAuthHeaders:
-    vi.fn<(options?: { unscoped?: boolean; businessId?: string }) => Promise<Record<string, string>>>(),
+    vi.fn<(options?: { unscoped?: boolean; businessId?: string }) => Record<string, string>>(),
   refreshAuth: vi.fn<() => Promise<void>>(),
   toastError: vi.fn<(title: string, options?: unknown) => void>(),
 }));
@@ -78,7 +78,7 @@ function run(
 
 beforeEach(() => {
   fetchMock.mockReset();
-  getAuthHeaders.mockReset().mockResolvedValue({ Authorization: 'Bearer token-1' });
+  getAuthHeaders.mockReset().mockReturnValue({ 'x-business-scope': 'business-1' });
   refreshAuth.mockReset().mockResolvedValue(undefined);
   toastError.mockReset();
   vi.stubGlobal('fetch', fetchMock);
@@ -90,7 +90,7 @@ afterEach(() => {
 });
 
 describe('fetchGraphQL', () => {
-  it('posts the operation with the session headers', async () => {
+  it('posts the operation with the session cookie and the business scope', async () => {
     fetchMock.mockResolvedValue(json({ data: { charges: { totalCount: 3 } } }));
 
     const outcome = await run();
@@ -100,8 +100,9 @@ describe('fetchGraphQL', () => {
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe('http://api.test/graphql');
     expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('include');
     expect(init.headers).toMatchObject({
-      Authorization: 'Bearer token-1',
+      'x-business-scope': 'business-1',
       'content-type': 'application/json',
       accept: INCREMENTAL_ACCEPT,
     });
@@ -136,6 +137,7 @@ describe('fetchGraphQL', () => {
     await run(MUTATION, {}, { 'variables.documents.0': file });
 
     const [, init] = fetchMock.mock.calls[0]!;
+    expect(init.credentials).toBe('include');
     // The browser adds the form's own type, with its boundary.
     expect(init.headers).not.toHaveProperty('content-type');
     const form = init.body as FormData;
@@ -235,26 +237,23 @@ describe('fetchGraphQL', () => {
     );
   });
 
-  it('refreshes the session and sends the operation again when the token was refused', async () => {
+  it('has the person sign in and sends the operation again when the session was refused', async () => {
     fetchMock
       .mockResolvedValueOnce(
         json({ errors: [{ message: 'expired', extensions: { code: 'UNAUTHENTICATED' } }] }),
       )
       .mockResolvedValueOnce(json({ data: { charges: { totalCount: 3 } } }));
-    getAuthHeaders
-      .mockResolvedValueOnce({ Authorization: 'Bearer token-1' })
-      .mockResolvedValueOnce({ Authorization: 'Bearer token-2' });
 
     const outcome = await run();
 
     expect(refreshAuth).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1]![1].headers).toMatchObject({ Authorization: 'Bearer token-2' });
+    expect(fetchMock.mock.calls[1]).toEqual(fetchMock.mock.calls[0]);
     expect(outcome.responses).toHaveLength(1);
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  it('gives up after one refresh when the token is refused again', async () => {
+  it('gives up after one sign-in when the session is refused again', async () => {
     fetchMock.mockImplementation(async () =>
       json({ errors: [{ message: 'expired', extensions: { code: 'UNAUTHENTICATED' } }] }),
     );

@@ -6,6 +6,7 @@ import { Client, fetchExchange, Provider } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WelcomePage } from '../../components/screens/welcome.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
+import { useWorkspaceFeatures } from '../../hooks/use-workspace-features.js';
 import { createTestEnvironment, type TestPayload } from '../../relay/testing-environment.js';
 import { ProtectedRoute } from '../../router/guards/auth-guards.js';
 import { ROUTES } from '../../router/routes.js';
@@ -15,18 +16,21 @@ import '../signed-in-user-provider.js';
 import { UserProvider } from '../user-provider.js';
 
 /**
- * Opening the app sends one boot request: the user context and the onboarding guard's `viewer`
- * travel together, and for a provisioned user the guard sends nothing of its own. A not-active
+ * Opening the app sends one boot request: the user context, the onboarding guard's `viewer` and the
+ * optional parts of the menu travel together, and for a provisioned user the guard sends nothing of
+ * its own. A not-active
  * answer is the one the guard reads again before acting on it, since it can be stale by then.
  *
- * The answer is also read again whenever it can have changed: for a new business scope or
- * identity behind the loader, and in the background once the guard learns it is out of date.
+ * The answer is also read again whenever it can have changed: for a new business scope behind the
+ * loader, and in the background once the guard learns it is out of date.
  */
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { useAuth0Mock } = vi.hoisted(() => ({ useAuth0Mock: vi.fn() }));
-vi.mock('@auth0/auth0-react', () => ({ useAuth0: useAuth0Mock }));
+// Whether a page opens as somebody's is settled as its code loads.
+vi.hoisted(() => {
+  localStorage.setItem('accounter:session', '{"email":"member@example.com"}');
+});
 const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
 vi.mock('../../relay/environment.js', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -53,6 +57,15 @@ const OTHER_SCOPE_USER_CONTEXT = {
   defaultLocalCurrency: 'USD',
 };
 
+/** A business that uses none of the optional parts. */
+const NO_FEATURES = {
+  id: 'business-1',
+  employeeExpenses: false,
+  netSuite: false,
+  myExpenses: false,
+  myPayroll: false,
+};
+
 /** What the server answers: the same for every operation, or chosen per operation name. */
 type Answer =
   TestPayload | 'network-error' | ((operationName: string) => TestPayload | 'network-error');
@@ -70,20 +83,21 @@ const NEW_VIEWER = { ...ACTIVE_VIEWER, email: 'new@example.com', status: 'NO_WOR
 function activeBoot(
   userContext: typeof USER_CONTEXT = USER_CONTEXT,
   viewer = ACTIVE_VIEWER,
+  features: Partial<typeof NO_FEATURES> = {},
 ): TestPayload {
-  return { data: { viewer, userContext } };
+  return {
+    data: { viewer, userContext, workspaceFeatures: { ...NO_FEATURES, ...features } },
+  };
 }
 
 /** The boot answer for an identity linked to no business: `viewer` answers, `userContext` fails. */
 const NO_WORKSPACE_BOOT: TestPayload = {
-  data: { viewer: NEW_VIEWER, userContext: null },
-  errors: [
-    {
-      message: 'Onboarding required',
-      path: ['userContext'],
-      extensions: { code: 'ONBOARDING_REQUIRED' },
-    },
-  ],
+  data: { viewer: NEW_VIEWER, userContext: null, workspaceFeatures: null },
+  errors: ['userContext', 'workspaceFeatures'].map(field => ({
+    message: 'Onboarding required',
+    path: [field],
+    extensions: { code: 'ONBOARDING_REQUIRED' },
+  })),
 };
 
 /**
@@ -112,12 +126,19 @@ function holdAnswers(): void {
 
 /** The user context the screen rendered with, one entry per render: `business-1/ILS`, or `none`. */
 let contextsSeen: string[];
+/** The optional parts of the menu that each render was given. */
+let featuresSeen: string[];
 let screenMounts: number;
 
 /** Stands in for a screen of the app: shows what the provider gives it, and keeps a record. */
 function Screen(): ReactElement {
   const { userContext, refreshUserContext } = useContext(UserContext);
   const { viewer } = useSessionViewer();
+  const features = Object.entries(useWorkspaceFeatures())
+    .filter(([, on]) => on === true)
+    .map(([name]) => name)
+    .join(', ');
+  featuresSeen.push(features);
   const seen = userContext
     ? `${userContext.context.adminBusinessId}/${userContext.context.defaultLocalCurrency}`
     : 'none';
@@ -130,6 +151,7 @@ function Screen(): ReactElement {
       Charges Page
       <output data-slot="context">{seen}</output>
       <output data-slot="status">{viewer?.status ?? 'unknown'}</output>
+      <output data-slot="features">{features}</output>
       <button type="button" data-slot="refresh" onClick={() => void refreshUserContext?.()}>
         Refresh
       </button>
@@ -138,7 +160,7 @@ function Screen(): ReactElement {
 }
 
 /** The text the screen shows in one of its slots, or undefined while the screen is not mounted. */
-function shown(slot: 'context' | 'status'): string | undefined {
+function shown(slot: 'context' | 'status' | 'features'): string | undefined {
   return container.querySelector(`[data-slot="${slot}"]`)?.textContent ?? undefined;
 }
 
@@ -227,8 +249,6 @@ async function openApp(
   await settle();
   return {
     router,
-    /** Renders again with the same clients, as when something above the app changes. */
-    rerender: render,
     /**
      * What applying a business scope does (`setBusinessScope`): the app is handed a new urql
      * client and a new Relay store, and from then on the server answers for the new scope.
@@ -245,15 +265,11 @@ beforeEach(() => {
   operations = [];
   answersHeld = null;
   contextsSeen = [];
+  featuresSeen = [];
   screenMounts = 0;
   root = null;
   container = document.createElement('div');
   document.body.append(container);
-  useAuth0Mock.mockReturnValue({
-    isAuthenticated: true,
-    isLoading: false,
-    user: { email: 'member@example.com' },
-  });
 });
 
 afterEach(async () => {
@@ -272,6 +288,25 @@ describe('the boot request', () => {
     expect(operations).toEqual(['SignedInUserProviderQuery']);
     // From its first render: screens seed their filters from the user context as they mount.
     expect(new Set(contextsSeen)).toEqual(new Set(['business-1/ILS']));
+  });
+
+  it('brings the optional parts of the menu, so none of them shows up later', async () => {
+    await openApp(activeBoot(USER_CONTEXT, ACTIVE_VIEWER, { netSuite: true, myExpenses: true }));
+
+    expect(new Set(featuresSeen)).toEqual(new Set(['netSuite, myExpenses']));
+    expect(operations).toEqual(['SignedInUserProviderQuery']);
+  });
+
+  it('opens the app without the optional parts when they could not be read', async () => {
+    await openApp({
+      data: { viewer: ACTIVE_VIEWER, userContext: USER_CONTEXT, workspaceFeatures: null },
+      errors: [{ message: 'Something went wrong', path: ['workspaceFeatures'] }],
+    });
+
+    expect(container.textContent).toContain('Charges Page');
+    expect(shown('context')).toBe('business-1/ILS');
+    expect(shown('features')).toBe('');
+    expect(operations).toEqual(['SignedInUserProviderQuery']);
   });
 
   it('sends a user with no workspace to /welcome, once a fresh read agrees', async () => {
@@ -397,33 +432,6 @@ describe('a boot answer that went out of date', () => {
     expect(screenMounts).toBe(2);
   });
 
-  it('reads it again, behind the loader, for another identity signed in without a reload', async () => {
-    let identity = 'member@example.com';
-    const app = await openApp(() =>
-      activeBoot(identity === 'member@example.com' ? USER_CONTEXT : OTHER_SCOPE_USER_CONTEXT),
-    );
-    expect(shown('context')).toBe('business-1/ILS');
-
-    // Re-authentication in place can sign in as someone else.
-    identity = 'other@example.com';
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      isLoading: false,
-      user: { email: identity },
-    });
-    holdAnswers();
-    await app.rerender();
-    expect(container.textContent).not.toContain('Charges Page');
-    contextsSeen = [];
-    releaseAnswers();
-    await settle();
-
-    expect(operations).toEqual(['SignedInUserProviderQuery', 'SignedInUserProviderQuery']);
-    expect(shown('context')).toBe('business-2/USD');
-    // The app comes back on the new identity's context, from its first render.
-    expect(new Set(contextsSeen)).toEqual(new Set(['business-2/USD']));
-  });
-
   it('re-reads in place when a screen asks for it, keeping the app mounted', async () => {
     let currency = 'ILS';
     await openApp(() => activeBoot({ ...USER_CONTEXT, defaultLocalCurrency: currency }));
@@ -442,8 +450,24 @@ describe('a boot answer that went out of date', () => {
     expect(screenMounts).toBe(1);
   });
 
-  it('keeps the user context it has when such a re-read fails', async () => {
-    await openApp(() => (operations.length > 1 ? 'network-error' : activeBoot()));
+  it('offers a part that was just turned on, such as NetSuite once it is connected', async () => {
+    let netSuite = false;
+    await openApp(() => activeBoot(USER_CONTEXT, ACTIVE_VIEWER, { netSuite }));
+    expect(shown('features')).toBe('');
+
+    netSuite = true;
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-slot="refresh"]')?.click();
+    });
+    await settle();
+
+    expect(shown('features')).toBe('netSuite');
+    expect(screenMounts).toBe(1);
+  });
+
+  it('keeps the user context and the menu it has when such a re-read fails', async () => {
+    const boot = activeBoot(USER_CONTEXT, ACTIVE_VIEWER, { netSuite: true });
+    await openApp(() => (operations.length > 1 ? 'network-error' : boot));
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-slot="refresh"]')?.click();
@@ -453,6 +477,7 @@ describe('a boot answer that went out of date', () => {
     expect(operations).toEqual(['SignedInUserProviderQuery', 'SignedInUserProviderQuery']);
     expect(container.textContent).toContain('Charges Page');
     expect(shown('context')).toBe('business-1/ILS');
+    expect(shown('features')).toBe('netSuite');
     expect(screenMounts).toBe(1);
   });
 });

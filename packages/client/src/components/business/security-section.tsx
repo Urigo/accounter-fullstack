@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Label } from '@/components/ui/label.js';
@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from '@/components/ui/select.js';
 import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
-import { t } from '../../i18n/index.js';
+import { ltr, t } from '../../i18n/index.js';
 import type { SecuritySectionQuery } from '../../relay/__generated__/SecuritySectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
@@ -28,6 +28,7 @@ import {
   SecurityExecutionsTable,
 } from '../securities/security-executions-table.js';
 import { SecurityHeading } from '../securities/security-heading.js';
+import { SecurityPriceCard } from '../securities/security-price-card.js';
 import { SecurityPricesCard } from '../securities/security-prices-card.js';
 
 /** The two groups a security is held in, as `isTradable` true and false */
@@ -82,6 +83,8 @@ const securitySectionQuery = graphql`
           id
           amount {
             formatted
+            raw
+            currency
           }
           coveredQuantity
           unknownCostQuantity
@@ -167,6 +170,10 @@ export function SecuritySection({ businessId }: Props): ReactElement {
     useUpdateSecurityBusinessTradability();
 
   const history = data?.securityBusinessHistory;
+  const trades = useMemo(
+    () => (history?.executions ?? []).map(({ execution }) => execution),
+    [history],
+  );
   // The export is what the table shows: the executions of the account picked, oldest first.
   const createExecutionsFile = useCallback(async () => {
     const { security, executions = [], accounts = [] } = history ?? {};
@@ -240,9 +247,9 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* Quantities can be fractional for ETFs and mutual funds. */}
             <Stat label={t('Current hold')} value={formatSecurityDecimal(position.quantity)} />
-            <Stat label={t('Average cost')} value={position.averageCost?.formatted ?? '—'} />
-            <Stat label={t('Total bought')} value={position.totalBought?.formatted ?? '—'} />
-            <Stat label={t('Total sold')} value={position.totalSold?.formatted ?? '—'} />
+            <Stat label={t('Average cost')} value={ltr(position.averageCost?.formatted ?? '—')} />
+            <Stat label={t('Total bought')} value={ltr(position.totalBought?.formatted ?? '—')} />
+            <Stat label={t('Total sold')} value={ltr(position.totalSold?.formatted ?? '—')} />
             <Stat label={t('Cost of holding')} value={formatCostOfHolding(position.costBasis)} />
           </div>
           <div className="text-xs text-gray-400">
@@ -266,6 +273,14 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           </div>
         </CardContent>
       </Card>
+
+      <SecurityPriceCard
+        businessId={businessId}
+        since={position.historyStartDate ?? null}
+        enteredPrices={security.prices}
+        trades={trades}
+        costBasis={position.costBasis ?? null}
+      />
 
       <SecurityPricesCard
         businessId={businessId}

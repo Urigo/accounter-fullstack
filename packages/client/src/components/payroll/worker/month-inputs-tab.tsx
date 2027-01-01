@@ -14,7 +14,7 @@ import {
   useApproveMonthInputs,
   useSetPayrollMonthInputs,
 } from '../../../hooks/use-payroll-run-mutations.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, numericDateLocale, t } from '../../../i18n/index.js';
 import type {
   MonthInputsTab_worker$data,
   MonthInputsTab_worker$key,
@@ -32,6 +32,7 @@ import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { Textarea } from '../../ui/textarea.js';
+import { PayrollMonthInput } from '../period-pickers.js';
 import { InputsStatusBadge } from '../status-badges.js';
 import { Cell, ListEditor } from './list-editor.js';
 
@@ -58,6 +59,7 @@ const workerFragment = graphql`
       reserveDutyPay
       employeeNote
       ownerNote
+      submittedAt
     }
   }
 `;
@@ -82,7 +84,7 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
       <div className="flex items-center justify-between">
         <p className="text-sm text-gray-600">
           {t(
-            'Employees submit their vacation, sick and reserve-duty days; they count once approved.',
+            'Employees report their days off, or that they had none, for the owner to approve. The calculation counts them before that too.',
           )}
         </p>
         {canEdit && (
@@ -98,10 +100,11 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
             <TableRow>
               <TableHead>{t('Month')}</TableHead>
               <TableHead>{t('Status')}</TableHead>
-              <TableHead className="text-end">{t('Work days')}</TableHead>
-              <TableHead className="text-end">{t('Vacation')}</TableHead>
-              <TableHead className="text-end">{t('Sick')}</TableHead>
-              <TableHead className="text-end">{t('Reserve duty')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Work days')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Vacation')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Sick')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Reserve duty')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Other employer')}</TableHead>
               <TableHead>{t('One-off items')}</TableHead>
               <TableHead>{t('Notes')}</TableHead>
               <TableHead />
@@ -110,7 +113,7 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
           <TableBody>
             {sorted.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={9} className="py-6 text-center text-gray-500">
+                <TableCell colSpan={10} className="py-6 text-center text-gray-500">
                   {t('No month inputs yet')}
                 </TableCell>
               </TableRow>
@@ -120,21 +123,36 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
                   <TableCell>{formatMonth(input.month)}</TableCell>
                   <TableCell>
                     <InputsStatusBadge status={input.status} />
+                    {input.submittedAt && (
+                      <span className="block text-xs text-gray-500">
+                        {t('Reported {date}', {
+                          date: new Date(input.submittedAt).toLocaleDateString(numericDateLocale),
+                        })}
+                      </span>
+                    )}
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
+                  <TableCell className="text-end rtl:text-start tabular-nums">
                     {formatNumber(input.workDays)}
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
+                  <TableCell className="text-end rtl:text-start tabular-nums">
                     {formatNumber(input.vacationDays)}
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
+                  <TableCell className="text-end rtl:text-start tabular-nums">
                     {formatNumber(input.sickDays)}
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">
+                  <TableCell className="text-end rtl:text-start tabular-nums">
                     {formatNumber(input.reserveDays)}
                     {input.reserveDutyPay ? (
                       <span className="block text-xs text-gray-500">
-                        {t('BL pay {amount}', { amount: formatIls(input.reserveDutyPay, 0) })}
+                        {t('BL pay {amount}', { amount: ltr(formatIls(input.reserveDutyPay, 0)) })}
+                      </span>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(input.otherEmployerSalary, 0)}</bdi>
+                    {input.otherEmployerTax ? (
+                      <span className="block text-xs text-gray-500">
+                        {t('Tax {amount}', { amount: ltr(formatIls(input.otherEmployerTax, 0)) })}
                       </span>
                     ) : null}
                   </TableCell>
@@ -142,7 +160,9 @@ export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactEleme
                     {input.payItems.length === 0
                       ? '—'
                       : input.payItems
-                          .map(item => `${item.label || item.code} ${formatIls(item.amount, 0)}`)
+                          .map(
+                            item => `${item.label || item.code} ${ltr(formatIls(item.amount, 0))}`,
+                          )
                           .join(', ')}
                   </TableCell>
                   <TableCell className="max-w-64 text-sm text-gray-600">
@@ -270,8 +290,9 @@ function MonthInputsDialog({
     }
   };
 
+  // A label that wraps makes its cell taller: the inputs of a row stay level at the bottom.
   const numberInput = (key: keyof Form, label: string): ReactElement => (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col justify-end gap-1.5">
       <Label htmlFor={`inputs-${key}`}>{label}</Label>
       <Input
         id={`inputs-${key}`}
@@ -294,14 +315,13 @@ function MonthInputsDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-4">
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col justify-end gap-1.5">
               <Label htmlFor="inputs-month">{t('Month')}</Label>
-              <Input
+              <PayrollMonthInput
                 id="inputs-month"
-                type="month"
-                value={month}
-                onChange={event => setMonth(event.target.value)}
-                required
+                className="w-full"
+                month={isPayrollMonth(month) ? month : null}
+                onChange={setMonth}
               />
             </div>
             {numberInput('workDays', t('Work days'))}

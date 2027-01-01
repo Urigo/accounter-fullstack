@@ -8,11 +8,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
  *
  * Pins that, with MCP_LOCAL_DEV_AUTH_USER_ID set, a request with no bearer token is served as
  * that user, that every upstream call carries X-Dev-Auth and never Authorization (even when the
- * caller sent one), and that the Auth0 verifier is never consulted.
+ * caller sent one), and that no token is ever verified.
  */
 
 const verifyAccessToken = vi.fn(async () => {
-  throw new Error('the Auth0 verifier must not run in local dev-auth mode');
+  throw new Error('no token is verified in local dev-auth mode');
 });
 vi.mock('../auth/verifier.js', () => ({ verifyAccessToken }));
 
@@ -63,8 +63,8 @@ beforeAll(async () => {
   const upstreamPort = await listen(upstream);
 
   vi.stubEnv('MCP_PUBLIC_BASE_URL', 'http://localhost:3100');
-  vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-  vi.stubEnv('AUTH0_AUDIENCE', 'mcp-api');
+  vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+  vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
   vi.stubEnv('GRAPHQL_UPSTREAM_URL', `http://127.0.0.1:${upstreamPort}/graphql`);
   vi.stubEnv('MCP_ENABLED', '1');
   vi.stubEnv('MCP_LOCAL_DEV_AUTH_USER_ID', USER_ID);

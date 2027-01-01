@@ -1,5 +1,5 @@
 import { MasavValidationError } from './errors.js';
-import { encodeCp862, toVisualOrder } from './text.js';
+import { TEXT_FORMATS, type TextFormat } from './text.js';
 import type { MasavCreditFile, MasavCreditFileInput } from './types.js';
 import {
   normalizeInput,
@@ -32,7 +32,7 @@ function record(fields: string[]): string {
 }
 
 /** Header record "K" (spec 3.1). */
-function headerRecord(input: NormalizedInput): string {
+function headerRecord(input: NormalizedInput, text: TextFormat): string {
   return record([
     'K',
     input.institutionCode,
@@ -44,15 +44,19 @@ function headerRecord(input: NormalizedInput): string {
     input.creationDate,
     input.senderCode,
     zeros(6),
-    // Right-aligned ("צמוד לימין"), in print (visual) order.
-    toVisualOrder(input.institutionName).padStart(WIDTHS.institutionName, ' '),
+    // Right-aligned ("צמוד לימין").
+    text.arrange(input.institutionName).padStart(WIDTHS.institutionName, ' '),
     blanks(56),
     'KOT',
   ]);
 }
 
 /** Movement record "1" (spec 3.2). */
-function movementRecord(input: NormalizedInput, payment: NormalizedPayment): string {
+function movementRecord(
+  input: NormalizedInput,
+  payment: NormalizedPayment,
+  text: TextFormat,
+): string {
   return record([
     '1',
     input.institutionCode,
@@ -64,7 +68,7 @@ function movementRecord(input: NormalizedInput, payment: NormalizedPayment): str
     payment.accountNumber,
     '0',
     payment.beneficiaryId,
-    toVisualOrder(payment.name).padEnd(WIDTHS.beneficiaryName, ' '),
+    text.padPayee(text.arrange(payment.name), WIDTHS.beneficiaryName),
     amountField(payment.amountAgorot, WIDTHS.amount),
     payment.reference,
     payment.period,
@@ -109,15 +113,16 @@ export function generateMasavCreditFile(input: MasavCreditFileInput): MasavCredi
     throw new MasavValidationError(issues);
   }
 
+  const text = TEXT_FORMATS[input.textEncoding ?? 'CP862'];
   const records = [
-    headerRecord(normalized),
-    ...normalized.payments.map(payment => movementRecord(normalized, payment)),
+    headerRecord(normalized, text),
+    ...normalized.payments.map(payment => movementRecord(normalized, payment, text)),
     totalRecord(normalized),
     END_RECORD,
   ];
 
   return {
-    bytes: encodeCp862(records.map(line => line + LINE_ENDING).join('')),
+    bytes: text.encode(records.map(line => line + LINE_ENDING).join('')),
     records,
     paymentCount: normalized.payments.length,
     totalAgorot: normalized.totalAgorot,

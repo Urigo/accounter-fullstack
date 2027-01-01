@@ -1,11 +1,16 @@
 import { Suspense, type ComponentType, type ReactElement } from 'react';
 import { Navigate, type Params, type RouteObject } from 'react-router';
 import { ErrorBoundary } from '../components/error-boundary.js';
+import { PUBLIC_PAGES, publicPath } from '../components/landing/public-pages.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
 import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';
 import { parseYearSearchParam } from '../helpers/search-params.js';
 import { t } from '../i18n/index.js';
-import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
+import {
+  businessLedgerBreadcrumb,
+  businessTabBreadcrumb,
+  taxCategoryTabBreadcrumb,
+} from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
 import { RootLayout } from './layouts/root-layout.js';
@@ -13,12 +18,24 @@ import { lazyScreen, ScreenFallbackContext } from './lazy-screen.js';
 import {
   allChargesLoader,
   balanceReportLoader,
+  businessLedgerLoader,
   businessLoader,
   chargeLoader,
+  chartsRedirectLoader,
+  contractsLoader,
+  expenseSettingsLoader,
+  expensesLoader,
+  financialStatementsLoader,
   loadAllChargesScreen,
   loadBusinessScreen,
   loadTaxCategoryScreen,
+  myExpensesLoader,
   myPayrollLoader,
+  netSuiteBankFeedLoader,
+  netSuiteDocumentsLoader,
+  netSuitePaymentsLoader,
+  netSuiteSettingsLoader,
+  netSuiteTravelReportLoader,
   payrollAuditLoader,
   payrollMonthLoader,
   pensionsLoader,
@@ -27,9 +44,11 @@ import {
   shouldRevalidateAllCharges,
   shouldRevalidateBalanceReport,
   shouldRevalidateEntityScreen,
+  shouldRevalidateFinancialStatements,
   shouldRevalidateRoot,
   shouldRevalidateVatMonthlyReport,
   taxCategoryLoader,
+  travellerReportLoader,
   vatMonthlyReportLoader,
   workerLoader,
   workersLoader,
@@ -123,14 +142,9 @@ const BusinessTrips = lazyScreen(() =>
 const BusinessTrip = lazyScreen(() =>
   import('../components/business-trips/business-trip.js').then(m => ({ default: m.BusinessTrip })),
 );
-
-// Charts
-const ChartPage = lazyScreen(() =>
-  import('../components/charts/index.js').then(m => ({ default: m.ChartPage })),
-);
-const MonthlyIncomeExpenseChart = lazyScreen(() =>
-  import('../components/charts/monthly-income-expense/index.js').then(m => ({
-    default: m.MonthlyIncomeExpenseChart,
+const TravellerReport = lazyScreen(() =>
+  import('../components/business-trips/traveller-report/index.js').then(m => ({
+    default: m.TravellerReport,
   })),
 );
 
@@ -185,6 +199,11 @@ const ProfitAndLossReportYearRedirect = lazyScreen(() =>
 const TaxReport = lazyScreen(() =>
   import('../components/reports/tax-report/index.js').then(m => ({ default: m.TaxReport })),
 );
+const TaxAdjustmentDocument = lazyScreen(() =>
+  import('../components/screens/reports/tax-adjustment-document/index.js').then(m => ({
+    default: m.TaxAdjustmentDocument,
+  })),
+);
 const TaxReportYearRedirect = lazyScreen(() =>
   import('../components/reports/tax-report/index.js').then(m => ({
     default: m.TaxReportYearRedirect,
@@ -205,9 +224,29 @@ const Shaam6111Report = lazyScreen(() =>
     default: m.Shaam6111Report,
   })),
 );
+const Form1214Signature = lazyScreen(() =>
+  import('../components/screens/reports/form-1214-signature/index.js').then(m => ({
+    default: m.Form1214Signature,
+  })),
+);
 const Form1214Report = lazyScreen(() =>
   import('../components/screens/reports/form-1214-report/index.js').then(m => ({
     default: m.Form1214Report,
+  })),
+);
+const Forms1322Report = lazyScreen(() =>
+  import('../components/screens/reports/forms-1322-report/index.js').then(m => ({
+    default: m.Forms1322Report,
+  })),
+);
+const Form1323Report = lazyScreen(() =>
+  import('../components/screens/reports/form-1323-report/index.js').then(m => ({
+    default: m.Form1323Report,
+  })),
+);
+const Form1344Report = lazyScreen(() =>
+  import('../components/screens/reports/form-1344-report/index.js').then(m => ({
+    default: m.Form1344Report,
   })),
 );
 const Form901aReport = lazyScreen(() =>
@@ -233,6 +272,11 @@ const YearlyLedgerReport = lazyScreen(() =>
 const CorporateTaxRulingComplianceReport = lazyScreen(() =>
   import('../components/reports/corporate-tax-ruling-compliance-report/index.js').then(m => ({
     default: m.CorporateTaxRulingComplianceReport,
+  })),
+);
+const FinancialStatements = lazyScreen(() =>
+  import('../components/screens/reports/financial-statements/index.js').then(m => ({
+    default: m.FinancialStatements,
   })),
 );
 const BalanceReport = lazyScreen(() =>
@@ -288,6 +332,48 @@ const MyPayroll = lazyScreen(() =>
   import('../components/payroll/my-payroll/index.js').then(m => ({ default: m.MyPayroll })),
 );
 
+// Employee expenses
+const Expenses = lazyScreen(() =>
+  import('../components/employee-expenses/expenses/index.js').then(m => ({ default: m.Expenses })),
+);
+const ExpenseSettings = lazyScreen(() =>
+  import('../components/employee-expenses/expense-settings/index.js').then(m => ({
+    default: m.ExpenseSettings,
+  })),
+);
+const MyExpenses = lazyScreen(() =>
+  import('../components/employee-expenses/my-expenses/index.js').then(m => ({
+    default: m.MyExpenses,
+  })),
+);
+
+// NetSuite
+const NetSuiteDocuments = lazyScreen(() =>
+  import('../components/netsuite/netsuite-documents/index.js').then(m => ({
+    default: m.NetSuiteDocuments,
+  })),
+);
+const NetSuitePayments = lazyScreen(() =>
+  import('../components/netsuite/netsuite-payments/index.js').then(m => ({
+    default: m.NetSuitePayments,
+  })),
+);
+const NetSuiteTravelReport = lazyScreen(() =>
+  import('../components/netsuite/netsuite-travel-report/index.js').then(m => ({
+    default: m.NetSuiteTravelReport,
+  })),
+);
+const NetSuiteBankFeed = lazyScreen(() =>
+  import('../components/netsuite/netsuite-bank-feed/index.js').then(m => ({
+    default: m.NetSuiteBankFeed,
+  })),
+);
+const NetSuiteSettings = lazyScreen(() =>
+  import('../components/netsuite/netsuite-settings/index.js').then(m => ({
+    default: m.NetSuiteSettings,
+  })),
+);
+
 // Other
 const Salaries = lazyScreen(() =>
   import('../components/salaries/index.js').then(m => ({ default: m.Salaries })),
@@ -332,12 +418,20 @@ const PageNotFound = lazyScreen(() =>
 );
 
 // Auth
-const LoginPage = lazyScreen(() =>
-  import('../components/login-page.js').then(m => ({ default: m.LoginPage })),
+const SignInPage = lazyScreen(() =>
+  import('../components/sign-in/sign-in-page.js').then(m => ({ default: m.SignInPage })),
 );
-
-const AuthCallbackPage = lazyScreen(() =>
-  import('../components/screens/auth-callback.js').then(m => ({ default: m.AuthCallbackPage })),
+const EmailLinkPage = lazyScreen(() =>
+  import('../components/sign-in/email-link-page.js').then(m => ({ default: m.EmailLinkPage })),
+);
+const SignedInPage = lazyScreen(() =>
+  import('../components/sign-in/signed-in-page.js').then(m => ({ default: m.SignedInPage })),
+);
+const ConnectPage = lazyScreen(() =>
+  import('../components/sign-in/connect-page.js').then(m => ({ default: m.ConnectPage })),
+);
+const AccountScreen = lazyScreen(() =>
+  import('../components/screens/account/index.js').then(m => ({ default: m.AccountScreen })),
 );
 const AcceptInvitationPage = lazyScreen(() =>
   import('../components/screens/accept-invitation.js').then(m => ({
@@ -349,8 +443,14 @@ const WelcomePage = lazyScreen(() =>
 );
 
 // Public landing page
-const LandingPage = lazyScreen(() =>
+/** Exported for `index.tsx`, which loads it before it draws over the landing page in the HTML. */
+export const LandingPage = lazyScreen(() =>
   import('../components/landing/index.js').then(m => ({ default: m.LandingPage })),
+);
+
+/** Exported for `index.tsx`, as the landing page is. */
+export const TopicPage = lazyScreen(() =>
+  import('../components/landing/topic-page.js').then(m => ({ default: m.TopicPage })),
 );
 
 /**
@@ -398,20 +498,35 @@ export const routes: RouteObject[] = [
         handle: { ownsDocumentTitle: true },
       },
 
+      // One page per tax filing, in each language, for anyone: a signed-in person reads it too.
+      ...PUBLIC_PAGES.filter(page => page.topic).map(page => ({
+        path: publicPath(page),
+        element: withSuspense(TopicPage, <div className="min-h-screen" />),
+        handle: { ownsDocumentTitle: true },
+      })),
+
       // Public routes (login, error pages)
       {
         path: ROUTES.LOGIN,
-        element: <PublicOnlyGuard>{withSuspense(LoginPage)}</PublicOnlyGuard>,
+        element: <PublicOnlyGuard>{withSuspense(SignInPage)}</PublicOnlyGuard>,
         handle: {
           title: t('Login'),
         },
       },
       {
-        path: ROUTES.AUTH_CALLBACK,
-        element: withSuspense(AuthCallbackPage),
-        handle: {
-          title: t('Processing Login...'),
-        },
+        path: ROUTES.SIGN_IN_EMAIL,
+        element: withSuspense(EmailLinkPage),
+        handle: { title: t('Login') },
+      },
+      {
+        path: ROUTES.SIGNED_IN,
+        element: withSuspense(SignedInPage),
+        handle: { title: t('Login') },
+      },
+      {
+        path: ROUTES.CONNECT(),
+        element: withSuspense(ConnectPage),
+        handle: { title: t('Connect an app') },
       },
       {
         path: ROUTES.ACCEPT_INVITATION(),
@@ -543,10 +658,13 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: ':businessId/ledger',
+                    loader: businessLedgerLoader,
+                    // The name depends on the path alone; a filter change must not re-fetch it.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     element: withSuspense(BusinessLedgerRecordsSingle, <TableSkeleton />),
                     handle: {
                       title: t('Business Ledger'),
-                      breadcrumb: t('Ledger'),
+                      breadcrumb: businessLedgerBreadcrumb,
                     },
                   },
                   {
@@ -568,6 +686,9 @@ export const routes: RouteObject[] = [
                   {
                     path: 'contracts',
                     element: withSuspense(ContractsScreen, <TableSkeleton />),
+                    loader: contractsLoader,
+                    // The search string holds only filters, which the page applies itself.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     handle: {
                       title: t('Clients Contracts'),
                       breadcrumb: t('Contracts'),
@@ -594,29 +715,21 @@ export const routes: RouteObject[] = [
                       breadcrumb: t('Details'),
                     },
                   },
-                ],
-              },
-
-              // Charts section
-              {
-                path: 'charts',
-                handle: { breadcrumb: t('Charts') },
-                children: [
                   {
-                    index: true,
-                    element: withSuspense(ChartPage),
-                    handle: { title: t('Charts') },
-                  },
-                  {
-                    path: 'monthly-income-expense',
-                    element: withSuspense(MonthlyIncomeExpenseChart),
+                    path: ':businessTripId/travellers/:attendeeId',
+                    loader: travellerReportLoader,
+                    element: withSuspense(TravellerReport),
                     handle: {
-                      title: t('Monthly Income/Expense'),
-                      breadcrumb: t('Income/Expense'),
+                      title: t('Report of a trip abroad'),
+                      breadcrumb: t('Report of a trip abroad'),
                     },
                   },
                 ],
               },
+
+              // The chart screens the balance report replaced: old links open it on their dates
+              { path: 'charts', loader: chartsRedirectLoader },
+              { path: 'charts/monthly-income-expense', loader: chartsRedirectLoader },
 
               // Documents section
               {
@@ -743,6 +856,15 @@ export const routes: RouteObject[] = [
                         },
                       },
                       {
+                        // the report as the document that is signed; ranks above `:year`
+                        path: 'document',
+                        element: withSuspense(TaxAdjustmentDocument, <ReportSkeleton />),
+                        handle: {
+                          title: t('Tax Adjustment Report'),
+                          breadcrumb: t('Signed document'),
+                        },
+                      },
+                      {
                         // the year used to be a path segment: old links redirect to `?year=`
                         path: ':year',
                         element: withSuspense(TaxReportYearRedirect, <ReportSkeleton />),
@@ -775,10 +897,45 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: '1214',
-                    element: withSuspense(Form1214Report, <ReportSkeleton />),
+                    handle: { breadcrumb: t('Form 1214') },
+                    children: [
+                      {
+                        index: true,
+                        element: withSuspense(Form1214Report, <ReportSkeleton />),
+                        handle: { title: t('Form 1214 Report') },
+                      },
+                      {
+                        path: 'signature',
+                        element: withSuspense(Form1214Signature, <ReportSkeleton />),
+                        handle: {
+                          title: t('Form 1214 for signature'),
+                          breadcrumb: t('Form for signature'),
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    path: '1322',
+                    element: withSuspense(Forms1322Report, <ReportSkeleton />),
                     handle: {
-                      title: t('Form 1214 Report'),
-                      breadcrumb: t('Form 1214'),
+                      title: t('Forms 1322 and 1325'),
+                      breadcrumb: t('Forms 1322 and 1325'),
+                    },
+                  },
+                  {
+                    path: '1323',
+                    element: withSuspense(Form1323Report, <ReportSkeleton />),
+                    handle: {
+                      title: t('Form 1323'),
+                      breadcrumb: t('Form 1323'),
+                    },
+                  },
+                  {
+                    path: '1344',
+                    element: withSuspense(Form1344Report, <ReportSkeleton />),
+                    handle: {
+                      title: t('Form 1344'),
+                      breadcrumb: t('Form 1344'),
                     },
                   },
                   {
@@ -795,6 +952,17 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: t('Form 973'),
                       breadcrumb: t('Form 973'),
+                    },
+                  },
+                  {
+                    path: 'financial-statements',
+                    // Starts the settings' query without waiting for the screen; see the loader.
+                    loader: financialStatementsLoader,
+                    shouldRevalidate: shouldRevalidateFinancialStatements,
+                    element: withSuspense(FinancialStatements, <ReportSkeleton />),
+                    handle: {
+                      title: t('Financial Statements'),
+                      breadcrumb: t('Financial Statements'),
                     },
                   },
                   {
@@ -992,6 +1160,77 @@ export const routes: RouteObject[] = [
                 handle: { title: t('My Payroll'), breadcrumb: t('My Payroll') },
               },
               {
+                path: 'me/expenses',
+                loader: myExpensesLoader,
+                shouldRevalidate: shouldRevalidateEntityScreen,
+                element: withSuspense(MyExpenses, <TableSkeleton />),
+                handle: { title: t('My Expenses'), breadcrumb: t('My Expenses') },
+              },
+              {
+                path: 'expenses',
+                handle: { breadcrumb: t('Employee expenses') },
+                children: [
+                  {
+                    index: true,
+                    loader: expensesLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(Expenses, <TableSkeleton />),
+                    handle: { title: t('Employee expenses') },
+                  },
+                  {
+                    path: 'settings',
+                    loader: expenseSettingsLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(ExpenseSettings, <TableSkeleton />),
+                    handle: {
+                      title: t('Settings of employee expenses'),
+                      breadcrumb: t('Settings'),
+                    },
+                  },
+                ],
+              },
+              {
+                path: 'netsuite',
+                handle: { breadcrumb: 'NetSuite' },
+                children: [
+                  {
+                    index: true,
+                    loader: netSuiteDocumentsLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuiteDocuments, <TableSkeleton />),
+                    handle: { title: t('Expenses and trips in NetSuite') },
+                  },
+                  {
+                    path: 'payments',
+                    loader: netSuitePaymentsLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuitePayments, <TableSkeleton />),
+                    handle: { title: t('Pay open bills'), breadcrumb: t('Pay open bills') },
+                  },
+                  {
+                    path: 'travel-report',
+                    loader: netSuiteTravelReportLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuiteTravelReport, <TableSkeleton />),
+                    handle: { title: t('Travel report'), breadcrumb: t('Travel report') },
+                  },
+                  {
+                    path: 'bank-feed',
+                    loader: netSuiteBankFeedLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuiteBankFeed, <TableSkeleton />),
+                    handle: { title: t('Bank feed'), breadcrumb: t('Bank feed') },
+                  },
+                  {
+                    path: 'settings',
+                    loader: netSuiteSettingsLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(NetSuiteSettings, <TableSkeleton />),
+                    handle: { title: t('NetSuite Settings'), breadcrumb: t('Settings') },
+                  },
+                ],
+              },
+              {
                 path: 'securities',
                 handle: { breadcrumb: t('Securities') },
                 children: [
@@ -1068,6 +1307,12 @@ export const routes: RouteObject[] = [
                 // The create-tenant form now opens over the dashboard; old links still land on it.
                 path: 'admin/create-tenant',
                 element: <Navigate to={`${ROUTES.ADMIN.DASHBOARD}?create=1`} replace />,
+              },
+
+              {
+                path: ROUTES.ACCOUNT.slice(1),
+                element: withSuspense(AccountScreen),
+                handle: { title: t('Your account'), breadcrumb: t('Your account') },
               },
 
               // 404 catch-all

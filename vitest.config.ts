@@ -40,6 +40,18 @@ const alias = [
     replacement: resolve(__dirname, 'packages/masav-generator/src/index.ts'),
   },
   {
+    find: '@accounter/opcn1214-generator/official-form',
+    replacement: resolve(__dirname, 'packages/opcn1214-generator/src/official-form/index.ts'),
+  },
+  {
+    find: /^@accounter\/tax-form-pdf\/(read-back|templates)$/,
+    replacement: resolve(__dirname, 'packages/tax-form-pdf/src/$1.ts'),
+  },
+  {
+    find: '@accounter/tax-form-pdf',
+    replacement: resolve(__dirname, 'packages/tax-form-pdf/src/index.ts'),
+  },
+  {
     find: '@accounter/modern-poalim-scraper',
     replacement: resolve(__dirname, 'packages/modern-poalim-scraper/src/index.ts'),
   },

@@ -2,17 +2,18 @@ import type { JSX } from 'react';
 import {
   ArrowDown01,
   ArrowLeftRight,
+  ArrowRightLeft,
   BadgeDollarSign,
-  BarChartBig,
+  Banknote,
   Book,
   BookOpenCheck,
   Bot,
   Briefcase,
+  Cable,
   Calculator,
   CalendarCheck,
   CandlestickChart,
   ChartColumnDecreasing,
-  ChartLine,
   ChartNoAxesCombined,
   CheckCheck,
   ClipboardCheck,
@@ -42,6 +43,7 @@ import {
   Rows4,
   Scale,
   Send,
+  Settings2,
   ShieldUser,
   Signature,
   SlidersHorizontal,
@@ -49,8 +51,10 @@ import {
   TrendingUp,
   UserRound,
   Users,
+  WalletCards,
 } from 'lucide-react';
 import { t } from '../../i18n/index.js';
+import type { WorkspaceFeatures } from '../../providers/user-context.js';
 import { ROUTES } from '../../router/routes.js';
 
 /** Identifies a link that opens a modal instead of navigating; the sidebars attach its `action` */
@@ -68,6 +72,9 @@ export interface NavLink {
 export interface SideLink extends NavLink {
   sub?: NavLink[];
 }
+
+/** The group that a business's optional links about its people join. */
+const PEOPLE_GROUP = t('People');
 
 /*
  * Groups are ordered by how often they are used: daily bookkeeping (charges, documents,
@@ -177,7 +184,7 @@ export const sidelinks: SideLink[] = [
     ],
   },
   {
-    title: t('People'),
+    title: PEOPLE_GROUP,
     label: '',
     href: '',
     icon: <Users size={18} />,
@@ -257,6 +264,24 @@ export const sidelinks: SideLink[] = [
         icon: <FileText size={18} />,
       },
       {
+        title: t('Forms 1322 and 1325'),
+        label: '',
+        href: ROUTES.REPORTS.FORMS_1322(),
+        icon: <FileText size={18} />,
+      },
+      {
+        title: t('Form 1323'),
+        label: '',
+        href: ROUTES.REPORTS.FORM_1323(),
+        icon: <FileText size={18} />,
+      },
+      {
+        title: t('Form 1344 Report'),
+        label: '',
+        href: ROUTES.REPORTS.FORM_1344(),
+        icon: <FileText size={18} />,
+      },
+      {
         title: t('Form 901A Report'),
         label: '',
         href: ROUTES.REPORTS.FORM_901A(),
@@ -266,6 +291,12 @@ export const sidelinks: SideLink[] = [
         title: t('Form 973 Report'),
         label: '',
         href: ROUTES.REPORTS.FORM_973(),
+        icon: <FileText size={18} />,
+      },
+      {
+        title: t('Financial Statements'),
+        label: '',
+        href: ROUTES.REPORTS.FINANCIAL_STATEMENTS(),
         icon: <FileText size={18} />,
       },
       {
@@ -347,26 +378,6 @@ export const sidelinks: SideLink[] = [
         label: '',
         href: ROUTES.REPORTS.DYNAMIC_REPORT(),
         icon: <SlidersHorizontal size={18} />,
-      },
-    ],
-  },
-  {
-    title: t('Charts'),
-    label: '',
-    href: '',
-    icon: <BarChartBig size={18} />,
-    sub: [
-      {
-        title: t('Main'),
-        label: '',
-        href: ROUTES.CHARTS.MAIN,
-        icon: <BarChartBig size={18} />,
-      },
-      {
-        title: t('Monthly Income/Expense'),
-        label: '',
-        href: ROUTES.CHARTS.MONTHLY_INCOME_EXPENSE,
-        icon: <ChartLine size={18} />,
       },
     ],
   },
@@ -456,15 +467,92 @@ export const superAdminSidelink: SideLink = {
   icon: <ShieldUser size={18} />,
 };
 
-/** An employee's whole sidebar: their own payroll. */
-export const employeeSidelinks: SideLink[] = [
-  {
-    title: t('My Payroll'),
-    label: '',
-    href: ROUTES.MY_PAYROLL,
-    icon: <UserRound size={18} />,
-  },
-];
+const myPayrollSidelink: SideLink = {
+  title: t('My Payroll'),
+  label: '',
+  href: ROUTES.MY_PAYROLL,
+  icon: <UserRound size={18} />,
+};
+
+const myExpensesSidelink: SideLink = {
+  title: t('My Expenses'),
+  label: '',
+  href: ROUTES.MY_EXPENSES,
+  icon: <WalletCards size={18} />,
+};
+
+const employeeExpensesSidelink: SideLink = {
+  title: t('Employee Expenses'),
+  label: '',
+  href: ROUTES.EXPENSES.ROOT,
+  icon: <WalletCards size={18} />,
+};
+
+/** A business that keeps its books in NetSuite. */
+const netSuiteSidelink: SideLink = {
+  title: 'NetSuite',
+  label: '',
+  href: '',
+  icon: <Cable size={18} />,
+  sub: [
+    {
+      title: t('Expenses and Trips'),
+      label: '',
+      href: ROUTES.NETSUITE.ROOT,
+      icon: <ArrowRightLeft size={18} />,
+    },
+    {
+      title: t('Travel Report'),
+      label: '',
+      href: ROUTES.NETSUITE.TRAVEL_REPORT,
+      icon: <PlaneTakeoff size={18} />,
+    },
+    {
+      title: t('Pay Open Bills'),
+      label: '',
+      href: ROUTES.NETSUITE.PAYMENTS,
+      icon: <Banknote size={18} />,
+    },
+    {
+      title: t('Bank Feed'),
+      label: '',
+      href: ROUTES.NETSUITE.BANK_FEED,
+      icon: <Landmark size={18} />,
+    },
+    {
+      title: t('NetSuite Settings'),
+      label: '',
+      href: ROUTES.NETSUITE.SETTINGS,
+      icon: <Settings2 size={18} />,
+    },
+  ],
+};
+
+/** An employee's whole sidebar: their own payroll and expenses, whichever they have. */
+function employeeSidelinks(features: WorkspaceFeatures | undefined): SideLink[] {
+  if (!features?.myExpenses) {
+    return [myPayrollSidelink];
+  }
+  return features.myPayroll ? [myPayrollSidelink, myExpensesSidelink] : [myExpensesSidelink];
+}
+
+/** The links everyone has, with those of the optional parts the business uses in their places. */
+export function sidelinksWith(features: WorkspaceFeatures | undefined): SideLink[] {
+  const ofPeople = [
+    ...(features?.employeeExpenses ? [employeeExpensesSidelink] : []),
+    ...(features?.myExpenses ? [myExpensesSidelink] : []),
+  ];
+  if (ofPeople.length === 0 && !features?.netSuite) {
+    return sidelinks;
+  }
+  return sidelinks.flatMap(link => {
+    if (link.title !== PEOPLE_GROUP) {
+      return [link];
+    }
+    const people = { ...link, sub: [...(link.sub ?? []), ...ofPeople] };
+    return features?.netSuite ? [people, netSuiteSidelink] : [people];
+  });
+}
 
 /** Platform operators only: the feedback agents sent through the API. */
 export const agentFeedbackSidelink: SideLink = {
@@ -483,21 +571,22 @@ export function newFeedbackLabel(count: number | null | undefined, limit: number
 }
 
 /**
- * The sidebar's links for this viewer: {@link sidelinks}, plus the super-admin dashboard and the
- * agent feedback page for a super-admin, the latter labelled with `agentFeedbackLabel` (the count
- * of new notes), or only their own payroll for an employee of the business. Hiding a link is
- * cosmetic; the server refuses its data to anyone else.
+ * The sidebar's links for this viewer: {@link sidelinks} and the optional parts the business uses,
+ * plus the super-admin dashboard and the agent feedback page for a super-admin, the latter labelled
+ * with `agentFeedbackLabel` (the count of new notes), or only what is their own for an employee of
+ * the business. Hiding a link is cosmetic; the server refuses its data to anyone else.
  */
 export function sidelinksFor(
   viewer: { isSuperAdmin?: boolean } | null | undefined,
   agentFeedbackLabel = '',
   role?: string,
+  features?: WorkspaceFeatures,
 ): SideLink[] {
   if (!viewer?.isSuperAdmin) {
-    return role === 'employee' ? employeeSidelinks : sidelinks;
+    return role === 'employee' ? employeeSidelinks(features) : sidelinksWith(features);
   }
   return [
-    ...sidelinks,
+    ...sidelinksWith(features),
     superAdminSidelink,
     agentFeedbackLabel
       ? { ...agentFeedbackSidelink, label: agentFeedbackLabel }

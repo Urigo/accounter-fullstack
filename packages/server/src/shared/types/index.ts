@@ -19,10 +19,22 @@ export type RawBusinessTransactionsSum = Record<Currency, CurrencySum> & {
   /** Ledger fingerprint tuples collected from the records behind this sum */
   fingerprintTuples: string[];
   /**
+   * Balance (credit minus debit) before the period in each foreign currency that has one, set only
+   * when opening balances were requested. Profit & loss accounts have none.
+   */
+  foreignOpeningBalances?: Partial<Record<Currency, number>>;
+  /**
+   * Set on a profit & loss account the income transfer closed. The transfer is in the local currency
+   * only, so the account has no closing balance in a foreign one.
+   */
+  closedByIncomeTransfer?: boolean;
+  /**
    * Local-currency balance (credit minus debit) before the period, set only when opening balances
    * were requested. Profit & loss accounts open at zero.
    */
   openingBalance?: number;
+  /** The tax year the report counts as: its accounts have the sort codes of that year. */
+  reportYear?: number;
 };
 
 export type VatExtendedCharge = IGetChargesByIdsResult & {
@@ -124,6 +136,8 @@ export type DbRequestState = {
   requestId: string;
   /** The GraphQL operation being executed, for DB log lines. */
   operationName: string | null;
+  /** What kind of operation it is; null before execution. See `TenantAwareDBClient.mayWrite`. */
+  operationType: 'query' | 'mutation' | 'subscription' | null;
 };
 
 /**

@@ -5,18 +5,26 @@ import {
   HapoalimForeignTransactions,
   type IsracardCardsTransactionsList,
 } from '@accounter/modern-poalim-scraper';
+import { clampToSourceHistory } from '../shared/source-history.js';
 import type { SourceType } from '../shared/source-types.js';
-import { ClientMessageSchema, type ServerMessage, type TxnType } from '../shared/ws-protocol.js';
+import {
+  ClientMessageSchema,
+  type RowOrigin,
+  type ServerMessage,
+  type TxnType,
+} from '../shared/ws-protocol.js';
 import { AccountsGate } from './accounts-gate.js';
 import type { ValidatedPayload } from './check-accounts.js';
-import { dropIgnored } from './filter-payload.js';
 import {
-  createUploadClient,
-  type ChangedTransaction,
-  type InsertedTransactionSummary,
-  type ScraperUploadResult,
-  type UploadClient,
-} from './graphql/client.js';
+  Destinations,
+  forBusiness,
+  groupByDestination,
+  splitPayload,
+  uploadsOf,
+  type Destination,
+} from './destinations.js';
+import type { ChangedTransaction, ScraperUploadResult } from './graphql/client.js';
+import { poalimIlsBatches } from './graphql/mutations.js';
 import { isAccountNotSetUp, UploadError } from './graphql/upload-error.js';
 import { appendRun, recordSessionRun } from './history.js';
 import {
@@ -33,7 +41,7 @@ import type { MaxPayload } from './payload-schemas/max.schema.js';
 import { runPoalimSecurityPrices } from './poalim-security-prices.js';
 import { RestatementsGate } from './restatements-gate.js';
 import { ERR_RUN_IN_PROGRESS, startRun, type ScrapeTask } from './scrape-runner.js';
-import { scrapeAmex, type MonthlyIsracardPayload as MonthlyAmexPayload } from './scrapers/amex.js';
+import { scrapeAmex } from './scrapers/amex.js';
 import { scrapeCal } from './scrapers/cal.js';
 import { scrapeDiscount } from './scrapers/discount.js';
 import {
@@ -47,7 +55,8 @@ import { scrapeOtsarHahayal } from './scrapers/otsar-hahayal.js';
 import { PAYONEER_PROGRESS_KEY, scrapePayoneer } from './scrapers/payoneer.js';
 import { scrapePoalimSession } from './scrapers/poalim.js';
 import { createSourceGate, type FoundAccounts } from './source-gate.js';
-import { createUploadStream, withPartialResult } from './upload-stream.js';
+import { addTaskResult, emptyTaskResult, withPartialResult } from './task-result.js';
+import { createUploadStream } from './upload-stream.js';
 import { validatePayload } from './validate-payload.js';
 import { getVault, isLocked } from './vault-store.js';
 import type { Vault } from './vault.js';
@@ -56,23 +65,29 @@ function send(socket: WebSocket, msg: ServerMessage): void {
   socket.send(JSON.stringify(msg));
 }
 
-type SourceRef = { id: string; type: SourceType };
+/** Why a run can't start in a vault with no server address or no business. */
+const NOWHERE_TO_UPLOAD =
+  'There is nowhere to upload to yet. Set the Accounter server address and add a business first.';
+
+type SourceRef = { id: string; type: SourceType; nickname?: string };
 
 function collectSourceRefs(vault: Vault): SourceRef[] {
+  const refs = (type: SourceType, sources: readonly { id: string; nickname?: string }[]) =>
+    sources.map(({ id, nickname }) => ({ id, type, nickname }));
   return [
-    ...vault.poalimAccounts.map(a => ({ id: a.id, type: 'poalim' as const })),
-    ...vault.discountAccounts.map(a => ({ id: a.id, type: 'discount' as const })),
-    ...vault.isracardAccounts.map(a => ({ id: a.id, type: 'isracard' as const })),
-    ...vault.amexAccounts.map(a => ({ id: a.id, type: 'amex' as const })),
-    ...vault.calAccounts.map(a => ({ id: a.id, type: 'cal' as const })),
-    ...vault.maxAccounts.map(a => ({ id: a.id, type: 'max' as const })),
-    ...vault.otsarHahayalAccounts.map(a => ({ id: a.id, type: 'otsar-hahayal' as const })),
-    ...vault.leumiAccounts.map(a => ({ id: a.id, type: 'leumi' as const })),
-    ...vault.payoneerAccounts.map(a => ({ id: a.id, type: 'payoneer' as const })),
+    ...refs('poalim', vault.poalimAccounts),
+    ...refs('discount', vault.discountAccounts),
+    ...refs('isracard', vault.isracardAccounts),
+    ...refs('amex', vault.amexAccounts),
+    ...refs('cal', vault.calAccounts),
+    ...refs('max', vault.maxAccounts),
+    ...refs('otsar-hahayal', vault.otsarHahayalAccounts),
+    ...refs('leumi', vault.leumiAccounts),
+    ...refs('payoneer', vault.payoneerAccounts),
   ];
 }
 
-/** A Leumi scrape's accounts and cards, as the Accounts tab lists them. */
+/** A Leumi scrape's accounts and cards, as the vault lists them. */
 function leumiFoundAccounts(found: LeumiFound): FoundAccounts {
   return [
     {
@@ -97,15 +112,43 @@ function buildTask(
   otpManager: OtpManager,
   accountsGate: AccountsGate,
   restatementsGate: RestatementsGate,
-  uploadClient: UploadClient | null,
-  dateFrom: Date,
+  destinations: Destinations,
+  requestedDateFrom: Date,
   dateTo: Date,
 ): ScrapeTask {
+  /** What the task uploaded so far. A task that fails halfway still reports it. */
+  const stored = emptyTaskResult();
+  const add = (to: Destination, result: ScraperUploadResult, origin?: RowOrigin) =>
+    addTaskResult(stored, forBusiness(to, result, origin));
+  /** For an upload of anything but transactions, which only changes stored ones. */
+  const addChanges = (
+    to: Destination,
+    changedTransactions: ChangedTransaction[],
+    origin?: RowOrigin,
+  ) =>
+    add(
+      to,
+      {
+        inserted: 0,
+        skipped: 0,
+        insertedIds: [],
+        insertedTransactions: [],
+        changedTransactions,
+      },
+      origin,
+    );
+
   return {
     sourceId: src.id,
-    nickname: src.id,
+    nickname: src.nickname || src.id,
     type: src.type,
     run: async () => {
+      // Each source is read as far back as its bank allows; the run's range is not capped for
+      // all of them by the one with the shortest history.
+      const { dateFrom, notice: historyNotice } = clampToSourceHistory(src.type, requestedDateFrom);
+      if (historyNotice) {
+        emit({ type: 'task-notice', sourceId: src.id, message: historyNotice });
+      }
       const headless = !vault.settings.showBrowser;
       // Checks the accounts a scrape found and holds the task while any need the user, instead
       // of failing it. A scraper that checks before reading keeps its browser session open
@@ -115,7 +158,7 @@ function buildTask(
         sourceId: src.id,
         sourceType: src.type,
         emit,
-        uploadClient,
+        destinations,
       });
       if (src.type === 'otsar-hahayal') {
         try {
@@ -158,31 +201,18 @@ function buildTask(
           );
           const acceptedCreditCardData = creditCardData.filter(d => !ignored.has(d.card.maskedPan));
 
-          if (!uploadClient)
-            return {
-              inserted: 0,
-              skipped: 0,
-              insertedIds: [],
-              insertedTransactions: [],
-              changedTransactions: [],
-            };
-
-          let totalInserted = 0;
-          let totalSkipped = 0;
-          const allIds: string[] = [];
-          const insertedTransactions: InsertedTransactionSummary[] = [];
-          const changedTransactions: ChangedTransaction[] = [];
-
           for (const d of acceptedIlsData) {
             const accountId = `${d.account.branch}-${d.account.account}`;
+            const to = destinations.of('otsar-hahayal', accountId);
             emit({
               type: 'task-account-txns-uploading',
               sourceId: src.id,
               accountId,
               txnType: 'ils',
               count: d.transactions.length,
+              businessId: to.business.id,
             });
-            const r = await uploadClient.uploadOtsarIls([d]);
+            const r = await to.client.uploadOtsarIls([d]);
             emit({
               type: 'task-account-txns-done',
               sourceId: src.id,
@@ -191,23 +221,21 @@ function buildTask(
               inserted: r.inserted,
               skipped: r.skipped,
             });
-            totalInserted += r.inserted;
-            totalSkipped += r.skipped;
-            allIds.push(...r.insertedIds);
-            insertedTransactions.push(...(r.insertedTransactions ?? []));
-            changedTransactions.push(...(r.changedTransactions ?? []));
+            add(to, r, { accountId, txnType: 'ils' });
           }
 
           for (const d of acceptedForeignData) {
             const accountId = `${d.metadata.branch}-${d.metadata.account}-${d.metadata.subAccount}`;
+            const to = destinations.of('otsar-hahayal', accountId);
             emit({
               type: 'task-account-txns-uploading',
               sourceId: src.id,
               accountId,
               txnType: 'foreign',
               count: d.transactions.length,
+              businessId: to.business.id,
             });
-            const rf = await uploadClient.uploadOtsarForeign([d]);
+            const rf = await to.client.uploadOtsarForeign([d]);
             emit({
               type: 'task-account-txns-done',
               sourceId: src.id,
@@ -216,11 +244,7 @@ function buildTask(
               inserted: rf.inserted,
               skipped: rf.skipped,
             });
-            totalInserted += rf.inserted;
-            totalSkipped += rf.skipped;
-            allIds.push(...rf.insertedIds);
-            insertedTransactions.push(...(rf.insertedTransactions ?? []));
-            changedTransactions.push(...(rf.changedTransactions ?? []));
+            add(to, rf, { accountId, txnType: 'foreign' });
           }
 
           if (acceptedCreditCardData.length > 0) {
@@ -231,54 +255,50 @@ function buildTask(
               month: 'credit-cards',
               transactionCount: ccCount,
             });
-            const rc = await uploadClient.uploadOtsarCreditCard(acceptedCreditCardData);
+            const parts = groupByDestination(acceptedCreditCardData, d =>
+              destinations.of('otsar-hahayal-credit-card', d.card.maskedPan),
+            );
+            const step = { inserted: 0, skipped: 0 };
+            const held = [];
+            for (const { destination: to, payload } of parts) {
+              const rc = await to.client.uploadOtsarCreditCard(payload);
+              add(to, rc);
+              step.inserted += rc.inserted;
+              step.skipped += rc.skipped;
+              held.push({ to, pending: rc.pendingRestatements });
+            }
             emit({
               type: 'task-month-uploaded',
               sourceId: src.id,
               month: 'credit-cards',
-              inserted: rc.inserted,
-              skipped: rc.skipped,
+              ...step,
             });
-            totalInserted += rc.inserted;
-            totalSkipped += rc.skipped;
-            allIds.push(...rc.insertedIds);
-            insertedTransactions.push(...(rc.insertedTransactions ?? []));
-            changedTransactions.push(...(rc.changedTransactions ?? []));
 
             // Deals the bank restated were held back (and counted as skipped): the user decides
             // which stored transactions to rewrite. The rest stay as they are, and come back on
             // the next scrape.
-            if (rc.pendingRestatements.length > 0) {
+            for (const { to, pending } of held) {
+              if (pending.length === 0) continue;
               const updateIds = new Set(
                 await restatementsGate.ask({
                   sourceId: src.id,
                   emit,
-                  restatements: rc.pendingRestatements.map(({ id, changedFields }) => ({
-                    id,
-                    changedFields,
-                  })),
+                  ...(parts.length > 1 && { businessName: to.business.name }),
+                  restatements: pending.map(({ id, changedFields }) => ({ id, changedFields })),
                 }),
               );
-              const approved = rc.pendingRestatements
-                .filter(p => updateIds.has(p.id))
-                .map(p => p.restatement);
+              const approved = pending.filter(p => updateIds.has(p.id)).map(p => p.restatement);
               if (approved.length > 0) {
-                const ra = await uploadClient.applyOtsarCreditCardRestatements(approved);
-                changedTransactions.push(...(ra.changedTransactions ?? []));
+                const ra = await to.client.applyOtsarCreditCardRestatements(approved);
+                addChanges(to, ra.changedTransactions ?? []);
               }
             }
           }
 
-          return {
-            inserted: totalInserted,
-            skipped: totalSkipped,
-            insertedIds: allIds,
-            insertedTransactions,
-            changedTransactions,
-          };
+          return stored;
         } catch (err) {
           console.error({ err }, '[task] Otsar HaHayal scrape error');
-          throw err;
+          throw withPartialResult(err, stored);
         }
       }
 
@@ -295,14 +315,8 @@ function buildTask(
             { sourceType: 'payoneer', payload: [{ accountId: data.accountId }] },
           ]);
 
-          const emptyResult = {
-            inserted: 0,
-            skipped: 0,
-            insertedIds: [],
-            insertedTransactions: [],
-            changedTransactions: [],
-          };
-          if (ignored.has(data.accountId) || !uploadClient) return emptyResult;
+          if (ignored.has(data.accountId)) return stored;
+          const to = destinations.of('payoneer', data.accountId);
 
           emit({
             type: 'task-month-uploading',
@@ -310,16 +324,15 @@ function buildTask(
             month: PAYONEER_PROGRESS_KEY,
             transactionCount: data.items.length,
           });
-          const result =
-            data.items.length > 0 ? await uploadClient.uploadPayoneer(data) : emptyResult;
+          if (data.items.length > 0) add(to, await to.client.uploadPayoneer(data));
           emit({
             type: 'task-month-uploaded',
             sourceId: src.id,
             month: PAYONEER_PROGRESS_KEY,
-            inserted: result.inserted,
-            skipped: result.skipped,
+            inserted: stored.inserted,
+            skipped: stored.skipped,
           });
-          return result;
+          return stored;
         } catch (err) {
           console.error({ err }, '[task] Payoneer scrape error');
           throw err;
@@ -371,28 +384,6 @@ function buildTask(
           const acceptedForeignData = foreignData.filter(d => !ignored.has(d.accountNumber));
           const acceptedCreditCardData = creditCardData.filter(d => !ignored.has(d.cardLast4));
 
-          if (!uploadClient)
-            return {
-              inserted: 0,
-              skipped: 0,
-              insertedIds: [],
-              insertedTransactions: [],
-              changedTransactions: [],
-            };
-
-          let totalInserted = 0;
-          let totalSkipped = 0;
-          const allIds: string[] = [];
-          const insertedTransactions: InsertedTransactionSummary[] = [];
-          const changedTransactions: ChangedTransaction[] = [];
-          const add = (r: Awaited<ReturnType<UploadClient['uploadLeumiIls']>>) => {
-            totalInserted += r.inserted;
-            totalSkipped += r.skipped;
-            allIds.push(...r.insertedIds);
-            insertedTransactions.push(...(r.insertedTransactions ?? []));
-            changedTransactions.push(...(r.changedTransactions ?? []));
-          };
-
           // An account that isn't set up in Accounter doesn't stop the others: they are still
           // uploaded, and the task then fails once, listing every account to fix.
           const notSetUp: UploadError[] = [];
@@ -408,14 +399,16 @@ function buildTask(
 
           for (const d of acceptedIlsData) {
             const accountId = leumiProgressId(d.branchNumber, d.accountNumber);
+            const to = destinations.of('leumi', d.accountNumber);
             emit({
               type: 'task-account-txns-uploading',
               sourceId: src.id,
               accountId,
               txnType: 'ils',
               count: d.transactions.length,
+              businessId: to.business.id,
             });
-            const r = await uploadOrRefused(() => uploadClient.uploadLeumiIls([d]));
+            const r = await uploadOrRefused(() => to.client.uploadLeumiIls([d]));
             const refused = r instanceof UploadError;
             emit({
               type: 'task-account-txns-done',
@@ -434,20 +427,22 @@ function buildTask(
                 message: refusedUploadWarning(r),
               });
             } else {
-              add(r);
+              add(to, r, { accountId, txnType: 'ils' });
             }
           }
 
           for (const d of acceptedForeignData) {
             const accountId = leumiProgressId(d.branchNumber, d.accountNumber);
+            const to = destinations.of('leumi', d.accountNumber);
             emit({
               type: 'task-account-txns-uploading',
               sourceId: src.id,
               accountId,
               txnType: 'foreign',
               count: d.activity.transactions.length,
+              businessId: to.business.id,
             });
-            const r = await uploadOrRefused(() => uploadClient.uploadLeumiForeign([d]));
+            const r = await uploadOrRefused(() => to.client.uploadLeumiForeign([d]));
             const refused = r instanceof UploadError;
             emit({
               type: 'task-account-txns-done',
@@ -466,7 +461,7 @@ function buildTask(
                 message: refusedUploadWarning(r),
               });
             } else {
-              add(r);
+              add(to, r, { accountId, txnType: 'foreign' });
             }
           }
 
@@ -478,50 +473,47 @@ function buildTask(
               month: 'credit-cards',
               transactionCount: count,
             });
-            // One call for every card: the server refuses all of them if one isn't set up.
-            const r = await uploadOrRefused(() =>
-              uploadClient.uploadLeumiCreditCard(acceptedCreditCardData),
+            const step = { inserted: 0, skipped: 0 };
+            const refusedBy: string[] = [];
+            const parts = groupByDestination(acceptedCreditCardData, d =>
+              destinations.of('leumi-credit-card', d.cardLast4),
             );
-            if (r instanceof UploadError) {
-              emit({
-                type: 'task-month-error',
-                sourceId: src.id,
-                month: 'credit-cards',
-                error: 'Not uploaded: a card is not set up in Accounter',
-              });
-            } else {
-              emit({
-                type: 'task-month-uploaded',
-                sourceId: src.id,
-                month: 'credit-cards',
-                inserted: r.inserted,
-                skipped: r.skipped,
-              });
-              add(r);
+            for (const { destination: to, payload } of parts) {
+              // One call for every card of a business: the server refuses all of them if one
+              // isn't set up.
+              const r = await uploadOrRefused(() => to.client.uploadLeumiCreditCard(payload));
+              if (r instanceof UploadError) {
+                refusedBy.push(to.business.name);
+                continue;
+              }
+              step.inserted += r.inserted;
+              step.skipped += r.skipped;
+              add(to, r);
             }
-          }
-
-          const result = {
-            inserted: totalInserted,
-            skipped: totalSkipped,
-            insertedIds: allIds,
-            insertedTransactions,
-            changedTransactions,
-          };
-          const missing = combineMissingAccounts(notSetUp);
-          if (missing) {
-            const error = accountsNotSetUpError(
-              withLeumiDetails(missing, { ilsData, foreignData, creditCardData }),
+            emit(
+              refusedBy.length > 0
+                ? {
+                    type: 'task-month-error',
+                    sourceId: src.id,
+                    month: 'credit-cards',
+                    error: `Not uploaded to ${refusedBy.join(' and ')}: a card is not set up there`,
+                  }
+                : { type: 'task-month-uploaded', sourceId: src.id, month: 'credit-cards', ...step },
             );
-            // The accounts that are set up were stored before the refused ones failed the task.
-            error.partialResult = result;
-            throw error;
           }
 
-          return result;
+          const missing = combineMissingAccounts(notSetUp);
+          if (missing.length > 0) {
+            // The accounts that are set up were stored before the refused ones fail the task.
+            throw accountsNotSetUpError(
+              missing.map(m => withLeumiDetails(m, { ilsData, foreignData, creditCardData })),
+            );
+          }
+
+          return stored;
         } catch (err) {
           console.error({ err }, '[task] Leumi scrape error');
-          throw err;
+          throw withPartialResult(err, stored);
         }
       }
 
@@ -543,21 +535,6 @@ function buildTask(
           try {
             const accountsData = session.accounts;
 
-            if (!uploadClient)
-              return {
-                inserted: 0,
-                skipped: 0,
-                insertedIds: [],
-                insertedTransactions: [],
-                changedTransactions: [],
-              };
-
-            let totalInserted = 0;
-            let totalSkipped = 0;
-            const allIds: string[] = [];
-            const insertedTransactions: InsertedTransactionSummary[] = [];
-            const changedTransactions: ChangedTransaction[] = [];
-
             /**
              * Ends a step that has nothing to upload, so its cell does not keep showing it as in
              * progress. Its warning (emitted before) says whether that is because the response
@@ -573,8 +550,13 @@ function buildTask(
                 skipped: 0,
               });
 
+            const destinationOf = ({ bankAccount }: (typeof accountsData)[number]) =>
+              destinations.of('poalim', `${bankAccount.branchNumber}-${bankAccount.accountNumber}`);
+
             for (const accountData of accountsData) {
               const accountId = `${accountData.bankAccount.branchNumber}-${accountData.bankAccount.accountNumber}`;
+              const to = destinationOf(accountData);
+              const businessId = to.business.id;
 
               // Before the upload, and whether or not anything uploads: a statement that could not
               // be read leaves no payload but still has to be reported.
@@ -612,21 +594,25 @@ function buildTask(
                   accountId,
                   txnType: 'ils',
                   count: ilsCount,
+                  businessId,
                 });
-                const r = await uploadClient.uploadPoalimIls(filteredIlsPayload);
+                // The rows left out as pending count as skipped, with the first batch
+                const uploaded = { inserted: 0, skipped: pendingIlsTxns.length };
+                for (const [index, batch] of poalimIlsBatches(filteredIlsPayload).entries()) {
+                  const r = await to.client.uploadPoalimIls(batch);
+                  const skipped = r.skipped + (index === 0 ? pendingIlsTxns.length : 0);
+                  // Batch by batch, so that one that fails does not hide the ones that are stored
+                  add(to, { ...r, skipped }, { accountId, txnType: 'ils' });
+                  uploaded.inserted += r.inserted;
+                  uploaded.skipped += r.skipped;
+                }
                 emit({
                   type: 'task-account-txns-done',
                   sourceId: src.id,
                   accountId,
                   txnType: 'ils',
-                  inserted: r.inserted,
-                  skipped: r.skipped + pendingIlsTxns.length,
+                  ...uploaded,
                 });
-                totalInserted += r.inserted;
-                totalSkipped += r.skipped + pendingIlsTxns.length;
-                allIds.push(...r.insertedIds);
-                insertedTransactions.push(...(r.insertedTransactions ?? []));
-                changedTransactions.push(...(r.changedTransactions ?? []));
               } else {
                 // Nothing to upload (a statement that could not be read, with the warning saying
                 // why, or no statement at all): the step still has to end.
@@ -675,8 +661,9 @@ function buildTask(
                   accountId,
                   txnType: 'foreign',
                   count: foreignCount,
+                  businessId,
                 });
-                const rf = await uploadClient.uploadPoalimForeign(
+                const rf = await to.client.uploadPoalimForeign(
                   filteredForeignPayload,
                   accountData.bankAccount,
                 );
@@ -688,11 +675,11 @@ function buildTask(
                   inserted: rf.inserted,
                   skipped: rf.skipped + foreignPendingCount,
                 });
-                totalInserted += rf.inserted;
-                totalSkipped += rf.skipped + foreignPendingCount;
-                allIds.push(...rf.insertedIds);
-                insertedTransactions.push(...(rf.insertedTransactions ?? []));
-                changedTransactions.push(...(rf.changedTransactions ?? []));
+                add(
+                  to,
+                  { ...rf, skipped: rf.skipped + foreignPendingCount },
+                  { accountId, txnType: 'foreign' },
+                );
               } else {
                 endSkippedStep(accountId, 'foreign');
               }
@@ -716,11 +703,9 @@ function buildTask(
                   accountId,
                   txnType: 'swift',
                   count: swiftCount,
+                  businessId,
                 });
-                const rs = await uploadClient.uploadPoalimSwift(
-                  swiftPayload,
-                  accountData.bankAccount,
-                );
+                const rs = await to.client.uploadPoalimSwift(swiftPayload, accountData.bankAccount);
                 emit({
                   type: 'task-account-txns-done',
                   sourceId: src.id,
@@ -729,11 +714,7 @@ function buildTask(
                   inserted: rs.inserted,
                   skipped: rs.skipped,
                 });
-                totalInserted += rs.inserted;
-                totalSkipped += rs.skipped;
-                allIds.push(...rs.insertedIds);
-                insertedTransactions.push(...(rs.insertedTransactions ?? []));
-                changedTransactions.push(...(rs.changedTransactions ?? []));
+                add(to, rs, { accountId, txnType: 'swift' });
               } else {
                 endSkippedStep(accountId, 'swift');
               }
@@ -755,7 +736,7 @@ function buildTask(
               const beneficiariesPayload = accountData.transferBeneficiaries;
               if (beneficiariesPayload && beneficiariesPayload.beneficiariesData.length > 0) {
                 try {
-                  await uploadClient.uploadPoalimTransferBeneficiaries(
+                  await to.client.uploadPoalimTransferBeneficiaries(
                     beneficiariesPayload,
                     accountData.bankAccount,
                   );
@@ -777,8 +758,9 @@ function buildTask(
                   accountId,
                   txnType: 'transferOrders',
                   count: transferOrdersPayload.orders.length,
+                  businessId,
                 });
-                const rto = await uploadClient.uploadPoalimTransferOrders(
+                const rto = await to.client.uploadPoalimTransferOrders(
                   transferOrdersPayload,
                   accountData.bankAccount,
                 );
@@ -790,7 +772,10 @@ function buildTask(
                   inserted: rto.inserted,
                   skipped: rto.skipped,
                 });
-                changedTransactions.push(...(rto.changedTransactions ?? []));
+                addChanges(to, rto.changedTransactions ?? [], {
+                  accountId,
+                  txnType: 'transferOrders',
+                });
               } else {
                 // An account that sent no transfer abroad has nothing to upload, but its step still
                 // has to end: without a done event the cell keeps showing it as in progress
@@ -823,8 +808,9 @@ function buildTask(
                   accountId,
                   txnType: 'securitiesInfo',
                   count: securitiesCount,
+                  businessId,
                 });
-                const rsec = await uploadClient.uploadPoalimSecuritiesInfo(
+                const rsec = await to.client.uploadPoalimSecuritiesInfo(
                   securitiesInfoPayload,
                   accountData.bankAccount,
                 );
@@ -836,11 +822,7 @@ function buildTask(
                   inserted: rsec.inserted,
                   skipped: rsec.skipped,
                 });
-                totalInserted += rsec.inserted;
-                totalSkipped += rsec.skipped;
-                allIds.push(...rsec.insertedIds);
-                insertedTransactions.push(...(rsec.insertedTransactions ?? []));
-                changedTransactions.push(...(rsec.changedTransactions ?? []));
+                add(to, rsec, { accountId, txnType: 'securitiesInfo' });
               } else if (creds.options?.fetchSecurities) {
                 // Fetched, but nothing to upload (an empty response, or one skipped because it could
                 // not be read or fetched): the step still has to end, or its cell keeps showing it as
@@ -878,9 +860,10 @@ function buildTask(
                     accountId,
                     txnType: 'securityBalances',
                     count: securityBalances.snapshot.balances.length,
+                    businessId,
                   });
                   try {
-                    const rbal = await uploadClient.uploadPoalimSecurityBalances([
+                    const rbal = await to.client.uploadPoalimSecurityBalances([
                       securityBalances.snapshot,
                     ]);
                     // Written: holdings stored or replaced, and those of the day this scrape no
@@ -929,8 +912,9 @@ function buildTask(
                   accountId,
                   txnType: 'securitiesTransactions',
                   count: executionsCount,
+                  businessId,
                 });
-                const rsectxn = await uploadClient.uploadPoalimSecuritiesTransactions(
+                const rsectxn = await to.client.uploadPoalimSecuritiesTransactions(
                   securitiesTransactionsPayload,
                   accountData.bankAccount,
                 );
@@ -942,11 +926,7 @@ function buildTask(
                   inserted: rsectxn.inserted,
                   skipped: rsectxn.skipped,
                 });
-                totalInserted += rsectxn.inserted;
-                totalSkipped += rsectxn.skipped;
-                allIds.push(...rsectxn.insertedIds);
-                insertedTransactions.push(...(rsectxn.insertedTransactions ?? []));
-                changedTransactions.push(...(rsectxn.changedTransactions ?? []));
+                add(to, rsectxn, { accountId, txnType: 'securitiesTransactions' });
               } else if (creds.options?.fetchSecurities) {
                 // Fetched, but nothing to upload (no executions in the range, or skipped with a
                 // warning): the step still has to end, as the securities info's does.
@@ -979,8 +959,9 @@ function buildTask(
                   accountId,
                   txnType: 'depositTaxEvents',
                   count: depositTaxEventsPayload.savingsAndCurrentProductsTaxEvents.length,
+                  businessId,
                 });
-                const rdep = await uploadClient.uploadPoalimDepositTaxEvents(
+                const rdep = await to.client.uploadPoalimDepositTaxEvents(
                   depositTaxEventsPayload,
                   accountData.bankAccount,
                 );
@@ -992,11 +973,7 @@ function buildTask(
                   inserted: rdep.inserted,
                   skipped: rdep.skipped,
                 });
-                totalInserted += rdep.inserted;
-                totalSkipped += rdep.skipped;
-                allIds.push(...rdep.insertedIds);
-                insertedTransactions.push(...(rdep.insertedTransactions ?? []));
-                changedTransactions.push(...(rdep.changedTransactions ?? []));
+                add(to, rdep, { accountId, txnType: 'depositTaxEvents' });
               } else if (creds.options?.fetchDepositsTaxEvents) {
                 // Fetched, but nothing to upload (no events in the range, or skipped with a
                 // warning): the step still has to end.
@@ -1004,44 +981,31 @@ function buildTask(
               }
             }
 
-            // Prices are the business's, not an account's: one step for the source, after every
-            // account uploaded, so the targets include this scrape's executions. Null unless the
-            // source fetches securities.
-            if (session.getSecurityPrices && accountsData.length > 0) {
-              try {
+            // Prices are the business's, not an account's: one step for each business the source
+            // uploads to, after every account uploaded, so the targets include this scrape's
+            // executions. Null unless the source fetches securities.
+            if (session.getSecurityPrices) {
+              const businesses = groupByDestination(accountsData, destinationOf);
+              for (const { destination: to } of businesses) {
+                // Throws only when the browser is gone, which fails the task.
                 await runPoalimSecurityPrices({
                   sourceId: src.id,
+                  ...(businesses.length > 1 && { businessName: to.business.name }),
                   emit,
-                  uploadClient,
+                  uploadClient: to.client,
                   restatementsGate,
                   getSecurityPrices: session.getSecurityPrices,
-                });
-              } catch (error) {
-                // Only a browser that is gone gets here: it fails the task, but what the accounts
-                // uploaded is in Accounter, and still counts towards the run.
-                throw withPartialResult(error, {
-                  inserted: totalInserted,
-                  skipped: totalSkipped,
-                  insertedIds: allIds,
-                  insertedTransactions,
-                  changedTransactions,
                 });
               }
             }
 
-            return {
-              inserted: totalInserted,
-              skipped: totalSkipped,
-              insertedIds: allIds,
-              insertedTransactions,
-              changedTransactions,
-            };
+            return stored;
           } finally {
             await session.close();
           }
         } catch (err) {
           console.error({ err }, '[task] Poalim scrape error');
-          throw err;
+          throw withPartialResult(err, stored);
         }
       }
 
@@ -1051,27 +1015,45 @@ function buildTask(
 
       // Isracard, Amex, Cal and Discount upload each month as soon as it is read and checked,
       // while the next one is read (see upload-stream.ts). Max reads all its months in one call,
-      // so it uploads after, as before.
-      const stream = uploadClient ? createUploadStream(src.id, emit) : null;
+      // so it uploads after.
+      const stream = createUploadStream(src.id, emit);
       const streamMonth = async (payload: ValidatedPayload, month: string) => {
         const ignored = await monthGate(payload);
-        if (!stream || !uploadClient) return ignored;
-        const kept = dropIgnored(src.type, payload, ignored);
         switch (src.type) {
           case 'isracard':
           case 'amex': {
-            const data = kept as IsracardCardsTransactionsList;
-            stream.push(month, countIsracardTransactions(data), () =>
-              src.type === 'isracard'
-                ? uploadClient.uploadIsracard([data])
-                : uploadClient.uploadAmex([data]),
+            const { type } = src;
+            const parts = splitPayload(
+              type,
+              payload as IsracardCardsTransactionsList,
+              ignored,
+              destinations,
+            );
+            const count = parts.reduce((sum, p) => sum + countIsracardTransactions(p.payload), 0);
+            stream.push(
+              month,
+              count,
+              uploadsOf(parts, (client, data) =>
+                type === 'isracard' ? client.uploadIsracard([data]) : client.uploadAmex([data]),
+              ),
             );
             break;
           }
           case 'discount': {
-            const entries = validatePayload('discount', kept as DiscountPayload);
-            const count = entries.reduce((sum, e) => sum + e.transactions.length, 0);
-            stream.push(month, count, () => uploadClient.uploadDiscount(entries));
+            const parts = splitPayload(
+              'discount',
+              payload as DiscountPayload,
+              ignored,
+              destinations,
+            ).map(part => ({ ...part, payload: validatePayload('discount', part.payload) }));
+            const count = parts
+              .flatMap(p => p.payload)
+              .reduce((sum, e) => sum + e.transactions.length, 0);
+            stream.push(
+              month,
+              count,
+              uploadsOf(parts, (client, data) => client.uploadDiscount(data)),
+            );
             break;
           }
           default:
@@ -1083,16 +1065,14 @@ function buildTask(
       // month by month, as its card shows up.
       const calCheckedUpFront = !!vault.calAccounts.find(a => a.id === src.id)?.last4Digits;
       const uploadCalMonth = async (entry: CalPayload[number]) => {
-        if (!stream || !uploadClient) return;
-        let kept: CalPayload = [entry];
-        if (!calCheckedUpFront) {
-          kept = dropIgnored(src.type, kept, await monthGate(kept)) as CalPayload;
-        }
-        for (const month of kept) {
-          stream.push(month.month, month.transactions.length, () =>
-            uploadClient.uploadCal([month]),
-          );
-        }
+        const ignored = calCheckedUpFront ? new Set<string>() : await monthGate([entry]);
+        const parts = splitPayload('cal', [entry], ignored, destinations);
+        if (parts.length === 0) return;
+        stream.push(
+          entry.month,
+          entry.transactions.length,
+          uploadsOf(parts, (client, data) => client.uploadCal(data)),
+        );
       };
       // The months the scraper handed over as it read them; any it didn't are uploaded after.
       const streamedMonths = new Set<string>();
@@ -1108,11 +1088,10 @@ function buildTask(
         streamedMonths.add(entry.month);
         return uploadCalMonth(entry);
       };
-      const streamed = stream !== null && STREAMED_SOURCES.has(src.type);
 
       // isracard/amex return one payload per month; other scrapers return a single payload
-      let isracardPayloads: (MonthlyIsracardPayload | MonthlyAmexPayload)[] | null = null;
-      let payloads: ValidatedPayload[];
+      let isracardPayloads: MonthlyIsracardPayload[] = [];
+      let payload: CalPayload | DiscountPayload | MaxPayload = [];
 
       try {
         switch (src.type) {
@@ -1127,7 +1106,6 @@ function buildTask(
               headless,
               onIsracardMonth,
             );
-            payloads = isracardPayloads.map(p => p.data);
             break;
           }
           case 'amex': {
@@ -1141,7 +1119,6 @@ function buildTask(
               headless,
               onIsracardMonth,
             );
-            payloads = isracardPayloads.map(p => p.data);
             break;
           }
           case 'cal': {
@@ -1161,245 +1138,68 @@ function buildTask(
                 accountId: creds.last4Digits,
                 status: 'ignored',
               });
-              payloads = [];
               break;
             }
-            payloads = [await scrapeCal(creds, dateFrom, dateTo, emit, headless, onCalMonth)];
+            payload = await scrapeCal(creds, dateFrom, dateTo, emit, headless, onCalMonth);
             break;
           }
           case 'discount': {
             const creds = vault.discountAccounts.find(a => a.id === src.id);
             if (!creds) throw new Error(`Discount account ${src.id} not found in vault`);
-            payloads = [
-              await scrapeDiscount(creds, dateFrom, dateTo, emit, headless, onDiscountMonth),
-            ];
+            payload = await scrapeDiscount(
+              creds,
+              dateFrom,
+              dateTo,
+              emit,
+              headless,
+              onDiscountMonth,
+            );
             break;
           }
           case 'max': {
             const creds = vault.maxAccounts.find(a => a.id === src.id);
             if (!creds) throw new Error(`Max account ${src.id} not found in vault`);
-            payloads = [await scrapeMax(creds, dateFrom, dateTo, emit, headless)];
+            payload = await scrapeMax(creds, dateFrom, dateTo, emit, headless);
             break;
           }
           default:
             throw new Error(`Unhandled source type: ${src.type}`);
         }
+
+        // Months the scraper returned without handing them over are checked and queued now.
+        for (const { month, data } of isracardPayloads) {
+          if (!streamedMonths.has(month)) await streamMonth(data, month);
+        }
+        if (src.type === 'max') {
+          // Max reads everything in one call, so this is where it holds for its accounts.
+          const accounts = payload as MaxPayload;
+          const ignored = await monthGate(accounts);
+          for (const account of accounts) {
+            if (ignored.has(account.accountNumber)) continue;
+            const parts = splitPayload('max', [account], ignored, destinations);
+            stream.push(
+              account.accountNumber,
+              account.txns.length,
+              uploadsOf(parts, (client, data) => client.uploadMax(data)),
+            );
+          }
+        } else {
+          for (const entry of payload as CalPayload | DiscountPayload) {
+            if (streamedMonths.has(entry.month)) continue;
+            if (src.type === 'cal') await uploadCalMonth(entry as CalPayload[number]);
+            else await streamMonth([entry as DiscountPayload[number]], entry.month);
+          }
+        }
       } catch (error) {
         // The months already queued finish uploading before the task reports the failure, and
         // the failure carries what they stored. That includes a failed upload, which reaches here
         // when the next month's push rethrows it.
-        throw stream ? await stream.fail(error) : error;
+        throw await stream.fail(error);
       }
-
-      if (streamed) {
-        // Months the scraper returned without handing them over are checked and queued now.
-        if (isracardPayloads) {
-          for (const { month, data } of isracardPayloads) {
-            if (!streamedMonths.has(month)) await streamMonth(data, month);
-          }
-        } else if (src.type === 'cal' || src.type === 'discount') {
-          for (const payload of payloads) {
-            for (const entry of payload as CalPayload | DiscountPayload) {
-              if (streamedMonths.has(entry.month)) continue;
-              if (src.type === 'cal') await uploadCalMonth(entry as CalPayload[number]);
-              else await streamMonth([entry as DiscountPayload[number]], entry.month);
-            }
-          }
-        }
-        return await stream.finish();
-      }
-
-      // Use the first non-empty payload to check for unknown accounts (card identifiers
-      // are stable across months for isracard/amex, so any month suffices)
-      const representativePayload = payloads[0];
-      if (!representativePayload)
-        return {
-          inserted: 0,
-          skipped: 0,
-          insertedIds: [],
-          insertedTransactions: [],
-          changedTransactions: [],
-        };
-
-      // Every month's accounts, not only the first's. Most were checked as they were read; Max
-      // reads everything in one call, so this is where it holds.
-      const ignored = await gate(payloads.map(payload => ({ sourceType: src.type, payload })));
-      // Also run with nothing ignored: Isracard and Amex drop card indexes with no card number.
-      payloads = payloads.map(p => dropIgnored(src.type, p, ignored));
-      isracardPayloads &&= isracardPayloads.map((p, i) => ({
-        ...p,
-        data: payloads[i] as (typeof p)['data'],
-      }));
-
-      if (!uploadClient)
-        return {
-          inserted: 0,
-          skipped: 0,
-          insertedIds: [],
-          insertedTransactions: [],
-          changedTransactions: [],
-        };
-
-      // Upload all accepted payloads
-      let totalInserted = 0;
-      let totalSkipped = 0;
-      const allIds: string[] = [];
-      const changedTransactions: ChangedTransaction[] = [];
-      const insertedTransactions: InsertedTransactionSummary[] = [];
-
-      if ((src.type === 'isracard' || src.type === 'amex') && isracardPayloads) {
-        for (const { month, data: monthData } of isracardPayloads) {
-          const txnCount = countIsracardTransactions(monthData);
-          emit({
-            type: 'task-month-uploading',
-            sourceId: src.id,
-            month,
-            transactionCount: txnCount,
-          });
-          let result: ScraperUploadResult;
-          if (src.type === 'isracard') {
-            result = await uploadClient.uploadIsracard([monthData]);
-          } else {
-            result = await uploadClient.uploadAmex([monthData]);
-          }
-          emit({
-            type: 'task-month-uploaded',
-            sourceId: src.id,
-            month,
-            inserted: result.inserted,
-            skipped: result.skipped,
-          });
-          totalInserted += result.inserted;
-          totalSkipped += result.skipped;
-          allIds.push(...result.insertedIds);
-          changedTransactions.push(...(result.changedTransactions ?? []));
-          insertedTransactions.push(...(result.insertedTransactions ?? []));
-        }
-      } else {
-        for (const payload of payloads) {
-          let result: ScraperUploadResult;
-          switch (src.type) {
-            case 'cal': {
-              for (const entry of payload as CalPayload) {
-                emit({
-                  type: 'task-month-uploading',
-                  sourceId: src.id,
-                  month: entry.month,
-                  transactionCount: entry.transactions.length,
-                });
-                result = await uploadClient.uploadCal([entry]);
-                emit({
-                  type: 'task-month-uploaded',
-                  sourceId: src.id,
-                  month: entry.month,
-                  inserted: result.inserted,
-                  skipped: result.skipped,
-                });
-                totalInserted += result.inserted;
-                totalSkipped += result.skipped;
-                allIds.push(...result.insertedIds);
-                changedTransactions.push(...(result.changedTransactions ?? []));
-                insertedTransactions.push(...(result.insertedTransactions ?? []));
-              }
-              result = {
-                inserted: 0,
-                skipped: 0,
-                insertedIds: [],
-                changedTransactions: [],
-                insertedTransactions: [],
-              };
-              break;
-            }
-            case 'discount': {
-              for (const entry of payload as DiscountPayload) {
-                emit({
-                  type: 'task-month-uploading',
-                  sourceId: src.id,
-                  month: entry.month,
-                  transactionCount: entry.transactions.length,
-                });
-                result = await uploadClient.uploadDiscount([entry]);
-                emit({
-                  type: 'task-month-uploaded',
-                  sourceId: src.id,
-                  month: entry.month,
-                  inserted: result.inserted,
-                  skipped: result.skipped,
-                });
-                totalInserted += result.inserted;
-                totalSkipped += result.skipped;
-                allIds.push(...result.insertedIds);
-                changedTransactions.push(...(result.changedTransactions ?? []));
-                insertedTransactions.push(...(result.insertedTransactions ?? []));
-              }
-              result = {
-                inserted: 0,
-                skipped: 0,
-                insertedIds: [],
-                changedTransactions: [],
-                insertedTransactions: [],
-              };
-              break;
-            }
-            case 'max': {
-              for (const account of payload as MaxPayload) {
-                emit({
-                  type: 'task-month-uploading',
-                  sourceId: src.id,
-                  month: account.accountNumber,
-                  transactionCount: account.txns.length,
-                });
-                result = await uploadClient.uploadMax([account]);
-                emit({
-                  type: 'task-month-uploaded',
-                  sourceId: src.id,
-                  month: account.accountNumber,
-                  inserted: result.inserted,
-                  skipped: result.skipped,
-                });
-                totalInserted += result.inserted;
-                totalSkipped += result.skipped;
-                allIds.push(...result.insertedIds);
-                changedTransactions.push(...(result.changedTransactions ?? []));
-                insertedTransactions.push(...(result.insertedTransactions ?? []));
-              }
-              result = {
-                inserted: 0,
-                skipped: 0,
-                insertedIds: [],
-                changedTransactions: [],
-                insertedTransactions: [],
-              };
-              break;
-            }
-            default:
-              result = {
-                inserted: 0,
-                skipped: 0,
-                insertedIds: [],
-                changedTransactions: [],
-                insertedTransactions: [],
-              };
-          }
-          totalInserted += result.inserted;
-          totalSkipped += result.skipped;
-          allIds.push(...result.insertedIds);
-        }
-      }
-
-      return {
-        inserted: totalInserted,
-        skipped: totalSkipped,
-        insertedIds: allIds,
-        changedTransactions,
-        insertedTransactions,
-      };
+      return await stream.finish();
     },
   };
 }
-
-/** The sources whose months are uploaded as they are read. */
-const STREAMED_SOURCES: ReadonlySet<SourceType> = new Set(['isracard', 'amex', 'cal', 'discount']);
 
 export async function registerWebSocketRoute(app: FastifyInstance): Promise<void> {
   await app.register(websocketPlugin);
@@ -1467,6 +1267,12 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
               break;
             }
 
+            const { serverUrl } = vault.settings;
+            if (!serverUrl || vault.businesses.length === 0) {
+              send(socket, { type: 'run-error', message: NOWHERE_TO_UPLOAD });
+              break;
+            }
+
             // Resolve date range: message overrides settings default
             const runDateTo = msg.dateTo ? new Date(msg.dateTo) : new Date();
             const months = vault.settings.defaultDateRangeMonths ?? 3;
@@ -1481,10 +1287,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
             activeOtpManager = new OtpManager();
             activeAccountsGate = new AccountsGate();
             activeRestatementsGate = new RestatementsGate();
-            const uploadClient =
-              vault.settings.serverUrl && vault.settings.apiKey
-                ? createUploadClient(vault.settings.serverUrl, vault.settings.apiKey)
-                : null;
+            const destinations = new Destinations(serverUrl);
             const tasks: ScrapeTask[] = sources.map(src =>
               buildTask(
                 src,
@@ -1493,7 +1296,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
                 activeOtpManager!,
                 activeAccountsGate!,
                 activeRestatementsGate!,
-                uploadClient,
+                destinations,
                 runDateFrom,
                 runDateTo,
               ),

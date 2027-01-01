@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { YearMonth } from '../month.helper.js';
 import {
   auditHistory,
   buildPayslipInput,
@@ -9,7 +10,9 @@ import {
   form102Totals,
   type PayslipResult,
   recordedPayslipOf,
+  type YtdState,
 } from '../payroll-engine.js';
+import { buildYtdState } from '../ytd-state.helper.js';
 import { SECOND_WORKER_ID, taxProfile, workerMonth } from './payroll-fixtures.js';
 
 const ytd2026 = emptyYtdState(2026);
@@ -115,6 +118,86 @@ describe('buildPayslipInput', () => {
       children: [{ birthDate: '2022-04-01', livesWithEmployee: true, disabled: false }],
       degrees: [{ kind: 'bachelor', completedYear: 2024 }],
     });
+  });
+
+  it('gives a sole parent, shared child costs and combat reserve days as Form 101 facts', () => {
+    const { input } = buildPayslipInput(
+      workerMonth({
+        taxProfile: taxProfile({
+          maritalStatus: 'WIDOWED',
+          soleParent: true,
+          childMaintenancePercent: 50,
+          combatReserveDaysPreviousYear: 62,
+        }),
+      }),
+      ytd2026,
+    );
+    expect(input.form101).toMatchObject({
+      soleParent: true,
+      childMaintenanceShare: 0.5,
+      combatReserveDaysPreviousYear: 62,
+    });
+  });
+
+  it('gives a point for alimony only to an employee who is married now, and says so otherwise', () => {
+    const built = (maritalStatus: string | null) =>
+      buildPayslipInput(
+        workerMonth({ taxProfile: taxProfile({ maritalStatus, paysAlimony: true }) }),
+        ytd2026,
+      );
+    const alimony = expect.stringContaining('Alimony gives no credit point');
+    expect(built('MARRIED').input.form101).toMatchObject({ paysAlimonyRemarried: true });
+    expect(built('MARRIED').warnings).not.toContainEqual(alimony);
+    for (const status of ['DIVORCED', null]) {
+      expect(built(status).input.form101).not.toHaveProperty('paysAlimonyRemarried');
+      expect(built(status).warnings).toContainEqual(alimony);
+    }
+  });
+
+  it('says that a discharge gives no points while the length of the service is missing', () => {
+    const built = (
+      profile: Parameters<typeof taxProfile>[0],
+      worker: Parameters<typeof workerMonth>[0] = {},
+    ) =>
+      buildPayslipInput(
+        workerMonth({
+          month: '2026-01' as YearMonth,
+          taxProfile: taxProfile({ dischargedSoldierRelease: '2025-06-30', ...profile }),
+          ...worker,
+        }),
+        ytd2026,
+      );
+    const missing = expect.stringContaining('Discharged-soldier credit points are not given');
+    expect(built({}).warnings).toContainEqual(missing);
+    // the length is not guessed
+    expect(built({}).input.form101?.dischargedSoldier?.serviceMonths).toBe(0);
+
+    // a length that was entered, also one that is too short for the credit
+    for (const militaryServiceMonths of [32, 6]) {
+      expect(built({ militaryServiceMonths }).warnings).not.toContainEqual(missing);
+    }
+    // the credit is for the 36 months after the month of the discharge
+    for (const dischargedSoldierRelease of ['2023-01-01', '2025-12-31']) {
+      expect(built({ dischargedSoldierRelease }).warnings).toContainEqual(missing);
+    }
+    for (const dischargedSoldierRelease of ['2022-12-31', '2026-01-01', null]) {
+      expect(built({ dischargedSoldierRelease }).warnings).not.toContainEqual(missing);
+    }
+    // they ended in June: December's payslip still makes up for the months until then, but not for
+    // months before the employee started here
+    const ended = { dischargedSoldierRelease: '2023-06-15' };
+    const december = { month: '2026-12' as YearMonth };
+    expect(built(ended, december).warnings).toContainEqual(missing);
+    expect(built(ended, { ...december, startDate: '2026-07-01' }).warnings).not.toContainEqual(
+      missing,
+    );
+    expect(
+      built({ dischargedSoldierRelease: '2022-12-31' }, december).warnings,
+    ).not.toContainEqual(missing);
+    // the points do not come from Form 101
+    for (const elsewhere of [{ authorityCreditPoints: 4 }, { mainEmployer: false }]) {
+      expect(built(elsewhere).warnings).not.toContainEqual(missing);
+    }
   });
 
   it('uses the credit points the Tax Authority granted instead of Form 101', () => {
@@ -335,7 +418,8 @@ describe('auditHistory', () => {
       return {
         worker,
         recorded: recordedPayslipOf(month === '2026-02' && tamper ? tamper(payslip) : payslip),
-        ytdBefore,
+        // the months after the first carry on from what was recorded before them
+        ytdBefore: month === '2026-01' ? ytdBefore : null,
       };
     });
   }
@@ -353,6 +437,38 @@ describe('auditHistory', () => {
     expect(finding).toBeDefined();
     expect(finding!.workerId).toBe(workerMonth().workerId);
     expect(['ERROR', 'WARNING']).toContain(finding!.severity);
+  });
+
+  it('checks a payslip that makes up for a month left out against a state of its own', () => {
+    const worker = (month: YearMonth) => workerMonth({ month, startDate: '2026-06-01' });
+    const [june, july] = (['2026-06', '2026-07'] as const).map(month =>
+      calculateWorkerMonth(worker(month), ytd2026),
+    );
+    const madeUp = buildYtdState({
+      month: '2026-08',
+      // July was finalized before June was stored
+      payslips: [july, june],
+      salaryRows: [],
+      context: { startDate: '2026-06-01' },
+    });
+    const august = calculateWorkerMonth(worker('2026-08'), madeUp);
+    const september = calculateWorkerMonth(worker('2026-09'), august.ytd);
+
+    const wrongMonths = (augustFrom: YtdState | null) => {
+      const findings = auditHistory(
+        [june, july, august, september].map(payslip => ({
+          worker: worker(payslip.month),
+          recorded: recordedPayslipOf(payslip),
+          ytdBefore: { '2026-06': ytd2026, '2026-08': augustFrom }[payslip.month as string] ?? null,
+        })),
+      );
+      return [
+        ...new Set(findings.filter(({ severity }) => severity !== 'INFO').map(({ month }) => month)),
+      ];
+    };
+    // July's payslip is the one that is off, not the one that makes up for it
+    expect(wrongMonths(madeUp)).toEqual(['2026-07']);
+    expect(wrongMonths(null)).toContain('2026-08');
   });
 });
 

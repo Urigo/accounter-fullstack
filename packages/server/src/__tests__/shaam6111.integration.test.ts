@@ -8,6 +8,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * SHAAM 6111 end to end: ledger records → `shaam6111` query → validation and the file to upload,
@@ -44,6 +45,8 @@ const COMPANY_NUMBER = '516123452';
 const WITHHOLDING_FILE_NUMBER = '937000008';
 /** The header's business description comes from the year's form 1214 profile */
 const BUSINESS_DESCRIPTION = 'פיתוח תוכנה לבדיקות';
+/** The company's registered name, in Hebrew, as the year's form 1214 profile overrides it */
+const REGISTERED_NAME = 'דוגמה לבדיקות בע"מ';
 /** The industry code (מספר ענף) set on the admin business */
 const INDUSTRY_CODE = '6201';
 
@@ -79,6 +82,7 @@ const SHAAM_6111_QUERY = /* GraphQL */ `
   query Shaam6111Integration($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {
       year
+      companyName
       data {
         individualOrCompany
         header {
@@ -147,6 +151,7 @@ type Entry = { code: number; amount: number };
 type Shaam6111Response = {
   shaam6111: {
     year: number;
+    companyName: string;
     data: {
       individualOrCompany: string;
       header: {
@@ -299,6 +304,7 @@ async function seedFixture() {
       [ADMIN_ID, WITHHOLDING_FILE_NUMBER, INDUSTRY_CODE],
     );
     // deleting the row cascades to `business_users`, so the dev-bypass user is re-linked too
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -314,7 +320,10 @@ async function seedFixture() {
        VALUES ($1, 2025, $2, $3)`,
       [
         ADMIN_ID,
-        JSON.stringify({ occupationDescription: BUSINESS_DESCRIPTION }),
+        JSON.stringify({
+          occupationDescription: BUSINESS_DESCRIPTION,
+          registeredName: REGISTERED_NAME,
+        }),
         JSON.stringify({ appliesAccountingStandards: false, partnerInPartnership: false }),
       ],
     );
@@ -380,6 +389,7 @@ beforeAll(async () => {
          ON CONFLICT DO NOTHING`,
         [ADMIN_ID],
       );
+      await ensureUserAccount(client, USER_ID);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -477,6 +487,8 @@ describe('SHAAM 6111 report', () => {
       validation.issues.filter(issue => issue.severity !== 'INFO' && !isAboutOtherSuites(issue)),
     ).toEqual([]);
     expect(validation.isValid).toBe(true);
+    // the registered name of the year's 1214 profile, as the statements and form 1214 print it
+    expect(shaam6111.companyName).toBe(REGISTERED_NAME);
     expect(data.individualOrCompany).toBe('COMPANY');
     expect(data.header.taxYear).toBe('2025');
     expect(data.header.withholdingTaxFileNumber).toBe(WITHHOLDING_FILE_NUMBER);
@@ -531,6 +543,41 @@ describe('SHAAM 6111 report', () => {
     expect(amountOf(shaam6111.data.taxAdjustment, 500)).toBe(
       Math.round(taxReport.report.taxableIncome.raw),
     );
+  });
+
+  it('reports a loss year with no tax expense: the loss in 500 and in the retained earnings', async () => {
+    // salaries of 150,000 against revenue of 100,000, and no tax entry, as the tax expense charge
+    // of a loss year books none
+    await withAdminClient(async client => {
+      await client.query(
+        `DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1 AND debit_entity1 = $2`,
+        [CHARGE_ID, idOf('taxes')],
+      );
+      await insertLedgerRecord(client, '2025-06-01', 'salaries', 'bank', 90_000);
+    });
+    const [{ shaam6111 }, { taxReport }] = await Promise.all([
+      execute<Shaam6111Response>(SHAAM_6111_QUERY, { year: 2025, businessId: ADMIN_ID }),
+      execute<{ taxReport: { report: { taxableIncome: { raw: number } } } }>(TAX_REPORT_QUERY, {
+        year: 2025,
+      }),
+    ]);
+    const { data, validation } = shaam6111;
+
+    expect(
+      validation.issues.filter(issue => issue.severity !== 'INFO' && !isAboutOtherSuites(issue)),
+    ).toEqual([]);
+    expect(validation.isValid).toBe(true);
+
+    const loss = 100_000 - 150_000 - 2000;
+    expect(amountOf(data.profitAndLoss, 6666)).toBe(loss);
+    expect(amountOf(data.profitAndLoss, 5600) ?? 0).toBe(0);
+    expect(amountOf(data.profitAndLoss, 5610) ?? 0).toBe(0);
+    // the gifts are added back
+    expect(amountOf(data.taxAdjustment, 500)).toBe(loss + 2000);
+    expect(Math.round(taxReport.report.taxableIncome.raw)).toBe(loss + 2000);
+    // the profit of 2024 less the whole loss of 2025
+    expect(amountOf(data.balanceSheet, 9980)).toBe(10_000 + loss);
+    expect(amountOf(data.balanceSheet, 8888)).toBe(amountOf(data.balanceSheet, 9999));
   });
 
   // A manual amount on a tax-adjustment line changes 6111 lines 370, 400 and 500, while the tax

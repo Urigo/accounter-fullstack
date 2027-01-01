@@ -12,7 +12,7 @@ import {
 } from 'relay-runtime';
 import { answerError } from '../helpers/response-error.js';
 import { getRelayEnvironment, useCurrentRelayEnvironment } from './environment.js';
-import { errorsInAnswer, wasSentRecently } from './network.js';
+import { errorsInAnswer, wasSentBeforeSave, wasSentRecently } from './network.js';
 
 /** How long a result fetched for a screen that has not mounted yet is kept in the store. */
 const PRELOAD_HOLD_MS = 30_000;
@@ -117,6 +117,21 @@ function resultOf(previous: OwnResult | null, operation: OperationDescriptor): O
   };
 }
 
+/** What the store has for the operation now, and whether that can be shown without asking again. */
+function inStore(
+  environment: Environment,
+  query: GraphQLTaggedNode,
+  operation: OperationDescriptor,
+): Pick<Plan, 'stored' | 'fresh'> {
+  const { variables } = operation.request;
+  const available = environment.check(operation).status === 'available';
+  const stored = available ? environment.lookup(operation.fragment).data : undefined;
+  // An answer that brought errors is asked for again, so the section can report them, or recover.
+  const fresh =
+    available && wasSentRecently(query, variables) && errorsInAnswer(query, variables).length === 0;
+  return { stored, fresh };
+}
+
 function plan(
   environment: Environment,
   query: GraphQLTaggedNode,
@@ -124,15 +139,9 @@ function plan(
   asAnswered: boolean,
 ): Plan {
   const operation = createOperationDescriptor(getRequest(query), variables);
-  if (asAnswered) {
-    return { operation, stored: undefined, fresh: false };
-  }
-  const available = environment.check(operation).status === 'available';
-  const stored = available ? environment.lookup(operation.fragment).data : undefined;
-  // An answer that brought errors is asked for again, so the section can report them, or recover.
-  const fresh =
-    available && wasSentRecently(query, variables) && errorsInAnswer(query, variables).length === 0;
-  return { operation, stored, fresh };
+  return asAnswered
+    ? { operation, stored: undefined, fresh: false }
+    : { operation, ...inStore(environment, query, operation) };
 }
 
 /**
@@ -190,7 +199,7 @@ export function useSectionQuery<TQuery extends OperationType>(
     if (pause) {
       return;
     }
-    const { operation, fresh } = current;
+    const { operation } = current;
     const hold = environment.retain(operation);
     const updates = asAnswered
       ? null
@@ -199,6 +208,22 @@ export function useSectionQuery<TQuery extends OperationType>(
             setOwn(previous => ({ ...resultOf(previous, operation), data: snapshot.data }));
           }
         });
+    // The answer to a request sent elsewhere (a route loader's) can arrive after this was rendered
+    // and before it gets here. There is no request left to join then, and asking would send it twice.
+    const arrived =
+      current.fresh || asAnswered || environment.isRequestActive(operation.request.identifier)
+        ? null
+        : inStore(environment, query, operation);
+    if (arrived?.fresh) {
+      setOwn(previous => ({
+        ...resultOf(previous, operation),
+        data: arrived.stored,
+        fetching: false,
+        error: undefined,
+        hasNext: false,
+      }));
+    }
+    const fresh = current.fresh || arrived?.fresh;
     const request = fresh
       ? null
       : fetchQuery(environment, query, operation.request.variables, {
@@ -239,12 +264,37 @@ export function useSectionQuery<TQuery extends OperationType>(
 
   const refetch = useCallback(async (): Promise<void> => {
     const { operation } = current;
-    setOwn(previous => ({ ...resultOf(previous, operation), fetching: true }));
-    try {
-      await fetchQuery(environment, query, operation.request.variables, {
+    /** `answered` at the first part of the answer, `ended` once no part is still to come. */
+    const ask = () => {
+      const answered = Promise.withResolvers<void>();
+      const ended = Promise.withResolvers<void>();
+      fetchQuery(environment, query, operation.request.variables, {
         fetchPolicy: 'network-only',
         networkCacheConfig,
-      }).toPromise();
+      }).subscribe({
+        next: () => answered.resolve(),
+        error: (error: Error) => {
+          answered.reject(error);
+          ended.resolve();
+        },
+        complete: () => {
+          answered.resolve();
+          ended.resolve();
+        },
+      });
+      return { answered: answered.promise, ended: ended.promise };
+    };
+    setOwn(previous => ({ ...resultOf(previous, operation), fetching: true }));
+    try {
+      // Relay joins a request to the same one already under way. When that was sent before the
+      // save this refetch is to show, its answer is from before the save too: ask again, once its
+      // deferred parts are in, or the second request would join it as well.
+      const first = ask();
+      await first.answered;
+      if (wasSentBeforeSave(query, operation.request.variables)) {
+        await first.ended;
+        await ask().answered;
+      }
       const { data } = environment.lookup(operation.fragment);
       setOwn(previous => ({
         ...resultOf(previous, operation),

@@ -1,5 +1,5 @@
 import { Currency } from '../gql/graphql.js';
-import { t } from '../i18n/index.js';
+import { ltr, t } from '../i18n/index.js';
 import { formatStringifyAmount } from './index.js';
 
 export const FIAT_CURRENCIES: Currency[] = [
@@ -24,7 +24,8 @@ export function getCurrencyFormatter(
   // to decimal formatting and prepend the currency symbol for those.
   if (!FIAT_CURRENCIES.includes(currency)) {
     const decimalFormatter = new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: 2,
+      // `Intl.NumberFormat` throws when the minimum is above the caller's maximum.
+      minimumFractionDigits: (options?.maximumFractionDigits ?? 2) < 2 ? 0 : 2,
       maximumFractionDigits: 2,
       ...options,
       style: 'decimal',
@@ -118,4 +119,13 @@ export function currencyCodeToLabel(currency: Currency): string {
 
 export function formatAmountWithCurrency(amount: number, currency: Currency, digits = 2): string {
   return `${currencyCodeToSymbol(currency)} ${formatStringifyAmount(amount, digits)}`;
+}
+
+/**
+ * Amounts in several currencies as one text: `₪ 120.00 + $ 30.00`, and nothing for no amounts.
+ * Left-to-right, also inside a sentence; a line may break between two amounts, not inside one.
+ */
+export function joinAmounts(amounts: readonly string[]): string {
+  const text = amounts.map(amount => amount.replaceAll(' ', '\u00A0')).join(' + ');
+  return text && ltr(text);
 }

@@ -139,13 +139,13 @@ describe('taxIncentivesForYear', () => {
       expect(result.benefitTypeCode102).toBe(4);
     });
 
-    it('maps a technology enterprise to technological (5) without field 850', () => {
+    it('maps a technology enterprise to technological (5), with field 850', () => {
       const result = taxIncentivesForYear(
         [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
         2024,
       );
       expect(result.claimsCapitalInvestmentLawBenefits).toBe(true);
-      expect(result.preferredEnterprise).toBe(false);
+      expect(result.preferredEnterprise).toBe(true);
       expect(result.companyTypeCode018).toBe(2);
       expect(result.benefitTypeCode102).toBe(5);
     });
@@ -358,13 +358,29 @@ describe('taxIncentivesForYear', () => {
       ).toBe(false);
     });
 
-    it('keeps preferredEnterprise about the preferred family alone', () => {
-      const result = taxIncentivesForYear(
-        [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
-        2024,
-      );
-      expect(result.preferredEnterprise).toBe(false);
-      expect(result.technologyEnterprise).toBe(true);
+    it('marks field 850 (preferred / technological enterprise) for either family', () => {
+      for (const type of [
+        'PREFERRED_ENTERPRISE',
+        'SPECIAL_PREFERRED_ENTERPRISE',
+        'PREFERRED_TECHNOLOGY_ENTERPRISE',
+        'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
+      ] as const) {
+        expect(taxIncentivesForYear([regime({ regime: type })], 2024).preferredEnterprise).toBe(
+          true,
+        );
+      }
+      for (const type of ['APPROVED_ENTERPRISE', 'BENEFITED_ENTERPRISE'] as const) {
+        expect(taxIncentivesForYear([regime({ regime: type })], 2024).preferredEnterprise).toBe(
+          false,
+        );
+      }
+      // a regime of another year does not count
+      expect(
+        taxIncentivesForYear(
+          [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE', fromYear: 2025 })],
+          2024,
+        ).preferredEnterprise,
+      ).toBe(false);
     });
   });
 

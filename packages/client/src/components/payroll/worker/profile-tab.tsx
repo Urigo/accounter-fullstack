@@ -1,7 +1,13 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
-import { Currency, WorkerEmploymentType, WorkerProvider } from '../../../gql/schema-types.js';
+import {
+  Currency,
+  HealthFund,
+  WorkerEmploymentType,
+  WorkerProvider,
+} from '../../../gql/schema-types.js';
 import { FIAT_CURRENCIES } from '../../../helpers/currency.js';
+import { isValidIsraeliId } from '../../../helpers/israeli-id.js';
 import {
   EMPLOYMENT_TYPE_LABELS,
   EMPLOYMENT_TYPES,
@@ -21,6 +27,7 @@ import { Label } from '../../ui/label.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { Switch } from '../../ui/switch.js';
 import { Textarea } from '../../ui/textarea.js';
+import { InvalidNationalId } from '../invalid-national-id.js';
 import { PROVIDER_LABELS } from '../workers/create-worker-dialog.js';
 
 const workerFragment = graphql`
@@ -35,6 +42,7 @@ const workerFragment = graphql`
     email
     phone
     address
+    healthFund
     israelResident
     controllingShareholder
     rndEmployee
@@ -51,6 +59,14 @@ const workerFragment = graphql`
     }
   }
 `;
+
+const HEALTH_FUND_LABELS: Record<HealthFund, string> = {
+  [HealthFund.Clalit]: t('Clalit'),
+  [HealthFund.Maccabi]: t('Maccabi'),
+  [HealthFund.Meuhedet]: t('Meuhedet'),
+  [HealthFund.Leumit]: t('Leumit'),
+  [HealthFund.None]: t('Not a member of a health fund'),
+};
 
 type RndEmployeeChoice = 'unset' | 'yes' | 'no';
 
@@ -74,6 +90,8 @@ type FormState = {
   email: string;
   phone: string;
   address: string;
+  /** '' is not stated; the server can change a stated fund but not clear it */
+  healthFund: HealthFund | '';
   israelResident: boolean;
   controllingShareholder: boolean;
   /** 'unset' is not stated; the server can change a stated flag but not clear it */
@@ -100,6 +118,7 @@ function toForm(worker: ProfileTab_worker$data): FormState {
     email: worker.email ?? '',
     phone: worker.phone ?? '',
     address: worker.address ?? '',
+    healthFund: worker.healthFund ?? '',
     israelResident: worker.israelResident ?? true,
     controllingShareholder: worker.controllingShareholder,
     rndEmployee: rndEmployeeChoice(worker.rndEmployee),
@@ -142,9 +161,19 @@ export function ProfileTab({ worker: workerKey, canEdit, onChange }: Props): Rea
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
     setForm(previous => ({ ...previous, [key]: value }));
   const isIsraeli = form.employmentType === WorkerEmploymentType.IsraeliEmployee;
+  const nationalId = form.nationalId.trim();
+  // an ID saved before this check must not block a change of another detail
+  const invalidId =
+    isIsraeli &&
+    !!nationalId &&
+    nationalId !== (worker.nationalId ?? '') &&
+    !isValidIsraeliId(nationalId);
 
   const onSubmit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
+    if (invalidId) {
+      return;
+    }
     const saved = await execute({
       id: worker.id,
       input: {
@@ -157,6 +186,7 @@ export function ProfileTab({ worker: workerKey, canEdit, onChange }: Props): Rea
         email: form.email.trim() || null,
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
+        healthFund: form.healthFund || null,
         israelResident: form.israelResident,
         controllingShareholder: form.controllingShareholder,
         // sent only when it changed: saving other details must not turn "not stated" into "no"
@@ -211,9 +241,41 @@ export function ProfileTab({ worker: workerKey, canEdit, onChange }: Props): Rea
         {field('email', t('Email'), { type: 'email' })}
         {field('phone', t('Phone'))}
         {field('address', t('Address'))}
-        {isIsraeli && field('nationalId', t('National ID'), { inputMode: 'numeric' })}
+        {isIsraeli && (
+          <div className="flex flex-col gap-1.5">
+            {field('nationalId', t('National ID'), {
+              inputMode: 'numeric',
+              'aria-invalid': invalidId,
+            })}
+            {invalidId && <InvalidNationalId />}
+          </div>
+        )}
         {isIsraeli && field('birthDate', t('Birth date'), { type: 'date' })}
         {isIsraeli && field('gender', t('Gender'))}
+        {isIsraeli && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="profile-health-fund">{t('Health fund')}</Label>
+            <Select
+              value={form.healthFund}
+              onValueChange={value => set('healthFund', value as HealthFund)}
+              disabled={!canEdit}
+            >
+              <SelectTrigger id="profile-health-fund">
+                <SelectValue placeholder={t('Not stated')} />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.values(HealthFund).map(fund => (
+                  <SelectItem key={fund} value={fund}>
+                    {HEALTH_FUND_LABELS[fund]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {t('Printed on Form 101. Until it is stated, the form leaves it empty.')}
+            </p>
+          </div>
+        )}
       </section>
 
       <section className="grid gap-4 md:grid-cols-3">
@@ -362,7 +424,7 @@ export function ProfileTab({ worker: workerKey, canEdit, onChange }: Props): Rea
           <Button type="button" variant="outline" onClick={() => setForm(toForm(worker))}>
             {t('Reset')}
           </Button>
-          <Button type="submit" disabled={fetching}>
+          <Button type="submit" disabled={fetching || invalidId}>
             {t('Save profile')}
           </Button>
         </div>

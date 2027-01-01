@@ -149,6 +149,8 @@ type FormPanelFormProps<TValues extends FieldValues> = {
   onSubmit: SubmitHandler<TValues>;
   saving: boolean;
   submitLabel?: string;
+  /** Another way to finish the form, next to the submit button; it gets whether it may be used. */
+  otherAction?: (canSave: boolean) => ReactNode;
   /** Beside the fields where there is room for it, such as the scan of a document. */
   aside?: ReactNode;
   children: ReactNode;
@@ -160,6 +162,7 @@ export function FormPanelForm<TValues extends FieldValues>({
   onSubmit,
   saving,
   submitLabel = t('Save'),
+  otherAction,
   aside,
   children,
 }: FormPanelFormProps<TValues>): ReactElement {
@@ -205,13 +208,14 @@ export function FormPanelForm<TValues extends FieldValues>({
           <div className="@container min-w-0 flex-1 divide-y overflow-y-auto px-6">{children}</div>
           {aside}
         </div>
-        <footer className="flex items-center gap-3 border-t px-6 py-3">
+        <footer className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-3">
           <p role="status" className="me-auto text-sm text-hc-fg-2">
             {unsaved ? t('Unsaved changes') : ''}
           </p>
           <Button type="button" variant="outline" onClick={() => panel?.requestClose()}>
             {t('Cancel')}
           </Button>
+          {otherAction?.(canSave)}
           <Button type="submit" disabled={!canSave}>
             {saving && <Spinner />}
             {submitLabel}

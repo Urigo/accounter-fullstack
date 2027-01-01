@@ -8,7 +8,7 @@ import {
   PayrollReconciliationKind,
 } from '../../../gql/schema-types.js';
 import { formatIls, formatMonth } from '../../../helpers/payroll.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
 import type { PayrollReconciliationQuery } from '../../../relay/__generated__/PayrollReconciliationQuery.graphql.js';
@@ -21,21 +21,42 @@ import { Badge } from '../../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { SalaryChargeReimbursements } from './salary-reimbursements.js';
 
-const payrollQuery = graphql`
-  query PayrollReconciliationQuery($chargeId: UUID!) {
-    charge(chargeId: $chargeId) {
-      __typename
-      ... on SalaryCharge {
-        payrollRun {
-          id
-          month
-          status
-          totals {
-            workerCount
-            net
-          }
+/** The fields the panel shows, for the query below and the one of the whole section (`salaries-info.tsx`). */
+export const payrollReconciliationFragment = graphql`
+  fragment PayrollReconciliation_charge on Charge {
+    __typename
+    ... on SalaryCharge {
+      payrollRun {
+        id
+        month
+        status
+        totals {
+          workerCount
+          net
         }
-        payrollReconciliation {
+      }
+      payrollReconciliation {
+        balanced
+        lines {
+          kind
+          counterparty {
+            id
+            name
+            __typename
+          }
+          expected
+          paid
+          difference
+          matched
+          deferred
+        }
+      }
+      calculatedPayroll {
+        month
+        status
+        source
+        reason
+        reconciliation {
           balanced
           lines {
             kind
@@ -51,29 +72,15 @@ const payrollQuery = graphql`
             deferred
           }
         }
-        calculatedPayroll {
-          month
-          status
-          source
-          reason
-          reconciliation {
-            balanced
-            lines {
-              kind
-              counterparty {
-                id
-                name
-                __typename
-              }
-              expected
-              paid
-              difference
-              matched
-              deferred
-            }
-          }
-        }
       }
+    }
+  }
+`;
+
+const payrollQuery = graphql`
+  query PayrollReconciliationQuery($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      ...PayrollReconciliation_charge @relay(mask: false)
     }
   }
 `;
@@ -140,9 +147,9 @@ export function ReconciliationTable({
             <TableRow>
               <TableHead>{t('Paid to')}</TableHead>
               <TableHead>{t('For')}</TableHead>
-              <TableHead className="text-end">{t('Expected')}</TableHead>
-              <TableHead className="text-end">{t('Paid')}</TableHead>
-              <TableHead className="text-end">{t('Difference')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Expected')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Paid')}</TableHead>
+              <TableHead className="text-end rtl:text-start">{t('Difference')}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -173,17 +180,19 @@ export function ReconciliationTable({
                     )}
                   </TableCell>
                   <TableCell>{KIND_LABELS[line.kind] ?? line.kind}</TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {formatIls(line.expected)}
+                  <TableCell className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(line.expected)}</bdi>
                   </TableCell>
-                  <TableCell className="text-end tabular-nums">{formatIls(line.paid)}</TableCell>
+                  <TableCell className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(line.paid)}</bdi>
+                  </TableCell>
                   <TableCell
                     className={cn(
-                      'text-end tabular-nums',
+                      'text-end rtl:text-start tabular-nums',
                       !line.matched && 'font-medium text-red-800',
                     )}
                   >
-                    {formatIls(line.difference)}
+                    <bdi dir="ltr">{formatIls(line.difference)}</bdi>
                   </TableCell>
                   <TableCell>
                     {line.deferred ? (
@@ -208,14 +217,19 @@ export function ReconciliationTable({
   );
 }
 
-/** The payroll run behind a salary charge, and the reconciliation of its payments. */
-export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactElement | null {
-  const [{ data, fetching, error }, refetch] = useSectionQuery<PayrollReconciliationQuery>(
-    payrollQuery,
-    { chargeId },
-    { quiet: true },
-  );
+/** Reads what `SalaryChargePayroll` shows. */
+export function useSalaryChargePayroll(chargeId: string) {
+  return useSectionQuery<PayrollReconciliationQuery>(payrollQuery, { chargeId }, { quiet: true });
+}
 
+/** The payroll run behind a salary charge, and the reconciliation of its payments. */
+export function SalaryChargePayroll({
+  chargeId,
+  payroll: [{ data, fetching, error }, refetch],
+}: {
+  chargeId: string;
+  payroll: ReturnType<typeof useSalaryChargePayroll>;
+}): ReactElement | null {
   if (fetching && !data) {
     return <AccounterBarSpinner />;
   }
@@ -245,7 +259,7 @@ export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactEl
             <span className="text-gray-500">
               {t('{count} employees, net {net}', {
                 count: run.totals.workerCount,
-                net: formatIls(run.totals.net),
+                net: ltr(formatIls(run.totals.net)),
               })}
             </span>
           </>
@@ -284,11 +298,11 @@ function CalculatedPayroll({ calculated }: { calculated: Calculated }): ReactEle
         <p className="text-sm">
           {approved
             ? t(
-                'The payments match the approved payroll run of {month}. Generating the ledger of this charge writes its salary records.',
+                'The payments match the approved payroll run of {month}. Generating the ledger of this charge writes its salary records and finalizes the month.',
                 { month: month ?? '' },
               )
             : t(
-                'The payments match the payroll Accounter calculates for {month}. Generating the ledger of this charge writes its salary records.',
+                'The payments match the payroll Accounter calculates for {month}. Generating the ledger of this charge writes its salary records and finalizes the month.',
                 { month: month ?? '' },
               )}
         </p>

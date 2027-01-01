@@ -28,6 +28,7 @@ COPY packages/scraper-app/package.json ./packages/scraper-app/
 COPY packages/server/package.json ./packages/server/
 COPY packages/shaam-uniform-format-generator/package.json ./packages/shaam-uniform-format-generator/
 COPY packages/shaam6111-generator/package.json ./packages/shaam6111-generator/
+COPY packages/tax-form-pdf/package.json ./packages/tax-form-pdf/
 COPY packages/yoga-plugin-agent-api/package.json ./packages/yoga-plugin-agent-api/
 RUN yarn install --immutable
 
@@ -58,5 +59,6 @@ COPY --chown=pwuser:pwuser --from=builder /app/packages/email-ingestion-gateway/
 # Run as the non-root user provided by the Playwright base image (least privilege).
 USER pwuser
 
-# Start the specific workspace service
-CMD ["yarn", "workspace", "@accounter/email-ingestion-gateway", "start"]
+# Node itself instead of Yarn, so that it receives the stop signal and finishes the emails at hand.
+WORKDIR /app/packages/email-ingestion-gateway
+CMD ["node", "dist/index.js"]

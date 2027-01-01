@@ -1,11 +1,11 @@
 import { useCallback, type ReactElement } from 'react';
-import { AlertTriangle, Receipt, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Receipt } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { Link, useNavigate, useParams } from 'react-router';
 import { PayrollRunStatus } from '../../../gql/schema-types.js';
-import { formatIls, formatMonth, payrollMonthOf } from '../../../helpers/payroll.js';
+import { behindPreview, formatIls, formatMonth, payrollMonthOf } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import type { PayrollRun_totals$key } from '../../../relay/__generated__/PayrollRun_totals.graphql.js';
 import type { PayrollRunPreviewQuery } from '../../../relay/__generated__/PayrollRunPreviewQuery.graphql.js';
@@ -22,6 +22,9 @@ import { EmployerSettingsButton } from '../employer-settings.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { MonthStepper } from '../period-pickers.js';
 import { RunLifecycle, RunStatusBadge } from '../status-badges.js';
+import { DaysOffAlerts } from './days-off-alerts.js';
+import { EarlierMonthsAlert } from './earlier-months-alert.js';
+import { LateMonthsAlert } from './late-months-alert.js';
 import { RunActions } from './run-actions.js';
 import { RunComments } from './run-comments.js';
 import { RunFiles } from './run-files.js';
@@ -71,6 +74,10 @@ const runQuery = graphql`
         ...SummaryTable_totals
       }
       payslips {
+        workerId
+        ytd {
+          months
+        }
         ...SummaryTable_payslips
       }
       previousMonthDiff {
@@ -99,6 +106,10 @@ const previewQuery = graphql`
         ...SummaryTable_totals
       }
       payslips {
+        workerId
+        ytd {
+          months
+        }
         ...SummaryTable_payslips
       }
       previousMonthDiff {
@@ -111,16 +122,9 @@ const previewQuery = graphql`
         }
         reason
       }
-      unapprovedInputs {
-        id
-        vacationDays
-        sickDays
-        reserveDays
-        worker {
-          id
-          name
-        }
-      }
+      ...DaysOffAlerts_preview
+      ...EarlierMonthsAlert_preview
+      ...LateMonthsAlert_preview
     }
   }
 `;
@@ -170,12 +174,11 @@ function PayrollMonthScreen(): ReactElement {
   const source = run ?? preview;
   const totals = useFragment<PayrollRun_totals$key>(totalsFragment, source?.totals);
 
-  // A stored run that is not final can fall behind its inputs (an approval, a new terms version).
-  const previewDiffers =
-    !!run && !finalized && !!preview && Math.abs(preview.totals.gross - (totals?.gross ?? 0)) > 0.5;
+  const { grossDiffers, leavesOutStoredMonth } = behindPreview(run, preview);
 
   const loading = runResult.fetching && !runResult.data;
-  const previewUnavailable = !run && !!previewResult.error;
+  // Said for a stored run too: what the page warns of before it is finalized is in the preview.
+  const previewError = finalized ? undefined : previewResult.error;
 
   return (
     <PageLayout
@@ -225,57 +228,41 @@ function PayrollMonthScreen(): ReactElement {
       </div>
 
       <PayrollErrorAlert error={runResult.error} subject={t('the payroll run')} />
-      {previewUnavailable && (
-        <PayrollErrorAlert error={previewResult.error} subject={t('the payroll preview')} />
-      )}
+      <PayrollErrorAlert error={previewError} subject={t('the payroll preview')} />
 
-      {previewDiffers && (
-        <Alert className="border-amber-300 bg-amber-50">
+      {(grossDiffers || leavesOutStoredMonth) && (
+        <Alert className="border-amber-300 bg-amber-50" data-testid="run-out-of-date">
           <AlertTriangle className="size-4" />
           <AlertTitle>{t('The run is out of date')}</AlertTitle>
-          <AlertDescription>
-            {t(
-              'Calculated now, the month’s gross is {now}, not {stored}. Recalculate the run before approving it.',
-              { now: formatIls(preview.totals.gross), stored: formatIls(totals?.gross) },
+          <AlertDescription className="space-y-2">
+            {grossDiffers && (
+              <p>
+                {t(
+                  'Calculated now, the month’s gross is {now}, not {stored}. Recalculate the run before approving it.',
+                  {
+                    now: ltr(formatIls(preview?.totals.gross)),
+                    stored: ltr(formatIls(run?.totals.gross)),
+                  },
+                )}
+              </p>
+            )}
+            {leavesOutStoredMonth && (
+              <p>
+                {t(
+                  'An earlier month of the tax year was stored after the run was calculated, so its year-to-date amounts leave that month out. Recalculate the run before approving or finalizing it.',
+                )}
+              </p>
             )}
           </AlertDescription>
         </Alert>
       )}
 
-      {preview && preview.unapprovedInputs.length > 0 && (
-        <Alert className="border-amber-300 bg-amber-50" data-testid="unapproved-inputs">
-          <ShieldAlert className="size-4" />
-          <AlertTitle>
-            {preview.unapprovedInputs.length > 1
-              ? t('{count} employees have days waiting for approval', {
-                  count: preview.unapprovedInputs.length,
-                })
-              : t('1 employee has days waiting for approval')}
-          </AlertTitle>
-          <AlertDescription>
-            <ul>
-              {preview.unapprovedInputs.map(input => (
-                <li key={input.id}>
-                  <Link
-                    className="text-blue-700 hover:underline"
-                    to={ROUTES.WORKERS.DETAIL(input.worker.id, 'inputs')}
-                  >
-                    {input.worker.name}
-                  </Link>
-                  :{' '}
-                  {t(
-                    '{vacation} vacation, {sick} sick, {reserve} reserve duty. Not counted until approved.',
-                    {
-                      vacation: input.vacationDays,
-                      sick: input.sickDays,
-                      reserve: input.reserveDays,
-                    },
-                  )}
-                </li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
+      {preview && <EarlierMonthsAlert preview={preview} hasRun={!!run} />}
+      {/* A run that is still without the month does not make up for it until it is recalculated. */}
+      {preview && !leavesOutStoredMonth && <LateMonthsAlert preview={preview} />}
+
+      {preview && (
+        <DaysOffAlerts month={month} preview={preview} canApprove={isOwner} onApproved={refresh} />
       )}
 
       {source && source.skippedWorkers.length > 0 && (
@@ -308,19 +295,19 @@ function PayrollMonthScreen(): ReactElement {
         <>
           <div className="grid gap-4 md:grid-cols-4">
             <Stat label={t('Employees')} value={String(totals.workerCount)} />
-            <Stat label={t('Gross')} value={formatIls(totals.gross)} />
+            <Stat label={t('Gross')} value={ltr(formatIls(totals.gross))} />
             <Stat
               label={t('Net to pay')}
-              value={formatIls(totals.netToPay)}
+              value={ltr(formatIls(totals.netToPay))}
               note={
                 Math.abs(totals.netToPay - totals.net) >= 0.01
                   ? t('Net {net}, after reimbursements and voluntary deductions', {
-                      net: formatIls(totals.net),
+                      net: ltr(formatIls(totals.net)),
                     })
                   : undefined
               }
             />
-            <Stat label={t('Employer cost')} value={formatIls(totals.employerCost)} />
+            <Stat label={t('Employer cost')} value={ltr(formatIls(totals.employerCost))} />
           </div>
 
           <PayrollSummaryTable
@@ -339,34 +326,34 @@ function PayrollMonthScreen(): ReactElement {
                 {totals.form102 ? (
                   <dl className="grid grid-cols-2 gap-y-1" data-testid="form-102">
                     <dt className="text-gray-500">{t('Employees')}</dt>
-                    <dd className="text-end tabular-nums">
+                    <dd className="text-end rtl:text-start tabular-nums">
                       {totals.form102.employeeCount}
                       {totals.form102.controllingShareholderCount > 0 &&
                         ` (${t('{count} controlling', { count: totals.form102.controllingShareholderCount })})`}
                     </dd>
                     <dt className="text-gray-500">{t('NI base')}</dt>
-                    <dd className="text-end tabular-nums">
-                      {formatIls(totals.form102.nationalInsuranceBase)}
+                    <dd className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.nationalInsuranceBase)}</bdi>
                     </dd>
                     <dt className="text-gray-500">{t('NI employee')}</dt>
-                    <dd className="text-end tabular-nums">
-                      {formatIls(totals.form102.nationalInsuranceEmployee)}
+                    <dd className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.nationalInsuranceEmployee)}</bdi>
                     </dd>
                     <dt className="text-gray-500">{t('NI employer')}</dt>
-                    <dd className="text-end tabular-nums">
-                      {formatIls(totals.form102.nationalInsuranceEmployer)}
+                    <dd className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.nationalInsuranceEmployer)}</bdi>
                     </dd>
                     <dt className="text-gray-500">{t('Health')}</dt>
-                    <dd className="text-end tabular-nums">
-                      {formatIls(totals.form102.healthInsurance)}
+                    <dd className="text-end rtl:text-start tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.healthInsurance)}</bdi>
                     </dd>
                     <dt className="font-medium">{t('To Bituach Leumi')}</dt>
-                    <dd className="text-end font-medium tabular-nums">
-                      {formatIls(totals.form102.totalContributions)}
+                    <dd className="text-end rtl:text-start font-medium tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.totalContributions)}</bdi>
                     </dd>
                     <dt className="font-medium">{t('Income tax withheld')}</dt>
-                    <dd className="text-end font-medium tabular-nums">
-                      {formatIls(totals.form102.incomeTax)}
+                    <dd className="text-end rtl:text-start font-medium tabular-nums">
+                      <bdi dir="ltr">{formatIls(totals.form102.incomeTax)}</bdi>
                     </dd>
                   </dl>
                 ) : (
@@ -381,28 +368,36 @@ function PayrollMonthScreen(): ReactElement {
               <CardContent className="text-sm">
                 <dl className="grid grid-cols-2 gap-y-1">
                   <dt className="text-gray-500">{t('Pension (employee)')}</dt>
-                  <dd className="text-end tabular-nums">{formatIls(totals.pensionEmployee)}</dd>
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.pensionEmployee)}</bdi>
+                  </dd>
                   <dt className="text-gray-500">{t('Pension (employer)')}</dt>
-                  <dd className="text-end tabular-nums">{formatIls(totals.pensionEmployer)}</dd>
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.pensionEmployer)}</bdi>
+                  </dd>
                   <dt className="text-gray-500">{t('Severance')}</dt>
-                  <dd className="text-end tabular-nums">{formatIls(totals.severance)}</dd>
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.severance)}</bdi>
+                  </dd>
                   <dt className="text-gray-500">{t('Training fund (employee)')}</dt>
-                  <dd className="text-end tabular-nums">
-                    {formatIls(totals.trainingFundEmployee)}
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.trainingFundEmployee)}</bdi>
                   </dd>
                   <dt className="text-gray-500">{t('Training fund (employer)')}</dt>
-                  <dd className="text-end tabular-nums">
-                    {formatIls(totals.trainingFundEmployer)}
+                  <dd className="text-end rtl:text-start tabular-nums">
+                    <bdi dir="ltr">{formatIls(totals.trainingFundEmployer)}</bdi>
                   </dd>
                   <dt className="font-medium">{t('To the funds')}</dt>
-                  <dd className="text-end font-medium tabular-nums">
-                    {formatIls(
-                      totals.pensionEmployee +
-                        totals.pensionEmployer +
-                        totals.severance +
-                        totals.trainingFundEmployee +
-                        totals.trainingFundEmployer,
-                    )}
+                  <dd className="text-end rtl:text-start font-medium tabular-nums">
+                    <bdi dir="ltr">
+                      {formatIls(
+                        totals.pensionEmployee +
+                          totals.pensionEmployer +
+                          totals.severance +
+                          totals.trainingFundEmployee +
+                          totals.trainingFundEmployer,
+                      )}
+                    </bdi>
                   </dd>
                 </dl>
                 <Link
@@ -427,7 +422,7 @@ function PayrollMonthScreen(): ReactElement {
             )}
           </p>
         </>
-      ) : previewUnavailable || runResult.error ? null : (
+      ) : previewError || runResult.error ? null : (
         <p className="text-gray-500">
           {t('Nothing to show for {month}.', { month: formatMonth(month) })}
         </p>

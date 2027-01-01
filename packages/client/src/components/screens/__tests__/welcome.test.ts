@@ -10,32 +10,32 @@ import { ROUTES } from '../../../router/routes.js';
 import { WelcomePage } from '../welcome.js';
 
 const {
-  useAuth0Mock,
+  session,
   useViewerMock,
-  useLogoutMock,
+  signOutMock,
   claimInvitationMock,
   refreshViewerMock,
   requestWorkspaceMock,
 } = vi.hoisted(() => ({
-  useAuth0Mock: vi.fn(),
+  session: { opensSignedIn: true },
   useViewerMock: vi.fn(),
-  useLogoutMock: vi.fn(),
+  signOutMock: vi.fn(),
   claimInvitationMock: vi.fn(),
   refreshViewerMock: vi.fn(),
   requestWorkspaceMock: vi.fn(),
 }));
 
-vi.mock('@auth0/auth0-react', () => ({
-  useAuth0: useAuth0Mock,
+vi.mock('../../../lib/cookie-session.js', () => ({
+  get opensSignedIn() {
+    return session.opensSignedIn;
+  },
 }));
 
 vi.mock('../../../hooks/use-viewer.js', () => ({
   useViewer: useViewerMock,
 }));
 
-vi.mock('../../../hooks/use-logout.js', () => ({
-  useLogout: useLogoutMock,
-}));
+vi.mock('../../../lib/sign-out.js', () => ({ signOut: signOutMock }));
 
 vi.mock('../../../hooks/use-claim-invitation.js', () => ({
   useClaimInvitation: () => ({
@@ -91,13 +91,8 @@ async function settle(): Promise<void> {
   }
 }
 
-async function renderWelcome(
-  viewerState: Record<string, unknown>,
-  authState = { isAuthenticated: true, isLoading: false },
-) {
-  useAuth0Mock.mockReturnValue(authState);
+async function renderWelcome(viewerState: Record<string, unknown>) {
   useViewerMock.mockReturnValue({ refreshViewer: refreshViewerMock, ...viewerState });
-  useLogoutMock.mockReturnValue(vi.fn());
 
   const router = createMemoryRouter(
     [
@@ -134,6 +129,7 @@ async function renderWelcome(
 describe('WelcomePage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    session.opensSignedIn = true;
   });
 
   it('explains the invitation-only model when the user has no workspace', async () => {
@@ -167,8 +163,9 @@ describe('WelcomePage', () => {
       },
     });
 
-    // Both people who land here are told what to do: the invited one and the one who wants in.
+    // Everyone who lands here is told what to do.
     expect(container.textContent).toContain('Someone invited you');
+    expect(container.textContent).toContain('You used Accounter before');
     expect(container.textContent).toContain('You want Accounter for your company');
     // The request is sent from here, not by email, and never asks for an address.
     expect(container.querySelector('a[href^="mailto:"]')).toBeNull();
@@ -350,44 +347,41 @@ describe('WelcomePage', () => {
     await cleanup();
   });
 
-  it('asks an unverified user to verify their email', async () => {
+  it('has somebody without an email address sign in with one', async () => {
+    const { container, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: { email: null, emailVerified: false, status: 'EMAIL_UNVERIFIED' },
+    });
+
+    expect(container.textContent).toContain('This login has no email address');
+    expect(container.textContent).toContain('sign in with your email address');
+    // The server refuses a request that has no address to answer, so the form is not offered.
+    expect(container.textContent).not.toContain('You want Accounter for your company');
+
+    const signOut = [...container.querySelectorAll('button')].find(
+      ({ textContent }) => textContent === 'Sign out',
+    );
+    await act(async () => signOut?.click());
+    expect(signOutMock).toHaveBeenCalledOnce();
+    await cleanup();
+  });
+
+  it('sends somebody whose invitation is not listed to the link they were sent', async () => {
     const { html, cleanup } = await renderWelcome({
       fetching: false,
       error: undefined,
       viewer: {
-        email: 'new@example.com',
-        emailVerified: false,
-        status: 'EMAIL_UNVERIFIED',
-        pendingInvitations: [],
+        email: 'invitee@example.com',
+        emailVerified: true,
+        status: 'NO_WORKSPACE',
+        hasPendingInvitation: true,
       },
     });
 
-    expect(html).toContain('Verify your email');
-    // The server refuses a request from an unverified address, so the form is not offered.
-    expect(html).not.toContain('You want Accounter for your company');
+    expect(html).toContain('Open your invitation link');
     await cleanup();
   });
-
-  it.each(['EMAIL_UNVERIFIED', 'NO_WORKSPACE'])(
-    'sends a %s user with a pending invitation to their invitation link',
-    async status => {
-      const { html, cleanup } = await renderWelcome({
-        fetching: false,
-        error: undefined,
-        viewer: {
-          email: 'invitee@example.com',
-          emailVerified: status !== 'EMAIL_UNVERIFIED',
-          status,
-          hasPendingInvitation: true,
-        },
-      });
-
-      expect(html).toContain('Open your invitation link');
-      expect(html).not.toContain('Verify your email');
-      expect(html).not.toContain('We sent a verification link');
-      await cleanup();
-    },
-  );
 
   it('reports an unknown state instead of "no workspace" when the query fails', async () => {
     const { html, cleanup } = await renderWelcome({
@@ -403,25 +397,15 @@ describe('WelcomePage', () => {
 
   it('sends an unauthenticated visitor to login without querying the viewer', async () => {
     // /welcome is a public route, so it can be opened with no session at all.
-    const { router, cleanup } = await renderWelcome(
-      { fetching: false, error: undefined, viewer: null },
-      { isAuthenticated: false, isLoading: false },
-    );
+    session.opensSignedIn = false;
+    const { router, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: null,
+    });
 
     expect(useViewerMock).toHaveBeenCalledWith({ pause: true });
     expect(router.state.location.pathname).toBe(ROUTES.LOGIN);
-    await cleanup();
-  });
-
-  it('holds the viewer query until Auth0 has resolved', async () => {
-    // Asking before the token is attached would answer "no workspace" for a
-    // perfectly good account.
-    const { cleanup } = await renderWelcome(
-      { fetching: false, error: undefined, viewer: null },
-      { isAuthenticated: false, isLoading: true },
-    );
-
-    expect(useViewerMock).toHaveBeenCalledWith({ pause: true });
     await cleanup();
   });
 
@@ -433,8 +417,8 @@ describe('WelcomePage', () => {
         email: 'new@example.com',
         emailVerified: true,
         status: 'NO_WORKSPACE',
-        // The server sets both for a verified invitee: the list wins, since it can
-        // be accepted here and does not need the link.
+        // The server sets both: the list wins, since it can be accepted here and does not
+        // need the link.
         hasPendingInvitation: true,
         pendingInvitations: [
           {

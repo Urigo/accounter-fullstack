@@ -311,6 +311,57 @@ describe('ShareholdersEditor', () => {
     expect(button('Save').disabled).toBe(true);
   });
 
+  it('shows the payroll salary in a blank salary cell and offers it back over a typed one', () => {
+    render([
+      { ...SAVED[0], payrollSalaryMonths1To9: 90_000, payrollSalaryMonths10To12: 30_001 },
+      SAVED[1],
+    ]);
+    const [first, second] = inputs('Salary 1-9');
+    expect(first.placeholder).toBe('90,000');
+    expect(inputs('Salary 10-12')[0].placeholder).toBe('30,001');
+    // a shareholder payroll has nothing for gets no hint
+    expect(second.placeholder).toBe('');
+    expect(queryButton('Payroll: 90,000')).toBeUndefined();
+
+    type(first, '80000');
+    click(button('Payroll: 90,000'));
+    expect(inputs('Salary 1-9')[0].value).toBe('');
+    expect(hasText('Unsaved changes')).toBe(false);
+
+    // the payroll figure itself needs no offer
+    type(inputs('Salary 1-9')[0], '90000');
+    expect(queryButton('Payroll: 90,000')).toBeUndefined();
+  });
+
+  it('shows a payroll salary only on the row it is filed for, and says what it leaves out', () => {
+    render(SAVED);
+    expect(hasText('without imputed benefits')).toBe(false);
+
+    const business = '00000000-0000-0000-0000-0000000000b1';
+    render([
+      {
+        ...shareholder('a', '999999964', 'Dana'),
+        businessId: business,
+        payrollSalaryMonths1To9: 90_000,
+        payrollSalaryMonths10To12: 30_000,
+      },
+      // the same placeholder ID, not linked to the worker: the server files nothing for it
+      shareholder('b', '999999964', 'Example Fund'),
+    ]);
+    expect(inputs('Salary 1-9').map(input => input.placeholder)).toEqual(['90,000', '']);
+    expect(container.textContent?.match(/From payroll/g)).toHaveLength(2);
+    expect(hasText('without imputed benefits')).toBe(true);
+  });
+
+  it('asks for a typed salary where payroll is negative, instead of offering it', () => {
+    render([{ ...SAVED[0], payrollSalaryMonths1To9: 9000, payrollSalaryMonths10To12: -1501 }]);
+    expect(hasText('Negative in payroll: type the salary')).toBe(true);
+    expect(container.textContent?.match(/From payroll/g)).toHaveLength(1);
+    type(inputs('Salary 10-12')[0], '0');
+    expect(hasText('Negative in payroll: type the salary')).toBe(false);
+    expect(queryButton('Payroll: -1,501')).toBeUndefined();
+  });
+
   it('includes the name or ID in row labels once entered', () => {
     render(SAVED);
     expect(inputs('ID number, row 1 (Dana)')).toHaveLength(1);

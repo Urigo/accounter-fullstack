@@ -572,7 +572,8 @@ describe('upload error messages', () => {
 
     const error = await uploadError();
     expect(error.details).toBe('Code: ACCOUNT_NOT_SET_UP');
-    expect(error.missingAccounts).toEqual({
+    expect(error.missingAccounts).toHaveLength(1);
+    expect(error.missingAccounts?.[0]).toEqual({
       businessId: 'business-1',
       accounts: [
         {
@@ -627,7 +628,7 @@ describe('upload error messages', () => {
     );
 
     const error = await uploadError();
-    expect(error.missingAccounts?.accounts).toEqual([
+    expect(error.missingAccounts?.[0]?.accounts).toEqual([
       {
         type: 'CREDIT_CARD',
         number: '4444',

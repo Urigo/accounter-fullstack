@@ -242,8 +242,25 @@ test.describe('Balance report', () => {
     for (const name of ['More filters', 'Views']) {
       const button = page.getByRole('button', { name, exact: true });
       await button.scrollIntoViewIfNeeded();
-      await expect(button).toBeInViewport({ ratio: 1 });
+      // Not 1: the row scrolls by whole pixels, so a fraction of one can stay outside. That changes
+      // every year, because one of the row's buttons is named after last year.
+      await expect(button).toBeInViewport({ ratio: 0.95 });
     }
+  });
+
+  test('links to the removed chart screens open the report on their dates', async ({ page }) => {
+    const filter = encodeURIComponent(
+      encodeURIComponent(
+        JSON.stringify({ fromDate: '2025-01-01', toDate: '2025-06-30', currency: 'USD' }),
+      ),
+    );
+    await page.goto(`/charts/monthly-income-expense?MonthlyIncomeExpenseChartFilters=${filter}`);
+    await expect(page).toHaveURL('/reports/balance?from=2025-01-01&to=2025-06-30');
+    await expect(page.getByRole('heading', { name: 'Balance Report' })).toBeVisible();
+
+    await page.goto('/charts');
+    await expect(page).toHaveURL('/reports/balance');
+    await expect(page.getByRole('heading', { name: 'Balance Report' })).toBeVisible();
   });
 
   test('an old link opens the same report at its new address', async ({ page }) => {

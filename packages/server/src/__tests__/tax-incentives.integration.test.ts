@@ -9,6 +9,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -193,6 +194,8 @@ let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Respon
 let otherYoga: typeof yoga;
 /** The weak member with the business where they are only an employee selected */
 let weakScopeYoga: typeof yoga;
+/** The same person with the business they own selected */
+let weakMemberOwnYoga: typeof yoga;
 
 async function executeRaw<T>(
   query: string,
@@ -317,6 +320,7 @@ beforeAll(async () => {
       [WEAK_MEMBER_USER_ID, OWNER_ID, 'business_owner'],
       [WEAK_MEMBER_USER_ID, OTHER_OWNER_ID, 'employee'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
@@ -347,6 +351,7 @@ beforeAll(async () => {
   yoga = yogaFor(USER_ID);
   otherYoga = yogaFor(OTHER_USER_ID);
   weakScopeYoga = yogaFor(WEAK_MEMBER_USER_ID, OTHER_OWNER_ID);
+  weakMemberOwnYoga = yogaFor(WEAK_MEMBER_USER_ID, OWNER_ID);
 });
 
 beforeEach(removeRegimes);
@@ -688,6 +693,41 @@ describe('tax incentive regimes', () => {
   });
 
   describe('taxIncentivesForYear', () => {
+    it('gives form 1214 its item 9 defaults (849 / 850), also for a technology enterprise alone', async () => {
+      await insertRegime({ ...preferred, fromYear: 2024, toYear: 2024 });
+      await insertRegime({
+        regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+        isIndustrial: false,
+        fromYear: 2025,
+      });
+      const defaultsOf = (year: number) =>
+        execute<{ report1214: { declarationDefaults: Record<string, boolean> } }>(
+          /* GraphQL */ `
+            query Report1214DeclarationDefaults($ownerId: UUID, $year: Int!) {
+              report1214(ownerId: $ownerId, year: $year) {
+                id
+                declarationDefaults {
+                  claimsCapitalInvestmentLawBenefits
+                  preferredEnterprise
+                }
+              }
+            }
+          `,
+          { ownerId: OWNER_ID, year },
+        ).then(data => data.report1214.declarationDefaults);
+
+      const marked = { claimsCapitalInvestmentLawBenefits: true, preferredEnterprise: true };
+      // a preferred enterprise
+      expect(await defaultsOf(2024)).toEqual(marked);
+      // a preferred technology enterprise alone
+      expect(await defaultsOf(2025)).toEqual(marked);
+      // no regime in force
+      expect(await defaultsOf(2023)).toEqual({
+        claimsCapitalInvestmentLawBenefits: false,
+        preferredEnterprise: false,
+      });
+    });
+
     it('derives the year facts from the stored regimes', async () => {
       await insertRegime({ ...preferred, developmentArea: 'AREA_A' });
       await insertRegime({
@@ -718,7 +758,8 @@ describe('tax incentive regimes', () => {
       const after = await forYear(2023);
       expect(after).toMatchObject({
         requiresForm901a: false,
-        preferredEnterprise: false,
+        // 850 covers the technology enterprise too
+        preferredEnterprise: true,
         benefitTypeCode102: 5,
       });
       expect(await forYear(2019)).toMatchObject({
@@ -783,7 +824,11 @@ describe('tax incentive regimes', () => {
     it("shows no regimes in AdminBusiness to a caller without a role in that business", async () => {
       await insertRegime(preferred);
       expect(await regimesOf(OWNER_ID, otherYoga)).toEqual([]);
-      expect(await regimesOf(OWNER_ID, weakScopeYoga)).toHaveLength(1);
+      expect(await regimesOf(OWNER_ID, weakMemberOwnYoga)).toHaveLength(1);
+      // acting as an employee opens no business's settings
+      expect(await expectError(ADMIN_BUSINESS, { id: OWNER_ID }, weakScopeYoga)).toMatchObject({
+        code: 'FORBIDDEN',
+      });
     });
   });
 
@@ -1137,7 +1182,7 @@ describe('benefited intangible assets', () => {
     it('shows no assets in AdminBusiness to a caller without a role in that business', async () => {
       await insertAsset(softwareAsset);
       expect(await assetsOf(OWNER_ID, otherYoga)).toEqual([]);
-      expect(await assetsOf(OWNER_ID, weakScopeYoga)).toHaveLength(1);
+      expect(await assetsOf(OWNER_ID, weakMemberOwnYoga)).toHaveLength(1);
     });
   });
 

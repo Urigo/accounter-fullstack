@@ -50,7 +50,8 @@
     ".pnp.*",
     ".yarn/",
     "**/*.pdf",
-    "**/.claude/"
+    "**/.claude/",
+    "packages/netsuite-bank-feed/src/FileCabinet/"
   ],
   "rules": {
     "no-unused-vars": [
@@ -397,10 +398,51 @@
       }
     },
     {
+      "files": ["packages/server/src/modules/report-1344/domain/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "graphql-modules",
+                "message": "The form 1344 domain is pure: no dependency injection. Inject providers in the module and pass plain data in."
+              },
+              {
+                "name": "pg",
+                "message": "The form 1344 domain is pure: no database access. Pass plain data in."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@pgtyped/*"],
+                "message": "The form 1344 domain is pure: no database access or generated SQL types."
+              },
+              {
+                "group": ["**/providers", "**/providers/**", "**/*.provider", "**/*.provider.js"],
+                "message": "The form 1344 domain must not import providers: the module calls the domain, never the reverse."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": [
         "packages/server/src/modules/auth/providers/auth-context.provider.ts",
         "packages/server/src/modules/auth/providers/accept-invitations.provider.ts",
+        "packages/server/src/modules/auth/providers/access-tokens.provider.ts",
+        "packages/server/src/modules/auth/providers/auth-flows.provider.ts",
+        "packages/server/src/modules/auth/providers/auth-rate-limits.provider.ts",
+        "packages/server/src/modules/auth/providers/connected-apps.provider.ts",
+        "packages/server/src/modules/auth/providers/invitation-delivery.provider.ts",
+        "packages/server/src/modules/auth/providers/mcp-tokens.provider.ts",
+        "packages/server/src/modules/auth/providers/oauth-records.provider.ts",
+        "packages/server/src/modules/auth/providers/oauth-signing-keys.provider.ts",
         "packages/server/src/modules/auth/providers/pending-invitations.provider.ts",
+        "packages/server/src/modules/auth/providers/sign-in.provider.ts",
+        "packages/server/src/modules/auth/providers/user-accounts.provider.ts",
+        "packages/server/src/modules/auth/providers/user-sessions.provider.ts",
         "packages/server/src/modules/business-trips/providers/business-trips-tax-variables.provider.ts",
         "packages/server/src/modules/countries/providers/countries.provider.ts",
         "packages/server/src/modules/depreciation/providers/depreciation-categories.provider.ts",

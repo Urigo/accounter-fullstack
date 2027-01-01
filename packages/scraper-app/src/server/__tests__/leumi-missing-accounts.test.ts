@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MissingAccountReason, ServerMessage } from '../../shared/ws-protocol.js';
 import { UploadError } from '../graphql/upload-error.js';
 import { registerWebSocketRoute } from '../websocket.js';
+import { BUSINESS } from './helpers/business.js';
 
 /**
  * A Leumi run in which the Accounter server refuses some accounts as not set up: the scraper
@@ -29,6 +30,7 @@ const record = (accountNumber: string, sourceType: 'leumi' | 'leumi-credit-card'
   sourceType,
   accountNumber,
   status: 'accepted' as const,
+  businessId: BUSINESS.id,
 });
 
 const STUB_VAULT = {
@@ -48,13 +50,13 @@ const STUB_VAULT = {
     record('1111', 'leumi-credit-card'),
     record('3333', 'leumi-credit-card'),
   ],
+  businesses: [BUSINESS],
   settings: {
     showBrowser: false,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',
     serverUrl: 'http://accounter.test/graphql',
-    apiKey: 'key',
   },
 };
 
@@ -85,18 +87,21 @@ const notSetUp = (
   reason: MissingAccountReason = 'NOT_SET_UP',
 ) =>
   new UploadError('not set up', 'Code: ACCOUNT_NOT_SET_UP', {
-    missingAccounts: {
-      businessId: BUSINESS_ID,
-      accounts: numbers.map(number => ({
-        type: accountType,
-        number,
-        bankNumber: accountType === 'BANK_ACCOUNT' ? 10 : null,
-        branchNumber: null,
-        currencies: [],
-        suggestedName: `Account ${number}`,
-        reason,
-      })),
-    },
+    missingAccounts: [
+      {
+        businessId: BUSINESS_ID,
+        businessName: BUSINESS.name,
+        accounts: numbers.map(number => ({
+          type: accountType,
+          number,
+          bankNumber: accountType === 'BANK_ACCOUNT' ? 10 : null,
+          branchNumber: null,
+          currencies: [],
+          suggestedName: `Account ${number}`,
+          reason,
+        })),
+      },
+    ],
   });
 
 let app: FastifyInstance;
@@ -202,39 +207,41 @@ describe('Leumi run with accounts that are not set up in Accounter', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatchObject({
       sourceId: 'leumi-1',
-      message: '3 accounts are not set up in Accounter for this business. Create them in Accounter, then run this source again.',
-      missingAccounts: {
-        businessId: BUSINESS_ID,
-        accounts: [
-          {
-            type: 'BANK_ACCOUNT',
-            number: '222',
-            bankNumber: 10,
-            branchNumber: 801,
-            currencies: ['ILS'],
-            suggestedName: 'Leumi 222',
-            reason: 'NOT_SET_UP',
-          },
-          {
-            type: 'BANK_ACCOUNT',
-            number: '333',
-            bankNumber: 10,
-            branchNumber: null,
-            currencies: ['USD'],
-            suggestedName: 'Leumi 333',
-            reason: 'NOT_SET_UP',
-          },
-          {
-            type: 'CREDIT_CARD',
-            number: '3333',
-            bankNumber: null,
-            branchNumber: null,
-            currencies: ['ILS', 'USD'],
-            suggestedName: 'Leumi card 3333',
-            reason: 'NOT_SET_UP',
-          },
-        ],
-      },
+      message: '3 accounts are not set up in Accounter for Example Ltd. Create them in Accounter, then run this source again.',
+      missingAccounts: [
+        {
+          businessId: BUSINESS_ID,
+          accounts: [
+            {
+              type: 'BANK_ACCOUNT',
+              number: '222',
+              bankNumber: 10,
+              branchNumber: 801,
+              currencies: ['ILS'],
+              suggestedName: 'Leumi 222',
+              reason: 'NOT_SET_UP',
+            },
+            {
+              type: 'BANK_ACCOUNT',
+              number: '333',
+              bankNumber: 10,
+              branchNumber: null,
+              currencies: ['USD'],
+              suggestedName: 'Leumi 333',
+              reason: 'NOT_SET_UP',
+            },
+            {
+              type: 'CREDIT_CARD',
+              number: '3333',
+              bankNumber: null,
+              branchNumber: null,
+              currencies: ['ILS', 'USD'],
+              suggestedName: 'Leumi card 3333',
+              reason: 'NOT_SET_UP',
+            },
+          ],
+        },
+      ],
     });
   });
 
@@ -267,7 +274,7 @@ describe('Leumi run with accounts that are not set up in Accounter', () => {
       type: 'task-month-error',
       sourceId: 'leumi-1',
       month: 'credit-cards',
-      error: 'Not uploaded: a card is not set up in Accounter',
+      error: 'Not uploaded to Example Ltd: a card is not set up there',
     });
   });
 
@@ -291,7 +298,7 @@ describe('Leumi run with accounts that are not set up in Accounter', () => {
     expect(messages.find(m => m.type === 'task-error')).toMatchObject({
       message:
         '1 account is set up in Accounter without matching bank details. Correct its bank details in Accounter, then run this source again.',
-      missingAccounts: { accounts: [{ number: '222', reason: 'NO_BANK_DETAILS' }] },
+      missingAccounts: [{ accounts: [{ number: '222', reason: 'NO_BANK_DETAILS' }] }],
     });
   });
 

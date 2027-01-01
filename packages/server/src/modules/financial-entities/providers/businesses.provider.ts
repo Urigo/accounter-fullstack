@@ -271,6 +271,102 @@ const replaceBusinesses = sql<IReplaceBusinessesQuery>`
     WHERE employee_business_id = $businessIdToReplace
     RETURNING id
   ),
+  business_trips_expense_shares AS (
+    UPDATE accounter_schema.business_trips_expense_shares
+    SET attendee_business_id = $targetBusinessId
+    WHERE attendee_business_id = $businessIdToReplace
+    RETURNING business_trip_expense_id
+  ),
+  business_trips_flights AS (
+    UPDATE accounter_schema.business_trips_transactions_flights
+    SET attendees = array_replace(attendees, $businessIdToReplace, $targetBusinessId)
+    WHERE $businessIdToReplace = ANY (attendees)
+    RETURNING id
+  ),
+  business_trips_accommodations AS (
+    UPDATE accounter_schema.business_trips_transactions_accommodations
+    SET attendees_stay = ARRAY(
+      SELECT CASE
+          WHEN stay ->> 'attendeeId' = $businessIdToReplace::TEXT
+            THEN jsonb_set(stay, '{attendeeId}', to_jsonb($targetBusinessId::TEXT))
+          ELSE stay
+        END
+      FROM unnest(attendees_stay) WITH ORDINALITY AS stays (stay, position)
+      ORDER BY position
+    )
+    WHERE EXISTS (
+      SELECT 1
+      FROM unnest(attendees_stay) AS stay
+      WHERE stay ->> 'attendeeId' = $businessIdToReplace::TEXT
+    )
+    RETURNING id
+  ),
+  employee_expenses AS (
+    UPDATE accounter_schema.employee_expenses
+    SET employee_id = $targetBusinessId
+    WHERE employee_id = $businessIdToReplace
+    RETURNING id
+  ),
+  -- One row per employee: when both have one, that of the target stays, and takes from the other
+  -- the manager and the login it has none of itself. Nobody is left as their own manager.
+  expense_employees_dropped AS (
+    DELETE FROM accounter_schema.expense_employees
+    WHERE employee_id = $businessIdToReplace
+      AND EXISTS (
+        SELECT 1
+        FROM accounter_schema.expense_employees
+        WHERE employee_id = $targetBusinessId
+      )
+    RETURNING manager_id, user_id, invitation_id
+  ),
+  expense_employees_kept AS (
+    UPDATE accounter_schema.expense_employees kept
+    SET manager_id = NULLIF(
+        COALESCE(NULLIF(kept.manager_id, $businessIdToReplace), dropped.manager_id),
+        kept.employee_id
+      ),
+      user_id = COALESCE(kept.user_id, dropped.user_id),
+      invitation_id = COALESCE(kept.invitation_id, dropped.invitation_id)
+    FROM expense_employees_dropped dropped
+    WHERE kept.employee_id = $targetBusinessId
+    RETURNING kept.employee_id
+  ),
+  expense_employees_moved AS (
+    UPDATE accounter_schema.expense_employees
+    SET employee_id = $targetBusinessId,
+      manager_id = NULLIF(manager_id, $targetBusinessId)
+    WHERE employee_id = $businessIdToReplace
+      AND NOT EXISTS (
+        SELECT 1
+        FROM accounter_schema.expense_employees
+        WHERE employee_id = $targetBusinessId
+      )
+    RETURNING employee_id
+  ),
+  -- The row of the target is done above when the other one had a row too: a statement changes a
+  -- row only once.
+  expense_managers AS (
+    UPDATE accounter_schema.expense_employees
+    SET manager_id = NULLIF($targetBusinessId, employee_id)
+    WHERE manager_id = $businessIdToReplace
+      AND NOT (
+        employee_id = $targetBusinessId
+        AND EXISTS (SELECT 1 FROM expense_employees_dropped)
+      )
+    RETURNING employee_id
+  ),
+  netsuite_links AS (
+    UPDATE accounter_schema.netsuite_links
+    SET business_id = $targetBusinessId
+    WHERE business_id = $businessIdToReplace
+    RETURNING id
+  ),
+  netsuite_expense_documents AS (
+    UPDATE accounter_schema.netsuite_expense_documents
+    SET employee_id = $targetBusinessId
+    WHERE employee_id = $businessIdToReplace
+    RETURNING id
+  ),
   charge_unbalanced_ledger_businesses AS (
     UPDATE accounter_schema.charge_unbalanced_ledger_businesses
     SET business_id = $targetBusinessId
@@ -436,20 +532,16 @@ export class BusinessesProvider {
   public async updateBusiness(
     params: Omit<IUpdateBusinessParams, 'businessId'> & { businessId: string },
   ) {
-    if (params.businessId) await this.invalidateBusinessById(params.businessId);
+    if (params.businessId) this.invalidateBusinessById(params.businessId);
     return updateBusiness.run(params, this.db);
   }
 
   private async batchInsertBusinesses(
     newBusinesses: readonly OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>[],
   ) {
-    await Promise.all(
-      newBusinesses.map(async nb => {
-        if (nb.id) {
-          await this.invalidateBusinessById(nb.id);
-        }
-      }),
-    );
+    for (const { id } of newBusinesses) {
+      if (id) this.invalidateBusinessById(id);
+    }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const businessesWithOwnerId = newBusinesses.map(business =>
       reassureOwnerIdExists(business, ownerId),
@@ -476,7 +568,7 @@ export class BusinessesProvider {
     client?: PoolClient,
   ) {
     if (newBusiness.id) {
-      await this.invalidateBusinessById(newBusiness.id);
+      this.invalidateBusinessById(newBusiness.id);
     }
     const ownerId =
       newBusiness.ownerId ?? (await this.adminContextProvider.getVerifiedAdminContext()).ownerId;
@@ -504,7 +596,7 @@ export class BusinessesProvider {
     this.invalidateBusinessById(businessIdToReplace);
     this.invalidateBusinessById(targetBusinessId);
 
-    // convert transactions, ledger, documents, employees, funds, business trips attendees, business trips employee payments, charge unbalanced ledger businesses, charge balance cancellation, dividends, shareholders, corporate tax variables, businesses green invoice match
+    // convert transactions, ledger, documents, employees, funds, business trips attendees, business trips employee payments, business trips expense shares, who flew and who stayed in a hotel on business trips, employee expenses and their managers, NetSuite links and expense documents, charge unbalanced ledger businesses, charge balance cancellation, dividends, shareholders, corporate tax variables, businesses green invoice match
     await replaceBusinesses.run(
       {
         targetBusinessId,
@@ -518,7 +610,7 @@ export class BusinessesProvider {
     // TODO: should convert business tax category matches?
   }
 
-  public async invalidateBusinessById(businessId: string) {
+  public invalidateBusinessById(businessId: string) {
     this.getBusinessByIdLoader.clear(businessId);
     this.allBusinessesCache = null;
     this.suggestionDataCache = null;

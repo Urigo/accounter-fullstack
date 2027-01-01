@@ -80,7 +80,13 @@ const Amount = ({
   muted?: boolean;
   className?: string;
 }): ReactElement => (
-  <TableCell className={cn('text-end tabular-nums', muted && 'text-muted-foreground', className)}>
+  <TableCell
+    className={cn(
+      'text-end rtl:text-start tabular-nums',
+      muted && 'text-muted-foreground',
+      className,
+    )}
+  >
     {value == null ? (
       '–'
     ) : (
@@ -202,14 +208,19 @@ export function PeriodsTable({
           </TableHead>
           <TableHead>{t('Period')}</TableHead>
           {columns.map(series => (
-            <TableHead key={series} className={cn('text-end', series !== 'net' && WIDE_ONLY)}>
+            <TableHead
+              key={series}
+              className={cn('text-end rtl:text-start', series !== 'net' && WIDE_ONLY)}
+            >
               <span className="inline-flex items-center gap-2 align-middle">
                 <SeriesMark series={series} />
                 {SERIES[series].label}
               </span>
             </TableHead>
           ))}
-          <TableHead className={cn('text-end', WIDE_ONLY)}>{t('Transactions')}</TableHead>
+          <TableHead className={cn('text-end rtl:text-start', WIDE_ONLY)}>
+            {t('Transactions')}
+          </TableHead>
           <TableHead className={cn('w-12 text-end', WIDE_ONLY)}>
             <DownloadCSVButton
               createFileVariables={createCsv}
@@ -297,7 +308,7 @@ export function PeriodsTable({
                   muted={isEmpty && !hasBankBalance}
                   className={WIDE_ONLY}
                 />
-                <TableCell className={cn('text-end tabular-nums', WIDE_ONLY)}>
+                <TableCell className={cn('text-end rtl:text-start tabular-nums', WIDE_ONLY)}>
                   {totals.transactionsCount}
                 </TableCell>
                 <TableCell className={WIDE_ONLY} />
@@ -359,7 +370,7 @@ export function PeriodsTable({
           />
           <Amount value={total.net.raw} before={yearBefore?.total.net} />
           <TableCell className={WIDE_ONLY} />
-          <TableCell className={cn('text-end tabular-nums', WIDE_ONLY)}>
+          <TableCell className={cn('text-end rtl:text-start tabular-nums', WIDE_ONLY)}>
             {total.transactionsCount}
           </TableCell>
           <TableCell className={WIDE_ONLY} />

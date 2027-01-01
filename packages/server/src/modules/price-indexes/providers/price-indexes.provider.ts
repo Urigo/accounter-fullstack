@@ -6,6 +6,7 @@ import { DBProvider } from '../../app-providers/db.provider.js';
 import {
   CPI_INDEX_CODE,
   linkAmount,
+  missingKnownPeriod,
   resolvePoint,
   type PriceIndexPoint,
   type PriceIndexSeries,
@@ -85,6 +86,11 @@ export class PriceIndexesProvider {
   /** The index last published before `date` (Income Tax Ordinance s.88 "known index") */
   public async getKnownIndexAt(date: TimelessDateString, indexCode: number = CPI_INDEX_CODE) {
     return resolvePoint(await this.getSeries(indexCode), { date, mode: 'KNOWN' });
+  }
+
+  /** The month whose index should be the known one at `date` but was not read; null when it was */
+  public async getMissingKnownPeriod(date: TimelessDateString, indexCode: number = CPI_INDEX_CODE) {
+    return missingKnownPeriod(await this.getSeries(indexCode), date);
   }
 
   /** The index for the month of `date` (מדד בגין) */

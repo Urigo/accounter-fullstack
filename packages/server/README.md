@@ -23,7 +23,7 @@ The build config exists because the test helpers under `src/__tests__` import
 
 ### Build the workspace generators first
 
-The server imports nine sibling packages by name:
+The server imports ten sibling packages by name:
 
 - `@accounter/green-invoice-graphql`
 - `@accounter/israeli-payroll`
@@ -32,6 +32,7 @@ The server imports nine sibling packages by name:
 - `@accounter/opcn1214-generator`
 - `@accounter/pcn874-generator`
 - `@accounter/shaam6111-generator`
+- `@accounter/tax-form-pdf` (through the form generators)
 - `@accounter/shaam-uniform-format-generator`
 - `@accounter/yoga-plugin-agent-api`
 
@@ -43,7 +44,7 @@ both read the same module resolution. Either one, run against unbuilt generators
 came from a generator).
 
 Every pipeline already orders this correctly — root `yarn build` runs `build:tools` before
-`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the nine explicitly.
+`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the ten explicitly.
 Only hand-run commands in a fresh clone need care:
 
 ```bash
@@ -54,7 +55,7 @@ yarn workspace @accounter/server typecheck
 
 ### The dev loop and the generators
 
-`yarn dev` watches the server's own `src` **and** the nine sibling packages' `dist` directories, so
+`yarn dev` watches the server's own `src` **and** the ten sibling packages' `dist` directories, so
 the loop differs depending on what you edit:
 
 | You edit                 | What happens                                                            |
@@ -66,7 +67,7 @@ the loop differs depending on what you edit:
 yarn workspace @accounter/pcn874-generator build # server rebuilds and restarts on its own
 ```
 
-There is no watch on the generators' _source_: rebuilding all nine on every server-source save would
+There is no watch on the generators' _source_: rebuilding all ten on every server-source save would
 cost more than it saves. Watching their build output instead means one explicit generator build is
 all it takes.
 
@@ -86,14 +87,14 @@ against the finished types.
 
 ## Super-Admin & Client Onboarding
 
-Super-admins are platform operators identified by their Auth0 user ID in the `super_admins` DB
-table. They are the only users who can call the `bootstrapNewClient` mutation to provision a new
-tenant from scratch.
+Super-admins are platform operators whose account is listed in the `super_admins` DB table. They are
+the only users who can call the `bootstrapNewClient` mutation to provision a new tenant from
+scratch.
 
 ### Registering a Super-Admin
 
 ```bash
-AUTH0_USER_ID='auth0|<id>' yarn @accounter/server seed:super-admin
+SUPER_ADMIN_EMAIL='ops@example.com' yarn workspace @accounter/server seed:super-admin
 ```
 
 The app DB user has no INSERT privilege on `super_admins` (RLS-enforced); this script uses the
@@ -103,7 +104,7 @@ DBA-level credentials from `.env`.
 
 Call the `bootstrapNewClient` GraphQL mutation as a super-admin. It creates the full tenant setup in
 one transaction: admin business entity, authority businesses, all required tax categories, the admin
-context (on the admin business's `businesses_admin` row), and an Auth0 invitation for the new owner.
+context (on the admin business's `businesses_admin` row), and an invitation for the new owner.
 
 See the full operational runbook at
 [docs/super-user/super-admin-runbook.md](../../docs/super-user/super-admin-runbook.md).
@@ -261,6 +262,12 @@ Enable harness diagnostics to see pool metrics and lifecycle events:
 ### Notes
 
 - Seeding in tests is done inside transactions to prevent cross-test leakage.
+- Test files run at the same time on this one database, so give your rows ids that no other file
+  uses, and delete and count only the rows your file made. Never switch a table's triggers with
+  `ALTER TABLE ... DISABLE TRIGGER`: that switches them for every file. To store raw bank rows
+  without what their insert triggers add, use `createTriggerlessPool`
+  (`src/__tests__/helpers/triggerless-pool.ts`), or `SET LOCAL session_replication_role = replica`
+  in a transaction of your own.
 - The harness exposes `LATEST_MIGRATION_NAME` so tests can assert exact schema version via
   `accounter_schema.migration`.
 - Env file writes during seeding are isolated when `TEST_ENV_FILE` is set; otherwise `.env` in repo

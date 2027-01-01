@@ -48,6 +48,9 @@ jobs:
     name: Dependencies changesets
 
     runs-on: ubuntu-latest
+    # Commits the changesets to the pull request's branch.
+    permissions:
+      contents: write
     if: github.event.pull_request.head.repo.full_name == github.repository
     steps:
       # The changesets-dependencies action diffs the package.json files in the

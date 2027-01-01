@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { useQuery } from 'urql';
 import { AnnualAuditStepStatus, AnnualAuditStepStatusDocument } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useSetAnnualAuditStepStatus } from './use-set-annual-audit-step-status.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -10,6 +12,7 @@ import { useSetAnnualAuditStepStatus } from './use-set-annual-audit-step-status.
       id
       stepId
       status
+      notes
     }
   }
 `;
@@ -49,6 +52,8 @@ export function useAnnualAuditStep({
     [statusData, stepId],
   );
 
+  const storedNotes = stepRecord?.notes ?? null;
+
   useEffect(() => {
     if (!adminBusinessId) {
       setStatus('blocked');
@@ -61,31 +66,31 @@ export function useAnnualAuditStep({
     }
   }, [adminBusinessId, fetchingStatus, saving, stepRecord]);
 
-  const handleMarkDone = useCallback(async () => {
-    if (!adminBusinessId) return;
-    const result = await setStepStatus({
-      input: {
-        ownerId: adminBusinessId,
-        year,
-        stepId,
-        status: AnnualAuditStepStatus.Completed,
-      },
-    });
-    if (result) refetchStatus();
-  }, [adminBusinessId, year, stepId, setStepStatus, refetchStatus]);
+  const saveStatus = useCallback(
+    async (next: AnnualAuditStepStatus) => {
+      if (!adminBusinessId) return;
+      if (!statusData) {
+        // The step was not read, so its note is not known, and the server erases a note that is
+        // not sent: saving now could lose it
+        toast.error(t('The step was not changed'), {
+          description: t('Its saved status and note could not be read. Try again.'),
+        });
+        refetchStatus({ requestPolicy: 'network-only' });
+        return;
+      }
+      const result = await setStepStatus({
+        input: { ownerId: adminBusinessId, year, stepId, status: next, notes: storedNotes },
+      });
+      if (result) refetchStatus();
+    },
+    [adminBusinessId, year, stepId, statusData, storedNotes, setStepStatus, refetchStatus],
+  );
 
-  const handleUnmark = useCallback(async () => {
-    if (!adminBusinessId) return;
-    const result = await setStepStatus({
-      input: {
-        ownerId: adminBusinessId,
-        year,
-        stepId,
-        status: AnnualAuditStepStatus.Pending,
-      },
-    });
-    if (result) refetchStatus();
-  }, [adminBusinessId, year, stepId, setStepStatus, refetchStatus]);
+  const handleMarkDone = useCallback(
+    () => saveStatus(AnnualAuditStepStatus.Completed),
+    [saveStatus],
+  );
+  const handleUnmark = useCallback(() => saveStatus(AnnualAuditStepStatus.Pending), [saveStatus]);
 
   return { status, saving, fetchingStatus, handleMarkDone, handleUnmark };
 }

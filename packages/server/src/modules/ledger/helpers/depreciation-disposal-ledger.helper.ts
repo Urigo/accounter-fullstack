@@ -15,6 +15,7 @@ import {
   type CostRefundMode,
   type DepreciationDisposalKind,
 } from '../../depreciation/helpers/asset-depreciation.helper.js';
+import { resolveAccumulatedDepreciationAccountId } from '../../depreciation/helpers/depreciation-category-accounts.helper.js';
 import {
   computeStoredDisposal,
   loadAssetContext,
@@ -22,6 +23,7 @@ import {
   storedRefundMode,
   type DisposalComputation,
 } from '../../depreciation/helpers/depreciation-disposals.helper.js';
+import { DepreciationCategoryAccountsProvider } from '../../depreciation/providers/depreciation-category-accounts.provider.js';
 import type {
   IGetDepreciationDisposalsByIdsResult,
   IGetDepreciationRecordsByIdsResult,
@@ -30,6 +32,7 @@ import {
   netCreditToAccount,
   REFUND_ACCOUNT_HINT,
 } from './depreciation-refund-exchange-ledger.helper.js';
+import { ledgerErrorTextForUser } from './ledger-error-text.helper.js';
 
 export type DisposalLedgerAccounts = {
   /** The asset's cost account: the tax category of the charge that bought it */
@@ -338,6 +341,10 @@ export async function generateDepreciationDisposalsLedger(
     };
   }
 
+  const categoryAccounts = await injector
+    .get(DepreciationCategoryAccountsProvider)
+    .getAccountsByOwnerIdLoader.load(charge.owner_id);
+
   const entries: LedgerProto[] = [];
   const errors: string[] = [];
   let expectedProceeds = 0;
@@ -433,7 +440,14 @@ export async function generateDepreciationDisposalsLedger(
         result,
         accounts: {
           assetAccountId,
-          accumulatedDepreciationAccountId: accumulatedDepreciationTaxCategoryId,
+          // the account of the asset's category in the year of the event; without a mapping,
+          // the admin context's one account
+          accumulatedDepreciationAccountId: resolveAccumulatedDepreciationAccountId(
+            categoryAccounts,
+            record.category,
+            getTimelessDateYear(disposal.disposal_date),
+            accumulatedDepreciationTaxCategoryId,
+          ),
           proceedsAccountId,
           gainAccountId: disposalGainTaxCategoryId,
           lossAccountId: disposalLossTaxCategoryId,
@@ -461,7 +475,9 @@ export async function generateDepreciationDisposalsLedger(
       }
     } catch (e) {
       rowsMissing = true;
-      errors.push(`Asset disposal ${disposal.id}: ${e instanceof Error ? e.message : String(e)}`);
+      errors.push(
+        `Asset disposal ${disposal.id}: ${ledgerErrorTextForUser(e, { chargeId: charge.id, disposalId: disposal.id })}`,
+      );
     }
   }
 

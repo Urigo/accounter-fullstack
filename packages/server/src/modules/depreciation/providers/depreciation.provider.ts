@@ -18,6 +18,7 @@ import type {
   IGetDepreciationRecordsByDatesParams,
   IGetDepreciationRecordsByDatesQuery,
   IGetDepreciationRecordsByIdsQuery,
+  IGetUsedDepreciationCategoryIdsQuery,
   IInsertDepreciationRecordParams,
   IInsertDepreciationRecordQuery,
   IReplaceDepreciationRecordsChargeIdParams,
@@ -39,7 +40,8 @@ const getDepreciationRecordsByIds = sql<IGetDepreciationRecordsByIdsQuery>`
 const getDepreciationRecordsByDates = sql<IGetDepreciationRecordsByDatesQuery>`
   WITH depreciation AS (SELECT d.*
                       FROM accounter_schema.depreciation d
-                      WHERE activation_date <= $toDate)
+                      WHERE activation_date <= $toDate
+                        AND owner_id = $ownerId)
   -- Disposed cost is in the local currency. A foreign-currency asset without a local override has
   -- its local cost only once converted, so it is kept here unfiltered: the engine is authoritative,
   -- and an asset it finds fully disposed of simply contributes a zero row.
@@ -60,6 +62,11 @@ const getDepreciationRecordsActivatedBy = sql<IGetDepreciationRecordsActivatedBy
   WHERE d.activation_date <= $date
     AND d.owner_id = $ownerId
   ORDER BY d.activation_date, d.id;`;
+
+const getUsedDepreciationCategoryIds = sql<IGetUsedDepreciationCategoryIdsQuery>`
+  SELECT DISTINCT d.category
+  FROM accounter_schema.depreciation d
+  WHERE d.owner_id = $ownerId;`;
 
 const replaceDepreciationRecordsChargeId = sql<IReplaceDepreciationRecordsChargeIdQuery>`
   UPDATE accounter_schema.depreciation
@@ -165,14 +172,19 @@ export class DepreciationProvider {
   );
 
   /**
-   * Assets on the books during the period: activated by `toDate` and not fully disposed of before
-   * `fromDate`. Fully depreciated assets that are still owned are included, and so are records in a
-   * category that is not depreciated (0%).
+   * Assets of `ownerId` on the books during the period: activated by `toDate` and not fully
+   * disposed of before `fromDate`. Fully depreciated assets that are still owned are included, and so are records in a
+   * category that is not depreciated (0%). The disposed cost is compared in the owner's local
+   * currency, whichever business is the session's active one.
    */
   public async getDepreciationRecordsByDates(
-    params: Omit<IGetDepreciationRecordsByDatesParams, 'localCurrency'>,
+    params: Omit<IGetDepreciationRecordsByDatesParams, 'localCurrency' | 'ownerId'> & {
+      ownerId: string;
+    },
   ) {
-    const { defaultLocalCurrency } = await this.adminContextProvider.getVerifiedAdminContext();
+    const { defaultLocalCurrency } =
+      (await this.adminContextProvider.adminContextByOwnerIdLoader.load(params.ownerId)) ??
+      (await this.adminContextProvider.getVerifiedAdminContext());
     const records = await getDepreciationRecordsByDates.run(
       { ...params, localCurrency: defaultLocalCurrency },
       this.db,
@@ -196,6 +208,20 @@ export class DepreciationProvider {
       this.getDepreciationRecordByIdLoader.prime(record.id, record);
     }
     return records;
+  }
+
+  private usedCategoryIds: Promise<Set<string>> | undefined;
+
+  /**
+   * The categories the business being written to has an asset in. Read once per operation, so a
+   * list of categories asks once however long it is.
+   */
+  public getUsedCategoryIds(): Promise<Set<string>> {
+    this.usedCategoryIds ??= this.adminContextProvider
+      .getVerifiedAdminContext()
+      .then(({ ownerId }) => getUsedDepreciationCategoryIds.run({ ownerId }, this.db))
+      .then(rows => new Set(rows.map(row => row.category)));
+    return this.usedCategoryIds;
   }
 
   public updateDepreciationRecord(params: IUpdateDepreciationRecordParams) {
@@ -228,6 +254,7 @@ export class DepreciationProvider {
   }
 
   public clearCache() {
+    this.usedCategoryIds = undefined;
     this.getDepreciationRecordByIdLoader.clearAll();
     this.getDepreciationRecordsByChargeIdLoader.clearAll();
   }

@@ -79,7 +79,15 @@ function makeInjector(params: {
   employees?: Employee[];
   openings?: Row[];
   terms?: Record<string, Partial<Terms>[]>;
-  funds?: Record<string, { effective_from: string; fund_kind: string; section_14: boolean }[]>;
+  funds?: Record<
+    string,
+    {
+      effective_from: string;
+      fund_kind: string;
+      section_14: boolean;
+      section_14_from?: string | null;
+    }[]
+  >;
   ledger?: Row[];
   /** The business's settings; employer costs are left out unless a test turns them on. */
   settings?: Partial<VacationReserveSettings>;
@@ -514,18 +522,30 @@ describe('calculateVacationReserveAmount', () => {
     expect(line.employerCosts).toBe(Math.round((line.vacationPay! * line.employerCostRate!) / 100));
     expect(line.amount).toBe(line.vacationPay! + line.employerCosts!);
 
-    const noSection14 = await buildVacationReserveSchedule(
-      makeInjector({
-        salaries,
-        settings: { includeEmployerCosts: true },
-        funds: {
-          employee: [{ effective_from: '2024-01', fund_kind: 'PENSION', section_14: false }],
-        },
-      }),
-      2024,
-    );
-    expect(noSection14.lines[0].employerCostRate).toBeCloseTo(7.6 + 6.5 + 7.5, 2);
-    expect(noSection14.lines[0].employerCostBasis).toContain('severance not included');
+    const withPension = async (
+      section14: { section_14: boolean; section_14_from?: string },
+    ): Promise<typeof line> => {
+      const { lines } = await buildVacationReserveSchedule(
+        makeInjector({
+          salaries,
+          settings: { includeEmployerCosts: true },
+          funds: {
+            employee: [{ effective_from: '2024-01', fund_kind: 'PENSION', ...section14 }],
+          },
+        }),
+        2024,
+      );
+      return lines[0];
+    };
+    const noSection14 = await withPension({ section_14: false });
+    expect(noSection14.employerCostRate).toBeCloseTo(7.6 + 6.5 + 7.5, 2);
+    expect(noSection14.employerCostBasis).toContain('severance not included');
+
+    // Section 14 from a date counts once it applies: by the end of the year, not after it
+    const fromDecember = await withPension({ section_14: true, section_14_from: '2024-12-31' });
+    expect(fromDecember.employerCostRate).toBeCloseTo(7.6 + 6.5 + 8.33 + 7.5, 2);
+    const fromNextYear = await withPension({ section_14: true, section_14_from: '2025-01-01' });
+    expect(fromNextYear.employerCostRate).toBeCloseTo(7.6 + 6.5 + 7.5, 2);
   });
 
   it('leaves employer costs out unless the business turns them on, and derives them for a rate of 0', async () => {
@@ -630,5 +650,50 @@ describe('employerCostRate', () => {
       }) as never,
     });
     expect(result?.rate).toBeCloseTo(6.5 + 8.33, 2);
+  });
+});
+
+describe('a year that has not ended', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is estimated from the latest salary record, and needs December’s once it ended', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2024-09-15T10:00:00Z') });
+    const salaries = year('employee', 2024).slice(0, 8);
+    salaries[7] = { ...salaries[7], base_salary: '12000' };
+
+    const { lines, totalReserve } = await buildVacationReserveSchedule(
+      makeInjector({ salaries }),
+      2024,
+    );
+    // 8 of the year's 12 days, at August's wage
+    expect(lines[0]!.days).toBeCloseTo(8, 2);
+    expect(lines[0]!.wageMonth).toBe('2024-08');
+    expect(lines[0]!.problems).toEqual([]);
+    expect(lines[0]!.warnings).toContain(
+      'there is no salary record for 2024-12 yet: an estimate, valued at the one of 2024-08',
+    );
+    expect(totalReserve).toBe(Math.round((8 * 12_000) / AVERAGE_MONTHLY_WORK_DAYS));
+
+    vi.setSystemTime(new Date('2025-01-01T10:00:00Z'));
+    const ended = await buildVacationReserveSchedule(makeInjector({ salaries }), 2024);
+    expect(ended.totalReserve).toBeNull();
+    expect(ended.lines[0]!.problems[0]).toContain('no salary record for 2024-12');
+  });
+
+  it('starts from the last record of the year before, and averages hours to the latest month', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2025-01-10T10:00:00Z') });
+    const salaries = year('employee', 2024);
+    const { lines } = await buildVacationReserveSchedule(makeInjector({ salaries }), 2025);
+    expect(lines[0]).toMatchObject({ wageMonth: '2024-12', problems: [] });
+
+    vi.setSystemTime(new Date('2024-09-15T10:00:00Z'));
+    const hourly = year('employee', 2024, { job_percentage: '0', hours: '100', hourly_rate: '50' })
+      .slice(0, 8)
+      .map((row, index) => (index >= 5 ? { ...row, hourly_rate: '60' } : row));
+    const schedule = await buildVacationReserveSchedule(makeInjector({ salaries: hourly }), 2024);
+    // June to August, not the year's lower average
+    expect(schedule.lines[0]!.dailyWage).toBe(60 * 8.4);
   });
 });

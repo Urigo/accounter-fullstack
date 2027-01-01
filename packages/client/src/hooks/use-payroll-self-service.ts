@@ -1,4 +1,5 @@
 import { graphql } from 'react-relay';
+import { PayrollMonthInputsStatus } from '../gql/schema-types.js';
 import { t } from '../i18n/index.js';
 import type { UsePayrollSelfServiceGiveMyPayslipConsentMutation } from '../relay/__generated__/UsePayrollSelfServiceGiveMyPayslipConsentMutation.graphql.js';
 import type { UsePayrollSelfServiceLogMyLeaveDaysMutation } from '../relay/__generated__/UsePayrollSelfServiceLogMyLeaveDaysMutation.graphql.js';
@@ -107,12 +108,19 @@ export function useSubmitMyMonthInputs(): {
     notificationId: variables => `submitMyMonthInputs-${variables.month}`,
     loadingMessage: t('Submitting your days'),
     errorMessage: t('Error submitting your days'),
-    select: () => true,
-    successToast: { description: t('Submitted for approval') },
+    select: data => data.submitMyMonthInputs.status,
+    successToast: (status, { vacationDays, sickDays, reserveDays }) => ({
+      description:
+        !vacationDays && !sickDays && !reserveDays
+          ? t('Your employer will see that you had no days off')
+          : status === PayrollMonthInputsStatus.Approved
+            ? t('Your employer will see that you confirmed the days')
+            : t('Submitted for approval'),
+    }),
   });
   return {
     fetching,
-    submitMyMonthInputs: async variables => (await execute(variables)) ?? false,
+    submitMyMonthInputs: async variables => !!(await execute(variables)),
   };
 }
 

@@ -1,13 +1,14 @@
 import pg from 'pg';
 import { expect, test, type Page } from '@playwright/test';
-import { GLOBEX, TAGGABLE, WORKER } from './data.js';
+import { GLOBEX, TAGGABLE, TRIP, WORKER } from './data.js';
 import { e2eDatabase } from './env.js';
-import { graphqlOperation, isRelayRequest } from './helpers.js';
+import { graphqlOperation, isRelayRequest, onBlocked } from './helpers.js';
 
 /**
  * Every screen opens: each address of the app, and every tab on it, in a production build against
- * the real server. A screen fails when it throws, shows the error page, or gets a GraphQL error, and
- * one that moved to Relay when it asks for something through urql.
+ * the real server. A screen fails when it throws, shows the error page, gets a GraphQL error or needs
+ * something the site's security headers block, and one that moved to Relay when it asks for something
+ * through urql.
  *
  * It says nothing about what a screen shows; it is here for a change that touches all of them, such
  * as a shared hook or a dependency upgrade. A new address belongs in `SCREENS`.
@@ -19,6 +20,7 @@ type Ids = {
   taxCategory: string;
   charge: string;
   worker: string;
+  trip: string;
 };
 
 const month = TAGGABLE.firstDate.slice(0, 7);
@@ -61,12 +63,17 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     `/reports/vat-monthly/${month}`,
     `/reports/profit-and-loss?year=${year}`,
     `/reports/tax?year=${year}`,
+    `/reports/tax/document?year=${year}`,
     '/reports/depreciation',
     '/reports/annual-revenue',
     '/reports/shaam-6111',
     `/reports/1214?year=${year}`,
+    `/reports/1322?year=${year}`,
+    `/reports/1323?year=${year}`,
+    `/reports/1344?year=${year}`,
     `/reports/901a?year=${year}`,
     `/reports/973?year=${year}`,
+    `/reports/financial-statements?year=${year}`,
     '/reports/irs-codes',
     '/reports/yearly-ledger',
     `/reports/corporate-tax-ruling-compliance/${year}`,
@@ -85,22 +92,37 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     '/pensions',
     '/me/payroll',
   ],
-  'trips, securities and the rest': () => [
+  'employee expenses and NetSuite': () => [
+    '/expenses',
+    '/expenses/settings',
+    '/me/expenses',
+    '/netsuite',
+    '/netsuite/payments',
+    '/netsuite/travel-report',
+    '/netsuite/bank-feed',
+    '/netsuite/settings',
+  ],
+  'trips, securities and the rest': ({ trip, worker }) => [
     '/workflows/annual-audit',
     `/workflows/annual-audit/${year}`,
     '/business-trips',
+    `/business-trips/${trip}`,
+    `/business-trips/${trip}/travellers/${worker}`,
     '/bank-deposits',
     '/securities',
     '/securities/year-end-prices',
-    '/charts',
-    '/charts/monthly-income-expense',
+    '/account',
     '/admin',
     '/admin/agent-feedback',
   ],
 };
 
 /** The groups whose screens read everything through Relay (`src/relay/README.md`): none may go back. */
-const ON_RELAY: ReadonlySet<string> = new Set(['reports', 'payroll']);
+const ON_RELAY: ReadonlySet<string> = new Set([
+  'reports',
+  'payroll',
+  'employee expenses and NetSuite',
+]);
 
 /** What the server answers for setup the seeded business does not have; the screens say so. */
 const NOT_SEEDED = [
@@ -108,6 +130,7 @@ const NOT_SEEDED = [
   'No mailing address',
   // One entry per index: its code and month follow.
   'Price index ',
+  'NetSuite credentials not configured',
 ];
 
 /** How many screens are open at once. */
@@ -125,9 +148,10 @@ test.beforeAll(async () => {
           WHERE name = $2 AND type = 'business') AS business,
          (SELECT id FROM accounter_schema.financial_entities
           WHERE owner_id = c.owner_id AND type = 'tax_category' ORDER BY name LIMIT 1) AS "taxCategory",
-         (SELECT business_id FROM accounter_schema.employees WHERE last_name = $3) AS worker
+         (SELECT business_id FROM accounter_schema.employees WHERE last_name = $3) AS worker,
+         (SELECT id FROM accounter_schema.business_trips WHERE name = $4) AS trip
        FROM accounter_schema.charges c WHERE c.user_description = $1 LIMIT 1`,
-      [TAGGABLE.descriptions[0], GLOBEX.counterparty, WORKER.lastName],
+      [TAGGABLE.descriptions[0], GLOBEX.counterparty, WORKER.lastName, TRIP.name],
     );
     ids = rows[0];
   } finally {
@@ -149,6 +173,7 @@ function watch(page: Page, onRelay: boolean) {
     problems.push(`${screen}: ${problem}`);
   };
   page.on('pageerror', error => add(error.message));
+  onBlocked(page, add);
   page.on('request', request => {
     const operation = graphqlOperation(request);
     if (operation) {

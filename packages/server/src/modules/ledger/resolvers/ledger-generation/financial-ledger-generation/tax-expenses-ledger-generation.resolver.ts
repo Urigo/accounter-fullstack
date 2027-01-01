@@ -8,6 +8,8 @@ import {
 } from '../../../../../shared/helpers/index.js';
 import type { LedgerProto } from '../../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
+import { computeDonationsTaxCredit } from '../../../../corporate-taxes/helpers/donations-tax-credit.helper.js';
+import { ClassificationHistoryProvider } from '../../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../../financial-entities/providers/financial-entities.provider.js';
 import {
   decorateLedgerRecords,
@@ -17,12 +19,14 @@ import {
   calculateYearTax,
   computeDeferredTax,
   FOREIGN_TAX_CREDIT_REFERENCE,
+  totalTaxableIncome,
   type DeferredTaxByBasket,
   type TaxBasketKey,
 } from '../../../../reports/helpers/tax.helper.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
+import { yearEndRecordDescription } from '../../../helpers/year-end-estimate.helper.js';
 import {
   DEFAULT_LEDGER_RECORDS_LIMIT,
   LedgerProvider,
@@ -149,6 +153,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       .getAllFinancialEntities();
 
     const financialEntitiesDict = new Map(financialEntities.map(entity => [entity.id, entity]));
+    const classificationTimeline = await injector.get(ClassificationHistoryProvider).getTimeline();
 
     const decoratedLedgerByYear = new Map<number, DecoratedLedgerRecord[]>();
     for (let ledgerYear = fromYear; ledgerYear <= year; ledgerYear++) {
@@ -157,17 +162,27 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
 
     ledgerRecords.map(record => {
       const year = getTimelessDateYear(record.invoice_date);
-      const [decoratedRecord] = decorateLedgerRecords([record], financialEntitiesDict);
+      // with the sort codes the entities had in the record's tax year
+      const [decoratedRecord] = decorateLedgerRecords(
+        [record],
+        classificationTimeline.entitiesByIdAt(financialEntitiesDict, year),
+      );
       decoratedLedgerByYear.get(year)?.push(decoratedRecord);
     });
 
     const {
       taxBaskets,
-      currentTaxExpense: yearTax,
       foreignTaxCreditByTaxCategory = [],
+      foreignTaxCreditWarnings = [],
+      foreignTaxCreditNotes = [],
+      donations,
+      donationsTaxCredit: reportedDonationsTaxCredit,
+      specialTaxRate: corporateTaxRate,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, undefined, adminContext);
 
     const errors = new Set<string>();
+    // about the foreign tax credit this charge books, and the withheld tax it leaves where it is
+    const warnings = [...foreignTaxCreditWarnings, ...foreignTaxCreditNotes];
     // the settings to configure, for the charge's error section to offer setting them
     const missingAdminContextTaxCategories = new Set<AdminContextTaxCategoryRole>();
     const ledgerEntries: LedgerProto[] = [];
@@ -198,7 +213,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     // by the basket each record is booked for. It is read as the ledger stands: the earlier years'
     // tax charges are generated first.
     let openingDeferredTaxAsset: DeferredTaxByBasket = {};
-    if (yearTax > 0 && deferredTaxAssetTaxCategoryId) {
+    if (taxBaskets.some(({ tax }) => tax > 0) && deferredTaxAssetTaxCategoryId) {
       const assetRecords = await injector.get(LedgerProvider).getLedgerRecordsByFilters({
         ownerIds: [charge.owner_id],
         financialEntityIds: [deferredTaxAssetTaxCategoryId],
@@ -237,8 +252,50 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     // a later profitable year of that basket uses it up, lowering the current tax by the amount
     // used. When the two rates differ, one year can book both: the tax of the basket with a
     // profit, and the asset of the basket in a loss
-    const { currentTaxExpense, deferredTaxAssetCreated, deferredTaxAssetUtilized } =
-      computeDeferredTax({ taxBaskets, openingDeferredTaxAsset });
+    const {
+      currentTaxExpense: taxBeforeCredits,
+      deferredTaxAssetCreated,
+      deferredTaxAssetUtilized,
+      incomeOffsetByLosses,
+    } = computeDeferredTax({ taxBaskets, openingDeferredTaxAsset });
+
+    // Foreign tax withheld on the year's income pays a part of its tax. It is never more than the
+    // current tax: a tax that a carried loss covers is not there to credit
+    let foreignTaxCreditRoom = Math.round(taxBeforeCredits * 100) / 100;
+    const foreignTaxCredits: typeof foreignTaxCreditByTaxCategory = [];
+    for (const { taxCategoryId, amount: credit } of foreignTaxCreditByTaxCategory) {
+      const amount = Math.round(Math.min(credit, foreignTaxCreditRoom) * 100) / 100;
+      if (amount > 0) {
+        foreignTaxCreditRoom -= amount;
+        foreignTaxCredits.push({ taxCategoryId, amount });
+      }
+    }
+
+    // The credit for donations lowers the tax itself, so the tax is booked after it. It is computed
+    // here again, as a carried loss leaves less income for its ceiling and less tax to credit than
+    // the tax report shows. The `TODO(section 46)` assumptions in `calculateTaxAmounts` hold here too
+    const donationsTaxCredit = computeDonationsTaxCredit({
+      year,
+      donations: donations.amount,
+      taxableIncome: totalTaxableIncome(taxBaskets) - incomeOffsetByLosses,
+      taxDue: foreignTaxCreditRoom,
+      corporateTaxRate,
+    });
+    if (donationsTaxCredit.amountsMissing) {
+      for (const warning of donationsTaxCredit.warnings) {
+        errors.add(warning);
+      }
+    }
+    // a warning and not an error: the charge is right, and an error would stop locking the ledger
+    if (reportedDonationsTaxCredit.credit - donationsTaxCredit.credit >= 0.01) {
+      warnings.push(
+        `The tax report of ${year} shows a tax credit of ${reportedDonationsTaxCredit.credit} for donations, and ${donationsTaxCredit.credit} of it is booked: a loss carried from earlier years is used first, and leaves less income and tax to credit`,
+      );
+    }
+    const currentTaxExpense =
+      donationsTaxCredit.credit > 0
+        ? Math.round((taxBeforeCredits - donationsTaxCredit.credit) * 100) / 100
+        : taxBeforeCredits;
 
     const yearEndEntry = (
       entry: Pick<
@@ -260,6 +317,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       chargeId: charge.id,
       currencyRate: 1,
       ...entry,
+      description: yearEndRecordDescription(entry.description ?? '', yearEnd),
     });
     const basketReference = (basket: TaxBasketKey) =>
       basket === 'ALL' ? undefined : DEFERRED_TAX_BASKET_REFERENCES[basket];
@@ -277,17 +335,9 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       );
     }
 
-    // Foreign tax withheld on the year's income pays a part of its tax: the credit is moved from
-    // the withholding tax category to the tax authority, which is then owed the tax less the
-    // credit. It is never more than the current tax booked above: a tax that a carried loss
-    // covers is not there to credit
-    let foreignTaxCreditRoom = Math.round(currentTaxExpense * 100) / 100;
-    for (const { taxCategoryId, amount: credit } of foreignTaxCreditByTaxCategory) {
-      const amount = Math.round(Math.min(credit, foreignTaxCreditRoom) * 100) / 100;
-      if (amount <= 0) {
-        continue;
-      }
-      foreignTaxCreditRoom -= amount;
+    // the foreign tax credit is moved from the withholding tax category to the tax authority,
+    // which is then owed the tax less the credit
+    for (const { taxCategoryId, amount } of foreignTaxCredits) {
       ledgerEntries.push(
         yearEndEntry({
           isCreditorCounterparty: false,
@@ -372,6 +422,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
         financialEntities: [],
       },
       errors: Array.from(errors),
+      warnings,
       missingAdminContextTaxCategories: Array.from(missingAdminContextTaxCategories),
     };
   } catch (e) {

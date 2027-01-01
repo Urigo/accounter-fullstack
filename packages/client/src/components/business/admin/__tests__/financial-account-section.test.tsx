@@ -147,6 +147,20 @@ describe('FinancialAccountsSection', () => {
     expect(currentSearch).toBe('?tab=accounts');
   });
 
+  it('says that there are no accounts only when the server said so', (): void => {
+    render('?tab=accounts');
+    expect(container.textContent).toContain('No financial accounts added yet.');
+
+    useQueryMock.mockReturnValue([
+      { data: undefined, fetching: false, error: new Error('The server is down') },
+      vi.fn(),
+    ]);
+    render('?tab=accounts');
+    expect(container.textContent).toContain('Failed to load the financial accounts');
+    expect(container.textContent).toContain('The server is down');
+    expect(container.textContent).not.toContain('No financial accounts added yet.');
+  });
+
   it('opens nothing for an account it does not list, and drops the link params', (): void => {
     mockAccounts([broker]);
     render('?tab=accounts&editAccount=account-unknown&currencies=USD');

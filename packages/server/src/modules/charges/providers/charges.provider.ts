@@ -14,6 +14,7 @@ import type {
   IBatchUpdateAccountantApprovalQuery,
   IBatchUpdateChargesParams,
   IBatchUpdateChargesQuery,
+  IClassifyChargeLikeQuery,
   IDeleteChargesByIdsParams,
   IDeleteChargesByIdsQuery,
   IGenerateChargeParams,
@@ -141,6 +142,19 @@ const updateCharge = sql<IUpdateChargeQuery>`
   WHERE
     id = $chargeId
   RETURNING *;
+`;
+
+const classifyChargeLike = sql<IClassifyChargeLikeQuery>`
+  UPDATE accounter_schema.charges c
+  SET tax_category_id = example.tax_category_id,
+    type = example.type,
+    optional_vat = example.optional_vat
+  FROM accounter_schema.charges example
+  WHERE c.id = $chargeId!
+    AND example.id = $exampleChargeId!
+    AND c.tax_category_id IS NULL
+    AND c.type IS NULL
+  RETURNING c.*;
 `;
 
 const batchUpdateCharges = sql<IBatchUpdateChargesQuery>`
@@ -554,6 +568,13 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       AND ($businessTripIds::UUID[] IS NULL OR c.id IN (
         SELECT charge_id FROM accounter_schema.business_trip_charges
         WHERE business_trip_id = ANY ($businessTripIds::UUID[])
+      ))
+      AND ($tripTravellerIds::UUID[] IS NULL OR c.id IN (
+        SELECT trip_charge.charge_id
+        FROM accounter_schema.business_trip_charges trip_charge
+        JOIN accounter_schema.business_trips_attendees traveller
+          ON traveller.business_trip_id = trip_charge.business_trip_id
+        WHERE traveller.attendee_business_id = ANY ($tripTravellerIds::UUID[])
       ))
       AND ($accountIds::UUID[] IS NULL OR c.id IN (
         SELECT charge_id FROM accounter_schema.transactions
@@ -990,6 +1011,28 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
     CASE WHEN $sortColumn = 'event_amount' AND $asc = FALSE THEN (lc.event_amount, lc.id) END DESC,
     CASE WHEN $sortColumn = 'abs_event_amount' AND $asc = TRUE THEN ABS(lc.event_amount::DECIMAL) END ASC,
     CASE WHEN $sortColumn = 'abs_event_amount' AND $asc = FALSE THEN ABS(lc.event_amount::DECIMAL) END DESC,
+    -- By trip and by traveller. The charges of no trip come last either way, and the charges of
+    -- one trip stay together, by their date.
+    CASE WHEN $sortColumn = 'business_trip' AND $asc = TRUE THEN (
+      SELECT trip.name FROM accounter_schema.business_trips trip WHERE trip.id = lc.business_trip_id
+    ) END ASC NULLS LAST,
+    CASE WHEN $sortColumn = 'business_trip' AND $asc = FALSE THEN (
+      SELECT trip.name FROM accounter_schema.business_trips trip WHERE trip.id = lc.business_trip_id
+    ) END DESC NULLS LAST,
+    CASE WHEN $sortColumn = 'trip_traveller' AND $asc = TRUE THEN (
+      SELECT min(person.name) FROM accounter_schema.business_trips_attendees traveller
+      JOIN accounter_schema.financial_entities person ON person.id = traveller.attendee_business_id
+      WHERE traveller.business_trip_id = lc.business_trip_id
+    ) END ASC NULLS LAST,
+    CASE WHEN $sortColumn = 'trip_traveller' AND $asc = FALSE THEN (
+      SELECT min(person.name) FROM accounter_schema.business_trips_attendees traveller
+      JOIN accounter_schema.financial_entities person ON person.id = traveller.attendee_business_id
+      WHERE traveller.business_trip_id = lc.business_trip_id
+    ) END DESC NULLS LAST,
+    CASE WHEN $sortColumn IN ('business_trip', 'trip_traveller') THEN lc.business_trip_id END,
+    CASE WHEN $sortColumn IN ('business_trip', 'trip_traveller') THEN COALESCE(
+      lc.transactions_min_main_debit_date, lc.transactions_min_event_date, lc.documents_min_date
+    ) END,
     lc.id
   LIMIT $limit OFFSET $offset;
 `;
@@ -1139,6 +1182,9 @@ const getSimilarCharges = sql<IGetSimilarChargesQuery>`
   ) DESC;
 `;
 
+export type ChargesSortColumn =
+  'event_date' | 'event_amount' | 'abs_event_amount' | 'business_trip' | 'trip_traveller';
+
 /**
  * The charges list's filters. A filter that is unset (undefined, null, or an empty list) is
  * ignored; see `getChargesByFilters` for what each one keeps.
@@ -1151,6 +1197,8 @@ export interface ChargesListFilters {
   tags?: readonly string[] | null;
   excludedTags?: readonly string[] | null;
   businessTripIds?: readonly string[] | null;
+  /** Charges of the business trips any of these people travelled on */
+  tripTravellerIds?: readonly string[] | null;
   accountIds?: readonly string[] | null;
   excludedAccountIds?: readonly string[] | null;
   accountantStatuses?: readonly accountant_status[] | null;
@@ -1181,7 +1229,7 @@ export interface ChargesListFilters {
   withInvoicePaymentCurrencyDiff?: boolean | null;
   /** Charges with a SWIFT transfer whose status at the bank is not done (0Y) */
   withIncompleteTransfers?: boolean | null;
-  sortColumn?: 'event_date' | 'event_amount' | 'abs_event_amount' | null;
+  sortColumn?: ChargesSortColumn | null;
   asc?: boolean | null;
   limit?: number | null;
   offset?: number | null;
@@ -1288,6 +1336,24 @@ export class ChargesProvider {
       }
       return newCharge;
     });
+  }
+
+  /**
+   * Gives a charge the tax category, the type and the VAT setting of another one. Returns nothing,
+   * and changes nothing, when the charge already has a tax category or a type of its own.
+   */
+  public async classifyChargeLike(
+    params: { chargeId: string; exampleChargeId: string },
+    client: PoolClient,
+  ) {
+    await this.auth.canWriteCharge();
+
+    const [charge] = await classifyChargeLike.run(params, client);
+    if (charge) {
+      this.invalidateCharge(charge.id);
+      this.getChargeByIdLoader.prime(charge.id, charge);
+    }
+    return charge;
   }
 
   public async batchUpdateCharges(params: IBatchUpdateChargesParams) {
@@ -1420,6 +1486,16 @@ export class ChargesProvider {
     return getYearEndFinancialChargesByChargeIds.run({ chargeIds: [...chargeIds] }, this.db);
   }
 
+  /** The year-end slot a charge fills, if any: one query for the charges of a list */
+  public yearEndFinancialChargeByChargeIdLoader = new DataLoader(
+    async (chargeIds: readonly string[]) =>
+      findByKeys(
+        chargeIds,
+        await this.getYearEndFinancialChargesByChargeIds(chargeIds),
+        row => row.charge_id,
+      ),
+  );
+
   /**
    * Registers `chargeId` as the year-end financial charge of a slot, on `client` when given.
    * Returns false, and writes nothing, when the slot is taken or the charge already fills one.
@@ -1429,6 +1505,7 @@ export class ChargesProvider {
     client?: PoolClient,
   ): Promise<boolean> {
     const rows = await insertYearEndFinancialCharge.run(params, client ?? this.db);
+    this.yearEndFinancialChargeByChargeIdLoader.clear(params.chargeId);
     return rows.length > 0;
   }
 
@@ -1447,6 +1524,7 @@ export class ChargesProvider {
       tags: listOrNull(filters.tags),
       excludedTags: listOrNull(filters.excludedTags),
       businessTripIds: idsOrNull(filters.businessTripIds),
+      tripTravellerIds: idsOrNull(filters.tripTravellerIds),
       accountIds: idsOrNull(filters.accountIds),
       excludedAccountIds: idsOrNull(filters.excludedAccountIds),
       accountantStatuses: listOrNull(filters.accountantStatuses),
@@ -1527,7 +1605,7 @@ export class ChargesProvider {
     return this.deleteChargesByIds({ chargeIds: [chargeId] });
   }
 
-  public async invalidateCharge(chargeId: string) {
+  public invalidateCharge(chargeId: string) {
     this.getChargeByIdLoader.clear(chargeId);
     this.getMissingInfoByChargeIdLoader.clear(chargeId);
   }
@@ -1535,5 +1613,6 @@ export class ChargesProvider {
   public clearCache() {
     this.getChargeByIdLoader.clearAll();
     this.getMissingInfoByChargeIdLoader.clearAll();
+    this.yearEndFinancialChargeByChargeIdLoader.clearAll();
   }
 }

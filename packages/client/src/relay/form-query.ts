@@ -38,11 +38,13 @@ type Answer = { operation: OperationDescriptor; data?: unknown; error?: Error };
  * `pause` instead: nothing is asked while it is set, and each time it is lifted is one read, which
  * starts with no answer. A confirmation reads what it has to state correctly this way (how many
  * discussions a delete takes along).
+ *
+ * `quiet` leaves a failure to the caller: it shows in `error`, with no toast.
  */
 export function useFormQuery<TQuery extends OperationType>(
   query: GraphQLTaggedNode,
   variables: TQuery['variables'],
-  { pause = false }: { pause?: boolean } = {},
+  { pause = false, quiet = false }: { pause?: boolean; quiet?: boolean } = {},
 ): FormQueryResult<TQuery['response']> {
   const environment = useCurrentRelayEnvironment();
   const variablesKey = JSON.stringify(stableCopy(variables));
@@ -60,6 +62,7 @@ export function useFormQuery<TQuery extends OperationType>(
     const hold = environment.retain(operation);
     const request = fetchQuery(environment, query, operation.request.variables, {
       fetchPolicy: 'network-only',
+      networkCacheConfig: { metadata: { quiet } },
     }).subscribe({
       next: () => {
         const errors = errorsInAnswer(query, operation.request.variables);
@@ -77,7 +80,7 @@ export function useFormQuery<TQuery extends OperationType>(
       // The next read, of the same variables too, starts with no answer.
       setAnswer(null);
     };
-  }, [environment, query, operation, pause]);
+  }, [environment, query, operation, pause, quiet]);
 
   // An answer to an earlier read (other variables) is not this one's.
   const mine = !pause && answer?.operation === operation ? answer : null;

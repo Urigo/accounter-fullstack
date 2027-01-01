@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ilsStatement, ilsTransaction } from '../../__tests__/helpers/ils-statement.js';
 import { failedAnswer, inPageResponse, webPageAnswer } from '../../__tests__/helpers/in-page-response.js';
 import { flush, trackUnhandledRejections, untrackedFn } from '../../__tests__/helpers/waiters.js';
 
@@ -246,6 +247,7 @@ function fakePage({
       return null;
     }),
     url: () => currentUrl,
+    isClosed: vi.fn(() => false),
     locator: vi.fn((selector: string) => {
       if (!locators.has(selector)) {
         locators.set(selector, makeLocator(selector));
@@ -1055,6 +1057,177 @@ describe('hapoalim: two-tier REST getters', () => {
     expect(result.isValid).toBe(false);
     expect(result.errors?.every(line => typeof line === 'string')).toBe(true);
     expect(result.errors?.length).toBeGreaterThan(0);
+  });
+});
+
+describe('hapoalim: the ILS statement of a range', () => {
+  const row = (eventDate: number, serialNumber: number, overrides: Record<string, unknown> = {}) => ({
+    ...ilsTransaction,
+    eventDate,
+    serialNumber,
+    ...overrides,
+  });
+
+  type Answer = (window: { from: string; to: string }) => unknown;
+
+  /** A signed-in scraper whose bank answers each request by its first and last day. */
+  const login = async (answer: Answer, options: Record<string, unknown> = {}) => {
+    const { page, mock } = fakePage();
+    const scraper = await hapoalim(page, credentials, {
+      ...business,
+      otpCallback: async () => '1',
+      validateSchema: true,
+      ...options,
+    });
+    if (scraper === 'Unknown Error') throw new Error('unexpected');
+    const asked: string[] = [];
+    mock.evaluate.mockImplementation(async (_fn: unknown, arg: unknown) => {
+      const { url, extraHeaders } = arg as { url: string; extraHeaders: Record<string, string> };
+      const query = new URL(url).searchParams;
+      const window = {
+        from: query.get('retrievalStartDate')!,
+        to: query.get('retrievalEndDate')!,
+      };
+      if (extraHeaders['pageUuid'] !== '/current-account/transactions') {
+        asked.push(`details ${extraHeaders['pageUuid']}`);
+        return inPageResponse({});
+      }
+      asked.push(`${window.from}-${window.to}`);
+      const body = answer(window);
+      if (body instanceof Error) throw body;
+      return inPageResponse(body);
+    });
+    return { scraper, asked, page: mock };
+  };
+
+  const halfAYear = { fromDate: new Date(2026, 0, 1), toDate: new Date(2026, 5, 30) };
+  /** The two windows `halfAYear` is read in, the newest first. */
+  const [NEWER, OLDER] = ['20260330-20260630', '20260101-20260329'];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 15, 12), toFake: ['Date'] });
+  });
+
+  it('asks for the first and the last day of the range, by the local calendar', async () => {
+    const { scraper, asked } = await login(() => ilsStatement([row(20_260_215, 1)]));
+
+    await scraper.getILSTransactions(account, {
+      fromDate: new Date(2026, 1, 10, 0, 30),
+      toDate: new Date(2026, 2, 10, 23, 30),
+    });
+
+    expect(asked).toEqual(['20260210-20260310']);
+  });
+
+  it('asks for the duration of the scraper, up to today, without a range', async () => {
+    const { scraper, asked } = await login(() => ilsStatement([row(20_261_101, 1)]), { duration: 3 });
+
+    await scraper.getILSTransactions(account);
+
+    expect(asked).toEqual(['20260916-20261215']);
+  });
+
+  it('reads a long range in windows and returns one statement', async () => {
+    const { scraper, asked } = await login(({ to }) =>
+      ilsStatement(to === '20260630' ? [row(20_260_601, 1)] : [row(20_260_301, 2), row(20_260_110, 1)]),
+    );
+
+    const result = await scraper.getILSTransactions(account, halfAYear);
+
+    expect(asked).toEqual([NEWER, OLDER]);
+    expect(result.data!.transactions.map(({ eventDate }) => eventDate)).toEqual([
+      20_260_601, 20_260_301, 20_260_110,
+    ]);
+    expect(result).toMatchObject({ isValid: true, errors: null });
+    expect(result.truncated).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'a failed request',
+      failedAnswer(500, { message: 'Internal error' }),
+      'POST /ServerServices/current-account/transactions failed with status 500',
+    ],
+    ['a lost connection', new Error('page.evaluate: TypeError: Failed to fetch'), 'page.evaluate: TypeError: Failed to fetch'],
+    [
+      'the unreachable error body',
+      { messageCode: 0, severity: 'E' },
+      'Data seems unreachable. Is the account active?',
+    ],
+    [
+      'a row the core cannot read',
+      ilsStatement([row(20_260_110, 1, { transactionType: 'PENDING' })]),
+      expect.stringContaining('transactions[0].transactionType: Invalid option'),
+    ],
+  ])('names the days it lost to %s, and keeps the rest', async (_, older, why) => {
+    const { scraper } = await login(({ to }) =>
+      to === '20260630' ? ilsStatement([row(20_260_601, 1)]) : older,
+    );
+
+    const result = await scraper.getILSTransactions(account, halfAYear);
+
+    expect(result.data!.transactions).toHaveLength(1);
+    const [days, reason] = result.truncated!.split(' not read in full: ');
+    expect(days).toBe('2026-01-01 to 2026-03-29');
+    expect(reason).toEqual(why);
+  });
+
+  it('fails when the page closes on the way, for no later request can work', async () => {
+    const { scraper, page } = await login(({ to }) => {
+      if (to === '20260630') return ilsStatement([row(20_260_601, 1)]);
+      page.isClosed.mockReturnValue(true);
+      return new Error(`page.evaluate: ${CLOSED}`);
+    });
+
+    await expect(scraper.getILSTransactions(account, halfAYear)).rejects.toThrow(CLOSED);
+  });
+
+  it('names what changed shape in any of the answers', async () => {
+    const { scraper } = await login(({ to }) =>
+      ilsStatement(
+        to === '20260630'
+          ? [row(20_260_601, 1, { newerField: 'x' })]
+          : [row(20_260_301, 1, { olderField: 'x' })],
+      ),
+    );
+
+    const result = await scraper.getILSTransactions(account, halfAYear);
+
+    expect(result.isValid).toBe(false);
+    expect(result.errors).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('newerField: unrecognized key'),
+        expect.stringContaining('olderField: unrecognized key'),
+      ]),
+    );
+    expect(result.data!.transactions).toHaveLength(2);
+  });
+
+  it('is valid without data when the bank has no content for any day', async () => {
+    const { scraper } = await login(() => null);
+
+    await expect(scraper.getILSTransactions(account, halfAYear)).resolves.toEqual({
+      data: null,
+      isValid: true,
+    });
+  });
+
+  it('returns the answers unchecked without `validateSchema`, details requested', async () => {
+    const { scraper, asked } = await login(
+      ({ to }) =>
+        ilsStatement(
+          to === '20260630'
+            ? [{ eventDate: 20_260_601, serialNumber: 1, pfmDetails: '/pfm/1', details: '/details/1' }]
+            : [{ eventDate: 20_260_301, serialNumber: 1 }],
+        ),
+      { validateSchema: false, getTransactionsDetails: true },
+    );
+
+    const result = await scraper.getILSTransactions(account, halfAYear);
+
+    expect(result.isValid).toBeNull();
+    expect(result.data!.transactions).toHaveLength(2);
+    expect(asked).toEqual([NEWER, OLDER, 'details /pfm/1', 'details /details/1']);
   });
 });
 

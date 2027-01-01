@@ -165,7 +165,9 @@ export function SecurityPricesCard({
                 {prices.map(row => (
                   <TableRow key={row.id}>
                     <TableCell>{formatSecurityDate(row.date)}</TableCell>
-                    <TableCell>{row.price.formatted}</TableCell>
+                    <TableCell>
+                      <bdi dir="ltr">{row.price.formatted}</bdi>
+                    </TableCell>
                     <TableCell>
                       <Button
                         variant="ghost"

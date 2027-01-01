@@ -7,7 +7,7 @@
  *   only databases named `accounter_stack_*` are created or dropped.
  * - Nothing reads the repo `.env`. The environment this process started with is captured before
  *   anything else runs, and every child gets that plus its settings spelled out (`ISOLATED_ENV`
- *   blanks Auth0, Hive and tracing, so a `.env` cannot fill them in).
+ *   blanks Hive and tracing, so a `.env` cannot fill them in).
  * - The shared dev container is always started from the MAIN checkout's compose file. Its data
  *   directory is relative to that file, so starting it from a worktree would recreate the
  *   container on the worktree's empty data directory.

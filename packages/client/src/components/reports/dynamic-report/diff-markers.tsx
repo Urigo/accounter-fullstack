@@ -7,7 +7,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip.js';
 import { cn } from '@/lib/utils.js';
-import { t } from '../../../i18n/index.js';
+import { ltr, t } from '../../../i18n/index.js';
 import type { NodeChange } from './utils/diff.js';
 import { formatCurrency } from './utils/types.js';
 
@@ -28,14 +28,14 @@ function explain(change: NodeChange): string {
   switch (change.kind) {
     case 'value':
       return t('Was {previous}, now {current}', {
-        previous: formatCurrency(change.previous),
-        current: formatCurrency(change.previous + change.delta),
+        previous: ltr(formatCurrency(change.previous)),
+        current: ltr(formatCurrency(change.previous + change.delta)),
       });
     case 'added':
       return t('Added since the last save');
     case 'removed':
       return t('Removed since the last save — contributed {amount}', {
-        amount: formatCurrency(change.previousValue),
+        amount: ltr(formatCurrency(change.previousValue)),
       });
     case 'moved':
       return t('Moved from {parent}', { parent: change.previousParentText });
@@ -82,7 +82,7 @@ export function DiffMarkers({ diff }: { diff?: RowDiff }): ReactElement | null {
                     : 'border-red-500 text-red-700',
                 )}
               >
-                {signed(diff.subtreeDelta!)}
+                <bdi dir="ltr">{signed(diff.subtreeDelta!)}</bdi>
               </Badge>
             )}
             {label && (

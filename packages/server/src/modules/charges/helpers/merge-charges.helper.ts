@@ -7,11 +7,15 @@ import { BusinessTripEmployeePaymentsProvider } from '../../business-trips/provi
 import { DepreciationDisposalsProvider } from '../../depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../../depreciation/providers/depreciation.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
+import { bookMovedExpenses } from '../../employee-expenses/helpers/book-expense.helper.js';
+import { EmployeeExpensesProvider } from '../../employee-expenses/providers/employee-expenses.provider.js';
 import { SecurityExecutionChargesProvider } from '../../foreign-securities/providers/security-execution-charges.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
+import { SalaryReimbursementsProvider } from '../../payroll/providers/salary-reimbursements.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
+import { ChargePriorPeriodProvider } from '../providers/charge-prior-period.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import { deleteCharges } from './delete-charges.helper.js';
 
@@ -59,6 +63,13 @@ async function moveChargeRecords(
   await injector
     .get(BusinessTripEmployeePaymentsProvider)
     .replaceBusinessTripsEmployeePaymentsChargeId(params, client);
+  await injector.get(SalaryReimbursementsProvider).replaceCharge(params, client);
+  const movedExpenses = await injector.get(EmployeeExpensesProvider).replaceCharge(params, client);
+  await bookMovedExpenses(
+    injector,
+    { expenses: movedExpenses, chargeId: assertChargeID, formerChargeId: replaceChargeID },
+    client,
+  );
   await injector.get(SecurityExecutionChargesProvider).replaceChargeId(params, client);
   await injector.get(ChargeDiscussionsProvider).replaceDiscussionsChargeId(params, client);
 }
@@ -68,7 +79,8 @@ async function moveChargeRecords(
  * discussions included, then deletes them.
  *
  * Refused with `LedgerLockError` when it would change a locked ledger record (see
- * `LedgerProvider.assertMergeOfChargesLeavesLockedRecords`).
+ * `LedgerProvider.assertMergeOfChargesLeavesLockedRecords`), and when the charges are not marked as
+ * belonging to the same earlier tax year.
  *
  * One transaction: if any step fails — a move, or deleting a merged charge (say, a row elsewhere
  * still references it) — nothing is moved and nothing is deleted. Called inside a caller's own
@@ -95,6 +107,9 @@ export const mergeChargesExecutor = async (
       await injector
         .get(LedgerProvider)
         .assertMergeOfChargesLeavesLockedRecords(baseChargeID, chargeIdsToMerge, client);
+      await injector
+        .get(ChargePriorPeriodProvider)
+        .assertMergeOfChargesKeepsPriorPeriod([baseChargeID, ...chargeIdsToMerge], client);
 
       for (const id of chargeIdsToMerge) {
         await moveChargeRecords(id, baseChargeID, injector, client);
@@ -114,7 +129,7 @@ export const mergeChargesExecutor = async (
     // Nothing was merged: drop what this request cached about the charges while the rolled-back
     // transaction was open (`updateCharge` primes the base charge with its uncommitted row).
     for (const id of [baseChargeID, ...chargeIdsToMerge]) {
-      await chargesProvider.invalidateCharge(id);
+      chargesProvider.invalidateCharge(id);
     }
     if (e instanceof GraphQLError) {
       throw e;

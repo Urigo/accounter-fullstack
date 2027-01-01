@@ -434,7 +434,9 @@ export class LedgerProvider {
     this.batchLedgerRecordsByFinancialEntityIds(keys),
   );
   public async getLedgerRecordsByDates(params: IGetLedgerRecordsByDatesParams) {
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    // the active business's settings are only needed to fill in an owner that is not given
+    const ownerId =
+      params.ownerId ?? (await this.adminContextProvider.getVerifiedAdminContext()).ownerId;
     return getLedgerRecordsByDates.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
@@ -518,18 +520,45 @@ export class LedgerProvider {
   }
 
   /**
-   * The ledger lock date of a record's owner. The ledger lock has two parts:
+   * The ledger lock date of a record's owner, for a write on `client`. The ledger lock has two
+   * parts:
    * - this date: nothing may be written on or before it (moving it back reopens the period);
    * - the per-record `locked` flag, set when locking: reported records never change, even after
    *   the date is moved back (see `assertNotFlagged`).
+   *
+   * The date is the stored one, read inside the write's transaction with the owner's admin-context
+   * row share-locked (`AdminContextProvider.getLedgerLockForWrite`), never the one the request
+   * cached when it began: a request can read its context while the ledger is open and write minutes
+   * later, after the year was locked. An owner whose admin context the request cannot lock falls
+   * back to the cached date.
    */
-  private async getLockDate(ownerId?: string | null): Promise<TimelessDateString | undefined> {
-    if (!ownerId) {
-      const { ledgerLock } = await this.adminContextProvider.getVerifiedAdminContext();
-      return ledgerLock;
+  private async getLockDate(
+    client: PoolClient,
+    ownerId?: string | null,
+  ): Promise<TimelessDateString | null | undefined> {
+    const stored = await this.adminContextProvider.getLedgerLockForWrite(client, ownerId);
+    if (stored !== undefined || !ownerId) {
+      return stored;
     }
     const ownerContext = await this.adminContextProvider.adminContextByOwnerIdLoader.load(ownerId);
     return ownerContext?.ledgerLock;
+  }
+
+  /**
+   * Runs a ledger write in a transaction that starts by share-locking the request owner's
+   * admin-context row, so the lock date cannot move until the write is committed. On a caller's
+   * `client` the write joins that transaction; the caller should have taken the same lock first
+   * (see `AdminContextProvider.getLedgerLockForWrite` on the order).
+   */
+  private async inWriteScope<T>(
+    client: PoolClient | undefined,
+    write: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const run = async (scope: PoolClient) => {
+      await this.adminContextProvider.getLedgerLockForWrite(scope);
+      return write(scope);
+    };
+    return client ? run(client) : this.db.transaction(run);
   }
 
   /** Throws if any existing record carries the per-record lock flag. */
@@ -539,16 +568,25 @@ export class LedgerProvider {
     }
   }
 
-  /** Throws if any of the records is dated on or before its owner's ledger lock. */
+  /**
+   * Throws if any of the records is dated on or before its owner's ledger lock, as stored when the
+   * write's transaction reads it on `client`.
+   */
   private async assertNotLocked(
+    client: PoolClient,
     records: readonly {
       ownerId?: string | null | void;
       invoiceDate?: TimelessDateString | null | void;
       valueDate?: TimelessDateString | null | void;
     }[],
   ) {
+    const lockDates = new Map<string | null, TimelessDateString | null | undefined>();
     for (const record of records) {
-      const lockDate = await this.getLockDate(record.ownerId || null);
+      const ownerId = record.ownerId || null;
+      if (!lockDates.has(ownerId)) {
+        lockDates.set(ownerId, await this.getLockDate(client, ownerId));
+      }
+      const lockDate = lockDates.get(ownerId);
       if (isLedgerDateLocked(lockDate, record.invoiceDate || null, record.valueDate || null)) {
         throw new LedgerLockError(
           `Cannot write ledger records dated on or before the ledger lock date (${lockDate})`,
@@ -558,29 +596,36 @@ export class LedgerProvider {
   }
 
   public async updateLedgerRecord(params: IUpdateLedgerRecordParams) {
-    // validate the record isn't locked (flag or date), and isn't moved into the locked period
-    if (params.ledgerId) {
-      const record = await this.getLedgerRecordsByIdLoader.load(params.ledgerId);
-      if (record) {
-        this.assertNotFlagged([record]);
-        await this.assertNotLocked([
-          {
-            ownerId: record.owner_id,
-            invoiceDate: record.invoice_date,
-            valueDate: record.value_date,
-          },
-          {
-            ownerId: record.owner_id,
-            invoiceDate: params.invoiceDate,
-            valueDate: params.valueDate,
-          },
-        ]);
-      }
-    }
-
-    this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return updateLedgerRecord.run(reassureOwnerIdExists(params, ownerId), this.db);
+    try {
+      return await this.inWriteScope(undefined, async client => {
+        // validate the record isn't locked (flag or date), and isn't moved into the locked period.
+        // Read past the cache: the flag may have been set since the request loaded the record.
+        if (params.ledgerId) {
+          const record = await this.getLedgerRecordsByIdLoader
+            .clear(params.ledgerId)
+            .load(params.ledgerId);
+          if (record) {
+            this.assertNotFlagged([record]);
+            await this.assertNotLocked(client, [
+              {
+                ownerId: record.owner_id,
+                invoiceDate: record.invoice_date,
+                valueDate: record.value_date,
+              },
+              {
+                ownerId: record.owner_id,
+                invoiceDate: params.invoiceDate,
+                valueDate: params.valueDate,
+              },
+            ]);
+          }
+        }
+        return updateLedgerRecord.run(reassureOwnerIdExists(params, ownerId), client);
+      });
+    } finally {
+      this.clearCache();
+    }
   }
 
   public async insertLedgerRecords(params: IInsertLedgerRecordsParams, client?: PoolClient) {
@@ -589,14 +634,17 @@ export class LedgerProvider {
     this.clearCache();
     const { defaultLocalCurrency } = await this.adminContextProvider.getVerifiedAdminContext();
     params.ledgerRecords.map(record => validateLedgerRecordParams(record, defaultLocalCurrency));
-    await this.assertNotLocked(params.ledgerRecords);
-    return insertLedgerRecords.run(params, client ?? this.db);
+    return this.inWriteScope(client, async scope => {
+      await this.assertNotLocked(scope, params.ledgerRecords);
+      return insertLedgerRecords.run(params, scope);
+    });
   }
 
   /**
-   * Starts a write to one charge's ledger, inside a `transaction()` scope: locks the charge row, then
-   * reads and locks the charge's stored records, on the scope's client and past the DataLoader
-   * cache. Both locks hold until the scope ends. Null when the charge is not there to lock (deleted,
+   * Starts a write to one charge's ledger, inside a `transaction()` scope: share-locks the owner's
+   * admin-context row (so the ledger lock date cannot move under the write), locks the charge row,
+   * then reads and locks the charge's stored records, on the scope's client and past the DataLoader
+   * cache. The locks hold until the scope ends, and are taken in the order every other writer uses. Null when the charge is not there to lock (deleted,
    * or not the request's).
    *
    * The charge row lock makes ledger writers of one charge take turns: without it, two requests that
@@ -610,6 +658,7 @@ export class LedgerProvider {
     client: PoolClient,
   ): Promise<IGetLedgerRecordsByChargesIdsResult[] | null> {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    await this.adminContextProvider.getLedgerLockForWrite(client);
     const [charge] = await lockChargeForLedgerWrite.run({ chargeId }, client);
     if (!charge) {
       return null;
@@ -631,13 +680,13 @@ export class LedgerProvider {
 
     const { defaultLocalCurrency } = await this.adminContextProvider.getVerifiedAdminContext();
     ledgerRecords.map(record => validateLedgerRecordParams(record, defaultLocalCurrency));
-    await this.assertNotLocked(ledgerRecords);
     try {
       return await this.db.transaction(async client => {
         const stored = await this.lockChargeLedger(chargeId, client);
         if (!stored || stored.length > 0) {
           return [];
         }
+        await this.assertNotLocked(client, ledgerRecords);
         return insertLedgerRecords.run({ ledgerRecords }, client);
       });
     } finally {
@@ -658,6 +707,7 @@ export class LedgerProvider {
     if (records.length === 0) return;
     this.assertNotFlagged(records);
     await this.assertNotLocked(
+      client,
       records.map(record => ({
         ownerId: record.owner_id,
         invoiceDate: record.invoice_date,
@@ -689,31 +739,33 @@ export class LedgerProvider {
   }
 
   private async deleteLedgerRecordsByIds(ids: readonly string[]) {
-    // validate non are locked
-    const records = await this.getLedgerRecordsByIdLoader.loadMany(ids);
-    await this.assertNotLocked(
-      records.map(record => {
-        if (record instanceof Error) {
-          throw record;
-        }
-        this.assertNotFlagged([record]);
-        return {
-          ownerId: record?.owner_id,
-          invoiceDate: record?.invoice_date,
-          valueDate: record?.value_date,
-        };
-      }),
-    );
-
-    this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    await deleteLedgerRecords.run(
-      {
-        ledgerRecordIds: ids,
-        ownerId,
-      },
-      this.db,
-    );
+    try {
+      await this.inWriteScope(undefined, async client => {
+        // validate none are locked, on records read past the cache
+        for (const id of ids) {
+          this.getLedgerRecordsByIdLoader.clear(id);
+        }
+        const records = await this.getLedgerRecordsByIdLoader.loadMany(ids);
+        await this.assertNotLocked(
+          client,
+          records.map(record => {
+            if (record instanceof Error) {
+              throw record;
+            }
+            this.assertNotFlagged([record]);
+            return {
+              ownerId: record?.owner_id,
+              invoiceDate: record?.invoice_date,
+              valueDate: record?.value_date,
+            };
+          }),
+        );
+        await deleteLedgerRecords.run({ ledgerRecordIds: ids, ownerId }, client);
+      });
+    } finally {
+      this.clearCache();
+    }
     return ids.map(_id => void 0);
   }
 
@@ -728,8 +780,9 @@ export class LedgerProvider {
    * than a DataLoader, so that it can run inside a caller's `transaction()` scope: the lock checks
    * and the delete all run on its `client`.
    *
-   * The check locks the records it reads (`FOR UPDATE`) until the transaction ends, so a
-   * concurrent `lockLedgerRecords` cannot lock them between the check and the delete. Without a
+   * The lock date is read inside the transaction (see `getLockDate`), and the check locks the
+   * records it reads (`FOR UPDATE`) until the transaction ends, so a concurrent `lockLedgerRecords`
+   * cannot lock them between the check and the delete. Without a
    * `client` it opens a transaction of its own for that.
    */
   public async deleteLedgerRecordsByChargeIds(chargeIds: readonly string[], client?: PoolClient) {
@@ -738,10 +791,11 @@ export class LedgerProvider {
     }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
 
-    const run = async (db: PoolClient) => {
+    await this.inWriteScope(client, async db => {
       const records = await lockLedgerRecordsOfCharges.run({ chargeIds, ownerId }, db);
       this.assertNotFlagged(records);
       await this.assertNotLocked(
+        db,
         records.map(r => ({
           ownerId: r.owner_id,
           invoiceDate: r.invoice_date,
@@ -750,8 +804,7 @@ export class LedgerProvider {
       );
       this.clearCache();
       await deleteLedgerRecordsByChargeIds.run({ chargeIds, ownerId }, db);
-    };
-    await (client ? run(client) : this.db.transaction(run));
+    });
   }
 
   /**

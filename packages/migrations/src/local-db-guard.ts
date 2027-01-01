@@ -300,16 +300,11 @@ export function assertLocalDatabaseOnly(
  * Warn — loudly, on stderr — when the target is not local, and throw instead if
  * `ENFORCE_LOCAL_DB=1` is set.
  *
- * This is the weaker form, for `migration:run`. A hard default there is not safe yet:
- * production deploys are believed to apply migrations during the build, but that belief
- * traces only to `packages/server/docs/demo-staging-guide.md:552-558`, which documents
- * *staging on Render* while production Postgres runs on Azure — so it says nothing reliable
- * about the production deploy path, and nothing else in the repo does either. Until someone
- * confirms where production migrations actually run, throwing by default risks breaking a
- * deploy nobody can see.
+ * This is the weaker form, for `migration:run`, which deploys run against a deployed database on
+ * purpose: staging while it builds, production when a new version starts
+ * (`docker/start-server.sh`, `docs/operations/releases.md`).
  *
- * Set `ENFORCE_LOCAL_DB=1` in your shell profile to get the strict behaviour locally, and
- * flip this call site to `assertLocalDatabase` once the deploy path is known.
+ * Set `ENFORCE_LOCAL_DB=1` in your shell profile to get the strict behaviour locally.
  */
 export function warnIfRemoteDatabase(
   target: DatabaseTarget,

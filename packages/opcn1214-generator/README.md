@@ -184,6 +184,49 @@ console.log(batch.fileName, batch.summary.reports) // 1214_batch_2.txt 2
 for (const parsed of parse1214Batch(batch.bytes)) console.log(parsed.report.company.fileNumber)
 ```
 
+`read1214Records` reads the same file record by record, for showing what it holds: every header
+field with its key, position, Hebrew name and value (`null` when empty), the code-amount pairs and
+the countries, the closing 9999 record included.
+
+## Official form for signature
+
+`@accounter/opcn1214-generator/official-form` fills in the tax authority's own PDF of form 1214 from
+a generated file, for the company to print and sign:
+
+```ts
+import {
+  fillOfficial1214,
+  loadTemplate,
+  OFFICIAL_1214_TEMPLATES_DIRECTORY,
+  official1214Template
+} from '@accounter/opcn1214-generator/official-form'
+
+const { pdf, pages } = await fillOfficial1214({
+  file: bytes,
+  fileName,
+  fileId,
+  template: await loadTemplate(official1214Template(2025)!, OFFICIAL_1214_TEMPLATES_DIRECTORY),
+  signatories,
+  creationDate: new Date()
+})
+```
+
+- Every value is read from the file's bytes, so the form and the file cannot differ. What the form
+  has no box for, such as a sixth shareholder or a code the paper form lacks, goes on a continuation
+  sheet after it.
+- Not from the file: the signatories, the file's name and identifier in the footer, and the
+  package's own words (labels of the continuation sheet, the directors' declaration on it, and the
+  Hebrew names of countries and kinds of relation, for the codes the file holds).
+- `findOfficial1214Mismatches` reads a filled PDF back and lists what it shows otherwise than its
+  file. It is for the moment a signed form is locked with its file; nothing calls it at run time
+  yet.
+- The box positions of tax years 2024 and 2025 are in `src/official-form/boxes.ts`.
+  `official1214Template` returns `undefined` for another year: a form of the wrong year is never
+  used.
+- The blank PDFs are in [`templates/`](templates/README.md), one for each tax year, but not in the
+  npm package. `src/official-form/templates.ts` has the address and SHA-256 of each; `loadTemplate`
+  throws a `TemplateUnavailableError` for a file that is missing or is another edition.
+
 ## Response file
 
 After transmission SHAAM returns `shumot.shg`, one line per report. `parseResponseFile` reads it

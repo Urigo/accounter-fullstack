@@ -3,38 +3,38 @@ import type { BusinessTripReportSummaryFieldsFragmentDoc } from '../../../../gql
 import type { FragmentType } from '../../../../gql/index.js';
 import { Summary } from './summary.js';
 
-const money = (formatted: string) => ({ formatted });
+const usd = (raw: number) => ({ raw, currency: 'USD' });
+const ils = (raw: number) => ({ raw, currency: 'ILS' });
 
 const ROWS = [
   {
     type: 'FLIGHT',
-    totalForeignCurrency: money('$2,400.00'),
-    totalLocalCurrency: money('₪8,880.00'),
-    taxableForeignCurrency: money('$2,400.00'),
-    taxableLocalCurrency: money('₪8,880.00'),
-    maxTaxableForeignCurrency: money('$3,000.00'),
-    maxTaxableLocalCurrency: money('₪11,100.00'),
-    excessExpenditure: money('$0.00'),
+    totalForeignCurrency: usd(-2400),
+    totalLocalCurrency: ils(-8880),
+    taxableForeignCurrency: usd(-2400),
+    taxableLocalCurrency: ils(-8880),
+    maxTaxableForeignCurrency: usd(-2400),
+    excessExpenditure: ils(0),
   },
   {
     type: 'ACCOMMODATION',
-    totalForeignCurrency: money('$1,800.00'),
-    totalLocalCurrency: money('₪6,660.00'),
-    taxableForeignCurrency: money('$1,400.00'),
-    taxableLocalCurrency: money('₪5,180.00'),
-    maxTaxableForeignCurrency: money('$1,400.00'),
-    maxTaxableLocalCurrency: money('₪5,180.00'),
-    excessExpenditure: money('$400.00'),
+    quantity: 4,
+    totalForeignCurrency: usd(-1800),
+    totalLocalCurrency: ils(-6660),
+    taxableForeignCurrency: usd(-1460),
+    taxableLocalCurrency: ils(-5402),
+    maxTaxableForeignCurrency: usd(-1460),
+    excessExpenditure: ils(1258),
   },
   {
     type: 'TRAVEL_AND_SUBSISTENCE',
-    totalForeignCurrency: money('$960.00'),
-    totalLocalCurrency: money('₪3,552.00'),
-    taxableForeignCurrency: money('$120.00'),
-    taxableLocalCurrency: money('₪444.00'),
-    maxTaxableForeignCurrency: money('$120.00'),
-    maxTaxableLocalCurrency: money('₪444.00'),
-    excessExpenditure: money('$840.00'),
+    quantity: 5,
+    totalForeignCurrency: usd(-960),
+    totalLocalCurrency: ils(-3552),
+    taxableForeignCurrency: usd(-510),
+    taxableLocalCurrency: ils(-1887),
+    maxTaxableForeignCurrency: usd(-510),
+    excessExpenditure: ils(1665),
   },
 ];
 
@@ -48,11 +48,10 @@ function trip({
 }): FragmentType<typeof BusinessTripReportSummaryFieldsFragmentDoc> {
   return {
     id: 'trip-1',
+    kind: 'BUSINESS',
     summary: loading
       ? null
       : {
-          excessExpenditure: money('$1,240.00'),
-          excessTax: 30,
           errors: errors ?? null,
           rows: ROWS,
         },
@@ -60,8 +59,7 @@ function trip({
 }
 
 /**
- * The summary table, moved off Mantine's `Table` onto `ui/table`. Also covers the `Paper`
- * error panel and the `Grid` footer, which were the only ones of their kind in this directory.
+ * The summary table, and the panel of what is still missing above it.
  *
  * Wrapped in a harness because `Summary`'s own `Props` type is not exported, so a
  * `Meta<typeof Summary>` cannot name it.
@@ -84,7 +82,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = { args: {} };
 
-/** The `Paper` panel, now a `Card`, listing whatever the server could not reconcile. */
+/** What the server could not compute is listed above the table. */
 export const WithErrors: Story = {
   args: {
     errors: [

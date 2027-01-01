@@ -59,4 +59,19 @@ describe('convertChargeFragmentToTableRow', () => {
       { __typename: 'TaxCategory', id: 's-2', name: 'B' },
     ]);
   });
+
+  it('shows the counterparty of a trip charge that has one, and asks for none when it has not', () => {
+    const paidByEmployee = convertChargeFragmentToTableRow(
+      makeCharge({
+        __typename: 'BusinessTripCharge',
+        counterparty: { __typename: 'LtdFinancialEntity', id: 'e-1', name: 'Dana Example' },
+      }),
+    );
+    expect(paidByEmployee.counterparty?.counterparty?.name).toBe('Dana Example');
+
+    const severalPaid = convertChargeFragmentToTableRow(
+      makeCharge({ __typename: 'BusinessTripCharge', counterparty: null }),
+    );
+    expect(severalPaid.counterparty).toBeUndefined();
+  });
 });

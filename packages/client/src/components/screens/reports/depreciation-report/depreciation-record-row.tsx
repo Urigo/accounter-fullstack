@@ -88,7 +88,9 @@ export const DepreciationRecordRow = ({ record: recordKey, t }: Props): ReactEle
         <Ltr>{formatStringifyAmount(record.totalDepreciableCosts, 0)}</Ltr>
       </TableCell>
       <TableCell>
-        <Ltr>{formatStringifyAmount(record.statutoryDepreciationRate, 1)}%</Ltr>
+        <Ltr>
+          <bdi dir="ltr">{formatStringifyAmount(record.statutoryDepreciationRate, 1)}</bdi>%
+        </Ltr>
       </TableCell>
       <TableCell>
         <Ltr>

@@ -10,6 +10,8 @@ import type { LookupError } from '../relay/lookup-query.js';
 type ContextType = {
   userContext: UserInfo | null;
   setUserContext: (filtersContext: UserInfo | null) => void;
+  /** Missing when they could not be read. See `useWorkspaceFeatures`. */
+  features?: WorkspaceFeatures | null;
   /**
    * Re-reads the user context from the server, without the app-wide loader the first read shows,
    * after a change to a setting it is derived from.
@@ -17,6 +19,18 @@ type ContextType = {
   refreshUserContext?: () => Promise<void>;
   /** The boot read: who the caller is and whether they are provisioned. See {@link SessionState}. */
   session?: SessionState;
+};
+
+/** The optional parts of the app that the caller has in the business they work in. */
+export type WorkspaceFeatures = {
+  /** Employees' expenses, for whoever keeps the books */
+  employeeExpenses: boolean;
+  /** NetSuite, for whoever keeps the books */
+  netSuite: boolean;
+  /** The caller's own expenses */
+  myExpenses: boolean;
+  /** The caller's own payslips */
+  myPayroll: boolean;
 };
 
 /**
@@ -41,7 +55,7 @@ export interface BusinessMembershipInfo {
   businessName?: string | null;
 }
 
-export interface UserInfo extends User {
+export interface UserInfo {
   context: {
     memberships: BusinessMembershipInfo[];
     activeReadScope: string[];
@@ -78,10 +92,6 @@ export function toUserInfoContext(
     locality: userContext.locality ?? '',
   };
 }
-
-export type User = {
-  username: string;
-};
 
 export const UserContext = createContext<ContextType>({
   userContext: null,

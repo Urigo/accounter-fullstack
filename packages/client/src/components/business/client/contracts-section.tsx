@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { Calendar, ExternalLink, LinkIcon } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { BookCopy, Calendar, Edit, ExternalLink, LinkIcon, Plus } from 'lucide-react';
 import { graphql } from 'react-relay';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
@@ -14,16 +14,20 @@ import { formatCompactNumber } from '@/helpers/numbers.js';
 import { numericDateLocale, t } from '../../../i18n/index.js';
 import type { ContractsSectionQuery } from '../../../relay/__generated__/ContractsSectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
-import {
-  ModifyContractDialog,
-  type ContractFormValues,
-} from '../../clients/contracts/modify-contract-dialog.js';
+import { ContractFormPanel, type ContractFormTarget } from '../../contracts/contract-form-panel.js';
 import { IssueDocumentFromContractModal } from './issue-document-from-contract-button.js';
 
 const contractsSectionQuery = graphql`
   query ContractsSectionQuery($clientId: UUID!) {
     contractsByClient(clientId: $clientId) {
       id
+      client {
+        id
+        originalBusiness {
+          id
+          name
+        }
+      }
       purchaseOrders
       startDate
       endDate
@@ -43,28 +47,6 @@ const contractsSectionQuery = graphql`
   }
 `;
 
-function convertContractDataToFormValues(
-  contract: ContractsSectionQuery['response']['contractsByClient'][number],
-): ContractFormValues {
-  return {
-    id: contract.id,
-    pos: [...contract.purchaseOrders],
-    startDate: contract.startDate,
-    endDate: contract.endDate,
-    paymentAmount: contract.amount.raw,
-    paymentCurrency: contract.amount.currency,
-    productType: contract.product ?? undefined,
-    billingCycle: contract.billingCycle,
-    msCloudLink: contract.msCloud?.toString(),
-    isActive: contract.isActive,
-    subscriptionPlan: contract.plan ?? undefined,
-    defaultRemark: contract.remarks ?? undefined,
-    defaultDocumentType: contract.documentType ?? undefined,
-    // A BigInt, which arrives as JSON; the form has always held it as it came.
-    operationsLimit: contract.operationsLimit as unknown as bigint,
-  };
-}
-
 interface Props {
   clientId: string;
 }
@@ -81,6 +63,8 @@ export function ContractsSection({ clientId }: Props) {
       clientId,
     },
   );
+
+  const [form, setForm] = useState<ContractFormTarget | null>(null);
 
   const contracts = useMemo(() => {
     return [...(data?.contractsByClient ?? [])].sort(
@@ -102,31 +86,34 @@ export function ContractsSection({ clientId }: Props) {
               {t('Current and past contracts sorted by start date')}
             </CardDescription>
           </div>
-          <ModifyContractDialog clientId={clientId} onDone={refetch} />
+          <Button size="sm" onClick={() => setForm({ mode: 'new', client: { id: clientId } })}>
+            <Plus className="size-4" />
+            {t('New Contract')}
+          </Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {contracts.map(contract => (
-          <ContractCard
-            key={contract.id}
-            clientId={clientId}
-            contract={contract}
-            refetch={refetch}
-          />
+          <ContractCard key={contract.id} contract={contract} onOpenForm={setForm} />
         ))}
       </CardContent>
+      {form && (
+        <ContractFormPanel
+          target={form}
+          onClose={() => setForm(null)}
+          onSaved={() => void refetch()}
+        />
+      )}
     </Card>
   );
 }
 
 function ContractCard({
-  clientId,
   contract,
-  refetch,
+  onOpenForm,
 }: {
-  clientId: string;
   contract: ContractsSectionQuery['response']['contractsByClient'][number];
-  refetch: () => Promise<void>;
+  onOpenForm: (target: ContractFormTarget) => void;
 }) {
   const isActive = !!contract.isActive;
 
@@ -143,17 +130,29 @@ function ContractCard({
           <p className="text-sm text-muted-foreground font-mono">{contract.id}</p>
         </div>
         <div>
-          <ModifyContractDialog
-            clientId={clientId}
-            contract={convertContractDataToFormValues(contract)}
-            onDone={refetch}
-          />
-          <ModifyContractDialog
-            clientId={clientId}
-            contract={convertContractDataToFormValues(contract)}
-            onDone={refetch}
-            duplicate
-          />
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t('Edit Contract')}
+            onClick={() => onOpenForm({ mode: 'edit', contract })}
+          >
+            <Edit className="size-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t('Duplicate Contract')}
+            onClick={() => onOpenForm({ mode: 'duplicate', contract })}
+          >
+            <BookCopy className="size-5" />
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onOpenForm({ mode: 'renew', contract })}
+          >
+            {t('Renew')}
+          </Button>
           <IssueDocumentFromContractModal contractId={contract.id} />
         </div>
       </div>
@@ -192,7 +191,9 @@ function ContractCard({
         <div className="space-y-0">
           <p className="text-sm text-muted-foreground">{t('Payment')}</p>
           <p className="text-sm font-medium">
-            {formatAmountWithCurrency(contract.amount.raw, contract.amount.currency)}
+            <bdi dir="ltr">
+              {formatAmountWithCurrency(contract.amount.raw, contract.amount.currency)}
+            </bdi>
           </p>
         </div>
 
