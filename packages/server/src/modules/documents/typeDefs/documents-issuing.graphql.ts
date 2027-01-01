@@ -53,7 +53,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Issues several documents (invoices, receipts, proformas) through the invoicing provider (Green Invoice) in one call. Each is issued as issueGreenInvoiceDocument does, with the email sent to the client and a new charge per document unless it links to an existing one. A document that says exactly what an issued one does (client, type, date, text and amount) is refused, so a batch sent twice bills nobody twice. Issuing a tax document cannot be undone; it can only be cancelled by a credit invoice. Always returns success true: check errors, which lists the documents that failed. "
+    " Issues several documents (invoices, receipts, proformas) through the invoicing provider (Green Invoice) in one call. Each is issued as issueGreenInvoiceDocument does, with the email sent to the client and a new charge per document unless it links to an existing one. A document that says exactly what an issued one does (client, type, date, text and amount) is refused, so a batch sent twice bills nobody twice; one that was cancelled, or closed with no payment, can be issued again. Issuing a tax document cannot be undone; it can only be cancelled by a credit invoice. Always returns success true: check errors, which lists the documents that failed. "
     issueGreenInvoiceDocuments(
       " The documents to issue, normally reviewed drafts from contractsBilling "
       generateDocumentsInfo: [DocumentIssueInput!]!
@@ -104,7 +104,7 @@ export default gql`
     id: ID!
     contract: Contract!
     status: ContractBillingStatus!
-    " the documents that bill the contract for the month, cancelled ones left out: when ISSUED, normally one, and more mean the client was billed more than once; when UNCLEAR, the ones to look at "
+    " the documents that bill the contract for the month, without those cancelled, or closed unpaid after another was issued: when ISSUED, normally one, and more mean the client was billed more than once; when UNCLEAR, the ones to look at "
     documents: [FinancialDocument!]!
     " the document to issue for the month; null when BLOCKED "
     draft: DocumentDraft
@@ -116,7 +116,7 @@ export default gql`
     TO_ISSUE
     " a document was issued for the month "
     ISSUED
-    " the client has a document of the same date whose text does not say what it is for. Look at it before issuing another "
+    " the client has a document of the same date whose text does not say what it is for, or its proforma for the month was closed with no payment. Look at it before issuing another "
     UNCLEAR
     " nothing to bill: the contract starts later, or has ended and is no longer billed "
     NOT_DUE

@@ -2,17 +2,14 @@ import { useCallback, useEffect, useState, type ComponentProps, type ReactElemen
 import { format, subMonths } from 'date-fns';
 import { Receipt } from 'lucide-react';
 import { graphql } from 'react-relay';
-import {
-  AccounterLoader,
-  convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
-  type PreviewDocumentInput,
-} from '@/components/common/index.js';
-import { EditIssueDocumentContent } from '@/components/screens/documents/issue-documents/edit-issue-document-modal.js';
+import { AccounterLoader, type PreviewDocumentInput } from '@/components/common/index.js';
+import { EditIssueDocumentContent } from '@/components/screens/documents/issue-documents/edit-issue-document-content.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
 import { t } from '../../../i18n/index.js';
 import type { IssueDocumentFromContractButtonQuery } from '../../../relay/__generated__/IssueDocumentFromContractButtonQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
+import { convertNewDocumentDraftFragmentIntoPreviewDocumentInput } from '../../common/forms/issue-document/document-draft.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -26,7 +23,7 @@ import {
 const issueDocumentFromContractButtonQuery = graphql`
   query IssueDocumentFromContractButtonQuery($issueMonth: TimelessDate!, $contractId: UUID!) {
     periodicalDocumentDraftsByContracts(issueMonth: $issueMonth, contractIds: [$contractId]) {
-      ...PreviewDocumentModal_draft @relay(mask: false)
+      ...DocumentDraft_draft @relay(mask: false)
     }
   }
 `;
@@ -75,7 +72,12 @@ export const IssueDocumentFromContractModal = ({ contractId }: Props): ReactElem
   return (
     <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
       <DialogTrigger asChild>
-        <Button className="size-7.5" variant="ghost">
+        <Button
+          className="size-7.5"
+          variant="ghost"
+          aria-label={t('Issue Document for Contract')}
+          title={t('Issue Document for Contract')}
+        >
           <Receipt className="size-5" />
         </Button>
       </DialogTrigger>

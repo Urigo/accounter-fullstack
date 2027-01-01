@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DocumentType } from '../../../../gql/schema-types.js';
 import {
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
-  PreviewDocumentModal,
   type DocumentDraft,
-} from '../preview-document-modal.js';
+} from '../../forms/issue-document/document-draft.js';
+import { PreviewDocumentModal } from '../preview-document-modal.js';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }

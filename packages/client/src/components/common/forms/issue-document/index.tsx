@@ -26,8 +26,8 @@ import {
 } from '../../../ui/select.js';
 import { Switch } from '../../../ui/switch.js';
 import { Textarea } from '../../../ui/textarea.js';
-import { normalizeClientInfo } from '../../index.js';
 import { ClientForm } from './client-form.js';
+import { normalizeClientInfo } from './document-draft.js';
 import { IncomeForm } from './income-form.js';
 import { PaymentForm } from './payment-form.js';
 import type { DocumentClient, Income, Payment, PreviewDocumentInput } from './types/document.js';
@@ -55,7 +55,7 @@ const clientQuery = graphql`
           name
         }
       }
-      ...PreviewDocumentModal_client @relay(mask: false)
+      ...DocumentDraft_client @relay(mask: false)
     }
   }
 `;

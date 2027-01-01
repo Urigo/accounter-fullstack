@@ -52,11 +52,25 @@ export function useStoreQuery<TQuery extends OperationType>(
         setData(current.data as TQuery['response']);
       }
     };
-    // A later change in the store (an edit, a refresh) shows as well.
-    const updates = environment.subscribe(snapshot, show);
+    // A later change in the store (an edit, a refresh) shows as well. Before the answer is in, it
+    // can be another query's, without the fields this one's fragments need: only the whole counts.
+    let answered = false;
+    const updates = environment.subscribe(snapshot, () => {
+      answered ||= environment.check(operation).status !== 'missing';
+      if (answered) {
+        show();
+      }
+    });
     const request = fetchQuery<TQuery>(environment, query, operation.request.variables, {
       fetchPolicy: policy === 'store-or-network' ? 'store-or-network' : 'network-only',
-    }).subscribe({ next: show, complete: show, error: setError });
+    }).subscribe({
+      next: () => {
+        answered = true;
+        show();
+      },
+      complete: show,
+      error: setError,
+    });
     return () => {
       request.unsubscribe();
       updates.dispose();

@@ -2,7 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { ImageOff } from 'lucide-react';
 import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
-import { DocumentImageDrawer } from '../../common/index.js';
+import { DocumentImageDrawer } from '../../common/document-image-drawer.js';
 import type { DocumentsTableRowType } from '../columns.js';
 
 type Props = {

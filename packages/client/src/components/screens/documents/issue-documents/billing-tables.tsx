@@ -28,6 +28,7 @@ import { EditIssueDocumentModal } from './edit-issue-document-modal.js';
 /** What a phone has no room for as columns. */
 const WIDE_ONLY = 'hidden md:table-cell';
 const AMOUNT = 'text-end rtl:text-start tabular-nums';
+const CLIENT = 'whitespace-normal md:max-w-64';
 
 function Client({
   row: { contract },
@@ -42,10 +43,11 @@ function Client({
     <>
       <Link
         to={ROUTES.BUSINESSES.DETAIL(id)}
-        className="block truncate font-medium hover:underline"
+        dir="auto"
+        className="block font-medium hover:underline max-md:wrap-anywhere md:truncate rtl:text-right"
         title={name}
       >
-        <bdi>{name}</bdi>
+        {name}
       </Link>
       <span className="block text-xs text-muted-foreground">
         {inOneLine([
@@ -140,7 +142,7 @@ export function OutstandingTable({
             <TableHead className={AMOUNT}>{t('Amount')}</TableHead>
             <TableHead className={WIDE_ONLY}>{t('Remark')}</TableHead>
             <TableHead className={WIDE_ONLY}>{t('Recipients')}</TableHead>
-            <TableHead className="w-20" />
+            <TableHead className="md:w-20" />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -164,17 +166,24 @@ export function OutstandingTable({
                     onCheckedChange={() => onSelect(id, !selected.has(id))}
                   />
                 </TableCell>
-                <TableCell className="max-w-44 whitespace-normal sm:max-w-64">
+                {/* On a phone, what the other columns leave */}
+                <TableCell className={cn(CLIENT, 'max-md:w-full max-md:max-w-0')}>
                   <Client row={row} issueMonth={issueMonth} />
                 </TableCell>
                 <TableCell className={cn(WIDE_ONLY, 'whitespace-normal')}>
                   {draft && (
                     <>
                       {getDocumentNameFromType(draft.type)}
-                      <bdi className="block text-xs text-muted-foreground">{draft.description}</bdi>
+                      <bdi className="block text-xs text-muted-foreground rtl:text-right">
+                        {draft.description}
+                      </bdi>
                     </>
                   )}
-                  {documents.length > 0 && <IssuedDocuments documents={documents} />}
+                  {documents.length > 0 && (
+                    <div className="mt-1">
+                      <IssuedDocuments documents={documents} />
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell className={AMOUNT}>
                   <bdi dir="ltr">{wholeAmount(amount)}</bdi>
@@ -190,13 +199,13 @@ export function OutstandingTable({
                     'max-w-72 whitespace-pre-line text-xs text-muted-foreground',
                   )}
                 >
-                  <bdi className="line-clamp-3" title={draft?.remarks ?? undefined}>
+                  <bdi className="line-clamp-3 rtl:text-right" title={draft?.remarks ?? undefined}>
                     {draft?.remarks}
                   </bdi>
                 </TableCell>
                 <TableCell className={cn(WIDE_ONLY, 'text-xs text-muted-foreground')}>
                   {emails.map(email => (
-                    <bdi key={email} className="block">
+                    <bdi key={email} className="block rtl:text-right">
                       {email}
                     </bdi>
                   ))}
@@ -236,7 +245,7 @@ export function OutstandingTable({
   );
 }
 
-/** What the clients were billed for the month. */
+/** What the clients were billed for the month. On a phone, the client goes above the document. */
 export function IssuedTable({
   rows,
   issueMonth,
@@ -247,7 +256,7 @@ export function IssuedTable({
   return (
     <div className="overflow-hidden rounded-lg border">
       <Table>
-        <TableHeader>
+        <TableHeader className="max-md:hidden">
           <TableRow>
             <TableHead className="ps-3">{t('Client')}</TableHead>
             <TableHead>{t('Document')}</TableHead>
@@ -256,18 +265,22 @@ export function IssuedTable({
         </TableHeader>
         <TableBody>
           {rows.map(row => (
-            <TableRow key={row.id} data-billing={row.contract.id}>
-              <TableCell className="max-w-44 ps-3 whitespace-normal sm:max-w-64">
+            <TableRow
+              key={row.id}
+              data-billing={row.contract.id}
+              className="max-md:grid max-md:grid-cols-[1fr_auto]"
+            >
+              <TableCell className={cn(CLIENT, 'ps-3 max-md:col-span-2 max-md:pb-0')}>
                 <Client row={row} issueMonth={issueMonth} />
               </TableCell>
-              <TableCell>
+              <TableCell className="max-md:ps-3 max-md:whitespace-normal">
                 <IssuedDocuments documents={row.documents} />
               </TableCell>
               <TableCell className={AMOUNT}>
                 {/* As tall as the documents beside them */}
                 <div className="flex flex-col gap-1">
                   {row.documents.map(({ id, amount }) => (
-                    <bdi key={id} dir="ltr" className="block leading-9">
+                    <bdi key={id} dir="ltr" className="block text-end leading-9">
                       {amount && wholeAmount(amount)}
                     </bdi>
                   ))}

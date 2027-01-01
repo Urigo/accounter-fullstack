@@ -4,11 +4,7 @@ import { X } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import {
-  AccounterLoader,
-  convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
-  type PreviewDocumentInput,
-} from '@/components/common/index.js';
+import { AccounterLoader, type PreviewDocumentInput } from '@/components/common/index.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { getDocumentNameFromType } from '@/helpers/documents.js';
 import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
@@ -16,6 +12,7 @@ import { ROUTES } from '@/router/routes.js';
 import { t } from '../../i18n/index.js';
 import type { IssueDocumentsModalQuery } from '../../relay/__generated__/IssueDocumentsModalQuery.graphql.js';
 import { useSectionQuery } from '../../relay/section-query.js';
+import { convertNewDocumentDraftFragmentIntoPreviewDocumentInput } from '../common/forms/issue-document/document-draft.js';
 import { ConfirmationModal } from '../common/index.js';
 import { MonthPickerInput } from '../common/inputs/month-picker-input.js';
 import { EditIssueDocumentModal } from '../screens/documents/issue-documents/edit-issue-document-modal.js';
@@ -37,7 +34,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 const issueDocumentsModalQuery = graphql`
   query IssueDocumentsModalQuery($issueMonth: TimelessDate!, $contractIds: [UUID!]!) {
     periodicalDocumentDraftsByContracts(issueMonth: $issueMonth, contractIds: $contractIds) {
-      ...PreviewDocumentModal_draft @relay(mask: false)
+      ...DocumentDraft_draft @relay(mask: false)
     }
   }
 `;

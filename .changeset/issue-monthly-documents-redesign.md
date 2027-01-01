@@ -8,3 +8,6 @@ are not billed that month and why. A month billed twice is pointed out, a contra
 billed no longer fails the whole list, and yearly contracts are listed in the month their term
 starts. The header's next deadline now includes the documents to issue, due on the 1st of the month,
 and keeps it until they are all issued.
+
+A section that reads through Relay now waits for its own answer. When another request brought the
+same object first, with fewer fields, the section could open on those alone and fail.

@@ -175,6 +175,43 @@ describe('useSectionQuery', () => {
     expect(container.textContent).toBe('Office equipment');
   });
 
+  describe('when another query brings the same object, without what its fragments read', () => {
+    const bringPart = (id: string): void =>
+      act(() =>
+        commitLocalUpdate(current.environment as Environment, store => {
+          const entity = store.create(id, 'TaxCategory');
+          entity.setValue(id, 'id').setValue('From elsewhere', 'name');
+          store.getRoot().setLinkedRecord(entity, 'financialEntity', { id });
+        }),
+      );
+
+    it('waits for its own answer', async () => {
+      names['tc-slow'] = 'Its own';
+      delayAnswers = true;
+      await render('tc-slow');
+      bringPart('tc-slow');
+      expect(container.textContent).toBe('-');
+      expect(seen.at(-1)).toMatchObject({ data: undefined, fetching: true });
+
+      await answerPending();
+      expect(container.textContent).toBe('Its own');
+    });
+
+    it('still reports that its own request failed, until another try', async () => {
+      failing = true;
+      await render('tc-failed');
+      bringPart('tc-failed');
+      expect(seen.at(-1)?.data).toBeUndefined();
+      expect(seen.at(-1)?.error?.message).toBe('offline');
+
+      failing = false;
+      names['tc-failed'] = 'Its own';
+      await act(async () => refetch());
+      expect(container.textContent).toBe('Its own');
+      expect(seen.at(-1)?.error).toBeUndefined();
+    });
+  });
+
   it('asks again when a refetch joined a request sent before the last save', async () => {
     delayAnswers = true;
     await render('tc-1');

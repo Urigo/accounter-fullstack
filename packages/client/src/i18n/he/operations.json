@@ -895,6 +895,8 @@
   "Issued": "הופקו",
   "Not billed for this month": "ללא חיוב על החודש הזה",
   "{total} in all, dated {date}. Each one is emailed to its client, and cannot be taken back, only credited.": "{total} בסך הכול, בתאריך {date}. כל מסמך נשלח ללקוח במייל, ואי אפשר לבטל אותו, רק לזכות.",
+  "Are you sure you want to issue this document?": "האם להפיק את המסמך הזה?",
+  "{total}, dated {date}. It is emailed to the client, and cannot be taken back, only credited.": "{total}, בתאריך {date}. המסמך נשלח ללקוח במייל, ואי אפשר לבטל אותו, רק לזכות.",
   "Issue 1 document": "הפקת מסמך אחד",
   "Issue {count} documents": "הפקת {count} מסמכים",
   "The address in Green Invoice": "הכתובת שבחשבונית ירוקה",

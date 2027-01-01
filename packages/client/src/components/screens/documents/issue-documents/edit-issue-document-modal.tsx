@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
-import { Check, Edit, Eye, FileText, Loader2 } from 'lucide-react';
-import { usePreviewDocument } from '../../../../hooks/use-preview-document.js';
+import { lazy, Suspense, useEffect, useState, type ReactElement } from 'react';
+import { Edit } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
-import { PdfViewer } from '../../../common/documents/issue-document/pdf-viewer.js';
-import { RecentBusinessDocs } from '../../../common/documents/issue-document/recent-business-docs.js';
-import { RecentDocsOfSameType } from '../../../common/documents/issue-document/recent-docs-of-same-type.js';
-import { EditIssuedDocumentForm, type PreviewDocumentInput } from '../../../common/index.js';
+import type { PreviewDocumentInput } from '../../../common/forms/issue-document/types/document.js';
 import { AccounterSpinner } from '../../../ui/accounter-spinner.js';
 import { Button } from '../../../ui/button.js';
-import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Dialog, DialogContent, DialogTrigger } from '../../../ui/dialog.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip.js';
+
+// The form and its preview bring more code than the list that opens them.
+const loadContent = () => import('./edit-issue-document-content.js');
+const EditIssueDocumentContent = lazy(() =>
+  loadContent().then(m => ({ default: m.EditIssueDocumentContent })),
+);
 
 type Props = {
   onApprove: (draft: PreviewDocumentInput) => void;
@@ -19,6 +20,8 @@ type Props = {
 
 export function EditIssueDocumentModal({ onApprove, draft }: Props): ReactElement {
   const [open, setOpen] = useState(false);
+  // Once the list is on screen, so that the dialog opens at once
+  useEffect(() => void loadContent(), []);
 
   const onApproveHandler = (document: PreviewDocumentInput) => {
     onApprove(document);
@@ -55,167 +58,12 @@ export function EditIssueDocumentModal({ onApprove, draft }: Props): ReactElemen
               </p>
             </div>
 
-            <EditIssueDocumentContent onApprove={onApproveHandler} draft={draft} />
+            <Suspense fallback={<AccounterSpinner className="mx-auto" />}>
+              <EditIssueDocumentContent onApprove={onApproveHandler} draft={draft} />
+            </Suspense>
           </div>
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function EditIssueDocumentContent({ onApprove, draft }: Props): ReactElement {
-  const [isPreviewCurrent, setIsPreviewCurrent] = useState(false);
-  const [previewContent, setPreviewContent] = useState<string | null>(null);
-  const { previewDocument, fetching: previewFetching } = usePreviewDocument();
-  const [document, setDocument] = useState<PreviewDocumentInput>(draft);
-
-  const updateFormData = useCallback(
-    <T extends keyof PreviewDocumentInput>(field: T, value: PreviewDocumentInput[T]) => {
-      setDocument(prev => ({
-        ...prev,
-        [field]: value,
-      }));
-    },
-    [],
-  );
-
-  // Track form changes
-  useEffect(() => {
-    setIsPreviewCurrent(false);
-  }, [document]);
-
-  const handlePreview = useCallback(async () => {
-    try {
-      const fileText = await previewDocument({
-        input: document,
-      });
-
-      if (!fileText) {
-        throw new Error('No preview data returned');
-      }
-
-      setPreviewContent(fileText);
-      setIsPreviewCurrent(true);
-    } catch (error) {
-      console.error('Failed to generate preview:', error);
-    }
-  }, [document, previewDocument]);
-
-  useEffect(() => {
-    if (!previewContent) {
-      handlePreview();
-    }
-  }, [previewContent, handlePreview]);
-
-  const totalAmount =
-    document.income?.reduce((total, item) => {
-      const subtotal = item.price * item.quantity;
-      const vatAmount = subtotal * ((item.vatRate || 0) / 100);
-      return total + subtotal + vatAmount;
-    }, 0) || 0;
-
-  return (
-    <div className="grid lg:grid-cols-2 gap-6">
-      {/* Form Section */}
-      <div className="space-y-6">
-        <EditIssuedDocumentForm formData={document} updateFormData={updateFormData} />
-
-        {/* Action Buttons */}
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex gap-3">
-              <Button
-                onClick={handlePreview}
-                disabled={previewFetching || isPreviewCurrent}
-                variant="outline"
-                className="flex-1 bg-transparent"
-              >
-                {previewFetching ? (
-                  <>
-                    <Loader2 className="w-4 h-4 me-2 animate-spin" />
-                    {t('Generating...')}
-                  </>
-                ) : (
-                  <>
-                    <Eye className="w-4 h-4 me-2" />
-                    {t('Preview')}
-                  </>
-                )}
-              </Button>
-
-              <Button onClick={() => onApprove(document)} className="flex-1">
-                <Check className="w-4 h-4 me-2" />
-                {t('Accept Changes')}
-              </Button>
-            </div>
-
-            {totalAmount > 0 && (
-              <div className="mt-4 p-3 bg-blue-50 rounded-lg">
-                <div className="flex justify-between items-center font-medium text-blue-900">
-                  <span>{t('Total Document Amount:')}</span>
-                  <span>
-                    {totalAmount.toFixed(2)} {document.currency}
-                  </span>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Preview and previous documents section */}
-      <div className="space-y-6">
-        {/* Preview Section */}
-        <Card className="h-fit">
-          <CardHeader>
-            <CardTitle>{t('Document Preview')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="border-2 border-dashed border-gray-200 rounded-lg min-h-[600px] flex items-center justify-center bg-gray-50">
-              {previewFetching ? (
-                <div className="text-center">
-                  <AccounterSpinner className="mx-auto mb-4 text-gray-400" />
-                  <p className="text-gray-500">{t('Generating document preview...')}</p>
-                </div>
-              ) : previewContent ? (
-                <div className="w-full">
-                  <div className="bg-white shadow-lg rounded-lg overflow-hidden">
-                    <div className="aspect-[8.5/11] bg-white border">
-                      <div className="h-full flex items-center justify-center">
-                        <div className="text-center p-6">
-                          <PdfViewer src={previewContent} />
-                          {!isPreviewCurrent && (
-                            <p className="text-xs text-amber-600 mt-3 bg-amber-50 px-2 py-1 rounded">
-                              {t('Preview may be outdated')}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-center">
-                  <FileText className="w-16 h-16 mx-auto mb-4 text-gray-300" />
-                  <p className="text-gray-500 mb-2">{t('No preview available')}</p>
-                  <p className="text-sm text-gray-400">{t('Click Preview to generate document')}</p>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Previous business documents */}
-        {document.client && (
-          <RecentBusinessDocs
-            businessId={document.client?.id}
-            linkedDocumentIds={document.linkedDocumentIds ?? []}
-          />
-        )}
-
-        {/* Previous similar-types documents */}
-        <RecentDocsOfSameType documentType={document.type} />
-      </div>
-    </div>
   );
 }

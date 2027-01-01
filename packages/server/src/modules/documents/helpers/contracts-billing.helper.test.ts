@@ -86,6 +86,53 @@ describe('a monthly contract', () => {
     ]);
   });
 
+  it('leaves out a proforma that was closed without a payment', () => {
+    const closed = document({ id: 'closed', status: 'CLOSED', charge_id: 'its charge' });
+    expect(billing([contract()], [document(), closed])).toEqual([
+      ['contract', 'ISSUED', 'document'],
+    ]);
+    // With no other, someone has to say whether the month is still to be billed
+    expect(billing([contract()], [closed])).toEqual([['contract', 'UNCLEAR', 'closed']]);
+    expect(billing([contract()], [{ ...closed, status: 'MANUALLY_CLOSED' }])).toEqual([
+      ['contract', 'UNCLEAR', 'closed'],
+    ]);
+    // An invoice is not taken back by closing it
+    expect(billing([contract()], [{ ...closed, type: 'INVOICE' }])).toEqual([
+      ['contract', 'ISSUED', 'closed'],
+    ]);
+  });
+
+  it('counts a closed proforma that was paid, by a receipt that names it or is in its charge', () => {
+    const paid = document({ status: 'CLOSED', charge_id: 'charge' });
+    const receipt = document({ id: 'receipt', type: 'INVOICE_RECEIPT', status: 'CLOSED' });
+    for (const settles of [
+      { linked_document_ids: ['document'] },
+      { charge_id: 'charge' },
+      // One receipt can settle several and name only some of them
+      { charge_id: 'charge', linked_document_ids: ['another'] },
+    ]) {
+      expect(billing([contract()], [paid, { ...receipt, ...settles }])).toEqual([
+        ['contract', 'ISSUED', 'document'],
+      ]);
+    }
+    // The receipt names one of two that say the same: the other is a copy that was closed
+    expect(
+      billing(
+        [contract()],
+        [
+          paid,
+          { ...paid, id: 'copy', status: 'MANUALLY_CLOSED' },
+          { ...receipt, charge_id: 'charge', linked_document_ids: ['document'] },
+        ],
+      ),
+    ).toEqual([['contract', 'ISSUED', 'document']]);
+  });
+
+  it('is issued by an invoice-receipt when it has no other bill', () => {
+    const receipt = document({ id: 'receipt', type: 'INVOICE_RECEIPT', status: 'CLOSED' });
+    expect(billing([contract()], [receipt])).toEqual([['contract', 'ISSUED', 'receipt']]);
+  });
+
   it('counts a document of the month whose product or plan was worded otherwise', () => {
     expect(
       billing([contract()], [document({ description: 'Hive, as agreed - November 2026' })]),
@@ -123,6 +170,10 @@ describe('a monthly contract', () => {
     expect(billing([ended], [])).toEqual([['contract', 'NOT_DUE']]);
     const september = document({ description: 'GraphQL Hive Pro Plan - September 2026' });
     expect(billing([ended], [september])).toEqual([['contract', 'TO_ISSUE']]);
+    // Its last bill was taken back
+    expect(billing([ended], [{ ...september, status: 'CLOSED' }])).toEqual([
+      ['contract', 'NOT_DUE'],
+    ]);
   });
 
   it('is blocked only while there is something to issue', () => {
@@ -199,7 +250,7 @@ describe('issueOnce', () => {
     ).rejects.toThrow('already issued');
   });
 
-  it('issues what differs in any way, or replaces a cancelled document', async () => {
+  it('issues what differs in any way, or replaces a document that no longer stands', async () => {
     const issue = vi.fn(async () => 'issued');
     for (const other of [
       input({ description: 'GraphQL Hive Pro Plan - December 2026' }),
@@ -211,9 +262,19 @@ describe('issueOnce', () => {
     ]) {
       await expect(issueOnce(injector([document()]), OWNER, other, issue)).resolves.toBe('issued');
     }
+    for (const status of ['CANCELLED', 'CLOSED'] as const) {
+      await expect(
+        issueOnce(injector([document({ status })]), OWNER, input(), issue),
+      ).resolves.toBe('issued');
+    }
+    const receipt = document({
+      id: 'receipt',
+      type: 'INVOICE_RECEIPT',
+      linked_document_ids: ['document'],
+    });
     await expect(
-      issueOnce(injector([document({ status: 'CANCELLED' })]), OWNER, input(), issue),
-    ).resolves.toBe('issued');
+      issueOnce(injector([document({ status: 'CLOSED' }), receipt]), OWNER, input(), issue),
+    ).rejects.toThrow('already issued');
   });
 
   it('lets one of two sent together through, and another try after a failure', async () => {

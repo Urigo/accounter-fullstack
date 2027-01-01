@@ -8,9 +8,9 @@ import { useOnDocumentIssued } from '../../../../hooks/use-on-document-issued.js
 import { ltr, t } from '../../../../i18n/index.js';
 import type { BillingOverview_billing$key } from '../../../../relay/__generated__/BillingOverview_billing.graphql.js';
 import { ROUTES } from '../../../../router/routes.js';
+import { convertNewDocumentDraftFragmentIntoPreviewDocumentInput } from '../../../common/forms/issue-document/document-draft.js';
 import type { PreviewDocumentInput } from '../../../common/forms/issue-document/types/document.js';
 import { ConfirmationModal } from '../../../common/modals/confirmation-modal.js';
-import { convertNewDocumentDraftFragmentIntoPreviewDocumentInput } from '../../../common/modals/preview-document-modal.js';
 import { wholeAmount } from '../../../contracts/contracts-totals.js';
 import { Button } from '../../../ui/button.js';
 import { Spinner } from '../../../ui/spinner.js';
@@ -74,7 +74,7 @@ export function BillingOverview({ billing: billingKey, reload, reloading }: Prop
             }
           }
           draft {
-            ...PreviewDocumentModal_draft @relay(mask: false)
+            ...DocumentDraft_draft @relay(mask: false)
           }
         }
       }
@@ -172,22 +172,31 @@ export function BillingOverview({ billing: billingKey, reload, reloading }: Prop
       )}
       {selected.length > 0 && (
         <div className="sticky bottom-4 z-10 mx-auto flex items-center gap-3 rounded-lg border bg-card px-4 py-2 shadow-lg">
-          <span role="status" className="text-sm whitespace-nowrap tabular-nums">
-            {t('{count} selected', { count: selected.length })}
+          <span role="status" className="flex gap-2 text-sm whitespace-nowrap tabular-nums">
+            <span>{t('{count} selected', { count: selected.length })}</span>
             {total && (
-              <bdi dir="ltr" className="ms-2 font-medium">
+              <bdi dir="ltr" className="font-medium">
                 {total}
               </bdi>
             )}
           </span>
           <ConfirmationModal
-            title={t('Are you sure you want to issue {count} documents?', {
-              count: selected.length,
-            })}
-            description={t(
-              '{total} in all, dated {date}. Each one is emailed to its client, and cannot be taken back, only credited.',
-              { total: ltr(total), date },
-            )}
+            title={
+              selected.length === 1
+                ? t('Are you sure you want to issue this document?')
+                : t('Are you sure you want to issue {count} documents?', { count: selected.length })
+            }
+            description={
+              selected.length === 1
+                ? t(
+                    '{total}, dated {date}. It is emailed to the client, and cannot be taken back, only credited.',
+                    { total: ltr(total), date },
+                  )
+                : t(
+                    '{total} in all, dated {date}. Each one is emailed to its client, and cannot be taken back, only credited.',
+                    { total: ltr(total), date },
+                  )
+            }
             labels={{ cancel: t('Cancel'), confirm: t('Issue') }}
             onConfirm={() => void issueDocuments({ generateDocumentsInfo: selectedDrafts })}
           >

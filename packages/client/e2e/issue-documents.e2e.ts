@@ -1,9 +1,10 @@
 import pg from 'pg';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { TAGGABLE } from './data.js';
 import { e2eDatabase } from './env.js';
 import {
   errorToasts,
+  graphqlOperation,
   recordErrorToasts,
   settle,
   trackChargesList,
@@ -198,6 +199,38 @@ test('another month is one click away, and in the address', async ({ page }) => 
   await expect(rowOf(page, 'To issue', BILLED)).toBeVisible();
 });
 
+test('a list that could not be read says so, whatever the header read, and tries again', async ({
+  page,
+}) => {
+  const reads = (request: Request, operationName: string) =>
+    graphqlOperation(request)?.operationName === operationName;
+  let fail = true;
+  await page.route('**/graphql', async (route, request) => {
+    if (fail && reads(request, 'IssueDocumentsQuery')) {
+      await route.fulfill({ json: { errors: [{ message: 'The list is unavailable' }] } });
+      return;
+    }
+    await route.fallback();
+  });
+  // The header's task reads the same month's billing, with fewer fields.
+  const task = page.waitForResponse(response =>
+    reads(response.request(), 'UseClientDocumentsDueQuery'),
+  );
+  await page.goto('/documents/issue-documents');
+  await task;
+  await expect(page.locator('[data-slot="next-deadline"]')).toBeVisible();
+
+  const alert = page.getByRole('alert').filter({ hasText: "Couldn't prepare the documents" });
+  await expect(alert).toBeVisible();
+  // The failure also raises the app's error toast, which this test expects.
+  await expect.poll(() => errorToasts(page)).not.toEqual([]);
+  await page.evaluate(() => window.__e2eErrorToasts?.splice(0));
+
+  fail = false;
+  await alert.getByRole('button', { name: 'Try again' }).click();
+  await expect(rowOf(page, 'Issued', BILLED)).toBeVisible();
+});
+
 test('issues what was chosen, as it was edited, and the header’s task counts down', async ({
   page,
 }) => {
@@ -275,7 +308,7 @@ test('issues what was chosen, as it was edited, and the header’s task counts d
   await expect(open.getByText('Edited', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Issue 1 document' }).click();
-  await expect(page.getByRole('dialog')).toContainText('$1,000 in all');
+  await expect(page.getByRole('dialog')).toContainText('$1,000, dated');
   await page.getByRole('dialog').getByRole('button', { name: 'Issue', exact: true }).click();
 
   await expect(rowOf(page, 'Issued', OPEN)).toBeVisible();
