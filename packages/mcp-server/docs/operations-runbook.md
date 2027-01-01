@@ -12,7 +12,8 @@ the mutation fields of every operation.
   `src/index.ts`. Stateless — no database of its own; all data comes from the Accounter GraphQL
   server over HTTP.
 - **Endpoints**:
-  - `GET /health` — liveness/readiness (no auth).
+  - `GET /health` — liveness/readiness (no auth). Includes `release` when `RELEASE` (else
+    `RENDER_GIT_COMMIT`) is set, so a deploy's version and commit sha identify the instance.
   - `GET /metrics` — in-process telemetry snapshot (JSON, no auth).
   - `GET /.well-known/oauth-protected-resource/mcp` — RFC 9728 discovery (no auth); the root
     `/.well-known/oauth-protected-resource` serves the same document as an alias.

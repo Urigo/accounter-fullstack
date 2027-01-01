@@ -5,6 +5,21 @@ import { fileURLToPath } from 'node:url';
 /** Canonical service name used in logs, health, and MCP server info. */
 export const SERVICE_NAME = '@accounter/mcp-server';
 
+/**
+ * Deploy identity used in startup logs and `/health`: `RELEASE` (e.g. deploy tag or git sha),
+ * else `RENDER_GIT_COMMIT` (set by Render on every deploy), else `undefined`. Read on each call
+ * so tests and restarts see the current environment.
+ */
+export function getDeployRelease(): string | undefined {
+  for (const value of [process.env.RELEASE, process.env.RENDER_GIT_COMMIT]) {
+    const release = value?.trim();
+    if (release) {
+      return release;
+    }
+  }
+  return undefined;
+}
+
 let cachedVersion: string | undefined;
 
 /**

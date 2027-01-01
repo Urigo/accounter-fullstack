@@ -19,7 +19,7 @@ import {
 import { getMetrics } from './observability/metrics.js';
 import { CORRELATION_ID_ATTRIBUTE } from './observability/tracing.js';
 import { shutdownTelemetry } from './telemetry/index.js';
-import { getServiceVersion, SERVICE_NAME } from './version.js';
+import { getDeployRelease, getServiceVersion, SERVICE_NAME } from './version.js';
 
 /**
  * HTTP server bootstrap for the MCP server.
@@ -29,12 +29,14 @@ import { getServiceVersion, SERVICE_NAME } from './version.js';
  * (stdlib only) to avoid runtime framework lock-in.
  */
 
-export { getServiceVersion, SERVICE_NAME } from './version.js';
+export { getDeployRelease, getServiceVersion, SERVICE_NAME } from './version.js';
 
 export interface HealthBody {
   status: 'ok';
   service: string;
   version: string;
+  /** Deploy identity (`RELEASE` / `RENDER_GIT_COMMIT`), omitted when neither is set. */
+  release?: string;
   uptimeSeconds: number;
 }
 
@@ -72,10 +74,12 @@ const protectedResourceMetadataHandler: RouteHandler = (_req, res) => {
 export const routes: Record<string, Record<string, RouteHandler>> = {
   GET: {
     '/health': (_req, res) => {
+      const release = getDeployRelease();
       const body: HealthBody = {
         status: 'ok',
         service: SERVICE_NAME,
         version: getServiceVersion(),
+        ...(release ? { release } : {}),
         uptimeSeconds: Math.round(process.uptime()),
       };
       sendJson(res, 200, body);
@@ -226,10 +230,10 @@ export function createShutdownHandler({
       return;
     }
     shuttingDown = true;
-    log('info', 'shutdown signal received', { signal });
+    log('info', 'shutdown signal received', { signal, pid: process.pid });
 
     const forceTimer = setTimeout(() => {
-      log('warn', 'graceful shutdown timed out, forcing exit', { graceMs });
+      log('warn', 'graceful shutdown timed out, forcing exit', { graceMs, pid: process.pid });
       exit(1);
     }, graceMs);
     forceTimer.unref?.();
@@ -242,11 +246,11 @@ export function createShutdownHandler({
       void shutdownTelemetry().finally(() => {
         clearTimeout(forceTimer);
         if (error) {
-          log('error', 'error during shutdown', { error: String(error) });
+          log('error', 'error during shutdown', { error: String(error), pid: process.pid });
           exit(1);
           return;
         }
-        log('info', 'shutdown complete', { signal });
+        log('info', 'shutdown complete', { signal, pid: process.pid });
         exit(0);
       });
     });
@@ -293,9 +297,11 @@ export function start(): Server {
     // `pid` tags this process instance so restarts are distinguishable in
     // aggregated logs; each `mcp server started` line marks a fresh (cold)
     // start of the transport.
+    const release = getDeployRelease();
     log('info', 'mcp server started', {
       service: SERVICE_NAME,
       version: getServiceVersion(),
+      ...(release ? { release } : {}),
       port: env.server.port,
       enabled: env.server.enabled,
       localDevAuth: localDevAuth !== null,
