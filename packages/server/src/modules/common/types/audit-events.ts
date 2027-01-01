@@ -1,4 +1,7 @@
-/** Who came in, and who may. The server's log has these too, see `writeAuditEntry`. */
+/**
+ * Who came in, who may, and who took a copy of the books. The server's log has these too, see
+ * `writeAuditEntry`.
+ */
 export const ACCESS_ACTIONS = [
   'INVITATION_CREATED',
   'INVITATION_ACCEPTED',
@@ -20,6 +23,7 @@ export const ACCESS_ACTIONS = [
   'APP_CONNECTED',
   'APP_DISCONNECTED',
   'USER_ROLE_CHANGED',
+  'BACKUP_DOWNLOADED',
 ] as const;
 
 export type AuditAction =

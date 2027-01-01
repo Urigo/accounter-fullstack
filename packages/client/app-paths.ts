@@ -8,6 +8,7 @@ export const APP_PATHS = [
   'account',
   'accountant-approvals',
   'admin',
+  'backup',
   'bank-deposits',
   'business-trips',
   'businesses',

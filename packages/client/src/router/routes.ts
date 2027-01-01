@@ -420,6 +420,9 @@ export const ROUTES = {
   },
 
   ACCOUNTANT_APPROVALS: '/accountant-approvals',
+
+  /** A copy of everything a business has in Accounter, to download. */
+  BACKUP: '/backup',
   SALARIES: '/salaries',
 
   /** Everyone the business pays, and each one's terms, funds, tax profile and payslips */

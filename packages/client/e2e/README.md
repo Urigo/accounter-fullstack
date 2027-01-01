@@ -18,8 +18,8 @@ Two of the files are there for changes that touch every screen, such as a shared
 dependency upgrade: `screens.e2e.ts` opens each address of the app and each tab on it, and
 `saves.e2e.ts` saves through the app's own forms. Add a new address to `SCREENS` in the first.
 
-`sign-in.e2e.ts` is the one file that uses the second build. It signs in as people do: by a link
-from an email, which the server prints instead of sending (`EMAIL_PROVIDER=console`, into
+`sign-in.e2e.ts` and `backup.e2e.ts` use the second build. They sign in as people do: by a link from
+an email, which the server prints instead of sending (`EMAIL_PROVIDER=console`, into
 `test-results/e2e-server.log`), and with a passkey held by a device that Chrome plays. All other
 tests run under dev auth.
 

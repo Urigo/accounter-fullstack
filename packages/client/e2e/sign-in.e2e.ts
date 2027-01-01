@@ -1,18 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { totpCode, totpStepAt } from '../../server/src/auth/totp.js';
 import { MEMBERS } from './data.js';
-import {
-  E2E_USER_ID,
-  e2eDatabase,
-  GRAPHQL_URL,
-  SERVER_LOG,
-  SERVER_URL,
-  SESSION_CLIENT_URL,
-} from './env.js';
-import { isOperation, onBlocked } from './helpers.js';
+import { E2E_USER_ID, e2eDatabase, GRAPHQL_URL, SERVER_URL, SESSION_CLIENT_URL } from './env.js';
+import { isOperation, linksEmailedTo, onBlocked, requestLink, signInByEmail } from './helpers.js';
 
 /**
  * Signing in, from the email the server sends to the page the person wanted. The other tests run in
@@ -31,31 +23,6 @@ test.beforeEach(({ context }) => {
 test.afterEach(() => {
   expect(blocked, 'the security headers block something the pages need').toEqual([]);
 });
-
-/** The links the server has emailed to an address, oldest first. */
-async function linksEmailedTo(address: string): Promise<string[]> {
-  const log = await readFile(SERVER_LOG, 'utf8');
-  return log
-    .split(/^--- Email to /m)
-    .filter(email => email.startsWith(`${address}: `))
-    .map(email => /https?:\/\/\S+/.exec(email)![0]);
-}
-
-/** Asks for a link on the sign-in screen, and returns the one that arrives. */
-async function requestLink(page: Page, address: string): Promise<string> {
-  const { length } = await linksEmailedTo(address);
-  await page.getByLabel('Email address').fill(address);
-  await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  await expect.poll(() => linksEmailedTo(address)).toHaveLength(length + 1);
-  return (await linksEmailedTo(address))[length]!;
-}
-
-/** Signs in from the sign-in screen that `page` shows, in the same tab. */
-async function signInByEmail(page: Page, address: string): Promise<void> {
-  await page.goto(await requestLink(page, address));
-  await page.getByRole('button', { name: 'Sign in' }).click();
-}
 
 const sessionCookies = async (context: BrowserContext) =>
   (await context.cookies(SERVER_URL)).filter(({ name }) => name.includes('session'));

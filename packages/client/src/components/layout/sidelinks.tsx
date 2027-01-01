@@ -17,6 +17,7 @@ import {
   ChartNoAxesCombined,
   CheckCheck,
   ClipboardCheck,
+  DatabaseBackup,
   Download,
   Factory,
   FileChartColumn,
@@ -316,6 +317,12 @@ export const sidelinks: SideLink[] = [
         label: '',
         icon: <Download size={18} />,
         actionId: 'uniform-format-files',
+      },
+      {
+        title: t('Backup'),
+        label: '',
+        href: ROUTES.BACKUP,
+        icon: <DatabaseBackup size={18} />,
       },
       {
         title: t('CPI Linkage Calculator'),
