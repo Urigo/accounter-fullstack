@@ -62,7 +62,7 @@
     "@changesets/changelog-github": "2.0.1",
     "@changesets/cli": "3.2.0",
     "@graphql-analyzer/oxlint-plugin": "0.1.1",
-    "@graphql-codegen/cli": "8.0.0",
+    "@graphql-codegen/cli": "8.0.1",
     "@graphql-codegen/client-preset": "7.0.1",
     "@graphql-codegen/graphql-modules-preset": "7.0.0",
     "@graphql-codegen/schema-ast": "7.0.0",
@@ -71,7 +71,7 @@
     "@graphql-codegen/typescript-resolvers": "7.0.1",
     "@graphql-hive/cli": "0.70.3",
     "@graphql-inspector/cli": "8.0.1",
-    "@graphql-tools/mock": "10.1.6",
+    "@graphql-tools/mock": "10.1.7",
     "@graphql-yoga/plugin-defer-stream": "4.2.1",
     "@parcel/watcher": "2.6.0",
     "@pgtyped/cli": "2.6.0",
@@ -91,7 +91,7 @@
     "prettier-plugin-sql": "0.20.0",
     "rimraf": "6.1.7",
     "rolldown-plugin-relay": "0.2.0",
-    "tsx": "4.23.16",
+    "tsx": "4.23.18",
     "typescript": "7.1.2",
     "vite-tsconfig-paths": "6.1.1",
     "vitest": "5.1.2"
@@ -99,8 +99,8 @@
   "resolutions": {
     "@graphql-hive/cli/@oclif/plugin-update": "5.0.21",
     "@slonik/pg-driver@npm:^49.18.0": "patch:@slonik/pg-driver@npm%3A49.18.0#~/.yarn/patches/@slonik-pg-driver-npm-49.18.0-e3eeb96387.patch",
-    "graphql-config/minimatch": "11.0.30",
-    "nodemon/minimatch": "11.0.30"
+    "graphql-config/minimatch": "11.0.31",
+    "nodemon/minimatch": "11.0.31"
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown"
