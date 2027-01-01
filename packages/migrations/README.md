@@ -27,6 +27,20 @@ Please follow these guidelines:
    `2026-12-12T12-00-00.one-business-start-date` does. CI migrates as a superuser, so
    `packages/server/src/__tests__/migrations-under-rls.integration.test.ts` runs the newest
    migrations the deploy's way to catch this.
+7. **PostgreSQL 18: add `NOT NULL` to a large table without a deploy-time scan.** Adding a
+   `NOT NULL` constraint normally validates every existing row while holding a lock during deploy.
+   On PostgreSQL 18, add the constraint as `NOT VALID` first (a fast metadata change), then validate
+   it separately (non-blocking for writes):
+   ```sql
+   ALTER TABLE accounter_schema.example
+     ADD CONSTRAINT example_column_not_null NOT NULL example_column NOT VALID;
+   -- later, outside the deploy's critical path:
+   ALTER TABLE accounter_schema.example VALIDATE CONSTRAINT example_column_not_null;
+   ```
+8. **PostgreSQL 18: write `STORED` on generated columns.** Starting with PostgreSQL 18,
+   `GENERATED ALWAYS AS (expr)` without `STORED` creates a **VIRTUAL** column (recomputed on read),
+   and virtual generated columns cannot be indexed. Always write `GENERATED ALWAYS AS (expr) STORED`
+   when the column should be stored or indexed.
 
 > Please refer to the `package.json` of this package for useful scripts that might make it simpler
 > for you to write migrations.
