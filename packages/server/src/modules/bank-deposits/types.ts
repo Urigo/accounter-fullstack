@@ -13,4 +13,6 @@ export type BankDepositMetadataProto = {
   totalInterest: number;
   totalDeposit: number;
   transactionIds: string[];
+  /** The transactions that count as interest, see `identifyInterestTransactionIds` */
+  interestTransactionIds: string[];
 };

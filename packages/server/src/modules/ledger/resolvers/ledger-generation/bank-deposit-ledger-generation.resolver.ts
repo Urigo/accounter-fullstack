@@ -1,6 +1,7 @@
 import type { Currency } from '../../../../shared/enums.js';
 import type { LedgerProto, StrictLedgerProto } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { identifyInterestTransactionIds } from '../../../bank-deposits/helpers/bank-deposit-interest.helper.js';
 import { BankDepositChargesProvider } from '../../../bank-deposits/providers/bank-deposit-charges.provider.js';
 import {
   DepositTimelineProvider,
@@ -10,7 +11,6 @@ import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
-import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
 import { ledgerEntryFromMainTransaction } from '../../helpers/common-charge-ledger.helper.js';
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
@@ -65,48 +65,42 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
     ]);
 
     const entriesPromises: Array<Promise<void>> = [];
-    const financialAccountLedgerEntries: StrictLedgerProto[] = [];
+    // the entries of the principal movements, by transaction id
+    const principalLedgerEntries = new Map<string, StrictLedgerProto>();
     const interestLedgerEntries: StrictLedgerProto[] = [];
     const feeFinancialAccountLedgerEntries: LedgerProto[] = [];
     // tax categories the visible interest lines were booked to, with their (local) amounts
-    const interestTaxCategories: Array<{ taxCategoryId: string; amount: number }> = [];
+    const interestTaxCategories: Array<{
+      transactionId: string;
+      taxCategoryId: string;
+      amount: number;
+    }> = [];
 
-    let isWithdrawal = false;
+    // generate ledger from transactions: the money moved into or out of the deposit (same rule as
+    // the deposit timeline), and the interest paid out with it
+    const interestTransactionIds = identifyInterestTransactionIds(transactions, {
+      getId: t => t.id,
+      getChargeId: () => chargeId,
+      getAmount: t => Number(t.amount),
+      getDescription: t => t.source_description,
+    });
+    const interestTransactions = transactions.filter(t => interestTransactionIds.has(t.id));
+    // largest first: an event's own entries go by its largest movement
+    const principalTransactions = transactions
+      .filter(t => !interestTransactionIds.has(t.id))
+      .sort((a, b) => Math.abs(Number(b.amount)) - Math.abs(Number(a.amount)));
+    const isWithdrawal = principalTransactions.some(t => Number(t.amount) > 0);
 
-    // generate ledger from transactions
-    const [mainTransaction, interestTransactions] = transactions.reduce(
-      (
-        [mainTransaction, interestTransactions]: [
-          IGetTransactionsByChargeIdsResult,
-          IGetTransactionsByChargeIdsResult[],
-        ],
-        current,
-      ) => {
-        if (mainTransaction.id === current.id) {
-          return [mainTransaction, interestTransactions];
-        }
-        // the principal movement is the largest one (same rule as the deposit timeline)
-        return Math.abs(Number(current.amount)) > Math.abs(Number(mainTransaction.amount))
-          ? [current, [mainTransaction, ...interestTransactions]]
-          : [mainTransaction, [current, ...interestTransactions]];
-      },
-      [transactions[0], []],
-    );
-
-    if (Number(mainTransaction.amount) > 0) {
-      isWithdrawal = true;
-    }
-
-    const mainTransactionPromise = async () =>
+    const principalTransactionsPromises = principalTransactions.map(transaction =>
       ledgerEntryFromMainTransaction(
-        mainTransaction,
+        transaction,
         injector,
         chargeId,
         charge.owner_id,
         mainBusinessId ?? undefined,
       )
         .then(ledgerEntry => {
-          financialAccountLedgerEntries.push(ledgerEntry);
+          principalLedgerEntries.set(transaction.id, ledgerEntry);
           updateLedgerBalanceByEntry(ledgerEntry, ledgerBalance, defaultLocalCurrency);
         })
         .catch(e => {
@@ -115,9 +109,10 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
           } else {
             throw e;
           }
-        });
+        }),
+    );
 
-    // create a ledger record for fee transactions
+    // create a ledger record for interest transactions
     const interestTransactionsPromises = interestTransactions.map(async transaction => {
       // for each transaction, create a ledger record
       const { currency, valueDate, exchangeRateDate, transactionBusinessId } =
@@ -169,7 +164,11 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
       };
 
       interestLedgerEntries.push(ledgerEntry);
-      interestTaxCategories.push({ taxCategoryId: businessTaxCategory.id, amount });
+      interestTaxCategories.push({
+        transactionId: transaction.id,
+        taxCategoryId: businessTaxCategory.id,
+        amount,
+      });
       updateLedgerBalanceByEntry(ledgerEntry, ledgerBalance, defaultLocalCurrency);
     });
 
@@ -183,7 +182,7 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
     });
 
     entriesPromises.push(
-      mainTransactionPromise(),
+      ...principalTransactionsPromises,
       ...interestTransactionsPromises,
       expensesLedgerPromise,
     );
@@ -191,17 +190,13 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
     await Promise.all(entriesPromises);
 
     const miscLedgerEntries: StrictLedgerProto[] = [];
-    const mainLedgerEntry = financialAccountLedgerEntries[0];
-    // the deposit side of the main entry: the deposit business the bank movement is booked against
-    const depositAccountId =
-      mainTransaction.business_id ?? bankDepositBusinessId ?? mainBusinessId ?? undefined;
+    // the deposit side of a principal entry: the deposit business the bank movement is booked against
+    const depositAccountOf = (transaction: (typeof transactions)[number]) =>
+      transaction.business_id ?? bankDepositBusinessId ?? mainBusinessId ?? undefined;
 
     const depositEntriesPromise = async () => {
-      if (!mainLedgerEntry) {
+      if (principalLedgerEntries.size === 0) {
         throw new LedgerError('Main ledger entry not found');
-      }
-      if (!depositAccountId) {
-        throw new LedgerError('Bank deposit business is not set');
       }
 
       const deposit = await injector
@@ -224,9 +219,28 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
           `Failed to build bank deposit timeline: ${e instanceof Error ? e.message : String(e)}`,
         );
       }
-      const step = timeline.steps.find(s => s.chargeId === chargeId);
-      if (!step) {
+      const steps = timeline.steps.filter(s => s.chargeId === chargeId);
+      if (steps.length === 0) {
         throw new LedgerError('Charge not found in its bank deposit timeline');
+      }
+      for (const step of steps) {
+        addStepEntries(step, timeline.currency as Currency);
+      }
+    };
+
+    /** The entries of one deposit event that no bank transaction shows */
+    const addStepEntries = (
+      step: DepositTimelineResult['steps'][number],
+      depositCurrency: Currency,
+    ) => {
+      const mainTransaction = principalTransactions.find(t => step.transactionIds.includes(t.id));
+      const mainLedgerEntry = mainTransaction && principalLedgerEntries.get(mainTransaction.id);
+      if (!mainLedgerEntry) {
+        throw new LedgerError('Main ledger entry not found');
+      }
+      const depositAccountId = depositAccountOf(mainTransaction);
+      if (!depositAccountId) {
+        throw new LedgerError('Bank deposit business is not set');
       }
       for (const warning of step.warnings) {
         errors.add(warning);
@@ -239,7 +253,6 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
         chargeId,
         reference: mainTransaction.origin_key,
       };
-      const depositCurrency = timeline.currency as Currency;
       const isForeign = depositCurrency !== defaultLocalCurrency;
 
       const push = (entry: StrictLedgerProto) => {
@@ -294,13 +307,15 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
       }
 
       // 3. tax withheld by the bank: inside the deposit, and on the paid-out interest.
-      // The paid-out gross-up credits the same account as this charge's visible interest line
+      // The paid-out gross-up credits the same account as this event's visible interest line
       // (the largest one when there are several), so gross interest stays in one income account.
+      const stepInterest = interestTaxCategories.filter(i =>
+        step.transactionIds.includes(i.transactionId),
+      );
       const visibleInterestTaxCategoryId =
-        interestTaxCategories.length > 0
-          ? interestTaxCategories.reduce((a, b) =>
-              Math.abs(b.amount) > Math.abs(a.amount) ? b : a,
-            ).taxCategoryId
+        stepInterest.length > 0
+          ? stepInterest.reduce((a, b) => (Math.abs(b.amount) > Math.abs(a.amount) ? b : a))
+              .taxCategoryId
           : null;
       const taxEntries: Array<{ amount: number; suffix: string; counterAccount: string | null }> = [
         { amount: step.taxCapitalized, suffix: '|tax', counterAccount: depositAccountId },
@@ -343,7 +358,7 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
     });
 
     const records = [
-      ...financialAccountLedgerEntries,
+      ...principalTransactions.flatMap(t => principalLedgerEntries.get(t.id) ?? []),
       ...interestLedgerEntries,
       ...feeFinancialAccountLedgerEntries,
       ...miscLedgerEntries,
@@ -355,8 +370,11 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
     // the deposit business is a carried balance-sheet account: it balances across the deposit's
     // charges, not within one
     const allowedUnbalancedBusinesses = new Set<string>();
-    if (depositAccountId) {
-      allowedUnbalancedBusinesses.add(depositAccountId);
+    for (const transaction of principalTransactions) {
+      const depositAccountId = depositAccountOf(transaction);
+      if (depositAccountId) {
+        allowedUnbalancedBusinesses.add(depositAccountId);
+      }
     }
     const ledgerBalanceInfo = await getLedgerBalanceInfo(
       injector,

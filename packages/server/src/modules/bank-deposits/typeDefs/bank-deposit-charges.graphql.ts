@@ -46,7 +46,7 @@ export default gql`
     id: ID!
     " what is still held in the deposit, from the bank account's point of view: negative while money is in the deposit, zero once it is all back. Includes interest the bank capitalized when the timeline can be built. Deposit currency, although the amount is labelled ILS "
     currentBalance: FinancialAmount!
-    " interest received on the deposit: in a charge with several transactions, every transaction but the largest counts as interest. Includes capitalized interest when the timeline can be built. Deposit currency, although the amount is labelled ILS "
+    " interest received on the deposit: the transactions listed in interestTransactionIds. Includes capitalized interest when the timeline can be built. Deposit currency, although the amount is labelled ILS "
     totalInterest: FinancialAmount!
     " sum of the positive principal transactions, that is money that came back from the deposit to the bank account. Deposit currency, although the amount is labelled ILS "
     totalDeposit: FinancialAmount!
@@ -54,6 +54,8 @@ export default gql`
     potentialCloseDate: TimelessDate
     " the bank transactions of all the charges assigned to the deposit "
     transactions: [Transaction!]!
+    " ids of the transactions that count as interest; the others are principal, money moved into or out of the deposit. Decided per charge by the bank's description; where it does not say, the charge's largest transaction is principal and the rest are interest "
+    interestTransactionIds: [UUID!]!
   }
 
   extend type BankDeposit {
@@ -78,6 +80,8 @@ export default gql`
     id: ID!
     " The charge this event comes from "
     chargeId: UUID!
+    " The bank transactions of the event: all of the charge's, unless the charge moves principal on several dates "
+    transactionIds: [UUID!]!
     " Date of the event "
     date: TimelessDate!
     " Exchange rate of the event: local currency per deposit-currency unit (1 for local deposits) "
@@ -130,7 +134,7 @@ export default gql`
   type BankDepositTimeline {
     " The deposit id "
     id: ID!
-    " One step per charge assigned to the deposit, in date order "
+    " One step per charge assigned to the deposit and date it moved principal on, in date order "
     steps: [BankDepositTimelineStep!]!
     " Year-end revaluations applied between the steps "
     yearEnds: [BankDepositYearEnd!]!

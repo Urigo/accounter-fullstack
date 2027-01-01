@@ -190,6 +190,7 @@ export class BankDepositChargesProvider {
         getId: r => r.id,
         getChargeId: r => r.charge_id,
         getAmount: r => Number(r.amount ?? 0),
+        getDescription: r => r.source_description,
       });
 
       let currentBalance = 0;
@@ -222,6 +223,7 @@ export class BankDepositChargesProvider {
         totalInterest,
         totalDeposit,
         transactionIds,
+        interestTransactionIds: transactionIds.filter(id => interestTransactionIds.has(id)),
       });
     }
     return depositIds.map(id => {
@@ -234,6 +236,7 @@ export class BankDepositChargesProvider {
           totalInterest: 0,
           totalDeposit: 0,
           transactionIds: [],
+          interestTransactionIds: [],
         };
       }
       if (metadata instanceof Error) {
@@ -256,6 +259,7 @@ export class BankDepositChargesProvider {
       getId: r => r.id,
       getChargeId: r => r.charge_id,
       getAmount: r => Number(r.amount ?? 0),
+      getDescription: r => r.source_description,
     });
 
     for (const row of transactionRows) {
@@ -269,6 +273,7 @@ export class BankDepositChargesProvider {
           totalInterest: 0,
           totalDeposit: 0,
           transactionIds: [],
+          interestTransactionIds: [],
         });
       }
 
@@ -280,6 +285,7 @@ export class BankDepositChargesProvider {
       if (row.amount) {
         const amount = Number(row.amount);
         if (interestTransactionIds.has(row.id)) {
+          deposit.interestTransactionIds.push(row.id);
           deposit.totalInterest += amount;
         } else {
           deposit.currentBalance += amount;
@@ -297,6 +303,7 @@ export class BankDepositChargesProvider {
       totalInterest: deposit.totalInterest,
       totalDeposit: deposit.totalDeposit,
       transactionIds: deposit.transactionIds,
+      interestTransactionIds: deposit.interestTransactionIds,
     }));
   }
 

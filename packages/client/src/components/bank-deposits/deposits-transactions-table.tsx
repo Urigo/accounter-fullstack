@@ -65,12 +65,14 @@ const depositsTransactionsTableQuery = graphql`
             date
           }
         }
+        interestTransactionIds
       }
       timeline {
         id
         steps {
           id
           chargeId
+          transactionIds
           date
           rate
           revaluation {
@@ -167,6 +169,7 @@ export function DepositsTransactionsTable({
     }
     return buildDepositTableRows({
       transactions: data.deposit.metadata.transactions,
+      interestTransactionIds: data.deposit.metadata.interestTransactionIds,
       timeline: data.deposit.timeline ?? null,
       depositCurrency: data.deposit.currency ?? null,
       localCurrency,

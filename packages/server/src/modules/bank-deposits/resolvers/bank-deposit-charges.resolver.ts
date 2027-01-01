@@ -209,8 +209,9 @@ export const bankDepositChargesResolvers: BankDepositsModule.Resolvers = {
         id: deposit.id,
         warnings: timeline.warnings,
         steps: timeline.steps.map(step => ({
-          id: `${deposit.id}:${step.chargeId}`,
+          id: `${deposit.id}:${step.chargeId}:${step.date}`,
           chargeId: step.chargeId,
+          transactionIds: step.transactionIds,
           date: step.date,
           rate: step.rate,
           principalFlow: formatFinancialAmount(step.principalFlow, currency),

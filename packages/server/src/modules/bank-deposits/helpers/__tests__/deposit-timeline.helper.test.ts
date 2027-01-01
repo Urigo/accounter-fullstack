@@ -269,6 +269,81 @@ describe('buildDepositTimeline', () => {
     },
   );
 
+  describe('a charge with several movements', () => {
+    // the same deposit, with the two withdrawals and the close all in one charge
+    const merged = ilsMovements.map(m =>
+      ['c2', 'c4', 'c5'].includes(m.chargeId) ? { ...m, chargeId: 'merged' } : m,
+    );
+    const build = (withBankRows: boolean) =>
+      buildDepositTimeline({
+        currency: 'ILS',
+        localCurrency: 'ILS',
+        movements: merged,
+        bankFigures: withBankRows
+          ? matchDepositTaxEvents(ilsTaxRows, [{ depositId: 'dep', movements: merged }]).byDeposit.get(
+              'dep',
+            )
+          : undefined,
+        isClosed: true,
+      });
+
+    it.each([true, false])(
+      'replays the same events as one charge per movement (bank rows: %s)',
+      withBankRows => {
+        const separate = withBankRows
+          ? closedTimeline(ilsTaxRows)
+          : buildDepositTimeline({
+              currency: 'ILS',
+              localCurrency: 'ILS',
+              movements: ilsMovements,
+              isClosed: true,
+            });
+        const timeline = build(withBankRows);
+        const ignoringCharge = (steps: typeof timeline.steps) =>
+          steps.map(({ chargeId: _chargeId, ...step }) => step);
+        expect(ignoringCharge(timeline.steps)).toEqual(ignoringCharge(separate.steps));
+        expect(timeline.finalPrincipal).toBeCloseTo(0, 6);
+        expect(timeline.totalInterest).toBeCloseTo(separate.totalInterest, 6);
+      },
+    );
+
+    it('keeps the movements of one date in one event', () => {
+      const timeline = buildDepositTimeline({
+        currency: 'ILS',
+        localCurrency: 'ILS',
+        movements: [
+          movement('c1', '2025-03-03', -1000, { id: 'a' }),
+          movement('c2', '2025-03-10', 200, { id: 'b' }),
+          movement('c2', '2025-03-10', 300, { id: 'c' }),
+        ],
+        isClosed: false,
+      });
+      expect(timeline.steps.map(s => [s.transactionIds, s.principalFlow])).toEqual([
+        [['a'], 1000],
+        [['b', 'c'], -500],
+      ]);
+    });
+
+    it('puts an interest line of another date with the closest movement', () => {
+      const timeline = buildDepositTimeline({
+        currency: 'ILS',
+        localCurrency: 'ILS',
+        movements: [
+          movement('c1', '2025-03-03', -1000, { id: 'a' }),
+          movement('c2', '2025-03-10', 200, { id: 'b' }),
+          movement('c2', '2025-03-20', 300, { id: 'c' }),
+          movement('c2', '2025-03-19', 1, { id: 'i', isPrincipal: false }),
+        ],
+        isClosed: false,
+      });
+      expect(timeline.steps.map(s => [s.transactionIds, s.visibleInterest])).toEqual([
+        [['a'], 0],
+        [['b'], 0],
+        [['c', 'i'], 1],
+      ]);
+    });
+  });
+
   describe('foreign currency', () => {
     // deposit 1000 at 3.5, withdraw 300 at 3.7, top up 500 at 3.6, close (1200) at 3.8
     const usd = [

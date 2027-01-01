@@ -43,6 +43,7 @@ const DEPOSIT = {
       transaction('tx-quiet', '2026-02-01', { total: 1, open: 0 }),
       transaction('tx-none', '2026-03-01', { total: 0, open: 0 }),
     ],
+    interestTransactionIds: [],
   },
   timeline: {
     id: 'timeline-1',
@@ -51,6 +52,7 @@ const DEPOSIT = {
       {
         id: 'step-1',
         chargeId: 'charge-tx-open',
+        transactionIds: ['tx-open'],
         date: '2026-01-01',
         rate: 1,
         revaluation: { raw: 0 },

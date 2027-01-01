@@ -77,8 +77,18 @@ const taxRowsWithWithholding = taxRows.map(([date, action, amount, tax]) =>
   date === '2025-03-27' ? ([date, action, 3.47, 0.47] as const) : ([date, action, amount, tax] as const),
 );
 
+/** The two withdrawals and the close in one charge, described the way the bank does */
+const mergedLines = lines.map(line =>
+  ['c2', 'c4', 'c5'].includes(line.chargeId) ? { ...line, chargeId: 'merged' } : line,
+);
+
+function descriptionOf(line: Line): string {
+  if (line.isInterest) return 'ריבית מפקדון DEPOSIT INT';
+  return line.amount < 0 ? 'הפקדה לפקדון TRASFER TO DEP' : "משיכת פקדון DEPOSIT W'TRL";
+}
+
 function transactionsOf(chargeId: string): IGetTransactionsByChargeIdsResult[] {
-  return lines
+  return (chargeId === 'merged' ? mergedLines : lines)
     .filter(line => line.chargeId === chargeId)
     .map(line =>
       buildTransaction({
@@ -90,6 +100,8 @@ function transactionsOf(chargeId: string): IGetTransactionsByChargeIdsResult[] {
         amount: String(line.amount),
         currency: Currency.Ils,
         debitDate: line.date as TimelessDateString,
+        // only the merged charge needs them: elsewhere the largest line is the principal
+        description: chargeId === 'merged' ? descriptionOf(line) : undefined,
       }),
     );
 }
@@ -111,8 +123,12 @@ function chargeOf(chargeId: string): IGetChargesByIdsResult {
   } as IGetChargesByIdsResult;
 }
 
-function timeline(withBankRows: boolean, rows: ReadonlyArray<readonly [string, string, number, number]> = taxRows) {
-  const movements: DepositMovement[] = lines.map(line => ({
+function timeline(
+  withBankRows: boolean,
+  rows: ReadonlyArray<readonly [string, string, number, number]> = taxRows,
+  source: Line[] = lines,
+) {
+  const movements: DepositMovement[] = source.map(line => ({
     id: line.id,
     chargeId: line.chargeId,
     date: line.date as TimelessDateString,
@@ -267,6 +283,40 @@ describe('generateLedgerRecordsForBankDeposit', () => {
         total += depositAccountBalance(result);
       }
       expect(total).toBeCloseTo(0, 6);
+    },
+  );
+
+  it.each([true, false])(
+    'books a charge of several withdrawals like one charge per withdrawal (bank rows: %s)',
+    async withBankRows => {
+      const merged = expectGeneratedRecords(
+        await generateRaw('merged', {
+          loadTimeline: async () => timeline(withBankRows, taxRows, mergedLines),
+        }),
+      );
+      const separate = [];
+      for (const chargeId of ['c2', 'c4', 'c5']) {
+        separate.push(...(await generate(chargeId, withBankRows)).records);
+      }
+
+      const booked = (records: typeof merged.records) =>
+        records
+          .map(r => ({
+            debit: r.debit_entity1,
+            credit: r.credit_entity1,
+            amount: Number(r.debit_local_amount1).toFixed(2),
+            date: r.value_date,
+          }))
+          .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+      expect(booked(merged.records)).toEqual(booked(separate));
+
+      // only the bank's interest lines are income, besides what it capitalized
+      const visibleInterest = merged.records.filter(
+        r =>
+          r.credit_entity1 === INTEREST_INCOME_TAX_CATEGORY_ID &&
+          r.debit_entity1 !== DEPOSIT_BUSINESS_ID,
+      );
+      expect(visibleInterest.map(r => Number(r.credit_local_amount1)).sort()).toEqual([0.02, 3]);
     },
   );
 
