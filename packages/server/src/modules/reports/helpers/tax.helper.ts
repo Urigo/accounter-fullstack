@@ -17,7 +17,7 @@ import {
   getSortCodeTaxTreatments,
   type SortCodeTaxTreatments,
 } from '../../sort-codes/helpers/tax-treatment.helper.js';
-import type { CommentaryProto } from '../types.js';
+import type { CommentaryProto, TaxReportComponentProto } from '../types.js';
 import {
   collectForeignTaxWithheld,
   foreignTaxCreditWarnings,
@@ -37,6 +37,7 @@ import {
   isResearchAndDevelopmentSortCode,
   PROFIT_LOSS_SORT_CODES,
 } from './profit-and-loss.helper.js';
+import { sumComponents, takenOff } from './tax-report-explanations.helper.js';
 
 /**
  * First tax year that keeps reserves (the sort codes with the `RESERVES` tax treatment, 931 in the
@@ -167,13 +168,14 @@ export async function calculateYearTax(
     sortCodeTaxTreatments.RESERVES,
   );
   const researchAndDevelopmentAddBack = researchAndDevelopment.amount * -1;
+  const researchAndDevelopmentByYear = researchAndDevelopmentForTaxByYear(
+    year,
+    priorPeriod.ledgerForTax,
+    rndYear => reservesByYear.get(rndYear) ?? sortCodeTaxTreatments.RESERVES,
+    priorPeriod.profitLossByYearForTax,
+  );
   const taxableCumulativeResearchAndDevelopment =
-    calculateCumulativeRnDExpenses(
-      year,
-      priorPeriod.ledgerForTax,
-      rndYear => reservesByYear.get(rndYear) ?? sortCodeTaxTreatments.RESERVES,
-      priorPeriod.profitLossByYearForTax,
-    ) / 3;
+    researchAndDevelopmentByYear.reduce((sum, { amount }) => sum + amount, 0) / 3;
 
   const taxAmounts = await calculateTaxAmounts(
     injector,
@@ -195,6 +197,15 @@ export async function calculateYearTax(
     researchAndDevelopmentAddBack,
     taxableCumulativeResearchAndDevelopment,
     ...taxAmounts,
+    /** What `researchAndDevelopmentExpensesForTax` is made of */
+    researchAndDevelopmentForTaxComponents: [
+      ...researchAndDevelopmentByYear.map(({ year, amount }): TaxReportComponentProto => ({
+        kind: 'RESEARCH_AND_DEVELOPMENT_THIRD',
+        year,
+        amount: amount / 3,
+      })),
+      ...taxAmounts.researchAndDevelopmentForTaxComponents,
+    ],
   };
 }
 
@@ -512,14 +523,14 @@ export async function calculateTaxAmounts(
     securitiesLoss: givenUp('securitiesLoss'),
   };
 
-  let businessTripsExcessExpensesAmount = 0;
+  const businessTripsComponents: TaxReportComponentProto[] = [];
   // A trip whose summary reports errors (no tax variables for its dates, a flight without a
   // class, ...) has no total row, or one that lacks a part. A trip without attendee dates that has
   // ledger in the year is not summarised at all. Either way its excess expenses are missing from
   // the amount, and the reports that use the amount say so (`unsummarisedBusinessTripsWarning`).
   const unsummarisedBusinessTrips: string[] = undatedBusinessTrips.map(trip => trip.name);
   for (const { name, excessExpenses, hasErrors } of businessTrips) {
-    businessTripsExcessExpensesAmount += excessExpenses;
+    businessTripsComponents.push({ kind: 'BUSINESS_TRIP', name, amount: excessExpenses });
     if (hasErrors) {
       unsummarisedBusinessTrips.push(name);
     }
@@ -532,7 +543,7 @@ export async function calculateTaxAmounts(
   // A trip that crosses the year end adds the part of its days in this year. A year whose ledger
   // is locked was reported without it and stays so: the part is only named.
   const yearEnd = yearEndBusinessTripParts(yearEndBusinessTrips, year, yearLocked);
-  businessTripsExcessExpensesAmount += yearEnd.amount;
+  businessTripsComponents.push({ kind: 'YEAR_END_BUSINESS_TRIPS', amount: yearEnd.amount });
   unsummarisedBusinessTrips.push(...yearEnd.unsummarised);
 
   const tripsWithUncheckedRefunds = [
@@ -575,7 +586,11 @@ export async function calculateTaxAmounts(
       yearlyRndExcludedRndFilter,
     ]);
 
-  businessTripsExcessExpensesAmount += businessTripsExcludedAmount;
+  businessTripsComponents.push({
+    kind: 'TAX_EXCLUDED_BUSINESS_TRIPS',
+    amount: businessTripsExcludedAmount,
+  });
+  const businessTripsExcessExpensesAmount = sumComponents(businessTripsComponents);
 
   // The foreign securities income by kind, each with the foreign tax withheld on it: the tax is
   // credited against the Israeli tax on that kind of income only. The withheld tax is what the
@@ -603,20 +618,24 @@ export async function calculateTaxAmounts(
   const researchAndDevelopmentExpensesForTax =
     threeYearsResearchAndDevelopmentExpensesForTax + yearlyRndExcludedRnd;
 
-  const taxableIncomeAmount =
-    profitBeforeTaxAmount +
-    yearlyResearchAndDevelopmentExpensesAmount +
-    fines.amount +
-    untaxableGifts.amount +
-    businessTripsExcessExpensesAmount +
-    salaryExcessExpensesAmount +
-    reserves.amount +
-    nontaxableLinkage.amount +
-    donations.amount +
-    priorPeriodAdjustments.amount +
-    securitiesFairValue.amount +
-    researchAndDevelopmentExpensesForTax -
-    specialTaxableIncome.amount;
+  // The list is the formula: the tax report shows it as the explanation of the adjusted profit, so
+  // a new adjustment is a new component here
+  const adjustedProfitComponents: TaxReportComponentProto[] = [
+    { kind: 'PROFIT_BEFORE_TAX', amount: profitBeforeTaxAmount },
+    { kind: 'RESEARCH_AND_DEVELOPMENT', amount: yearlyResearchAndDevelopmentExpensesAmount },
+    { kind: 'FINES', amount: fines.amount },
+    { kind: 'UNTAXABLE_GIFTS', amount: untaxableGifts.amount },
+    { kind: 'BUSINESS_TRIPS_EXCESS', amount: businessTripsExcessExpensesAmount },
+    { kind: 'SALARY_EXCESS', amount: salaryExcessExpensesAmount },
+    { kind: 'RESERVES', amount: reserves.amount },
+    { kind: 'NONTAXABLE_LINKAGE', amount: nontaxableLinkage.amount },
+    { kind: 'DONATIONS', amount: donations.amount },
+    { kind: 'PRIOR_PERIOD', amount: priorPeriodAdjustments.amount },
+    { kind: 'SECURITIES_FAIR_VALUE', amount: securitiesFairValue.amount },
+    { kind: 'RESEARCH_AND_DEVELOPMENT_FOR_TAX', amount: researchAndDevelopmentExpensesForTax },
+  ];
+  const adjustedProfitAmount = sumComponents(adjustedProfitComponents);
+  const taxableIncomeAmount = adjustedProfitAmount - specialTaxableIncome.amount;
 
   // `tax_rate` is the rate of the year's income outside the REGULAR_RATE_INCOME sort codes: the
   // preferred rate for a business under a tax incentive regime, otherwise the regular rate
@@ -681,6 +700,16 @@ export async function calculateTaxAmounts(
   );
 
   return {
+    /** Taxable income before the income taxed apart is taken out of it */
+    adjustedProfitAmount,
+    /** What `adjustedProfitAmount` is the sum of */
+    adjustedProfitComponents,
+    /** What is in `researchAndDevelopmentExpensesForTax` beside the three-year spread */
+    researchAndDevelopmentForTaxComponents: [
+      { kind: 'NON_DEDUCTIBLE_RESEARCH_AND_DEVELOPMENT', amount: yearlyRndExcludedRnd },
+    ] as TaxReportComponentProto[],
+    /** What `businessTripsExcessExpensesAmount` is made of */
+    businessTripsComponents,
     researchAndDevelopmentExpensesForTax,
     fines,
     untaxableGifts,
@@ -924,6 +953,8 @@ export type TaxBasket = {
   basket: TaxBasketKey;
   /** The basket's taxable income; negative in a loss */
   income: number;
+  /** What `income` is the sum of */
+  incomeComponents: TaxReportComponentProto[];
   rate: number;
   /** The tax on the basket's income; 0 in a loss */
   tax: number;
@@ -940,12 +971,19 @@ export function totalTaxableIncome(taxBaskets: readonly Pick<TaxBasket, 'income'
   return taxBaskets.reduce((total, { income }) => total + Math.max(0, income), 0);
 }
 
-function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGain = 0): TaxBasket {
+function taxBasket(
+  basket: TaxBasketKey,
+  incomeComponents: TaxReportComponentProto[],
+  rate: number,
+  capitalGain = 0,
+): TaxBasket {
+  const income = sumComponents(incomeComponents);
   const loss = Math.max(0, -income);
   const profit = Math.max(0, income);
   return {
     basket,
     income,
+    incomeComponents,
     rate,
     tax: profit * rate,
     capitalGainTax: Math.min(profit, Math.max(0, capitalGain)) * rate,
@@ -1047,15 +1085,46 @@ export function computeCurrentTax({
   );
   const capitalLoss = capitalLossOfYear - capitalLossOffset;
 
+  const taxableIncomeComponent: TaxReportComponentProto = {
+    kind: 'TAXABLE_INCOME',
+    amount: taxableIncomeAmount,
+  };
+  const specialIncomeComponents: TaxReportComponentProto[] = [
+    {
+      kind:
+        capitalLossOfYear > 0
+          ? 'SPECIAL_TAXABLE_INCOME_BEFORE_CAPITAL_LOSS'
+          : 'SPECIAL_TAXABLE_INCOME',
+      amount: specialIncome,
+    },
+    takenOff('CAPITAL_LOSS_OFFSET', capitalLossOffset),
+  ];
   const rateBaskets: TaxBasket[] = separateBaskets
     ? [
-        taxBasket('PREFERRED_RATE', taxableIncomeAmount, taxRate),
-        taxBasket('REGULAR_RATE', specialIncome - capitalLossOffset, specialTaxRate, capitalGain),
+        taxBasket('PREFERRED_RATE', [taxableIncomeComponent], taxRate),
+        taxBasket('REGULAR_RATE', specialIncomeComponents, specialTaxRate, capitalGain),
       ]
-    : [taxBasket('ALL', offsetBasketIncome - capitalLossOffset, taxRate, capitalGain)];
+    : [
+        taxBasket(
+          'ALL',
+          [taxableIncomeComponent, ...specialIncomeComponents],
+          taxRate,
+          capitalGain,
+        ),
+      ];
   const taxBaskets: TaxBasket[] =
     capitalLoss > 0
-      ? [...rateBaskets, taxBasket('CAPITAL', -capitalLoss, specialTaxRate)]
+      ? [
+          ...rateBaskets,
+          taxBasket(
+            'CAPITAL',
+            [
+              takenOff('SECURITIES_SALES_LOSS', capitalLossOfYear),
+              { kind: 'CAPITAL_LOSS_OFFSET', amount: capitalLossOffset },
+            ],
+            specialTaxRate,
+          ),
+        ]
       : rateBaskets;
 
   const lossOf = (key: TaxBasketKey) => taxBaskets.find(({ basket }) => basket === key)?.loss ?? 0;
@@ -1063,6 +1132,10 @@ export function computeCurrentTax({
   const securitiesBasketTax =
     rateBaskets.find(({ basket }) => basket !== 'PREFERRED_RATE')?.tax ?? 0;
   const foreignTaxCredit = Math.min(creditableForeignTax, securitiesBasketTax);
+  const foreignTaxWithheld = securitiesIncomeForeignTax.reduce(
+    (total, { foreignTax }) => total + Math.max(0, foreignTax),
+    0,
+  );
   let foreignTaxCreditLeft = foreignTaxCredit;
   const foreignTaxCreditByTaxCategory: { taxCategoryId: string; amount: number }[] = [];
   const foreignTaxCreditByIncome: number[] = [];
@@ -1090,6 +1163,15 @@ export function computeCurrentTax({
     foreignTaxCredit,
     foreignTaxCreditByTaxCategory,
     foreignTaxCreditByIncome,
+    /** What `foreignTaxCredit` is made of: the foreign tax given, less what is over the Israeli tax */
+    foreignTaxCreditComponents: [
+      ...securitiesIncomeForeignTax.map(({ foreignTax, withholdingTaxCategoryId }) => ({
+        kind: 'FOREIGN_TAX_WITHHELD',
+        amount: Math.max(0, foreignTax),
+        taxCategoryId: withholdingTaxCategoryId,
+      })),
+      takenOff('FOREIGN_TAX_NOT_CREDITED', foreignTaxWithheld - foreignTaxCredit),
+    ] as (TaxReportComponentProto & { taxCategoryId?: string })[],
     mixedRateLoss:
       separateBaskets &&
       rateBaskets.some(({ loss }) => loss > 0) &&
@@ -1185,15 +1267,15 @@ export function computeDeferredTax({
   };
 }
 
-export function calculateCumulativeRnDExpenses(
+/** The R&D for tax of `year` and the two years before it, each as booked (negative) */
+export function researchAndDevelopmentForTaxByYear(
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
   /** The reserves sort codes, or the ones of each of the three years when they differ by year */
   reservesSortCodes: ReadonlySet<number> | ((year: number) => ReadonlySet<number>),
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
-): number {
-  let cumulativeResearchAndDevelopmentExpensesAmount = 0;
-  for (const rndYear of [year - 2, year - 1, year]) {
+): { year: number; amount: number }[] {
+  return [year - 2, year - 1, year].map(rndYear => {
     let profitLossHelperReportAmounts = profitLossByYear.get(rndYear);
     if (!profitLossHelperReportAmounts) {
       const rndDecoratedLedgerRecords = decoratedLedgerByYear.get(rndYear) ?? [];
@@ -1201,12 +1283,17 @@ export function calculateCumulativeRnDExpenses(
       profitLossByYear.set(rndYear, profitLossHelperReportAmounts);
     }
 
-    cumulativeResearchAndDevelopmentExpensesAmount += researchAndDevelopmentForTax(
+    const { amount } = researchAndDevelopmentForTax(
       profitLossHelperReportAmounts.researchAndDevelopmentExpenses,
       rndYear,
       typeof reservesSortCodes === 'function' ? reservesSortCodes(rndYear) : reservesSortCodes,
-    ).amount;
-  }
+    );
+    return { year: rndYear, amount };
+  });
+}
 
-  return cumulativeResearchAndDevelopmentExpensesAmount;
+export function calculateCumulativeRnDExpenses(
+  ...args: Parameters<typeof researchAndDevelopmentForTaxByYear>
+): number {
+  return researchAndDevelopmentForTaxByYear(...args).reduce((sum, { amount }) => sum + amount, 0);
 }

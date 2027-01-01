@@ -19,10 +19,11 @@ import { PrintToPdfButton } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
-import { ReportCommentaryRow } from '../shared/report-commentary-row.js';
+import { Table, TableBody, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { TaxReportXlsxButton } from '../shared/report-xlsx-button.js';
+import { ROW_TEXTS } from './row-explanations.js';
 import { TaxReportFilter } from './tax-report-filters.js';
+import { TaxReportRow } from './tax-report-row.js';
 
 const taxReportQuery = graphql`
   query TaxReportQuery($reportYear: Int!, $referenceYears: [Int!]!) {
@@ -146,6 +147,23 @@ const taxReportQuery = graphql`
           formatted
         }
         mixedRateLoss
+        explanations {
+          line
+          components {
+            kind
+            reversed
+            name
+            year
+            rate
+            amount {
+              raw
+              formatted
+            }
+            base {
+              formatted
+            }
+          }
+        }
       }
       reference {
         id
@@ -256,6 +274,23 @@ const taxReportQuery = graphql`
           formatted
         }
         mixedRateLoss
+        explanations {
+          line
+          components {
+            kind
+            reversed
+            name
+            year
+            rate
+            amount {
+              raw
+              formatted
+            }
+            base {
+              formatted
+            }
+          }
+        }
       }
     }
   }
@@ -272,6 +307,8 @@ export const TaxReportYearRedirect = (): ReactElement => {
   const referenceYears = parseYearListSearchParam(searchParams.getAll(REPORT_REFERENCE_YEAR_PARAM));
   return <Navigate replace to={ROUTES.REPORTS.TAX(year, referenceYears)} />;
 };
+
+const formatRate = (rate: number): string => `${(rate * 100).toFixed(1)}%`;
 
 export const TaxReport = (): ReactElement => (
   <RelayProvider>
@@ -350,12 +387,11 @@ const TaxReportScreen = (): ReactElement => {
   const yearlyReports = data?.taxReport;
   const report = yearlyReports?.report;
   const referenceYearsData = yearlyReports?.reference ?? [];
+  const years = report ? [report, ...referenceYearsData] : [];
   // most years have none: the line shows only when one of the years has
-  const hasDonations = [...(report ? [report] : []), ...referenceYearsData].some(
-    yearReport => yearReport.donations.amount.raw !== 0,
-  );
-  const hasPriorPeriodAdjustments = [...(report ? [report] : []), ...referenceYearsData].some(
-    yearReport => yearReport.priorPeriodAdjustments.amount.raw !== 0,
+  const hasDonations = years.some(year => year.donations.amount.raw !== 0);
+  const hasPriorPeriodAdjustments = years.some(
+    year => year.priorPeriodAdjustments.amount.raw !== 0,
   );
 
   return (
@@ -421,366 +457,187 @@ const TaxReportScreen = (): ReactElement => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                <ReportCommentaryRow
-                  dataRow={button => (
-                    <TableRow>
-                      <TableHead>{t('Profit Before Tax')}</TableHead>
-                      <TableHead>
-                        <bdi dir="ltr">{report.profitBeforeTax.amount.formatted}</bdi>
-                      </TableHead>
-                      <TableHead>{button}</TableHead>
-                      {referenceYearsData.map(report => (
-                        <TableHead key={report.year}>
-                          <bdi dir="ltr">{report.profitBeforeTax.amount.formatted}</bdi>
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  )}
-                  commentaryData={report.profitBeforeTax}
+                <TaxReportRow
+                  label={t('Profit Before Tax')}
+                  text={ROW_TEXTS.profitBeforeTax}
+                  years={years}
+                  value={year => year.profitBeforeTax.amount.formatted}
+                  commentary={report.profitBeforeTax}
+                  isTotal
                 />
-                <ReportCommentaryRow
-                  dataRow={button => (
-                    <TableRow>
-                      <TableCell>{t('R&D Expenses By Records')}</TableCell>
-                      <TableCell>
-                        <bdi dir="ltr">
-                          {report.researchAndDevelopmentExpensesByRecords.amount.formatted}
-                        </bdi>
-                      </TableCell>
-                      <TableHead>{button}</TableHead>
-                      {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>
-                          <bdi dir="ltr">
-                            {report.researchAndDevelopmentExpensesByRecords.amount.formatted}
-                          </bdi>
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  )}
-                  commentaryData={report.researchAndDevelopmentExpensesByRecords}
+                <TaxReportRow
+                  label={t('R&D Expenses By Records')}
+                  text={ROW_TEXTS.researchAndDevelopment}
+                  years={years}
+                  value={year => year.researchAndDevelopmentExpensesByRecords.amount.formatted}
+                  commentary={report.researchAndDevelopmentExpensesByRecords}
                 />
-                <TableRow>
-                  <TableCell>{t('R&D Expenses For Tax')}</TableCell>
-                  <TableCell>
-                    <bdi dir="ltr">{report.researchAndDevelopmentExpensesForTax.formatted}</bdi>
-                  </TableCell>
-                  <TableCell />
-                  {referenceYearsData.map(report => (
-                    <TableCell key={report.year}>
-                      <bdi dir="ltr">{report.researchAndDevelopmentExpensesForTax.formatted}</bdi>
-                    </TableCell>
-                  ))}
-                  <TableCell />
-                </TableRow>
-                <ReportCommentaryRow
-                  dataRow={button => (
-                    <TableRow>
-                      <TableCell>{t('Fines')}</TableCell>
-                      <TableCell>
-                        <bdi dir="ltr">{report.fines.amount.formatted}</bdi>
-                      </TableCell>
-                      <TableHead>{button}</TableHead>
-                      {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>
-                          <bdi dir="ltr">{report.fines.amount.formatted}</bdi>
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  )}
-                  commentaryData={report.fines}
+                <TaxReportRow
+                  label={t('R&D Expenses For Tax')}
+                  text={ROW_TEXTS.researchAndDevelopmentForTax}
+                  years={years}
+                  value={year => year.researchAndDevelopmentExpensesForTax.formatted}
+                  line="RESEARCH_AND_DEVELOPMENT_FOR_TAX"
                 />
-                <ReportCommentaryRow
-                  dataRow={button => (
-                    <TableRow>
-                      <TableCell>{t('Untaxable Gifts')}</TableCell>
-                      <TableCell>
-                        <bdi dir="ltr">{report.untaxableGifts.amount.formatted}</bdi>
-                      </TableCell>
-                      <TableHead>{button}</TableHead>
-                      {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>
-                          <bdi dir="ltr">{report.untaxableGifts.amount.formatted}</bdi>
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  )}
-                  commentaryData={report.untaxableGifts}
+                <TaxReportRow
+                  label={t('Fines')}
+                  text={ROW_TEXTS.fines}
+                  years={years}
+                  value={year => year.fines.amount.formatted}
+                  commentary={report.fines}
                 />
-                <TableRow>
-                  <TableCell>{t('Business Trips Excess Expenses')}</TableCell>
-                  <TableCell>
-                    <bdi dir="ltr">{report.businessTripsExcessExpensesAmount.formatted}</bdi>
-                  </TableCell>
-                  <TableCell />
-                  {referenceYearsData.map(report => (
-                    <TableCell key={report.year}>
-                      <bdi dir="ltr">{report.businessTripsExcessExpensesAmount.formatted}</bdi>
-                    </TableCell>
-                  ))}
-                  <TableCell />
-                </TableRow>
-                <TableRow>
-                  <TableCell>{t('Salary Excess Expenses')}</TableCell>
-                  <TableCell>
-                    <bdi dir="ltr">{report.salaryExcessExpensesAmount.formatted}</bdi>
-                  </TableCell>
-                  <TableCell />
-                  {referenceYearsData.map(report => (
-                    <TableCell key={report.year}>
-                      <bdi dir="ltr">{report.salaryExcessExpensesAmount.formatted}</bdi>
-                    </TableCell>
-                  ))}
-                  <TableCell />
-                </TableRow>
-                <ReportCommentaryRow
-                  dataRow={button => (
-                    <TableRow>
-                      <TableCell>{t('Reserves')}</TableCell>
-                      <TableCell>
-                        <bdi dir="ltr">{report.reserves.amount.formatted}</bdi>
-                      </TableCell>
-                      <TableHead>{button}</TableHead>
-                      {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>
-                          <bdi dir="ltr">{report.reserves.amount.formatted}</bdi>
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  )}
-                  commentaryData={report.reserves}
+                <TaxReportRow
+                  label={t('Untaxable Gifts')}
+                  text={ROW_TEXTS.untaxableGifts}
+                  years={years}
+                  value={year => year.untaxableGifts.amount.formatted}
+                  commentary={report.untaxableGifts}
                 />
-                <ReportCommentaryRow
-                  dataRow={button => (
-                    <TableRow>
-                      <TableCell>{t('Nontaxable Linkage')}</TableCell>
-                      <TableCell>
-                        <bdi dir="ltr">{report.nontaxableLinkage.amount.formatted}</bdi>
-                      </TableCell>
-                      <TableHead>{button}</TableHead>
-                      {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>
-                          <bdi dir="ltr">{report.nontaxableLinkage.amount.formatted}</bdi>
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  )}
-                  commentaryData={report.nontaxableLinkage}
+                <TaxReportRow
+                  label={t('Business Trips Excess Expenses')}
+                  text={ROW_TEXTS.businessTripsExcess}
+                  years={years}
+                  value={year => year.businessTripsExcessExpensesAmount.formatted}
+                  line="BUSINESS_TRIPS_EXCESS"
+                />
+                <TaxReportRow
+                  label={t('Salary Excess Expenses')}
+                  text={ROW_TEXTS.salaryExcess}
+                  years={years}
+                  value={year => year.salaryExcessExpensesAmount.formatted}
+                />
+                <TaxReportRow
+                  label={t('Reserves')}
+                  text={ROW_TEXTS.reserves}
+                  years={years}
+                  value={year => year.reserves.amount.formatted}
+                  commentary={report.reserves}
+                />
+                <TaxReportRow
+                  label={t('Nontaxable Linkage')}
+                  text={ROW_TEXTS.nontaxableLinkage}
+                  years={years}
+                  value={year => year.nontaxableLinkage.amount.formatted}
+                  commentary={report.nontaxableLinkage}
                 />
                 {hasDonations && (
-                  <ReportCommentaryRow
-                    dataRow={button => (
-                      <TableRow data-testid="tax-report-donations">
-                        <TableCell>{t('Donations')}</TableCell>
-                        <TableCell>
-                          <bdi dir="ltr">{report.donations.amount.formatted}</bdi>
-                        </TableCell>
-                        <TableHead>{button}</TableHead>
-                        {referenceYearsData.map(report => (
-                          <TableCell key={report.year}>
-                            <bdi dir="ltr">{report.donations.amount.formatted}</bdi>
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    )}
-                    commentaryData={report.donations}
+                  <TaxReportRow
+                    label={t('Donations')}
+                    text={ROW_TEXTS.donations}
+                    years={years}
+                    value={year => year.donations.amount.formatted}
+                    commentary={report.donations}
+                    testId="tax-report-donations"
                   />
                 )}
                 {hasPriorPeriodAdjustments && (
-                  <ReportCommentaryRow
-                    dataRow={button => (
-                      <TableRow data-testid="tax-report-prior-period">
-                        <TableCell>{t('Prior-period adjustments')}</TableCell>
-                        <TableCell>{report.priorPeriodAdjustments.amount.formatted}</TableCell>
-                        <TableHead>{button}</TableHead>
-                        {referenceYearsData.map(report => (
-                          <TableCell key={report.year}>
-                            {report.priorPeriodAdjustments.amount.formatted}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    )}
-                    commentaryData={report.priorPeriodAdjustments}
+                  <TaxReportRow
+                    label={t('Prior-period adjustments')}
+                    text={ROW_TEXTS.priorPeriodAdjustments}
+                    years={years}
+                    value={year => year.priorPeriodAdjustments.amount.formatted}
+                    commentary={report.priorPeriodAdjustments}
+                    testId="tax-report-prior-period"
                   />
                 )}
-                <ReportCommentaryRow
-                  dataRow={button => (
-                    <TableRow>
-                      <TableCell>
-                        {t('Securities fair value and currency revaluation (unrealized)')}
-                      </TableCell>
-                      <TableCell>
-                        <bdi dir="ltr">{report.securitiesFairValue.amount.formatted}</bdi>
-                      </TableCell>
-                      <TableHead>{button}</TableHead>
-                      {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>
-                          <bdi dir="ltr">{report.securitiesFairValue.amount.formatted}</bdi>
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  )}
-                  commentaryData={report.securitiesFairValue}
+                <TaxReportRow
+                  label={t('Securities fair value and currency revaluation (unrealized)')}
+                  text={ROW_TEXTS.securitiesFairValue}
+                  years={years}
+                  value={year => year.securitiesFairValue.amount.formatted}
+                  commentary={report.securitiesFairValue}
                 />
-                <TableRow>
-                  <TableHead>{t('Adjusted Profit for Tax Purposes')}</TableHead>
-                  <TableHead>
-                    <bdi dir="ltr">{report.adjustedProfit.formatted}</bdi>
-                  </TableHead>
-                  <TableHead />
-                  {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>
-                      <bdi dir="ltr">{report.adjustedProfit.formatted}</bdi>
-                    </TableHead>
-                  ))}
-                  <TableCell />
-                </TableRow>
-                <TableRow>
-                  <TableHead>{t('Taxable Income')}</TableHead>
-                  <TableHead>
-                    <bdi dir="ltr">{report.taxableIncome.formatted}</bdi>
-                  </TableHead>
-                  <TableHead />
-                  {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>
-                      <bdi dir="ltr">{report.taxableIncome.formatted}</bdi>
-                    </TableHead>
-                  ))}
-                  <TableCell />
-                </TableRow>
-                <TableRow>
-                  <TableCell>{t('Tax Rate')}</TableCell>
-                  <TableCell>{(report.taxRate * 100).toFixed(1)}%</TableCell>
-                  <TableCell />
-                  {referenceYearsData.map(report => (
-                    <TableCell key={report.year}>{(report.taxRate * 100).toFixed(1)}%</TableCell>
-                  ))}
-                  <TableCell />
-                </TableRow>
-
-                <ReportCommentaryRow
-                  dataRow={button => (
-                    <TableRow>
-                      <TableCell>{t('Income with Special Tax Rate')}</TableCell>
-                      <TableCell>
-                        <bdi dir="ltr">{report.specialTaxableIncome.amount.formatted}</bdi>
-                      </TableCell>
-                      <TableHead>{button}</TableHead>
-                      {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>
-                          <bdi dir="ltr">{report.specialTaxableIncome.amount.formatted}</bdi>
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  )}
-                  commentaryData={report.specialTaxableIncome}
+                <TaxReportRow
+                  label={t('Adjusted Profit for Tax Purposes')}
+                  text={ROW_TEXTS.adjustedProfit}
+                  years={years}
+                  value={year => year.adjustedProfit.formatted}
+                  line="ADJUSTED_PROFIT"
+                  isTotal
                 />
-                <TableRow>
-                  <TableCell>{t('Special Tax Rate')}</TableCell>
-                  <TableCell>{(report.specialTaxRate * 100).toFixed(1)}%</TableCell>
-                  <TableCell />
-                  {referenceYearsData.map(report => (
-                    <TableCell key={report.year}>
-                      {(report.specialTaxRate * 100).toFixed(1)}%
-                    </TableCell>
-                  ))}
-                  <TableCell />
-                </TableRow>
+                <TaxReportRow
+                  label={t('Taxable Income')}
+                  text={ROW_TEXTS.taxableIncome}
+                  years={years}
+                  value={year => year.taxableIncome.formatted}
+                  line="TAXABLE_INCOME"
+                  isTotal
+                />
+                <TaxReportRow
+                  label={t('Tax Rate')}
+                  text={ROW_TEXTS.taxRate}
+                  years={years}
+                  value={year => formatRate(year.taxRate)}
+                />
+                <TaxReportRow
+                  label={t('Income with Special Tax Rate')}
+                  text={ROW_TEXTS.specialTaxableIncome}
+                  years={years}
+                  value={year => year.specialTaxableIncome.amount.formatted}
+                  commentary={report.specialTaxableIncome}
+                />
+                <TaxReportRow
+                  label={t('Special Tax Rate')}
+                  text={ROW_TEXTS.specialTaxRate}
+                  years={years}
+                  value={year => formatRate(year.specialTaxRate)}
+                />
               </TableBody>
               <tfoot>
-                {[report, ...referenceYearsData].some(
-                  yearReport => yearReport.taxableLoss.raw > 0,
-                ) && (
-                  <TableRow>
-                    <TableHead>{t('Taxable Loss')}</TableHead>
-                    <TableHead>
-                      <bdi dir="ltr">{report.taxableLoss.formatted}</bdi>
-                    </TableHead>
-                    <TableHead />
-                    {referenceYearsData.map(report => (
-                      <TableHead key={report.year}>
-                        <bdi dir="ltr">{report.taxableLoss.formatted}</bdi>
-                      </TableHead>
-                    ))}
-                    <TableCell />
-                  </TableRow>
+                {years.some(year => year.taxableLoss.raw > 0) && (
+                  <TaxReportRow
+                    label={t('Taxable Loss')}
+                    text={ROW_TEXTS.taxableLoss}
+                    years={years}
+                    value={year => year.taxableLoss.formatted}
+                    line="TAXABLE_LOSS"
+                    isTotal
+                    testId="tax-report-taxable-loss"
+                  />
                 )}
                 {/* with two rates, a loss is carried forward against income of its own rate */}
-                {[report, ...referenceYearsData].some(
-                  yearReport =>
-                    yearReport.taxableLoss.raw > 0 &&
-                    yearReport.taxRate !== yearReport.specialTaxRate,
+                {years.some(
+                  year => year.taxableLoss.raw > 0 && year.taxRate !== year.specialTaxRate,
                 ) && (
                   <>
-                    <TableRow>
-                      <TableCell>{t('Of it, at the Tax Rate')}</TableCell>
-                      <TableCell>
-                        <bdi dir="ltr">{report.taxableIncomeLoss.formatted}</bdi>
-                      </TableCell>
-                      <TableCell />
-                      {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>
-                          <bdi dir="ltr">{report.taxableIncomeLoss.formatted}</bdi>
-                        </TableCell>
-                      ))}
-                      <TableCell />
-                    </TableRow>
-                    <TableRow>
-                      <TableCell>{t('Of it, at the Special Tax Rate')}</TableCell>
-                      <TableCell>
-                        <bdi dir="ltr">{report.specialTaxableIncomeLoss.formatted}</bdi>
-                      </TableCell>
-                      <TableCell />
-                      {referenceYearsData.map(report => (
-                        <TableCell key={report.year}>
-                          <bdi dir="ltr">{report.specialTaxableIncomeLoss.formatted}</bdi>
-                        </TableCell>
-                      ))}
-                      <TableCell />
-                    </TableRow>
+                    <TaxReportRow
+                      label={t('Of it, at the Tax Rate')}
+                      text={ROW_TEXTS.taxableIncomeLoss}
+                      years={years}
+                      value={year => year.taxableIncomeLoss.formatted}
+                      line="TAXABLE_INCOME_LOSS"
+                    />
+                    <TaxReportRow
+                      label={t('Of it, at the Special Tax Rate')}
+                      text={ROW_TEXTS.specialTaxableIncomeLoss}
+                      years={years}
+                      value={year => year.specialTaxableIncomeLoss.formatted}
+                      line="SPECIAL_TAXABLE_INCOME_LOSS"
+                    />
                   </>
                 )}
-                {[report, ...referenceYearsData].some(
-                  yearReport => yearReport.capitalLoss.raw > 0,
-                ) && (
-                  <TableRow>
-                    <TableCell>
-                      {t('Of it, Capital Loss (carried against capital gains only)')}
-                    </TableCell>
-                    <TableCell>
-                      <bdi dir="ltr">{report.capitalLoss.formatted}</bdi>
-                    </TableCell>
-                    <TableCell />
-                    {referenceYearsData.map(report => (
-                      <TableCell key={report.year}>
-                        <bdi dir="ltr">{report.capitalLoss.formatted}</bdi>
-                      </TableCell>
-                    ))}
-                    <TableCell />
-                  </TableRow>
+                {years.some(year => year.capitalLoss.raw > 0) && (
+                  <TaxReportRow
+                    label={t('Of it, Capital Loss (carried against capital gains only)')}
+                    text={ROW_TEXTS.capitalLoss}
+                    years={years}
+                    value={year => year.capitalLoss.formatted}
+                    line="CAPITAL_LOSS"
+                  />
                 )}
-                {[report, ...referenceYearsData].some(
-                  yearReport => yearReport.capitalLossOffset.raw > 0,
-                ) && (
-                  <TableRow>
-                    <TableCell>
-                      {t('Capital Loss Offset Against Securities Dividends and Interest')}
-                    </TableCell>
-                    <TableCell>
-                      <bdi dir="ltr">{report.capitalLossOffset.formatted}</bdi>
-                    </TableCell>
-                    <TableCell />
-                    {referenceYearsData.map(report => (
-                      <TableCell key={report.year}>
-                        <bdi dir="ltr">{report.capitalLossOffset.formatted}</bdi>
-                      </TableCell>
-                    ))}
-                    <TableCell />
-                  </TableRow>
+                {years.some(year => year.capitalLossOffset.raw > 0) && (
+                  <TaxReportRow
+                    label={t('Capital Loss Offset Against Securities Dividends and Interest')}
+                    text={ROW_TEXTS.capitalLossOffset}
+                    years={years}
+                    value={year => year.capitalLossOffset.formatted}
+                    line="CAPITAL_LOSS_OFFSET"
+                  />
                 )}
                 {hasDonations && (
-                  <TableRow data-testid="tax-report-donations-credit">
-                    <TableCell>
-                      {t('Tax Credit for Donations (Section 46)')}
+                  <TaxReportRow
+                    label={t('Tax Credit for Donations (Section 46)')}
+                    note={
                       <div className="max-w-sm text-xs whitespace-normal text-muted-foreground">
                         {t(
                           'At the special tax rate, already taken off the annual tax. All booked donations are taken as given to approved institutions: check the receipts.',
@@ -789,65 +646,40 @@ const TaxReportScreen = (): ReactElement => {
                           'The year-end tax charge uses losses carried from earlier years first, so the credit it books can be smaller.',
                         )}
                       </div>
-                    </TableCell>
-                    <TableCell>
-                      <bdi dir="ltr">{report.donationsTaxCredit.formatted}</bdi>
-                    </TableCell>
-                    <TableCell />
-                    {referenceYearsData.map(report => (
-                      <TableCell key={report.year}>
-                        <bdi dir="ltr">{report.donationsTaxCredit.formatted}</bdi>
-                      </TableCell>
-                    ))}
-                    <TableCell />
-                  </TableRow>
+                    }
+                    text={ROW_TEXTS.donationsTaxCredit}
+                    years={years}
+                    value={year => year.donationsTaxCredit.formatted}
+                    line="DONATIONS_TAX_CREDIT"
+                    testId="tax-report-donations-credit"
+                  />
                 )}
-                {[report, ...referenceYearsData].some(
-                  yearReport => yearReport.uncreditedDonations.raw > 0,
-                ) && (
-                  <TableRow data-testid="tax-report-uncredited-donations">
-                    <TableCell>{t('Donations With No Tax Credit This Year')}</TableCell>
-                    <TableCell>
-                      <bdi dir="ltr">{report.uncreditedDonations.formatted}</bdi>
-                    </TableCell>
-                    <TableCell />
-                    {referenceYearsData.map(report => (
-                      <TableCell key={report.year}>
-                        <bdi dir="ltr">{report.uncreditedDonations.formatted}</bdi>
-                      </TableCell>
-                    ))}
-                    <TableCell />
-                  </TableRow>
+                {years.some(year => year.uncreditedDonations.raw > 0) && (
+                  <TaxReportRow
+                    label={t('Donations With No Tax Credit This Year')}
+                    text={ROW_TEXTS.uncreditedDonations}
+                    years={years}
+                    value={year => year.uncreditedDonations.formatted}
+                    line="UNCREDITED_DONATIONS"
+                    testId="tax-report-uncredited-donations"
+                  />
                 )}
-                <TableRow>
-                  <TableHead>{t('Annual Tax Expense')}</TableHead>
-                  <TableHead>
-                    <bdi dir="ltr">{report.annualTaxExpense.formatted}</bdi>
-                  </TableHead>
-                  <TableHead />
-                  {referenceYearsData.map(report => (
-                    <TableHead key={report.year}>
-                      <bdi dir="ltr">{report.annualTaxExpense.formatted}</bdi>
-                    </TableHead>
-                  ))}
-                  <TableCell />
-                </TableRow>
-                {[report, ...referenceYearsData].some(
-                  yearReport => yearReport.foreignTaxCredit.raw > 0,
-                ) && (
-                  <TableRow>
-                    <TableCell>{t('Of it, Covered by Foreign Tax Credit')}</TableCell>
-                    <TableCell>
-                      <bdi dir="ltr">{report.foreignTaxCredit.formatted}</bdi>
-                    </TableCell>
-                    <TableCell />
-                    {referenceYearsData.map(report => (
-                      <TableCell key={report.year}>
-                        <bdi dir="ltr">{report.foreignTaxCredit.formatted}</bdi>
-                      </TableCell>
-                    ))}
-                    <TableCell />
-                  </TableRow>
+                <TaxReportRow
+                  label={t('Annual Tax Expense')}
+                  text={ROW_TEXTS.annualTaxExpense}
+                  years={years}
+                  value={year => year.annualTaxExpense.formatted}
+                  line="ANNUAL_TAX_EXPENSE"
+                  isTotal
+                />
+                {years.some(year => year.foreignTaxCredit.raw > 0) && (
+                  <TaxReportRow
+                    label={t('Of it, Covered by Foreign Tax Credit')}
+                    text={ROW_TEXTS.foreignTaxCredit}
+                    years={years}
+                    value={year => year.foreignTaxCredit.formatted}
+                    line="FOREIGN_TAX_CREDIT"
+                  />
                 )}
               </tfoot>
             </Table>

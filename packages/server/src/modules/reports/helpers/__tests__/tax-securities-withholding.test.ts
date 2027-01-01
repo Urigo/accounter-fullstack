@@ -35,6 +35,7 @@ import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.prov
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
 import { decorateLedgerRecords } from '../profit-and-loss.helper.js';
+import { explainTaxReportYear } from '../tax-report-explanations.helper.js';
 import { calculateYearTax, FOREIGN_TAX_CREDIT_REFERENCE } from '../tax.helper.js';
 
 vi.mock('../../../charges/helpers/common.helper.js', async importOriginal => ({
@@ -431,7 +432,13 @@ async function yearTax(books: Books) {
     ledger,
     new Map(entities.map(entity => [entity.id, entity])),
   );
-  return calculateYearTax(injector, YEAR, new Map([[YEAR, decorated]]));
+  const result = await calculateYearTax(injector, YEAR, new Map([[YEAR, decorated]]));
+  // in every case here, what the tax report lists under the credit adds up to it
+  const explained = explainTaxReportYear(result, id => id)
+    .find(({ line }) => line === 'FOREIGN_TAX_CREDIT')!
+    .components.reduce((total, { amount }) => total + amount, 0);
+  expect(explained).toBeCloseTo(result.foreignTaxCredit, 2);
+  return result;
 }
 
 /** The ledger of the year-end tax expenses charge */
@@ -492,6 +499,8 @@ describe.each([
     expect(result.foreignTaxCreditByTaxCategory).toEqual([
       { taxCategoryId: DIVIDEND_WITHHOLDING, amount: 525 },
     ]);
+    // the Israeli tax is not in the foreign tax the report starts from
+    expect(result.foreignTaxCreditComponents[0].amount).toBeCloseTo(525, 6);
   });
 
   it('credits nothing when only Israeli tax was withheld', async () => {

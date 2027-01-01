@@ -245,8 +245,7 @@ describe('prior-period adjustments in the tax computation', () => {
       // and every other output is that of the year's whole ledger
       const { researchAndDevelopmentAddBack, taxableCumulativeResearchAndDevelopment, ...rest } =
         taxAmounts;
-      expect(rest).toEqual(
-        await calculateTaxAmounts(
+      const ofWholeLedger = await calculateTaxAmounts(
           mockInjector({}),
           2025,
           books.get(2025)!,
@@ -255,8 +254,17 @@ describe('prior-period adjustments in the tax computation', () => {
           profitAndLoss.profitBeforeTax.amount,
           undefined,
           ADMIN_CONTEXT,
-        ),
-      );
+        );
+      expect(rest).toEqual({
+        ...ofWholeLedger,
+        // the spread by year, which only the computation over the three years has
+        researchAndDevelopmentForTaxComponents: [
+          { kind: 'RESEARCH_AND_DEVELOPMENT_THIRD', year: 2023, amount: -100 },
+          { kind: 'RESEARCH_AND_DEVELOPMENT_THIRD', year: 2024, amount: -200 },
+          { kind: 'RESEARCH_AND_DEVELOPMENT_THIRD', year: 2025, amount: -300 },
+          ...ofWholeLedger.researchAndDevelopmentForTaxComponents,
+        ],
+      });
     });
 
     it('is not changed by the marks of charges booked in other years', async () => {

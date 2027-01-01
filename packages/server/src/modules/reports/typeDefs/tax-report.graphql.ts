@@ -83,6 +83,132 @@ export default gql`
     foreignTaxCredit: FinancialAmount!
     " the two rates differ and one income is in a loss while the other has a profit: the year has both a tax to pay and a loss to carry forward, because a loss is never offset against income of the other rate "
     mixedRateLoss: Boolean!
+    " what the computed lines are made of, from the computation itself: one entry per line, each with the amounts that add up to it. The lines that are a ReportCommentary carry their own breakdown (records) and are not here, nor are the tax rates and salaryExcessExpensesAmount, which are single amounts "
+    explanations: [TaxReportLineExplanation!]!
+  }
+
+  " what one line of the tax report is made of "
+  type TaxReportLineExplanation {
+    " the line that is explained "
+    line: TaxReportLine!
+    " the amounts that add up to the line, to the agora; empty when the line has nothing in the year "
+    components: [TaxReportComponent!]!
+  }
+
+  " one of the amounts that add up to a line of the tax report "
+  type TaxReportComponent {
+    " what the amount is "
+    kind: TaxReportComponentKind!
+    " the amount as it is added, in local currency, rounded to the agora "
+    amount: FinancialAmount!
+    " the amount has the sign opposite to the one its kind has elsewhere in the report, because it is taken off, or because a negative income is shown as a positive loss "
+    reversed: Boolean!
+    " the business trip or the tax category the amount is of; null for the other kinds "
+    name: String
+    " the year of a RESEARCH_AND_DEVELOPMENT_THIRD; null for the other kinds "
+    year: Int
+    " when the amount is a rate of another amount, that amount "
+    base: FinancialAmount
+    " when the amount is a rate of another amount, the rate as a fraction "
+    rate: Float
+  }
+
+  " a computed line of the tax report, one that is not a breakdown of ledger records "
+  enum TaxReportLine {
+    " researchAndDevelopmentExpensesForTax "
+    RESEARCH_AND_DEVELOPMENT_FOR_TAX
+    " businessTripsExcessExpensesAmount "
+    BUSINESS_TRIPS_EXCESS
+    " adjustedProfit "
+    ADJUSTED_PROFIT
+    " taxableIncome "
+    TAXABLE_INCOME
+    " taxableLoss "
+    TAXABLE_LOSS
+    " taxableIncomeLoss "
+    TAXABLE_INCOME_LOSS
+    " specialTaxableIncomeLoss "
+    SPECIAL_TAXABLE_INCOME_LOSS
+    " capitalLoss "
+    CAPITAL_LOSS
+    " capitalLossOffset "
+    CAPITAL_LOSS_OFFSET
+    " donationsTaxCredit "
+    DONATIONS_TAX_CREDIT
+    " uncreditedDonations "
+    UNCREDITED_DONATIONS
+    " annualTaxExpense "
+    ANNUAL_TAX_EXPENSE
+    " foreignTaxCredit "
+    FOREIGN_TAX_CREDIT
+  }
+
+  " what a component of a tax report line is "
+  enum TaxReportComponentKind {
+    " the line profitBeforeTax "
+    PROFIT_BEFORE_TAX
+    " the line researchAndDevelopmentExpensesByRecords "
+    RESEARCH_AND_DEVELOPMENT
+    " the line researchAndDevelopmentExpensesForTax "
+    RESEARCH_AND_DEVELOPMENT_FOR_TAX
+    " a third of the R&D expenses of the component's year "
+    RESEARCH_AND_DEVELOPMENT_THIRD
+    " R&D expenses on tax-excluded categories, added back "
+    NON_DEDUCTIBLE_RESEARCH_AND_DEVELOPMENT
+    " the line fines "
+    FINES
+    " the line untaxableGifts "
+    UNTAXABLE_GIFTS
+    " the line businessTripsExcessExpensesAmount "
+    BUSINESS_TRIPS_EXCESS
+    " the excess expenses of one business trip within the year "
+    BUSINESS_TRIP
+    " the part of the excess expenses of trips that cross the year end, by their days in the year "
+    YEAR_END_BUSINESS_TRIPS
+    " business trip expenses on tax-excluded categories "
+    TAX_EXCLUDED_BUSINESS_TRIPS
+    " the line salaryExcessExpensesAmount "
+    SALARY_EXCESS
+    " the line reserves "
+    RESERVES
+    " the line nontaxableLinkage "
+    NONTAXABLE_LINKAGE
+    " the line donations "
+    DONATIONS
+    " the income and expenses that belong to an earlier tax year (priorPeriodAdjustments) "
+    PRIOR_PERIOD
+    " the donations of the year that earned the tax credit "
+    CREDITED_DONATIONS
+    " the line donationsTaxCredit "
+    DONATIONS_TAX_CREDIT
+    " the line securitiesFairValue "
+    SECURITIES_FAIR_VALUE
+    " the line adjustedProfit "
+    ADJUSTED_PROFIT
+    " the line taxableIncome "
+    TAXABLE_INCOME
+    " the line specialTaxableIncome "
+    SPECIAL_TAXABLE_INCOME
+    " the line specialTaxableIncome, before the capital loss of the year's securities sales is taken off it "
+    SPECIAL_TAXABLE_INCOME_BEFORE_CAPITAL_LOSS
+    " the capital loss of the year's securities sales, with the securities expenses, before any offset "
+    SECURITIES_SALES_LOSS
+    " the line capitalLossOffset "
+    CAPITAL_LOSS_OFFSET
+    " the line capitalLoss "
+    CAPITAL_LOSS
+    " the tax on all the year's income, when the two rates are the same "
+    TAX_ON_ALL_INCOME
+    " the tax on taxableIncome, when the two rates differ "
+    TAX_ON_TAXABLE_INCOME
+    " the tax on specialTaxableIncome, when the two rates differ "
+    TAX_ON_SPECIAL_TAXABLE_INCOME
+    " the foreign tax withheld on one kind of foreign securities income, named by its withholding tax category, credited or not; for a year whose ledger is locked, all the tax booked on that category "
+    FOREIGN_TAX_WITHHELD
+    " the foreign tax withheld that is over the Israeli tax it can be credited against "
+    FOREIGN_TAX_NOT_CREDITED
+    " what rounding the other components to the agora leaves out "
+    ROUNDING
   }
 
   " a report line with its breakdown: the total, then by sort code, by account and by ledger record "

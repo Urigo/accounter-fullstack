@@ -8,9 +8,11 @@ import type {
   TaxReportYearResolvers,
 } from '../../../../__generated__/types.js';
 import {
+  addCommasToStringifiedInt,
   currentTenantYear,
   endOfTimelessYear,
   formatFinancialAmount,
+  getCurrencySymbol,
   getTimelessDateYear,
   startOfTimelessYear,
 } from '../../../../shared/helpers/index.js';
@@ -23,6 +25,7 @@ import {
   decorateLedgerRecords,
   getProfitLossReportAmounts,
 } from '../../helpers/profit-and-loss.helper.js';
+import { explainTaxReportYear } from '../../helpers/tax-report-explanations.helper.js';
 import {
   businessTripsExcessExpensesWarnings,
   calculateYearTax,
@@ -76,6 +79,7 @@ export const taxReport: ResolverFn<
 
   const yearlyReports: ResolversParentTypes['TaxReportYear'][] = [];
   for (const year of years) {
+    const yearTax = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
     const {
       profitAndLoss: { profitBeforeTax },
       researchAndDevelopment,
@@ -94,6 +98,7 @@ export const taxReport: ResolverFn<
       priorPeriodAdjustments,
       priorPeriodReliefs,
       securitiesFairValue,
+      adjustedProfitAmount,
       taxableIncomeAmount,
       taxRate,
       specialTaxableIncome,
@@ -109,7 +114,7 @@ export const taxReport: ResolverFn<
       foreignTaxCreditNotes,
       mixedRateLoss,
       donationsTaxCredit,
-    } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
+    } = yearTax;
 
     yearlyReports.push({
       year,
@@ -147,6 +152,7 @@ export const taxReport: ResolverFn<
       priorPeriodAdjustments,
       securitiesFairValue,
 
+      adjustedProfit: adjustedProfitAmount,
       taxableIncome: taxableIncomeAmount,
       taxRate,
       specialTaxableIncome,
@@ -161,6 +167,7 @@ export const taxReport: ResolverFn<
       capitalLoss,
       foreignTaxCredit,
       mixedRateLoss,
+      explanations: explainTaxReportYear(yearTax, id => financialEntitiesDict.get(id)?.name),
     });
   }
 
@@ -169,6 +176,15 @@ export const taxReport: ResolverFn<
     id: ['tax-report', reportYear, ...referenceYears].join('-'),
     report: yearlyReports.find(report => report.year === reportYear)!,
     reference: yearlyReports.filter(report => report.year !== reportYear),
+  };
+};
+
+/** With two decimals at any size: `formatFinancialAmount` shows one agora as 0.0100 */
+const formatToAgorot = (amount: number, currency: string) => {
+  const formatted = formatFinancialAmount(amount, currency);
+  return {
+    ...formatted,
+    formatted: `${getCurrencySymbol(formatted.currency)} ${addCommasToStringifiedInt(amount.toFixed(2))}`,
   };
 };
 
@@ -283,16 +299,32 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
     const { defaultLocalCurrency } = await injector
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
-    return formatFinancialAmount(
-      parent.taxableIncome + parent.specialTaxableIncome.amount,
-      defaultLocalCurrency,
-    );
+    return formatFinancialAmount(parent.adjustedProfit, defaultLocalCurrency);
   },
   taxableIncome: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
     return formatFinancialAmount(parent.taxableIncome, defaultLocalCurrency);
+  },
+  explanations: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return parent.explanations.map(({ line, components }) => ({
+      line,
+      components: components.map(
+        ({ kind, amount, reversed = false, name = null, year = null, base, rate = null }) => ({
+          kind,
+          amount: formatToAgorot(amount, defaultLocalCurrency),
+          reversed,
+          name,
+          year,
+          base: base == null ? null : formatToAgorot(base, defaultLocalCurrency),
+          rate,
+        }),
+      ),
+    }));
   },
   taxRate: parent => parent.taxRate,
   specialTaxableIncome: async (parent, _, { injector }) => {

@@ -111,6 +111,7 @@ describe('taxReportSheets', () => {
     donations: line(),
     priorPeriodAdjustments: line(),
     securitiesFairValue: line(),
+    adjustedProfit: 950,
     taxableIncome: 750,
     taxRate: 0.23,
     specialTaxableIncome: line(990, { support: 200 }),
@@ -125,6 +126,7 @@ describe('taxReportSheets', () => {
     uncreditedDonations: 0,
     foreignTaxCredit: 0,
     mixedRateLoss: false,
+    explanations: [],
   };
 
   it('writes the adjusted profit as the screen computes it, and the rates as percents', async () => {
