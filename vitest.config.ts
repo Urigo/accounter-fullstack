@@ -119,6 +119,9 @@ export default defineConfig({
             '**/*.integration.test.ts',
             // Client tests live in the `client` project below, which runs without a database.
             '**/packages/client/**',
+            // These start processes from the built code, which a unit run does not have. They run in
+            // `.github/workflows/page-pictures-test.yml`.
+            '**/packages/page-pictures/**',
           ],
         },
       },

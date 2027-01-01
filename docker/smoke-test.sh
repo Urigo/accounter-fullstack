@@ -1,18 +1,19 @@
 #!/bin/sh
-# Starts the three images next to an empty throwaway Postgres, and checks that each answers its
-# health check, runs unprivileged and stops cleanly. Signing in is on, as it is on a deployed server.
-# The server also applies its migrations, the way a release starts it. Needs only Docker.
+# Starts the images next to an empty throwaway Postgres, and checks that each answers its health
+# check, runs unprivileged and stops cleanly. Signing in is on, as it is on a deployed server. The
+# server also applies its migrations, the way a release starts it. Needs only Docker.
 #
-#   sh docker/smoke-test.sh <server image> <mcp-server image> <email-gateway image>
+#   sh docker/smoke-test.sh <server image> <mcp-server image> <email-gateway image> [<page-pictures image>]
 set -eu
 server_image=$1
 mcp_image=$2
 gateway_image=$3
+pictures_image=${4:-}
 run=accounter-smoke-$$
 
 cleanup() {
-  docker rm -f "$run-server" "$run-server-2" "$run-server-failing" "$run-mcp" "$run-gateway" "$run-db" \
-    > /dev/null 2>&1 || true
+  docker rm -f "$run-server" "$run-server-2" "$run-server-failing" "$run-mcp" "$run-gateway" \
+    "$run-pictures" "$run-db" > /dev/null 2>&1 || true
   docker network rm "$run" > /dev/null 2>&1 || true
   rm -f "$answer"
 }
@@ -155,3 +156,12 @@ check_finishes "$run-gateway" "http://$run-gateway:3000/webhook" \
   '{"x-cf-timestamp":"1","x-cf-signature":"0","x-cf-nonce":"1","x-cf-recipient":"a@example.test","x-cf-message-id":"1"}' \
   "$run-server-2"
 check_stops "$run-server-2"
+
+[ -n "$pictures_image" ] || exit 0
+echo "page-pictures"
+# As closed off as it is meant to be. It has drawn a page when its health check answers.
+docker run -d --name "$run-pictures" --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges "$pictures_image" > /dev/null
+wait_for "$run-pictures" http://localhost:4010/health
+check_unprivileged "$run-pictures" node
+check_stops "$run-pictures"

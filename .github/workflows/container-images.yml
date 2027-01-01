@@ -37,11 +37,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # The way release.yml builds them. Nothing is pushed anywhere.
+      # The way release.yml builds them, and one that is not released yet. Nothing is pushed anywhere.
       - name: Build the images
-        run: RELEASE=check docker buildx bake -f docker/release.hcl
+        run: RELEASE=check docker buildx bake -f docker/release.hcl default page-pictures
 
       - name: Start the servers and check them
         run:
           sh docker/smoke-test.sh local/accounter-server:check local/accounter-mcp-server:check
-          local/accounter-email-gateway:check
+          local/accounter-email-gateway:check local/accounter-page-pictures:check

@@ -1,9 +1,11 @@
 # syntax=docker/dockerfile:1
 
-# The API server and the MCP server, one target each. Build from the repo root:
+# The API server, the MCP server and the service that draws pages, one target each. Build from the
+# repo root:
 #
 #   docker build -f docker/Dockerfile --target server -t accounter-server .
 #   docker build -f docker/Dockerfile --target mcp-server -t accounter-mcp-server .
+#   docker build -f docker/Dockerfile --target page-pictures -t accounter-page-pictures .
 #
 # See docs/operations/container-images.md. The email gateway has its own Dockerfile, because it
 # needs Chromium.
@@ -57,6 +59,11 @@ FROM workspace AS mcp-server-build
 RUN yarn generate:graphql && yarn workspace @accounter/mcp-server build
 RUN yarn workspaces focus @accounter/mcp-server --production && sh docker/collect-runtime.sh mcp-server /runtime
 
+# --- Page pictures ---
+FROM workspace AS page-pictures-build
+RUN yarn workspace @accounter/page-pictures build
+RUN yarn workspaces focus @accounter/page-pictures --production && sh docker/collect-runtime.sh page-pictures /runtime
+
 # --- Runtime images ---
 # The app files belong to root and the process runs as `node`, so it cannot change its own code.
 # `node` is the container's main process, not Yarn, so it receives the stop signal and can drain.
@@ -69,6 +76,12 @@ FROM runtime AS mcp-server
 COPY --from=mcp-server-build /runtime /app
 WORKDIR /app/packages/mcp-server
 EXPOSE 3100
+
+FROM runtime AS page-pictures
+COPY --from=page-pictures-build /runtime /app
+WORKDIR /app/packages/page-pictures
+CMD ["node", "dist/main.js"]
+EXPOSE 4010
 
 FROM runtime AS server
 COPY --from=server-build /runtime /app
