@@ -29,11 +29,11 @@ export const notes: readonly Note[] = [
     body:
       'A charge is incomplete while validationData.missingInfo is not empty. The reasons: ' +
       'COUNTERPARTY (no single other party: set it on the transactions or documents), ' +
-      'TRANSACTIONS (no transaction, or one without a counterparty or a debit date), DOCUMENTS ' +
-      '(no invoice or receipt, or a document with missing fields), VAT (the documents carry no ' +
-      'VAT), DESCRIPTION, TAGS and TAX_CATEGORY. The rules depend on the charge type, and a ' +
-      'reason is reported only where it is required: internal transfers, payroll and financial ' +
-      'charges need less. A charge that really needs no documents or no VAT can be marked ' +
+      'TRANSACTIONS (none, or one without a counterparty or a debit date), DOCUMENTS (no ' +
+      'invoice or receipt, or one with missing fields), VAT (the documents carry none), ' +
+      'BANK_DEPOSIT (a deposit charge with no deposit: assignChargeToDeposit), DESCRIPTION, ' +
+      'TAGS and TAX_CATEGORY. The rules depend on the charge type: a reason is reported only ' +
+      'where it is required. A charge that really needs no documents or no VAT can be marked ' +
       'optionalDocuments or optionalVAT with updateCharge. List them with chargesMissingInfo.',
   },
   {
