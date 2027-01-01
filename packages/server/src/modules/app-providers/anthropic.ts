@@ -17,6 +17,7 @@ export const OCR_PROMPT = [
   '- Issuer and recipient details (names and VAT/registration numbers)',
   '- Monetary amounts (total and VAT)',
   '- Date and reference numbers',
+  '- Invoice number, also when the document is a receipt that names the invoice it is for',
   '- Allocation number (if VAT exists and applicable): copy the full code verbatim, never shorten it',
   '- Description or remarks',
   '',
@@ -82,6 +83,13 @@ const documentDataSchema = z.object({
     .string()
     .describe(
       'Complete document identifier including any separators (e.g., dashes, slashes). Return empty string if missing.',
+    ),
+  // Apart from `referenceCode`, which on a receipt is the number of the receipt. Email ingestion
+  // needs it to tell a receipt that is also the invoice (`email-documents.helper.ts`).
+  invoiceNumber: z
+    .string()
+    .describe(
+      'Invoice number exactly as printed on the document, also when the document is a receipt and its own number is another one. Return empty string if no invoice number is printed.',
     ),
   // The model returns the code verbatim; the 9-digit allocation number is sliced off in code
   // (see `normalizeAllocationNumber`), since LLMs miscount digit positions in long numbers.

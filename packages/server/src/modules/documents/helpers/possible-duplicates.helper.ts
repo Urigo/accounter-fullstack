@@ -58,7 +58,8 @@ export type PossibleDuplicate<T> = {
 
 type ComparisonKind = 'TAX_INVOICE' | 'RECEIPT' | 'CREDIT_INVOICE' | 'PROFORMA';
 
-function comparisonKind(type: DuplicateComparableDocument['type']): ComparisonKind | null {
+/** The kind a document is compared within; null for a type that has none. */
+export function comparisonKind(type: DuplicateComparableDocument['type']): ComparisonKind | null {
   switch (type) {
     case 'INVOICE':
     case 'INVOICE_RECEIPT':
