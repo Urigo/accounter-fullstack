@@ -59,7 +59,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "oxlint": "1.99.0",
+    "oxlint": "1.100.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
     "prettier": "3.10.3",
