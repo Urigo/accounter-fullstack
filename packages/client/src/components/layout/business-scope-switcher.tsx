@@ -72,7 +72,7 @@ export function BusinessScopeSwitcher(): ReactElement | null {
 
   if (options.length === 1) {
     return (
-      <span className="flex items-center gap-1.5 text-xl" data-slot="business-scope">
+      <span className="truncate text-xl" dir="auto" title={label} data-slot="business-scope">
         {label}
       </span>
     );
@@ -99,12 +99,14 @@ export function BusinessScopeSwitcher(): ReactElement | null {
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className="h-9 gap-1.5 px-2 text-xl font-normal"
+          className="h-9 min-w-0 shrink gap-1.5 px-2 text-xl font-normal"
           data-slot="business-scope"
-          title={t('Business scope: the books these screens show')}
+          title={`${label}\n${t('Business scope: the books these screens show')}`}
         >
           <Building2 className="size-4 text-muted-foreground" />
-          <span className="max-w-64 truncate">{label}</span>
+          <span className="max-w-72 truncate" dir="auto">
+            {label}
+          </span>
           <ChevronDown className="size-4 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>

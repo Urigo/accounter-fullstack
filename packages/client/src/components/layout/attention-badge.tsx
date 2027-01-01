@@ -66,7 +66,7 @@ export function AttentionBadge(): ReactElement | null {
       >
         <CircleAlert className="size-4" />
         <span>{count.toLocaleString()}</span>
-        <span className="hidden xl:inline">{t('to fix')}</span>
+        <span className="hidden 2xl:inline">{t('to fix')}</span>
       </Link>
     </Tooltip>
   );

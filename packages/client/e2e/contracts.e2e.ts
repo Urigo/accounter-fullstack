@@ -20,6 +20,7 @@ const run = Date.now().toString(36);
 const ENDED = `Ended client ${run}`;
 const ENDING = `Ending client ${run}`;
 const FRESH = `Fresh client ${run}`;
+const FORGOTTEN = `Forgotten client ${run}`;
 
 const dayFromNow = (days: number): string =>
   new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -70,12 +71,17 @@ test.beforeAll(() =>
     await addContract(await addClient(ENDED, null), -400, -36);
     await addContract(await addClient(ENDING, '0f0b1f0e-8d0c-4a58-9d0b-3b1f9a4f2c11'), -335, 29);
     await addClient(FRESH, null);
+    await addContract(
+      await addClient(FORGOTTEN, '5d1c7b62-3a0e-4d0c-9a51-6f5f0c7e2b90'),
+      -400,
+      -20,
+    );
   }),
 );
 
 test.afterAll(() =>
   withDatabase(async client => {
-    const names = [[ENDED, ENDING, FRESH]];
+    const names = [[ENDED, ENDING, FRESH, FORGOTTEN]];
     const ids = 'SELECT id FROM accounter_schema.financial_entities WHERE name = ANY($1::text[])';
     await client.query(
       `DELETE FROM accounter_schema.clients_contracts WHERE client_id IN (${ids})`,
@@ -127,6 +133,81 @@ test('loads with one contracts request, none through urql, and says what needs a
   expect(lists).toHaveLength(1);
   expect(sent.urql).toEqual([]);
 });
+
+test('the header says which contracts need attention, leads to each, and drops what was handled', async ({
+  page,
+}) => {
+  const button = page.locator('[data-slot="contract-reminders"]');
+  const line = page.getByRole('menuitem', { name: FORGOTTEN });
+  const count = async () => Number.parseInt((await button.textContent()) ?? '', 10);
+
+  await page.goto('/documents/issue-documents');
+  await button.click();
+  await expect(line).toContainText('Past its end');
+  await expect(line).toContainText(/Ended \d+ days ago/);
+  await line.click();
+  await expect(page).toHaveURL(/\/businesses\/contracts\?view=attention&q=/);
+  await expect(page.locator('tr[data-contract]')).toHaveCount(1);
+  await expect(rowOf(page, FORGOTTEN)).toBeVisible();
+
+  const before = await count();
+  await act(page, FORGOTTEN, 'Mark as inactive');
+  await expect(rowOf(page, FORGOTTEN)).toHaveCount(0);
+  // With no reload, and without waiting for the page to be opened again
+  await expect.poll(count).toBe(before - 1);
+  await button.click();
+  await expect(page.getByRole('menuitem', { name: ENDED })).toBeVisible();
+  await expect(line).toHaveCount(0);
+
+  await page.getByRole('menuitem', { name: 'Show them in Contracts' }).click();
+  await expect(page).toHaveURL(/\/businesses\/contracts\?view=attention$/);
+  await expect(rowOf(page, ENDED)).toBeVisible();
+});
+
+/**
+ * What covers what in the header, or runs out of the screen, and how much shows of the name of the
+ * business, which is cut short where there is no room for all of it.
+ */
+const readHeader = (page: Page) =>
+  page.locator('nav:has([data-slot="business-scope"])').evaluate(nav => {
+    const items = [...nav.querySelectorAll<HTMLElement>('h1, img, button, [data-slot]')]
+      .filter(
+        item =>
+          item.getClientRects().length > 0 && !item.parentElement!.closest('button, [data-slot]'),
+      )
+      .map(item => {
+        const { left, right } = item.getBoundingClientRect();
+        return { name: item.dataset.slot ?? item.tagName, left, right };
+      })
+      .sort((a, b) => a.left - b.left);
+    const scope = nav.querySelector<HTMLElement>('[data-slot="business-scope"]')!;
+    const name = scope.querySelector<HTMLElement>('.truncate') ?? scope;
+    return {
+      covered: items.flatMap((item, index) => {
+        const next = items[index + 1] ?? { name: 'the edge of the screen', left: innerWidth };
+        return item.right > next.left + 0.5 ? [`${item.name} by ${next.name}`] : [];
+      }),
+      nameReadable: name.clientWidth >= Math.min(name.scrollWidth, 100),
+    };
+  });
+
+for (const language of ['en', 'he']) {
+  test(`nothing in the header covers anything else on any screen (${language})`, async ({
+    page,
+  }) => {
+    await page.addInitScript(value => localStorage.setItem('accounter-lang', value), language);
+    trackChargesList(page);
+    await page.goto('/businesses/contracts');
+    await expect(page.locator('[data-slot="contract-reminders"]')).toBeVisible();
+    await settle(page);
+    for (const width of [1024, 1280, 1440, 1536, 1728, 1920]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect
+        .soft(await readHeader(page), `${width} pixels wide`)
+        .toEqual({ covered: [], nameReadable: true });
+    }
+  });
+}
 
 test('keeps the filters in the address, and selects only what they show', async ({ page }) => {
   await page.goto('/businesses/contracts');

@@ -296,9 +296,7 @@ test('a list that could not be read says so, whatever the header read, and tries
     await route.fallback();
   });
   // The header's task reads the same month's billing, with fewer fields.
-  const task = page.waitForResponse(response =>
-    reads(response.request(), 'UseDocumentsToIssueQuery'),
-  );
+  const task = page.waitForResponse(response => reads(response.request(), 'UseHeaderTasksQuery'));
   await page.goto('/documents/issue-documents');
   await task;
   await expect(page.locator('[data-slot="next-deadline"]')).toBeVisible();

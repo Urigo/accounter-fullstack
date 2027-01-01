@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Link } from 'react-router';
-import { useDocumentsToIssue } from '../../hooks/use-documents-to-issue.js';
+import { useHeaderTasks } from '../../hooks/use-header-tasks.js';
 import { usePaysThroughDeel } from '../../hooks/use-pays-through-deel.js';
 import { t } from '../../i18n/index.js';
 import {
@@ -32,7 +32,7 @@ export function NextDeadline(): ReactElement | null {
   // Deel salaries are due with a VAT report, which comes first.
   const [wanted, setWanted] = useState(false);
   const paysThroughDeel = usePaysThroughDeel(wanted);
-  const clientDocuments = useDocumentsToIssue()?.clientDocuments;
+  const clientDocuments = useHeaderTasks()?.clientDocuments;
   const today = new Date();
   const deadlines = upcomingDeadlines(today, LISTED_DEADLINES, {
     paysThroughDeel,

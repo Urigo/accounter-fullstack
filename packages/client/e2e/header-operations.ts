@@ -7,12 +7,13 @@
 export const HEADER_OPERATIONS: ReadonlySet<string> = new Set([
   'AttentionBadgeQuery',
   'SyncStatusQuery',
-  'UseDocumentsToIssueQuery',
+  'UseHeaderTasksQuery',
   'UseOpenIssuesCountQuery',
   'UseAgentFeedbackCountQuery',
   'UseMyMembershipsQuery',
   // The same reads as earlier builds sent them. The benchmark compares such a build with a newer
   // one, and must leave the header out of both.
+  'UseDocumentsToIssueQuery',
   'ReceiptsToIssueBadgeQuery',
   'HeaderAttentionCount',
   'HeaderSyncStatus',

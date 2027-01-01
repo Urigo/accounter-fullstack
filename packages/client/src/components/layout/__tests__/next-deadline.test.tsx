@@ -2,20 +2,21 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { DocumentsToIssue } from '../../../hooks/use-documents-to-issue.js';
+import type { HeaderTasks } from '../../../hooks/use-header-tasks.js';
 import { NextDeadline } from '../next-deadline.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { usePaysThroughDeel, useDocumentsToIssue } = vi.hoisted(() => ({
-  useDocumentsToIssue: vi.fn<() => DocumentsToIssue | undefined>(),
+const { usePaysThroughDeel, useHeaderTasks } = vi.hoisted(() => ({
+  useHeaderTasks: vi.fn<() => HeaderTasks | undefined>(),
   usePaysThroughDeel: vi.fn((enabled: boolean) => enabled),
 }));
 vi.mock('../../../hooks/use-pays-through-deel.js', () => ({ usePaysThroughDeel }));
-vi.mock('../../../hooks/use-documents-to-issue.js', () => ({ useDocumentsToIssue }));
-const toIssue = (outstanding: number): DocumentsToIssue => ({
+vi.mock('../../../hooks/use-header-tasks.js', () => ({ useHeaderTasks }));
+const toIssue = (outstanding: number): HeaderTasks => ({
   receipts: 0,
   clientDocuments: { outstanding, due: 5 },
+  contracts: [],
 });
 
 let container: HTMLDivElement;
@@ -31,7 +32,7 @@ const render = () =>
   );
 
 beforeEach(() => {
-  useDocumentsToIssue.mockReturnValue(undefined);
+  useHeaderTasks.mockReturnValue(undefined);
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -66,10 +67,10 @@ it('lists Deel salaries when opened from the keyboard', () => {
 
 it('names the documents to issue once it is known that some are, and drops them when none is', () => {
   expect(button().textContent).not.toContain('Client documents');
-  useDocumentsToIssue.mockReturnValue(toIssue(3));
+  useHeaderTasks.mockReturnValue(toIssue(3));
   render();
   expect(button().textContent).toContain('Client documents due');
-  useDocumentsToIssue.mockReturnValue(toIssue(0));
+  useHeaderTasks.mockReturnValue(toIssue(0));
   render();
   expect(button().textContent).not.toContain('Client documents');
 });

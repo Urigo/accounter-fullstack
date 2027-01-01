@@ -244,7 +244,7 @@ test("the header's reads wait for the page's own", async ({ page }) => {
   expect(header.map(entry => entry.name).toSorted(), 'what the header reads').toEqual([
     'AttentionBadgeQuery',
     'SyncStatusQuery',
-    'UseDocumentsToIssueQuery',
+    'UseHeaderTasksQuery',
     'UseOpenIssuesCountQuery',
   ]);
 });

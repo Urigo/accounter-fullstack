@@ -2,16 +2,16 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DocumentsToIssue } from '../../../hooks/use-documents-to-issue.js';
+import type { HeaderTasks } from '../../../hooks/use-header-tasks.js';
 import { ROUTES } from '../../../router/routes.js';
 import { ReceiptsToIssueBadge, ReceiptsToIssueBadgeView } from '../receipts-to-issue-badge.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { useDocumentsToIssue } = vi.hoisted(() => ({
-  useDocumentsToIssue: vi.fn<() => DocumentsToIssue | undefined>(),
+const { useHeaderTasks } = vi.hoisted(() => ({
+  useHeaderTasks: vi.fn<() => HeaderTasks | undefined>(),
 }));
-vi.mock('../../../hooks/use-documents-to-issue.js', () => ({ useDocumentsToIssue }));
+vi.mock('../../../hooks/use-header-tasks.js', () => ({ useHeaderTasks }));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -58,13 +58,14 @@ describe('ReceiptsToIssueBadgeView', () => {
 
 describe('ReceiptsToIssueBadge', () => {
   it('shows nothing until the count arrives', () => {
-    useDocumentsToIssue.mockReturnValue(undefined);
+    useHeaderTasks.mockReturnValue(undefined);
     render(<ReceiptsToIssueBadge />);
     expect(badge()).toBeNull();
 
-    useDocumentsToIssue.mockReturnValue({
+    useHeaderTasks.mockReturnValue({
       receipts: 4,
       clientDocuments: { outstanding: 0, due: 0 },
+      contracts: [],
     });
     render(<ReceiptsToIssueBadge />);
     expect(badge()!.textContent).toContain('4');

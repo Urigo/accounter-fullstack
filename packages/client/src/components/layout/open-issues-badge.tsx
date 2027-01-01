@@ -27,7 +27,7 @@ export function OpenIssuesBadgeView({ count }: { count: number }): ReactElement 
       >
         <MessageSquareWarning className="size-4" />
         <span>{count.toLocaleString()}</span>
-        <span className="hidden xl:inline">{t('open')}</span>
+        <span className="hidden 2xl:inline">{t('open')}</span>
       </Link>
     </Tooltip>
   );
