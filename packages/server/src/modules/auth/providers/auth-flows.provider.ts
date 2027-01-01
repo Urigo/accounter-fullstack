@@ -1,12 +1,15 @@
 import { Injectable, Scope } from 'graphql-modules';
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { hashSecret, newSecret } from '../../../auth/secrets.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
   IDeleteExpiredAuthFlowsQuery,
+  IFindAuthFlowQuery,
   IInsertAuthFlowQuery,
   ITakeAuthFlowQuery,
 } from '../types.js';
+import type { ProvenLogin } from './user-accounts.provider.js';
 
 const insertAuthFlow = sql<IInsertAuthFlowQuery>`
   INSERT INTO accounter_schema.auth_flows (token_hash, kind, user_id, data, expires_at)
@@ -17,6 +20,14 @@ const insertAuthFlow = sql<IInsertAuthFlowQuery>`
     $data!::jsonb,
     NOW() + $ttlSeconds!::int * INTERVAL '1 second'
   );
+`;
+
+const findAuthFlow = sql<IFindAuthFlowQuery>`
+  SELECT user_id, data
+  FROM accounter_schema.auth_flows
+  WHERE token_hash = $tokenHash!
+    AND kind = $kind!
+    AND expires_at > NOW();
 `;
 
 // Deleting is what makes a flow work once: of two requests with the same token, one gets the row.
@@ -46,6 +57,10 @@ export type AuthFlowData = {
   };
   PASSKEY_SIGN_IN: Record<string, never>;
   PASSKEY_REGISTRATION: Record<string, never>;
+  /** The login that was proven. It counts with the second step, and changes nothing until then. */
+  SECOND_STEP: { login: ProvenLogin; returnTo: string };
+  /** What the app that is being set up makes its codes from. */
+  AUTHENTICATOR_APP: { secretEncrypted: string };
 };
 
 export type AuthFlowKind = keyof AuthFlowData;
@@ -84,12 +99,28 @@ export class AuthFlowsProvider {
     return token;
   }
 
-  /** Ends the flow and returns what it remembered. Null when it is unknown, used or expired. */
-  public async take<Kind extends AuthFlowKind>(
+  /** What a flow remembers, which goes on. Null when it is unknown, used or expired. */
+  public async find<Kind extends AuthFlowKind>(
     kind: Kind,
     token: string,
   ): Promise<{ userId: string | null; data: AuthFlowData[Kind] } | null> {
-    const [flow] = await takeAuthFlow.run({ tokenHash: hashSecret(token), kind }, this.db.pool);
+    const [flow] = await findAuthFlow.run({ tokenHash: hashSecret(token), kind }, this.db.pool);
+    return flow ? { userId: flow.user_id, data: flow.data as AuthFlowData[Kind] } : null;
+  }
+
+  /**
+   * Ends the flow and returns what it remembered. Null when it is unknown, used or expired. In a
+   * transaction that is undone, the flow goes on.
+   */
+  public async take<Kind extends AuthFlowKind>(
+    kind: Kind,
+    token: string,
+    client?: PoolClient,
+  ): Promise<{ userId: string | null; data: AuthFlowData[Kind] } | null> {
+    const [flow] = await takeAuthFlow.run(
+      { tokenHash: hashSecret(token), kind },
+      client ?? this.db.pool,
+    );
     return flow?.is_live ? { userId: flow.user_id, data: flow.data as AuthFlowData[Kind] } : null;
   }
 

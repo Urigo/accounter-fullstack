@@ -183,6 +183,8 @@ const config: CodegenConfig = {
           CorporateTaxRulingComplianceReport:
             '../shared/types#CorporateTaxRulingComplianceReportProto',
           Contract: '../modules/contracts/types.js#IGetAllOpenContractsResult',
+          ContractBilling: '../modules/documents/types.js#ContractBillingProto',
+          ContractsBilling: '../modules/documents/types.js#ContractsBillingProto',
           Country: '../shared/enums.js#CountryCode as CountryCodeEnum',
           CreditcardBankCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           CreditInvoice: '../modules/documents/types.js#IGetAllDocumentsResult',

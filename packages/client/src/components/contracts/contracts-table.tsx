@@ -8,7 +8,6 @@ import {
   MoreVertical,
 } from 'lucide-react';
 import { Link } from 'react-router';
-import type { ContractIssueBlocker } from '../../gql/schema-types.js';
 import { productName, standardBillingCycle, standardPlan } from '../../helpers/contracts.js';
 import { formatTimelessDate, type TimelessDateString } from '../../helpers/dates.js';
 import { getDocumentNameFromType } from '../../helpers/documents.js';
@@ -38,6 +37,7 @@ import {
   type SortKey,
 } from './contracts-model.js';
 import { wholeAmount } from './contracts-totals.js';
+import { ISSUE_BLOCKER_TEXT } from './issue-blocker-text.js';
 
 /** What a phone has no room for as columns: the open row has all of it. */
 const WIDE_ONLY = 'hidden md:table-cell';
@@ -45,14 +45,6 @@ const COLUMNS = 9;
 const LATE = 'text-hc-warning';
 
 const day = (date: string): string => formatTimelessDate(date as TimelessDateString);
-
-const BLOCKER_TEXT: Record<ContractIssueBlocker, string> = {
-  CLIENT_NOT_IN_GREEN_INVOICE: t(
-    'The client has no Green Invoice id, so no document can be issued',
-  ),
-  MISSING_PRODUCT: t('No product is set, so no document can be issued'),
-  MISSING_PLAN: t('No plan is set, so no document can be issued'),
-};
 
 function termNote({ contract, stage }: ContractItem, today: string): string {
   if (stage === 'inactive') {
@@ -80,7 +72,7 @@ function attentionLabel(attention: Attention): { label: string; reason: string }
     case 'ending':
       return { label: t('Renew soon'), reason: t('It ends soon and nothing follows it') };
     case 'blocked':
-      return { label: t("Can't be billed"), reason: BLOCKER_TEXT[attention.blocker] };
+      return { label: t("Can't be billed"), reason: ISSUE_BLOCKER_TEXT[attention.blocker] };
     case 'zero':
       return { label: t('No amount'), reason: t('Its amount is zero') };
   }
@@ -298,7 +290,7 @@ function ContractRow({
       <TableCell className="ps-3">
         <Checkbox
           aria-label={t('Select {name}', { name })}
-          title={issueBlocker ? BLOCKER_TEXT[issueBlocker] : undefined}
+          title={issueBlocker ? ISSUE_BLOCKER_TEXT[issueBlocker] : undefined}
           disabled={!!issueBlocker}
           checked={checked}
           onCheckedChange={onCheck}

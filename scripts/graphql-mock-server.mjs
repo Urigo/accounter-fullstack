@@ -66,7 +66,7 @@ const mocks = {
   // edits are there to try.
   ValidationData: () => ({ missingInfo: ['DESCRIPTION', 'TAGS'] }),
   UserContext: () => ({ activeReadScope: [MOCK_BUSINESS_ID] }),
-  Viewer: () => ({ isSuperAdmin: process.env.MOCK_SUPER_ADMIN !== '0' }),
+  Viewer: () => ({ isSuperAdmin: process.env.MOCK_SUPER_ADMIN !== '0', secondStepDue: null }),
   // Open requests, so the super-admin dashboard's Requests tab has rows to approve or decline.
   WorkspaceRequest: () => ({
     email: 'founder@example.com',

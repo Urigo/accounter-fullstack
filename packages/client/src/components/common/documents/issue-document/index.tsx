@@ -8,7 +8,7 @@ import {
   DocumentLanguage,
   DocumentType,
   DocumentVatType,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import { useIssueDocument } from '../../../../hooks/use-issue-document.js';
 import { usePreviewDocument } from '../../../../hooks/use-preview-document.js';
 import { t } from '../../../../i18n/index.js';
@@ -17,11 +17,10 @@ import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import {
   EditIssuedDocumentForm,
-  getDocumentTypeOptions,
   getLinkTypeForDocumentType,
   type PreviewDocumentInput,
 } from '../../forms/index.js';
-import { IssueDocumentModal, type IssueDocumentData } from './issue-document-modal.js';
+import { IssueDocumentModal, type EmailChoice } from './issue-document-modal.js';
 import { PdfViewer } from './pdf-viewer.js';
 import { RecentBusinessDocs } from './recent-business-docs.js';
 import { RecentDocsOfSameType } from './recent-docs-of-same-type.js';
@@ -38,8 +37,6 @@ interface GenerateDocumentProps {
   onIssued?: () => void;
   chargeId?: string;
 }
-
-const documentTypes = getDocumentTypeOptions();
 
 const formDefaults: PreviewDocumentInput = {
   type: DocumentType.Invoice,
@@ -130,18 +127,17 @@ export function GenerateDocument({
   }, [onDone, formData]);
 
   const handleIssue = useCallback(
-    async (issueData: IssueDocumentData) => {
-      const issued = await issueDocument({
-        input: formData,
-        chargeId,
-        ...issueData,
-      });
+    async (input: PreviewDocumentInput, email: EmailChoice) => {
+      const issued = await issueDocument({ input, chargeId, ...email });
       if (issued) {
+        setIsIssueModalOpen(false);
         // The charge just gained a document — let the host reload it.
         onIssued?.();
+        onClose();
       }
+      return !!issued;
     },
-    [formData, chargeId, issueDocument, onIssued],
+    [chargeId, issueDocument, onIssued, onClose],
   );
 
   const isIssueDisabled = !isPreviewCurrent || previewFetching || hasFormChanged;
@@ -279,18 +275,13 @@ export function GenerateDocument({
           </div>
         </div>
 
-        {/* Issue Document Modal */}
-        <IssueDocumentModal
-          isOpen={isIssueModalOpen}
-          onClose={() => {
-            setIsIssueModalOpen(false);
-            onClose();
-          }}
-          onIssue={handleIssue}
-          clientName={formData.client?.name}
-          clientEmails={formData.client?.emails}
-          documentType={documentTypes.find(t => t.value === formData.type)?.value}
-        />
+        {isIssueModalOpen && (
+          <IssueDocumentModal
+            document={formData}
+            onClose={() => setIsIssueModalOpen(false)}
+            onIssue={handleIssue}
+          />
+        )}
       </div>
     </div>
   );

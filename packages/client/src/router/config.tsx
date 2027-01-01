@@ -11,7 +11,12 @@ import {
   businessTabBreadcrumb,
   taxCategoryTabBreadcrumb,
 } from './entity-tab-breadcrumbs.js';
-import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
+import {
+  LandingRoute,
+  ProtectedRoute,
+  PublicOnlyGuard,
+  SignedInRoute,
+} from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
 import { RootLayout } from './layouts/root-layout.js';
 import { lazyScreen, ScreenFallbackContext } from './lazy-screen.js';
@@ -26,6 +31,7 @@ import {
   expenseSettingsLoader,
   expensesLoader,
   financialStatementsLoader,
+  issueDocumentsLoader,
   loadAllChargesScreen,
   loadBusinessScreen,
   loadTaxCategoryScreen,
@@ -441,6 +447,11 @@ const AcceptInvitationPage = lazyScreen(() =>
 const WelcomePage = lazyScreen(() =>
   import('../components/screens/welcome.js').then(m => ({ default: m.WelcomePage })),
 );
+const WelcomeAccountPage = lazyScreen(() =>
+  import('../components/screens/welcome-account.js').then(m => ({
+    default: m.WelcomeAccountPage,
+  })),
+);
 
 // Public landing page
 /** Exported for `index.tsx`, which loads it before it draws over the landing page in the HTML. */
@@ -542,6 +553,13 @@ export const routes: RouteObject[] = [
         element: withSuspense(WelcomePage),
         handle: {
           title: t('Welcome'),
+        },
+      },
+      {
+        path: ROUTES.WELCOME_ACCOUNT,
+        element: <SignedInRoute>{withSuspense(WelcomeAccountPage)}</SignedInRoute>,
+        handle: {
+          title: t('Your account'),
         },
       },
 
@@ -751,7 +769,8 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: 'issue-documents',
-                    element: withSuspense(IssueDocuments),
+                    element: withSuspense(IssueDocuments, <TableSkeleton />),
+                    loader: issueDocumentsLoader,
                     handle: {
                       title: t('Issue Monthly Documents'),
                       breadcrumb: t('Issue Monthly Documents'),

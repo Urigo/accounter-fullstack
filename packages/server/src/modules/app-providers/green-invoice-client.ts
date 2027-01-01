@@ -3,6 +3,7 @@ import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import {
   _DOLLAR_defs_addClientRequest_Input,
+  _DOLLAR_defs_Document,
   _DOLLAR_defs_getClientResponse,
   _DOLLAR_defs_updateClientRequest_Input,
   createGreenInvoiceSdk,
@@ -17,7 +18,7 @@ import {
   wasLogged,
   type LogFields,
 } from '../../observability/log.js';
-import { todayTimelessDate } from '../../shared/helpers/index.js';
+import { todayTimelessDate, withTimeout } from '../../shared/helpers/index.js';
 import { AdminContextProvider } from '../admin-context/providers/admin-context.provider.js';
 import { ProviderCredentialsProvider } from '../provider-credentials/providers/provider-credentials.provider.js';
 import {
@@ -28,6 +29,11 @@ import {
 import { GreenInvoiceTokenCacheProvider } from './green-invoice-token-cache.js';
 
 const { log } = getLogger(import.meta.url);
+
+/** How long Green Invoice has to list its documents, while a person waits for it. */
+const LIST_TIMEOUT_MS = 20_000;
+/** The most documents that it lists at a time. */
+const PAGE_SIZE = 100;
 
 export type ExpenseDraft = NonNullable<
   Extract<
@@ -232,6 +238,39 @@ export class GreenInvoiceClientProvider {
     });
   }
 
+  /**
+   * A page of its documents, the one created last first. Throws when they do not come like that: a
+   * document that is overlooked here could be issued again.
+   */
+  public async listNewestDocuments(
+    page = 1,
+  ): Promise<{ documents: _DOLLAR_defs_Document[]; isLastPage: boolean }> {
+    const result = await withTimeout(
+      retryOnRateLimit(() =>
+        this.searchDocuments({ input: { pageSize: PAGE_SIZE, sort: 'creationDate', page } }),
+      ),
+      LIST_TIMEOUT_MS,
+    );
+    // An error can also come as the answer itself, which has no items
+    if (!result?.items) {
+      throw new Error('Green Invoice did not list its documents');
+    }
+    const documents = result.items.filter(document => document !== null);
+    if (documents.length > 0 && documents[0]!.creationDate < documents.at(-1)!.creationDate) {
+      throw new Error('Green Invoice did not list its documents newest first');
+    }
+    return { documents, isLastPage: result.items.length < PAGE_SIZE };
+  }
+
+  private newestDocuments: Promise<_DOLLAR_defs_Document[]> | null = null;
+
+  /** The first page of them, as it was when this operation first asked. */
+  public getNewestDocuments(): Promise<_DOLLAR_defs_Document[]> {
+    this.newestDocuments ??= this.listNewestDocuments().then(({ documents }) => documents);
+    return this.newestDocuments;
+  }
+
+  /** Issues the document, every time it is called: see `issueOnce`, its only caller. */
   public async addDocuments(...params: Parameters<Sdk['addDocument_mutation']>) {
     const sdk = await this.getSDK();
     return sdk.addDocument_mutation(...params).then(res => res.addDocument);
@@ -244,14 +283,16 @@ export class GreenInvoiceClientProvider {
 
   public async getLinkedDocuments(documentId: string) {
     const sdk = await this.getSDK();
-    return sdk.getLinkedDocuments_query({ id: documentId }).then(res => res.getLinkedDocuments);
+    return retryOnRateLimit(() => sdk.getLinkedDocuments_query({ id: documentId })).then(
+      res => res.getLinkedDocuments,
+    );
   }
 
   public async getDocumentLinks(documentId: string) {
     const sdk = await this.getSDK();
-    return sdk
-      .getDocumentsDownloadLinks_query({ id: documentId })
-      .then(res => res.getDocumentsDownloadLinks);
+    return retryOnRateLimit(() => sdk.getDocumentsDownloadLinks_query({ id: documentId })).then(
+      res => res.getDocumentsDownloadLinks,
+    );
   }
 
   /**
@@ -297,7 +338,9 @@ export class GreenInvoiceClientProvider {
   public async closeDocument(documentId: string) {
     this.invalidateDocument(documentId);
     const sdk = await this.getSDK();
-    return sdk.closeDocument_mutation({ id: documentId }).then(res => res.closeDocument);
+    return retryOnRateLimit(() => sdk.closeDocument_mutation({ id: documentId })).then(
+      res => res.closeDocument,
+    );
   }
 
   public invalidateDocument(documentId: string) {

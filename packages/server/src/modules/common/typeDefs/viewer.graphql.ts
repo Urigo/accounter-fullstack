@@ -26,6 +26,8 @@ export default gql`
     status: ViewerStatus!
     " whether the caller is a platform super-admin, who may create new client tenants; false for a caller linked to no business "
     isSuperAdmin: Boolean!
+    " from when on the caller cannot sign in without a second step, when they have not set one up yet; null when nothing is missing "
+    secondStepDue: DateTime
     " whether an open invitation exists for an address of the caller; computed only for a caller linked to no business (false otherwise). True also when listing pendingInvitations failed, so the app can send the caller to their invitation link "
     hasPendingInvitation: Boolean!
     " unaccepted, unexpired invitations sent to an address of the caller, which the caller can claim with claimInvitation; computed only for a caller linked to no business, and always empty for one without an address "

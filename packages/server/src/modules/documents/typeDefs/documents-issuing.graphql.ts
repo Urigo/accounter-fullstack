@@ -18,11 +18,29 @@ export default gql`
       " The type to draft. Omitted: deduced from the document "
       type: DocumentType
     ): DocumentDraft! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " What issuing each of these documents would run into, in their order: who it is emailed to, why it would be refused, and what may be wrong with it. Nothing is issued. Run it on the documents about to be issued, and show it to the person who decides: issuing refuses a document for the same problems, and ignores the warnings "
+    documentIssueChecks(
+      documents: [DocumentIssueInput!]!
+      " Whether they are to be emailed, as issueGreenInvoiceDocuments always does "
+      sendEmail: Boolean!
+    ): [DocumentIssueCheck!]!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " What the business's client contracts are billed for one month: each contract's draft, and the documents already issued for it. Nothing is issued; pass the drafts of the contracts that are TO_ISSUE to issueGreenInvoiceDocuments "
+    contractsBilling(
+      " A date in the month being billed, normally its first day "
+      issueMonth: TimelessDate!
+    ): ContractsBilling! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
     " One draft per active client contract with a MONTHLY billing cycle, for billing the given month: the contract's document type, amount and currency, dated the first day of the following month and due at its end. Nothing is issued; pass the drafts to issueGreenInvoiceDocuments. Fails when a contract's client has no Green Invoice id "
     periodicalDocumentDrafts(
       " A date in the month being billed, normally its first day "
       issueMonth: TimelessDate!
-    ): [DocumentDraft!]! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    ): [DocumentDraft!]!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @deprecated(
+        reason: "Use contractsBilling, which also tells which contracts were already billed for the month"
+      )
     " As periodicalDocumentDrafts, but for the given contracts only, whatever their billing cycle or status. Contract ids that do not exist are skipped "
     periodicalDocumentDraftsByContracts(
       " A date in the month being billed, normally its first day "
@@ -36,19 +54,22 @@ export default gql`
       clientId: UUID!
       " A date in the month being billed, normally its first day "
       issueMonth: TimelessDate!
-    ): DocumentDraft! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    ): DocumentDraft!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @deprecated(reason: "Use contractsBilling, or periodicalDocumentDraftsByContracts")
   }
 
   extend type Mutation {
-    " Issues several documents (invoices, receipts, proformas) through the invoicing provider (Green Invoice) in one call. Each is issued as issueGreenInvoiceDocument does, with the email sent to the client and a new charge per document unless it links to an existing one. Issuing a tax document cannot be undone; it can only be cancelled by a credit invoice. Always returns success true: check errors, which lists the documents that failed. "
+    " Issues several documents (invoices, receipts, proformas) through the invoicing provider (Green Invoice) in one call. Each is issued as issueGreenInvoiceDocument does, with the email sent to the client and a new charge per document unless it links to an existing one. A batch sent twice bills nobody twice. When Green Invoice does not answer for one document, the next ones are not sent. Issuing a tax document cannot be undone; it can only be cancelled by a credit invoice. Always returns success true: check errors, which lists the documents that failed. "
     issueGreenInvoiceDocuments(
-      " The documents to issue, normally reviewed drafts from periodicalDocumentDrafts "
+      " The documents to issue, normally reviewed drafts from contractsBilling that documentIssueChecks found no problem with "
       generateDocumentsInfo: [DocumentIssueInput!]!
     ): GenerateDocumentsResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true, external: true)
-    " Issues one document (invoice, receipt, invoice-receipt, credit invoice or proforma) through the invoicing provider (Green Invoice) and stores it as a document on a charge. Issuing a tax document cannot be undone; it can only be cancelled by a credit invoice. Check the input with previewDocument first. Documents listed in input.linkedDocumentIds are closed when still open, or cancelled when input.linkType is CANCEL. The client must have a Green Invoice id. Returns the charge that holds the new document. Every failure after input validation is reported as the same generic error. "
+    " Issues one document (invoice, receipt, invoice-receipt, credit invoice or proforma) through the invoicing provider (Green Invoice) and stores it as a document on a charge. Issuing a tax document cannot be undone; it can only be cancelled by a credit invoice. Check the input with previewDocument first. Documents listed in input.linkedDocumentIds are closed when still open, or cancelled when input.linkType is CANCEL. The client must have a Green Invoice id. A document is issued once, however often it is sent: it is refused for the problems documentIssueChecks reports, such as the same document (client, type, date, text and amount) issued before, or its contract billed for the month already. One that was cancelled, or closed with no payment, can be issued again. After an error that says it may have been issued, do not change the document to get it through: send the same one again, or run checkUnconfirmedDocuments. Returns the charge that holds the new document. "
     issueGreenInvoiceDocument(
       " The document to issue, normally a reviewed DocumentDraft "
       input: DocumentIssueInput!
@@ -64,11 +85,58 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true, external: true)
+    " Finds out what became of the documents that were sent to Green Invoice and not confirmed, or not saved here. Each is looked for in Green Invoice: one that was issued is saved, and one that was not can be issued again. Issues nothing, and can be run at any time "
+    checkUnconfirmedDocuments: UnconfirmedDocumentsCheck!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(external: true)
     " Renders the document that issueGreenInvoiceDocument would issue for the same input and returns it as a file. Nothing is issued or stored: although a mutation, it only asks the invoicing provider (Green Invoice) for a preview. Use it to check a draft before issuing it. "
     previewDocument(input: DocumentIssueInput!): FileScalar!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(external: true)
+  }
+
+  " The billing of a business's client contracts for one month "
+  type ContractsBilling {
+    id: ID!
+    " first day of the month billed "
+    issueMonth: TimelessDate!
+    " the day the month's documents are dated: the first of the month after "
+    documentsDate: TimelessDate!
+    " how many contracts are not billed yet, as far as is known: those TO_ISSUE, BLOCKED and PENDING "
+    outstandingCount: Int!
+    " how many contracts are billed for the month, whether or not it was done: all but those NOT_DUE "
+    dueCount: Int!
+    " every active monthly contract, and the yearly ones whose term starts with the documents' month, or in the month billed while no document was issued for them. By client name "
+    contracts: [ContractBilling!]!
+  }
+
+  " Where one contract stands in a month's billing "
+  type ContractBilling {
+    id: ID!
+    contract: Contract!
+    status: ContractBillingStatus!
+    " the documents that bill the contract for the month, without those cancelled, or closed unpaid after another was issued: when ISSUED, normally one, and more mean the client was billed more than once; when UNCLEAR, the ones to look at "
+    documents: [FinancialDocument!]!
+    " the document to issue for the month; null when BLOCKED "
+    draft: DocumentDraft
+  }
+
+  " Whether a contract was billed for a month. A document issued here for a contract is linked to it. For any other, such as one issued in Green Invoice itself, what it says and its date tell "
+  enum ContractBillingStatus {
+    " no document was issued for the month "
+    TO_ISSUE
+    " a document for the month was sent to Green Invoice, and it is not known whether it was issued, or it is not saved here yet. Run checkUnconfirmedDocuments; until then no other can be issued "
+    PENDING
+    " a document was issued for the month "
+    ISSUED
+    " the client has a document of the same date whose text does not say what it is for, or its proforma for the month was closed with no payment. Look at it before issuing another "
+    UNCLEAR
+    " nothing to bill: the contract starts later, or has ended and is no longer billed "
+    NOT_DUE
+    " no document was issued, and none can be drafted: see Contract.issueBlocker "
+    BLOCKED
   }
 
   " result type for issueGreenInvoiceDocuments"
@@ -77,6 +145,37 @@ export default gql`
     success: Boolean!
     " one message per document that failed, starting with its client name or id; empty when every document was issued "
     errors: [String!]
+    " how many of those that failed may have been issued all the same, or were issued and are not saved here. Run checkUnconfirmedDocuments to find out; do not issue them in any other way until then "
+    unconfirmedCount: Int!
+  }
+
+  " What issuing a document would run into "
+  type DocumentIssueCheck {
+    " the addresses it is emailed to: a copy to ourselves, and the addresses given with it or else the client's in Green Invoice. Empty when it is not emailed "
+    recipients: [String!]!
+    " why it would be refused, such as a contract that was already billed for the month. Empty: it would be issued "
+    problems: [String!]!
+    " what to look at before issuing it, such as an amount that is not the contract's. They do not stop it "
+    warnings: [String!]!
+    " whether one of the problems is that it was sent to Green Invoice and not confirmed: checkUnconfirmedDocuments settles that "
+    isUnconfirmed: Boolean!
+  }
+
+  " What checkUnconfirmedDocuments found out "
+  type UnconfirmedDocumentsCheck {
+    " the documents that were issued, and are saved here now "
+    saved: [FinancialDocument!]!
+    " how many were not issued, and can be issued again "
+    notIssuedCount: Int!
+    " why the others are still not confirmed: a message for each, starting with its client's name or id "
+    unconfirmed: [String!]!
+  }
+
+  " What a document bills: a month of a client's contract, or its yearly term "
+  type DocumentBilling {
+    contractId: UUID!
+    " the month billed, by its first day. For a yearly contract, the month before the documents' "
+    issueMonth: TimelessDate!
   }
 
   " A proposed document to issue, ready to review and pass to previewDocument or issueGreenInvoiceDocument (it has the shape of DocumentIssueInput). A draft is computed on request and not stored "
@@ -111,6 +210,8 @@ export default gql`
     linkedPaymentId: String
     " how the new document relates to linkedDocumentIds "
     linkType: DocumentLinkType
+    " the contract's month this document bills, for one drafted from a contract "
+    billing: DocumentBilling
   }
 
   " One income line of a document: an item billed "
@@ -248,6 +349,15 @@ export default gql`
     linkedPaymentId: String
     " How the new document relates to linkedDocumentIds. CANCEL is accepted for a CREDIT_INVOICE only "
     linkType: DocumentLinkType
+    " The contract's month this document bills, as its draft says. Keep it when the draft is edited: it is what tells that the contract was billed, and refuses to bill it for the month again "
+    billing: DocumentBillingInput
+  }
+
+  " What a document to issue bills: a month of a client's contract, or its yearly term "
+  input DocumentBillingInput {
+    contractId: UUID!
+    " Any date in the month billed "
+    issueMonth: TimelessDate!
   }
 
   " discount input "

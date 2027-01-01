@@ -8,7 +8,8 @@ import type { MyAccountProto } from '../types.js';
 import { AccessTokensProvider, type AccessTokenAccess } from './access-tokens.provider.js';
 import { AuthContextProvider } from './auth-context.provider.js';
 import { ConnectedAppsProvider } from './connected-apps.provider.js';
-import { SignInProvider } from './sign-in.provider.js';
+import { SecondStepProvider, type SecondStep } from './second-step.provider.js';
+import { SignInProvider, type Browser } from './sign-in.provider.js';
 import { UserAccountsProvider, type LoginProvider } from './user-accounts.provider.js';
 import {
   isRecentSignIn,
@@ -30,6 +31,7 @@ export class MyAccountProvider {
     private accounts: UserAccountsProvider,
     private sessions: UserSessionsProvider,
     private signIn: SignInProvider,
+    private secondStep: SecondStepProvider,
     private accessTokens: AccessTokensProvider,
     private connectedApps: ConnectedAppsProvider,
     @Inject(CONTEXT) private context: GraphQLModules.GlobalContext & { request: Request },
@@ -66,6 +68,18 @@ export class MyAccountProvider {
     ].sort((a, b) => a.addedAt.getTime() - b.addedAt.getTime());
   }
 
+  public get secondStepRequiredFrom(): Date | null {
+    return this.secondStep.requiredFrom;
+  }
+
+  public getAuthenticatorApp({ userId }: MyAccountProto) {
+    return this.secondStep.getApp(userId);
+  }
+
+  public countRecoveryCodes({ userId }: MyAccountProto): Promise<number> {
+    return this.secondStep.countRecoveryCodes(userId);
+  }
+
   public async listSessions({ userId }: MyAccountProto) {
     const [current, sessions] = await Promise.all([
       this.authContext.getSession(),
@@ -88,6 +102,7 @@ export class MyAccountProvider {
     return signIns.map(signIn => ({
       id: signIn.id,
       method: signIn.method as SignInMethodKind,
+      secondStep: signIn.second_step as SecondStep | null,
       ...describeUserAgent(signIn.user_agent),
       ipAddress: signIn.ip_address,
       signedInAt: signIn.created_at,
@@ -113,8 +128,16 @@ export class MyAccountProvider {
   }
 
   public async removeSignInMethod(id: string): Promise<void> {
-    const session = await this.requireRecentSignIn();
-    await this.signIn.removeWayIn({ id, browser: { client: this.client(), session } });
+    await this.signIn.removeWayIn({ id, browser: await this.browser() });
+  }
+
+  public async removeAuthenticatorApp(): Promise<void> {
+    await this.signIn.removeAuthenticatorApp(await this.browser());
+  }
+
+  /** Returns the codes, which cannot be read back later. */
+  public async createRecoveryCodes(): Promise<string[]> {
+    return this.signIn.createRecoveryCodes(await this.browser());
   }
 
   public async renamePasskey(id: string, name: string): Promise<void> {
@@ -138,7 +161,9 @@ export class MyAccountProvider {
   public async endOtherSessions(): Promise<void> {
     const userId = await this.requireUserId();
     const current = await this.authContext.getSession();
-    const ended = await this.sessions.endOthers(userId, current?.id ?? null);
+    const ended = current
+      ? await this.signIn.endOtherSessions(current)
+      : await this.sessions.endOthers(userId, null);
     if (ended) {
       await this.recordEndedSessions(userId, ended);
     }
@@ -182,6 +207,10 @@ export class MyAccountProvider {
       throw new SignInError('REAUTH_REQUIRED');
     }
     return session;
+  }
+
+  private async browser(): Promise<Browser> {
+    return { client: this.client(), session: await this.authContext.getSession() };
   }
 
   private recordEndedSessions(userId: string, count: number): Promise<void> {

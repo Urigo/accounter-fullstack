@@ -62,6 +62,7 @@ vi.mock('../layouts/dashboard-layout.js', async () => {
 vi.mock('../guards/auth-guards.js', () => ({
   LandingRoute: ({ children }: { children: ReactElement }) => children,
   ProtectedRoute: ({ children }: { children: ReactElement }) => children,
+  SignedInRoute: ({ children }: { children: ReactElement }) => children,
   PublicOnlyGuard: ({ children }: { children: ReactElement }) => children,
 }));
 

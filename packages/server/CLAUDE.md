@@ -108,9 +108,9 @@ sessions, tokens and keys are the `auth` module. What that means for server code
   invitations, API keys, access tokens. Only a person who is signed in passes it. An access token or
   an assistant would otherwise make itself a way in that outlives it. Add the mutation to the list
   in `src/__tests__/access-tokens.integration.test.ts`.
-- **A person is a `user_accounts` row, and `user_id` its id.** Their logins (a Google account, an
-  email address) are in `user_identities`. `UserAccountsProvider` alone decides whose account a
-  login opens.
+- **A person is a `user_accounts` row, and `user_id` its id.** `UserAccountsProvider` alone decides
+  whose account a login (`user_identities`) opens. The account may ask for a code too, so only
+  `SignInProvider` starts sessions.
 - **Audit what changes access** with `AuditLogsProvider`, in the transaction that makes the change,
   and put a new action of this kind in `ACCESS_ACTIONS`: then the server's log has it too.
 - **"Not signed in" and "cannot tell" are two answers.** When the database is down, throw

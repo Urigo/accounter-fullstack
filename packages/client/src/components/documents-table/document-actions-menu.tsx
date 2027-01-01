@@ -78,12 +78,12 @@ export function DocumentActionsMenu({
 
   const onCopyChargeLink = useCallback((): void => {
     if (chargeId) {
-      writeToClipboard(`${window.location.origin}${ROUTES.CHARGES.DETAIL(chargeId)}`);
+      void writeToClipboard(`${window.location.origin}${ROUTES.CHARGES.DETAIL(chargeId)}`);
     }
   }, [chargeId]);
 
   const onCopyDocumentId = useCallback((): void => {
-    writeToClipboard(document.id);
+    void writeToClipboard(document.id);
   }, [document.id]);
 
   return (

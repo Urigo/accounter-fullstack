@@ -1,20 +1,11 @@
 import { useCallback, useMemo, useState, type ComponentProps, type ReactElement } from 'react';
 import { Receipt } from 'lucide-react';
 import { graphql } from 'react-relay';
-import { getDocumentNameFromType } from '@/helpers/index.js';
-import { getFragmentData } from '../../../gql/fragment-masking.js';
-import {
-  DocumentType,
-  IssueDocumentClientFieldsFragmentDoc,
-  type IssueDocumentClientFieldsFragment,
-  type NewDocumentDraftFragment,
-} from '../../../gql/graphql.js';
-import type { CountryCode } from '../../../helpers/countries.js';
+import type { DocumentType } from '../../../gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
 import type { PreviewDocumentModalByChargeQuery } from '../../../relay/__generated__/PreviewDocumentModalByChargeQuery.graphql.js';
 import type { PreviewDocumentModalByDocumentQuery } from '../../../relay/__generated__/PreviewDocumentModalByDocumentQuery.graphql.js';
 import { useFormQuery } from '../../../relay/form-query.js';
-import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -26,59 +17,13 @@ import {
 } from '../../ui/dialog.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip.js';
 import { GenerateDocument } from '../documents/issue-document/index.js';
-import type {
-  DocumentClient,
-  PreviewDocumentInput,
-} from '../forms/issue-document/types/document.js';
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment IssueDocumentClientFields on Client {
-    id
-    originalBusiness {
-      id
-      address
-      city
-      zipCode
-      country {
-        id
-        code
-      }
-      governmentId
-      name
-      phoneNumber
-    }
-    emails
-    # city
-    # zip
-    # fax
-    # mobile
-  }
-`;
-
-export function normalizeClientInfo(clientInfo: IssueDocumentClientFieldsFragment): DocumentClient {
-  const client: DocumentClient = {
-    // add: ___;
-    address: clientInfo.originalBusiness.address ?? undefined,
-    city: clientInfo.originalBusiness.city ?? undefined,
-    country: clientInfo.originalBusiness.country.code as CountryCode,
-    emails: clientInfo.emails,
-    // fax: ___,
-    id: clientInfo.id,
-    // mobile: ___,
-    name: clientInfo.originalBusiness.name,
-    phone: clientInfo.originalBusiness.phoneNumber ?? undefined,
-    // self: ___,
-    taxId: clientInfo.originalBusiness.governmentId ?? undefined,
-    zipCode: clientInfo.originalBusiness.zipCode ?? undefined,
-  };
-  return client;
-}
+import { convertNewDocumentDraftFragmentIntoPreviewDocumentInput } from '../forms/issue-document/document-draft.js';
+import type { PreviewDocumentInput } from '../forms/issue-document/types/document.js';
 
 const byChargeQuery = graphql`
   query PreviewDocumentModalByChargeQuery($chargeId: UUID!) {
     newDocumentDraftByCharge(chargeId: $chargeId) {
-      ...sharedFragments_NewDocumentDraft @relay(mask: false)
+      ...DocumentDraft_draft @relay(mask: false)
     }
   }
 `;
@@ -86,140 +31,10 @@ const byChargeQuery = graphql`
 const byDocumentQuery = graphql`
   query PreviewDocumentModalByDocumentQuery($documentId: UUID!, $type: DocumentType) {
     newDocumentDraftByDocument(documentId: $documentId, type: $type) {
-      ...sharedFragments_NewDocumentDraft @relay(mask: false)
+      ...DocumentDraft_draft @relay(mask: false)
     }
   }
 `;
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment NewDocumentDraft on DocumentDraft {
-    description
-    remarks
-    footer
-    type
-    date
-    dueDate
-    language
-    currency
-    vatType
-    discount {
-      amount
-      type
-    }
-    rounding
-    signed
-    maxPayments
-    client {
-      id
-      originalBusiness {
-        id
-        name
-      }
-      integrations {
-        id
-      }
-      emails
-      ...IssueDocumentClientFields
-    }
-    income {
-      currency
-      currencyRate
-      description
-      itemId
-      price
-      quantity
-      vatRate
-      vatType
-    }
-    payment {
-      currency
-      currencyRate
-      date
-      price
-      type
-      bankName
-      bankBranch
-      bankAccount
-      chequeNum
-      accountId
-      transactionId
-      cardType
-      cardNum
-      numPayments
-      firstPayment
-    }
-    linkedDocumentIds
-    linkedPaymentId
-    linkType
-  }
-`;
-
-export function convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
-  documentDraft: NewDocumentDraftFragment,
-  documentTypeOverride?: DocumentType,
-): PreviewDocumentInput {
-  let remarks: string | undefined = undefined;
-  if (documentDraft.remarks) {
-    remarks = documentDraft.remarks;
-    // A receipt's remarks name it ("Receipt for Tax Invoice N"): a credit invoice drafted from
-    // them names itself instead. Only that leading name changes, not a "Receipt" in the name of
-    // the document it credits, such as "Invoice / Receipt"
-    const receiptPrefix = `${getDocumentNameFromType(DocumentType.Receipt)} `;
-    if (documentTypeOverride === DocumentType.CreditInvoice && remarks.startsWith(receiptPrefix)) {
-      remarks = `${getDocumentNameFromType(DocumentType.CreditInvoice)} ${remarks.slice(receiptPrefix.length)}`;
-    }
-  }
-
-  let { currency } = documentDraft;
-  if (documentTypeOverride === DocumentType.CreditInvoice) {
-    currency = documentDraft.income?.[0]?.currency || currency;
-  }
-
-  return {
-    ...documentDraft,
-    currency,
-    description: documentDraft.description || undefined,
-    remarks,
-    footer: documentDraft.footer || undefined,
-    date: documentDraft.date || undefined,
-    dueDate: documentDraft.dueDate || undefined,
-    discount: documentDraft.discount || undefined,
-    rounding: documentDraft.rounding || undefined,
-    signed: documentDraft.signed || undefined,
-    maxPayments: documentDraft.maxPayments || undefined,
-    client: documentDraft.client
-      ? normalizeClientInfo(
-          getFragmentData(IssueDocumentClientFieldsFragmentDoc, documentDraft.client),
-        )
-      : undefined,
-    income: documentDraft.income?.map(income => ({
-      ...income,
-      currencyRate: income.currencyRate ?? undefined,
-      itemId: income.itemId || undefined,
-      vatRate: income.vatRate ?? undefined,
-    })),
-    payment: documentDraft.payment?.map(payment => ({
-      ...payment,
-      currencyRate: payment.currencyRate || undefined,
-      date: payment.date || undefined,
-      bankName: payment.bankName || undefined,
-      bankBranch: payment.bankBranch || undefined,
-      bankAccount: payment.bankAccount || undefined,
-      chequeNum: payment.chequeNum || undefined,
-      accountId: payment.accountId || undefined,
-      transactionId: payment.transactionId || undefined,
-      cardType: payment.cardType || undefined,
-      cardNum: payment.cardNum || undefined,
-      numPayments: payment.numPayments || undefined,
-      firstPayment: payment.firstPayment || undefined,
-    })),
-    linkedDocumentIds: documentDraft.linkedDocumentIds || undefined,
-    linkedPaymentId: documentDraft.linkedPaymentId || undefined,
-    linkType: documentDraft.linkType || undefined,
-    type: documentTypeOverride || documentDraft.type,
-  };
-}
 
 type Props = {
   open?: boolean;
@@ -282,15 +97,8 @@ export function PreviewDocumentModal({
       { pause: !documentId || !open },
     );
 
-  const documentDraftDraft = useMemo(() => {
-    if (dataByCharge?.newDocumentDraftByCharge) {
-      return asUrqlFragment<NewDocumentDraftFragment>(dataByCharge.newDocumentDraftByCharge);
-    }
-    if (dataByDocument?.newDocumentDraftByDocument) {
-      return asUrqlFragment<NewDocumentDraftFragment>(dataByDocument.newDocumentDraftByDocument);
-    }
-    return undefined;
-  }, [dataByDocument, dataByCharge]);
+  const documentDraftDraft =
+    dataByCharge?.newDocumentDraftByCharge ?? dataByDocument?.newDocumentDraftByDocument;
 
   const initialFormData = useMemo<Partial<PreviewDocumentInput> | undefined>(() => {
     if (documentDraftDraft) {

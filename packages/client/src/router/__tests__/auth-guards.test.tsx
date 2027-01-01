@@ -80,6 +80,8 @@ it.each([
   ['/login', 'Charges'],
   // Asked to sign in again, for a change that needs it.
   ['/login?reauth=1&returnTo=%2Faccount', 'Sign in'],
+  // Signing in again, to an account that also asks for a code.
+  ['/login#second-step', 'Sign in'],
   // Adding a Google login whose address must be confirmed first.
   ['/login#confirm=dana%40example.com', 'Sign in'],
 ])('lets somebody signed in see %s: %s', async (address, page) => {

@@ -736,5 +736,15 @@
   "Form 1323 of {year} was finalized": "טופס 1323 של {year} נסגר",
   "Saving the change of form 1323": "שמירת השינוי בטופס 1323",
   "Error saving the change of form 1323": "שגיאה בשמירת השינוי בטופס 1323",
-  "The change of form 1323 was saved": "השינוי בטופס 1323 נשמר"
+  "The change of form 1323 was saved": "השינוי בטופס 1323 נשמר",
+  "1 document was issued, and is saved here now": "מסמך אחד הופק, והוא שמור כאן עכשיו",
+  "{count} documents were issued, and are saved here now": "{count} מסמכים הופקו, והם שמורים כאן עכשיו",
+  "1 document was not issued, and can be issued again": "מסמך אחד לא הופק, ואפשר להפיק אותו שוב",
+  "{count} documents were not issued, and can be issued again": "{count} מסמכים לא הופקו, ואפשר להפיק אותם שוב",
+  "Looking for the documents in Green Invoice": "מחפש את המסמכים ב-Green Invoice",
+  "Error looking for the documents in Green Invoice": "שגיאה בחיפוש המסמכים ב-Green Invoice",
+  "Not everything is confirmed yet": "עדיין לא התקבל אישור על כל המסמכים",
+  "All confirmed": "התקבל אישור על כל המסמכים",
+  "It isn't known yet whether the document was issued": "עדיין לא ידוע אם המסמך הופק",
+  "It isn't known yet which documents were issued": "עדיין לא ידוע אילו מסמכים הופקו"
 }

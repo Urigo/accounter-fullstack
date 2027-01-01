@@ -80,11 +80,14 @@ export function EmailLinkPage(): ReactElement {
 
   const { email, token, add, google } = link;
   const use = async (): Promise<'leaving'> => {
-    const { returnTo } = await redeemSignInLink({ email, token });
-    if (!add) {
-      return enter(returnTo);
+    const outcome = await redeemSignInLink({ email, token });
+    if (outcome.status === 'SECOND_STEP') {
+      void navigate(ROUTES.SECOND_STEP, { replace: true });
+    } else if (add) {
+      window.location.assign(localPath(outcome.returnTo) ?? ROUTES.ACCOUNT);
+    } else {
+      enter(outcome.returnTo);
     }
-    window.location.assign(localPath(returnTo) ?? ROUTES.ACCOUNT);
     return 'leaving';
   };
 

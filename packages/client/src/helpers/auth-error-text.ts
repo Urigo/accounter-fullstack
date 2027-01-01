@@ -6,7 +6,11 @@ import { t } from '../i18n/index.js';
  * this browser.
  */
 const AUTH_ERROR_TEXT: Record<string, string> = {
+  APP_UNREADABLE: t(
+    'The codes of your authenticator app cannot be checked any more. Use a recovery code or a passkey, then set the app up again on your account page.',
+  ),
   BAD_REQUEST: t('Something in the request was not right. Reload the page and try again.'),
+  CODE_WRONG: t('This code is wrong, or it was used before.'),
   EMAIL_UNCONFIRMED: t(
     'We could not check that the email address of this login is yours: Accounter cannot send email here. Sign in another way.',
   ),
@@ -17,6 +21,9 @@ const AUTH_ERROR_TEXT: Record<string, string> = {
     'Google does not vouch for the email address of this account. Sign in with a link sent to the address instead.',
   ),
   LAST_METHOD: t('This is the only way left to sign in to your account. Add another one first.'),
+  LAST_SECOND_STEP: t(
+    'Signing in takes two steps, and this is the only second one you have. Add another one first.',
+  ),
   LINK_EXPIRED: t('This link was already used or has expired.'),
   METHOD_IN_USE: t('This already signs in to another Accounter account.'),
   METHOD_REMOVED: t(
@@ -29,6 +36,10 @@ const AUTH_ERROR_TEXT: Record<string, string> = {
   ),
   RATE_LIMITED: t('Too many attempts. Try again in a few minutes.'),
   REAUTH_REQUIRED: t('For your protection, this needs a recent sign-in. Sign in again first.'),
+  STEP_EXPIRED: t('This took too long. Start again.'),
+  TOO_MANY_CODES: t(
+    'Too many codes were tried for this account today. Use a recovery code or a passkey, or try again tomorrow.',
+  ),
   UNAUTHENTICATED: t('You are not signed in in this browser.'),
   UNAVAILABLE: t('Signing in is not possible right now. Try again in a minute.'),
 

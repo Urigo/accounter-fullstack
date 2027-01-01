@@ -14,7 +14,7 @@ export const CopyToClipboardButton = ({ content, isLink }: Props): ReactElement 
       variant="outline"
       size="icon"
       className="size-7.5"
-      onClick={(): void => writeToClipboard(content)}
+      onClick={(): void => void writeToClipboard(content)}
     >
       {isLink ? <Link className="size-5" /> : <Copy className="size-5" />}
     </Button>

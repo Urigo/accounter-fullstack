@@ -119,8 +119,8 @@ export function rateLimitDelayMs(error: unknown, attempt: number, now = Date.now
 
 /**
  * Runs `call`, and when Green Invoice answers with 429 runs it again after a pause, up to `retries`
- * times. Any other error, and the last 429, is thrown as is. Only for reads: a retried write could
- * apply twice.
+ * times. Any other error, and the last 429, is thrown as is. A write is safe here too: a call that
+ * is answered with 429 was turned away, not carried out.
  */
 export async function retryOnRateLimit<T>(
   call: () => Promise<T>,

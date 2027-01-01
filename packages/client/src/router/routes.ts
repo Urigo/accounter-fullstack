@@ -266,6 +266,8 @@ export const ROUTES = {
    */
   APP_HOME: '/charges',
   LOGIN: '/login',
+  /** Takes the code of an account that asks for one. The server writes it too: `sign-in-plugin.ts`. */
+  SECOND_STEP: '/login#second-step',
   /** Where an emailed sign-in link leads. The server writes the address: `email.provider.ts`. */
   SIGN_IN_EMAIL: '/sign-in/email',
   /** The end of a sign-in made in a tab of its own, for a page that waits in another. */
@@ -275,6 +277,8 @@ export const ROUTES = {
   /** Where an assistant sends the person to let it into their books. */
   CONNECT: (uid = ':uid') => `/connect/${uid}`,
   WELCOME: '/welcome',
+  /** `ACCOUNT` for somebody who is in no business, and so has no app around it. */
+  WELCOME_ACCOUNT: '/welcome/account',
   ACCEPT_INVITATION: (token = ':token') => `/accept-invitation/${token}`,
   NETWORK_ERROR: '/network-error',
 
@@ -333,6 +337,8 @@ export const ROUTES = {
     ALL: '/documents',
     ISSUE_DOCUMENT: '/documents/issue-document',
     ISSUE_DOCUMENTS: '/documents/issue-documents',
+    /** What clients are billed for `month` (`yyyy-MM`) */
+    ISSUE_DOCUMENTS_FOR: (month: string) => `/documents/issue-documents?month=${month}`,
     /** The income waiting for a receipt, oldest first; `openNext` opens the first one's preview */
     RECEIPTS_TO_ISSUE: (openNext?: boolean) =>
       openNext ? '/documents/receipts-to-issue?open=next' : '/documents/receipts-to-issue',

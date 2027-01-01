@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { _DOLLAR_defs_Document } from '@accounter/green-invoice-graphql';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { AccountantApprovalProvider } from '../../../accountant-approval/providers/accountant-approval.provider.js';
 import { CloudinaryProvider } from '../../../app-providers/cloudinary.js';
 import { GreenInvoiceClientProvider } from '../../../app-providers/green-invoice-client.js';
@@ -78,6 +79,7 @@ function setup({
 
   const providers = new Map<unknown, unknown>([
     [AccountantApprovalProvider, { degradeChargeAccountantApproval }],
+    [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: 'owner-1' }) }],
     [
       GreenInvoiceClientProvider,
       {
@@ -152,24 +154,6 @@ describe('insertNewDocumentFromGreenInvoice — one transaction, and the upload 
     expect(discardUploads).not.toHaveBeenCalled();
   });
 
-  it('runs the caller writes inside the same transaction', async () => {
-    const { injector, steps } = setup();
-    const afterInsert = vi.fn(async () => {
-      steps.push('caller write');
-    });
-
-    await insertNewDocumentFromGreenInvoice(
-      injector,
-      greenInvoiceDocument,
-      'owner-1',
-      null,
-      afterInsert,
-    );
-
-    expect(afterInsert).toHaveBeenCalledWith(expect.objectContaining({ id: 'doc-new' }), TX_CLIENT);
-    expect(steps.slice(-3)).toEqual(['caller write', 'degrade charge-new', 'commit']);
-  });
-
   it("sends an approved charge back for review in the document's transaction", async () => {
     const { injector, steps, generateCharge } = setup({
       existingCharge: { id: 'charge-approved', owner_id: 'owner-1' },
@@ -217,19 +201,6 @@ describe('insertNewDocumentFromGreenInvoice — one transaction, and the upload 
 
     expect(steps).not.toContain('commit');
     expect(steps.at(-1)).toBe('delete upload');
-    expect(discardUploads).toHaveBeenCalledWith([expect.objectContaining(UPLOAD)]);
-  });
-
-  it('deletes the uploaded file when the caller writes fail', async () => {
-    const { injector, steps, discardUploads } = setup();
-
-    await expect(
-      insertNewDocumentFromGreenInvoice(injector, greenInvoiceDocument, 'owner-1', null, () =>
-        Promise.reject(new Error('closing a linked document failed')),
-      ),
-    ).rejects.toThrow('closing a linked document failed');
-
-    expect(steps).not.toContain('commit');
     expect(discardUploads).toHaveBeenCalledWith([expect.objectContaining(UPLOAD)]);
   });
 

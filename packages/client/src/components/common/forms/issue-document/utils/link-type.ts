@@ -1,4 +1,4 @@
-import { DocumentLinkType, DocumentType } from '../../../../../gql/graphql.js';
+import { DocumentLinkType, DocumentType } from '../../../../../gql/schema-types.js';
 
 /**
  * The link type that follows a change of document type: a credit invoice defaults to cancelling the

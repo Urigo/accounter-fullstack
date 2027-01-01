@@ -21,12 +21,14 @@ import { EmailLinkPage } from '../email-link-page.js';
 
 const LINK = `${ROUTES.SIGN_IN_EMAIL}#token=secret&email=dana%40example.com`;
 
-const assign = vi.fn<(address: string) => void>();
+const leave = vi.fn<(address: string) => void>();
 
 beforeEach(() => {
   vi.clearAllMocks();
   session.opensSignedIn = false;
-  vi.spyOn(window.location, 'assign').mockImplementation(address => assign(String(address)));
+  for (const way of ['assign', 'replace'] as const) {
+    vi.spyOn(window.location, way).mockImplementation(address => leave(String(address)));
+  }
 });
 
 afterEach(() => {
@@ -85,7 +87,18 @@ describe('a link that signs in', () => {
       token: 'secret',
     });
     expect(session.noteArriving).toHaveBeenCalledOnce();
-    expect(assign).toHaveBeenCalledExactlyOnceWith('/reports/vat');
+    expect(leave).toHaveBeenCalledExactlyOnceWith('/reports/vat');
+  });
+
+  it('leads to the code, when the account also asks for one', async () => {
+    redeemSignInLink.mockResolvedValue({ status: 'SECOND_STEP' });
+    const container = open(LINK);
+
+    await clickOn(container, 'Sign in');
+
+    expect(address(container)).toBe('/login#second-step');
+    expect(session.noteArriving).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
   });
 
   it('says when it was used before, and offers another', async () => {
@@ -111,7 +124,7 @@ describe('a link that signs in', () => {
     );
 
     await clickOn(container, 'Sign in');
-    expect(assign).toHaveBeenCalledExactlyOnceWith('/charges');
+    expect(leave).toHaveBeenCalledExactlyOnceWith('/charges');
   });
 });
 
@@ -135,7 +148,7 @@ describe('a link that adds an address to an account', () => {
 
     await clickOn(container, 'Add to my account');
 
-    expect(assign).toHaveBeenCalledExactlyOnceWith(ROUTES.ACCOUNT);
+    expect(leave).toHaveBeenCalledExactlyOnceWith(ROUTES.ACCOUNT);
     // They were signed in before, and stay it.
     expect(session.noteArriving).not.toHaveBeenCalled();
   });

@@ -1,14 +1,16 @@
 import { act, type ReactElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DocumentType, type NewDocumentDraftFragment } from '../../../../gql/graphql.js';
+import { DocumentType } from '../../../../gql/schema-types.js';
 import {
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
-  PreviewDocumentModal,
-} from '../preview-document-modal.js';
+  type DocumentDraft,
+} from '../../forms/issue-document/document-draft.js';
+import { PreviewDocumentModal } from '../preview-document-modal.js';
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 /**
  * The "Issue document" dialog: it loads the draft of the charge or of the document it was opened
@@ -44,7 +46,7 @@ vi.mock('../../../ui/dialog.js', () => ({
   DialogTitle: ({ children }: { children: ReactNode }): ReactElement => <>{children}</>,
 }));
 
-const draft = (extra: Partial<NewDocumentDraftFragment> = {}): NewDocumentDraftFragment =>
+const draft = (extra: Partial<DocumentDraft> = {}): DocumentDraft =>
   ({
     __typename: 'DocumentDraft',
     description: null,
@@ -110,7 +112,7 @@ const draft = (extra: Partial<NewDocumentDraftFragment> = {}): NewDocumentDraftF
     linkedPaymentId: null,
     linkType: 'LINK',
     ...extra,
-  }) as unknown as NewDocumentDraftFragment;
+  }) as unknown as DocumentDraft;
 
 describe('convertNewDocumentDraftFragmentIntoPreviewDocumentInput', () => {
   it('turns the draft into the form’s input, leaving out what the draft has no value for', () => {
@@ -204,7 +206,10 @@ describe('PreviewDocumentModal', () => {
     refetch.mockReset();
     generateDocumentMock.mockReset();
     useQueryMock.mockReset();
-    useQueryMock.mockImplementation(({ query }) => [states.get(query) ?? { fetching: false }, refetch]);
+    useQueryMock.mockImplementation(({ query }) => [
+      states.get(query) ?? { fetching: false },
+      refetch,
+    ]);
   });
 
   afterEach(() => {

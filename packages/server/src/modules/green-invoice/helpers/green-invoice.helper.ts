@@ -1,7 +1,5 @@
 import { GraphQLError } from 'graphql';
 import { Injector } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
-import type { PoolClient } from 'pg';
 import type {
   _DOLLAR_defs_addDocumentRequest_Input,
   _DOLLAR_defs_Country,
@@ -12,6 +10,7 @@ import type {
   _DOLLAR_defs_DocumentLinkedDocument,
   _DOLLAR_defs_DocumentType,
   _DOLLAR_defs_ExpenseDocumentType,
+  _DOLLAR_defs_getClientResponse,
   _DOLLAR_defs_VatType,
   query_getDocument_payment_items_cardType,
   query_getDocument_payment_items_type,
@@ -36,12 +35,16 @@ import {
   hashStringToInt,
 } from '../../../shared/helpers/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import {
   CloudinaryProvider,
   discardUploadsOnFailure,
   settleWithUpload,
 } from '../../app-providers/cloudinary.js';
-import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
+import {
+  GreenInvoiceClientProvider,
+  upstreamErrorDetails,
+} from '../../app-providers/green-invoice-client.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { IGenerateChargeResult } from '../../charges/types.js';
@@ -817,21 +820,26 @@ export async function getLinkedDocuments(
   return linkedDocumentsIds;
 }
 
+/** What the charge made for an imported document is called: after what the document bills. */
+function newChargeDescription({ income, description }: _DOLLAR_defs_Document): string {
+  if (income?.[0]?.description) {
+    return income.flatMap(item => item?.description || []).join(', ');
+  }
+  return description || 'Green Invoice generated charge';
+}
+
 /**
  * Record a Green Invoice document: upload its file to Cloudinary, then store, in one transaction,
- * the charge it goes on (unless there is one), the document and its issued-document record.
- *
- * `afterInsert` runs inside that transaction, for a caller whose own writes must commit or roll
- * back with the document. The upload cannot be part of the transaction, so whenever the document
- * is not stored — a failed lookup after the upload, or a transaction that rolls back — the
- * uploaded file is deleted.
+ * the charge it goes on (unless there is one), the document and its issued-document record: a
+ * document saved without its issued record would be imported again. The upload cannot be part of
+ * the transaction, so whenever the document is not stored (a failed lookup after the upload, or a
+ * transaction that rolls back) the uploaded file is deleted.
  */
 export async function insertNewDocumentFromGreenInvoice(
   injector: Injector,
   greenInvoiceDoc: _DOLLAR_defs_Document,
   ownerId: string,
   preDictatedChargeId?: string | null,
-  afterInsert?: (newDocument: IInsertDocumentsResult, client: PoolClient) => Promise<void>,
 ): Promise<IInsertDocumentsResult> {
   const documentType = normalizeGreenInvoiceDocumentType(greenInvoiceDoc.type);
   const isOwnerCreditor = greenInvoiceDoc.amount > 0 && documentType !== DocumentType.CreditInvoice;
@@ -907,16 +915,9 @@ export async function insertNewDocumentFromGreenInvoice(
         }
       }
 
-      let userDescription = 'Green Invoice generated charge';
-      const income = greenInvoiceDoc.income;
-      if (income && income.length > 0 && income[0]!.description && income[0]!.description !== '') {
-        userDescription = income
-          .filter(item => item?.description)
-          .map(item => item!.description)
-          .join(', ');
-      } else if (greenInvoiceDoc.description && greenInvoiceDoc.description !== '') {
-        userDescription = greenInvoiceDoc.description;
-      }
+      // Loaded for the inserts below: nothing is read in the transaction, as a read there could
+      // join one from outside it, which waits for it to end
+      await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
       const counterpartyId = client?.business_id ?? null;
 
@@ -927,7 +928,7 @@ export async function insertNewDocumentFromGreenInvoice(
           charge = await injector.get(ChargesProvider).generateCharge(
             {
               ownerId,
-              userDescription,
+              userDescription: newChargeDescription(greenInvoiceDoc),
               type: 'COMMON',
             },
             dbClient,
@@ -992,8 +993,6 @@ export async function insertNewDocumentFromGreenInvoice(
             );
           });
 
-        await afterInsert?.(newDocument, dbClient);
-
         // A new document on an approved charge (the chosen one, or a linked document's) sends it
         // back for review, in the same transaction. A charge made above cannot be approved yet.
         await degradeChargesAccountantApproval(injector, [charge.id]);
@@ -1037,6 +1036,54 @@ export async function getGreenInvoiceDocuments(injector: Injector, recursive: bo
   return documents;
 }
 
+/** Gets every document that is emailed. */
+export const COPY_ADDRESS = 'ap@the-guild.dev'; // TODO: remove hardcoded email
+
+/** The client as Green Invoice has it now. Throws what a person can read when it cannot be had. */
+async function readGreenInvoiceClient(
+  injector: Injector,
+  id: string,
+): Promise<_DOLLAR_defs_getClientResponse & { id: string }> {
+  const client = await injector
+    .get(GreenInvoiceClientProvider)
+    .clientLoader.load(id)
+    .catch((error: unknown) => {
+      log('warn', 'green-invoice-client-not-read', {
+        greenInvoiceClientId: id,
+        ...upstreamErrorDetails(error),
+      });
+      throw new GraphQLError('Green Invoice did not give the details of the client');
+    });
+  // An error can also come as the answer itself, which has no id
+  if (!client?.id) {
+    throw new GraphQLError(`Green Invoice client with ID ${id} not found`);
+  }
+  return { ...client, id: client.id };
+}
+
+/**
+ * Who a document is emailed to, each address once: our own copy, and the addresses given with the
+ * document, or else the client's in Green Invoice.
+ */
+export async function getRecipients(
+  injector: Injector,
+  given: readonly string[] | null | undefined,
+  greenInvoiceClientId: string,
+): Promise<string[]> {
+  const addressesOf = (emails: readonly (string | null)[] | null | undefined): string[] =>
+    (emails ?? []).flatMap(email => email?.trim() || []);
+  let addresses = addressesOf(given);
+  if (addresses.length === 0) {
+    addresses = addressesOf((await readGreenInvoiceClient(injector, greenInvoiceClientId)).emails);
+  }
+  const seen = new Set<string>();
+  return [COPY_ADDRESS, ...addresses].filter(address => {
+    const isNew = !seen.has(address.toLowerCase());
+    seen.add(address.toLowerCase());
+    return isNew;
+  });
+}
+
 export async function convertDocumentInputIntoGreenInvoiceInput(
   initialInput: DocumentIssueInput,
   injector: Injector,
@@ -1059,21 +1106,9 @@ export async function convertDocumentInputIntoGreenInvoiceInput(
         `Client with business ID ${initialInput.client.id} not found in Green Invoice`,
       );
     }
-    const greenInvoiceClient = await injector
-      .get(GreenInvoiceClientProvider)
-      .clientLoader.load(greenInvoiceId);
-    if (!greenInvoiceClient) {
-      throw new GraphQLError(`Green Invoice client with ID ${greenInvoiceId} not found`);
-    }
-    const emails: (string | null)[] = ['ap@the-guild.dev']; // TODO: remove hardcoded email
-    const inputEmails = initialInput.client?.emails?.filter(Boolean) ?? [];
-    if (inputEmails.length) {
-      emails.push(...inputEmails);
-    } else {
-      emails.push(...(greenInvoiceClient.emails ?? []));
-    }
+    const { id } = await readGreenInvoiceClient(injector, greenInvoiceId);
     client = {
-      id: greenInvoiceClient.id,
+      id,
       country: countryCodeToGreenInvoiceCountry(initialInput.client.country as CountryCode),
       name: initialInput.client.name,
       phone: initialInput.client.phone,
@@ -1084,7 +1119,7 @@ export async function convertDocumentInputIntoGreenInvoiceInput(
       zip: initialInput.client.zipCode,
       fax: initialInput.client.fax,
       mobile: initialInput.client.mobile,
-      emails,
+      emails: await getRecipients(injector, initialInput.client.emails, greenInvoiceId),
     };
   }
 
@@ -1093,6 +1128,7 @@ export async function convertDocumentInputIntoGreenInvoiceInput(
     -readonly [P in keyof DocumentIssueInput]: DocumentIssueInput[P];
   }> = { ...initialInput };
   delete cleanedInput.language;
+  delete cleanedInput.billing;
 
   const input: _DOLLAR_defs_DocumentInputNew_Input = {
     ...cleanedInput,

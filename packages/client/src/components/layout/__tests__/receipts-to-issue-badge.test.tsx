@@ -1,25 +1,17 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
-import { getRequest, type GraphQLTaggedNode } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChargeFilterType } from '../../../gql/graphql.js';
-import { notifyDocumentIssued } from '../../../hooks/use-on-document-issued.js';
+import type { DocumentsToIssue } from '../../../hooks/use-documents-to-issue.js';
 import { ROUTES } from '../../../router/routes.js';
 import { ReceiptsToIssueBadge, ReceiptsToIssueBadgeView } from '../receipts-to-issue-badge.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type QueryVariables = {
-  filters?: { chargesType?: unknown; withPaymentsAwaitingReceipt?: unknown };
-};
-
-const { useQueryMock, refetchMock } = vi.hoisted(() => ({
-  useQueryMock: vi.fn<(query: unknown, variables: QueryVariables, options: unknown) => unknown>(),
-  refetchMock: vi.fn<() => Promise<void>>(),
+const { useDocumentsToIssue } = vi.hoisted(() => ({
+  useDocumentsToIssue: vi.fn<() => DocumentsToIssue | undefined>(),
 }));
-
-vi.mock('../../../relay/section-query.js', () => ({ useSectionQuery: useQueryMock }));
+vi.mock('../../../hooks/use-documents-to-issue.js', () => ({ useDocumentsToIssue }));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -28,8 +20,6 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
-  useQueryMock.mockReset();
-  refetchMock.mockReset();
 });
 
 afterEach(() => {
@@ -39,10 +29,6 @@ afterEach(() => {
 
 const render = (element: React.ReactElement): void =>
   act(() => root.render(<MemoryRouter>{element}</MemoryRouter>));
-
-const answer = (data: unknown): void => {
-  useQueryMock.mockReturnValue([{ data, fetching: false }, refetchMock]);
-};
 
 const badge = (): HTMLAnchorElement | null =>
   container.querySelector<HTMLAnchorElement>('[data-slot="receipts-to-issue-badge"]');
@@ -71,36 +57,17 @@ describe('ReceiptsToIssueBadgeView', () => {
 });
 
 describe('ReceiptsToIssueBadge', () => {
-  it('counts the income with no receipt, without an error toast when it cannot', () => {
-    answer({ charges: { totalCount: 4 } });
-    render(<ReceiptsToIssueBadge />);
-
-    const [query, variables, options] = useQueryMock.mock.calls[0]!;
-    expect(getRequest(query as GraphQLTaggedNode).params.name).toBe('ReceiptsToIssueBadgeQuery');
-    expect(options).toMatchObject({ quiet: true });
-    expect(variables.filters?.chargesType).toBe(ChargeFilterType.Income);
-    expect(variables.filters?.withPaymentsAwaitingReceipt).toBe(true);
-    expect(badge()!.textContent).toContain('4');
-  });
-
   it('shows nothing until the count arrives', () => {
-    answer(undefined);
+    useDocumentsToIssue.mockReturnValue(undefined);
     render(<ReceiptsToIssueBadge />);
-
     expect(badge()).toBeNull();
-  });
 
-  it('reads the count again whenever a document was issued, and not after it unmounted', () => {
-    answer({ charges: { totalCount: 2 } });
+    useDocumentsToIssue.mockReturnValue({
+      receipts: 4,
+      clientDocuments: { outstanding: 0, due: 0 },
+    });
     render(<ReceiptsToIssueBadge />);
-    expect(refetchMock).not.toHaveBeenCalled();
-
-    act(() => notifyDocumentIssued());
-    expect(refetchMock).toHaveBeenCalledTimes(1);
-
-    act(() => root.render(<div />));
-    act(() => notifyDocumentIssued());
-    expect(refetchMock).toHaveBeenCalledTimes(1);
+    expect(badge()!.textContent).toContain('4');
   });
 });
 

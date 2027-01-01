@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { authErrorCode } from '../auth-api.js';
-import { addPasskey, signInWithPasskey } from '../passkeys.js';
+import { addFirstPasskey, addPasskey, signInWithPasskey } from '../passkeys.js';
 
 const { startAuthentication, startRegistration, api } = vi.hoisted(() => ({
   startAuthentication: vi.fn(),
@@ -10,6 +10,8 @@ const { startAuthentication, startRegistration, api } = vi.hoisted(() => ({
     passkeyCreationOptions: vi.fn(),
     signInWithPasskeyResponse: vi.fn(),
     addPasskeyResponse: vi.fn(),
+    firstPasskeyOptions: vi.fn(),
+    addFirstPasskeyResponse: vi.fn(),
   },
 }));
 
@@ -69,6 +71,18 @@ describe('adding a passkey', () => {
       response: { id: 'new' },
       name: 'Laptop',
     });
+  });
+
+  it('signs in a person who needs one to get in, and brings their recovery codes', async () => {
+    const outcome = { status: 'SIGNED_IN', returnTo: '/charges', recoveryCodes: ['AAAA'] };
+    api.firstPasskeyOptions.mockResolvedValue({ challenge: 'first' });
+    startRegistration.mockResolvedValue({ id: 'new' });
+    api.addFirstPasskeyResponse.mockResolvedValue(outcome);
+
+    await expect(addFirstPasskey()).resolves.toEqual(outcome);
+
+    expect(startRegistration).toHaveBeenCalledWith({ optionsJSON: { challenge: 'first' } });
+    expect(api.addFirstPasskeyResponse).toHaveBeenCalledWith({ id: 'new' });
   });
 
   it('says when this device already has one', async () => {

@@ -12,12 +12,14 @@ const mutation: MutationNode<UseIssueDocumentMutation> = graphql`
     $input: DocumentIssueInput!
     $emailContent: String
     $attachment: Boolean
+    $sendEmail: Boolean!
     $chargeId: UUID
   ) {
     issueGreenInvoiceDocument(
       input: $input
       emailContent: $emailContent
       attachment: $attachment
+      sendEmail: $sendEmail
       chargeId: $chargeId
     ) {
       id
@@ -36,10 +38,11 @@ type UseIssueDocument = {
 
 const NOTIFICATION_ID = 'issueDocument';
 
+/**
+ * Issues a document, which cannot be taken back. Only for the issue form's last dialog, which has a
+ * person look at it first.
+ */
 export const useIssueDocument = (): UseIssueDocument => {
-  // TODO: add authentication
-  // TODO: add local caching/optimization if needed
-
   const { fetching, execute } = useApiMutation({
     mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
@@ -54,9 +57,8 @@ export const useIssueDocument = (): UseIssueDocument => {
   const issueDocument = useCallback(
     async (variables: UseIssueDocumentMutation['variables']) => {
       const issued = await execute(variables);
-      if (issued) {
-        notifyDocumentIssued();
-      }
+      // Also when it failed: it may have been issued, and only the answer lost
+      notifyDocumentIssued();
       return issued;
     },
     [execute],

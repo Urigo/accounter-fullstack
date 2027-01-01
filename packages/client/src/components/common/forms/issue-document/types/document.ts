@@ -1,4 +1,5 @@
 import type { CountryCode } from '@/helpers/countries.js';
+import type { TimelessDateString } from '@/helpers/dates.js';
 import type {
   Currency,
   DocumentDiscountType,
@@ -8,7 +9,7 @@ import type {
   DocumentType,
   DocumentVatType,
   PaymentType,
-} from '../../../../../gql/graphql.js';
+} from '../../../../../gql/schema-types.js';
 
 type Discount = {
   amount: number;
@@ -63,6 +64,11 @@ type Payment = {
 };
 
 export type PreviewDocumentInput = {
+  /**
+   * The contract's month the document bills. The form does not show it, and hands it on: it is what
+   * keeps the month from being billed twice.
+   */
+  billing?: { contractId: string; issueMonth: TimelessDateString };
   client?: DocumentClient;
   currency: Currency;
   date?: string;

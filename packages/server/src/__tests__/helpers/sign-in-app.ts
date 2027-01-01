@@ -13,6 +13,10 @@ import { signInPlugin } from '../../auth/sign-in-plugin.js';
 import { env } from '../../environment.js';
 import { createGraphQLApp } from '../../modules-app.js';
 import { EmailProvider } from '../../modules/auth/providers/email.provider.js';
+import {
+  GoogleSignInProvider,
+  type GoogleProfile,
+} from '../../modules/auth/providers/google-sign-in.provider.js';
 import { agentPlugins } from '../../plugins/agent-plugins.js';
 import { authPlugin } from '../../plugins/auth-plugin.js';
 import { corsOptionsFor } from '../../plugins/cors.js';
@@ -35,6 +39,7 @@ export const signInEnv = {
     secureCookies: false,
     google: { clientId: 'google-client', clientSecret: 'google-secret' },
     passkeyRpId: 'localhost',
+    secondStepRequiredFrom: null,
     mcp: null,
   },
 } satisfies Environment;
@@ -228,6 +233,31 @@ export async function signInByEmail(app: SignInApp, browser: TestBrowser, email:
   if (body.status !== 'SIGNED_IN') {
     throw new Error(`Not signed in: ${JSON.stringify(body)}`);
   }
+}
+
+/** Makes Google answer the next sign-in with this profile. */
+export function googleSays(profile: Partial<GoogleProfile> & { subject: string; email: string }) {
+  vi.spyOn(GoogleSignInProvider.prototype, 'start').mockImplementation(async state => ({
+    url: `https://accounts.google.test/authorize?state=${state}`,
+    codeVerifier: 'verifier',
+    nonce: 'nonce',
+  }));
+  vi.spyOn(GoogleSignInProvider.prototype, 'finish').mockResolvedValue({
+    displayName: 'Dana Levi',
+    vouchesForEmail: true,
+    ...profile,
+  });
+}
+
+/** Signs in with Google in this browser, and returns the page it ends on. */
+export async function throughGoogle(
+  browser: TestBrowser,
+  options: { returnTo?: string; add?: boolean } = {},
+): Promise<string> {
+  const { body } = await browser.post('/auth/google/start', options);
+  const state = new URL(body.url).searchParams.get('state');
+  const response = await browser.request(`/auth/google/callback?code=code&state=${state}`);
+  return response.headers.get('location')!.replace(APP_URL, '');
 }
 
 export async function userIdOf(pool: Pool, email: string): Promise<string> {

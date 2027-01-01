@@ -23,8 +23,6 @@ import {
 } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { AdminContext } from '../../admin-context/types.js';
-import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
-import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { buildContractDocumentDescription } from '../../contracts/helpers/contracts.helper.js';
 import type { IGetContractsByIdsResult } from '../../contracts/types.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
@@ -33,11 +31,7 @@ import type { IGetFinancialBankAccountsByIdsResult } from '../../financial-accou
 import { parseStoredClientIntegrations } from '../../financial-entities/helpers/clients.helper.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
-import {
-  convertDocumentInputIntoGreenInvoiceInput,
-  getVatTypeFromGreenInvoiceDocument,
-  insertNewDocumentFromGreenInvoice,
-} from '../../green-invoice/helpers/green-invoice.helper.js';
+import { getVatTypeFromGreenInvoiceDocument } from '../../green-invoice/helpers/green-invoice.helper.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../transactions/types.js';
 import { IssuedDocumentsProvider } from '../providers/issued-documents.provider.js';
 import { normalizeDocumentType } from '../resolvers/common.js';
@@ -661,6 +655,7 @@ export const convertContractToDraft = async (
         vatType,
       },
     ],
+    billing: { contractId: contract.id, issueMonth: startOfTimelessMonth(issueMonth) },
   };
 
   return documentInput;
@@ -670,7 +665,7 @@ export const convertContractToDraft = async (
  * The linked documents (by Green Invoice ID) that are still open. One without a local record is
  * assumed open, so it is closed as before.
  */
-async function getOpenLinkedDocumentIds(
+export async function getOpenLinkedDocumentIds(
   injector: Injector,
   externalIds: string[],
 ): Promise<string[]> {
@@ -684,129 +679,4 @@ async function getOpenLinkedDocumentIds(
     const issuedDocument = issuedDocuments[index];
     return !issuedDocument || issuedDocument instanceof Error || issuedDocument.status === 'OPEN';
   });
-}
-
-export async function executeDocumentIssue(
-  injector: Injector,
-  adminBusinessId: string,
-  initialInput: DocumentIssueInput,
-  emailContent?: string,
-  attachment = true,
-  chargeId?: string,
-  sendEmail = false,
-) {
-  // outside the try, which would replace the reason with a generic error
-  validateDocumentLinkType(initialInput);
-
-  // Once Green Invoice has issued the document, a failure here cannot undo that: the user must sync
-  // it, not issue it again (which would issue a second, real document)
-  let issuedAtGreenInvoice = false;
-  try {
-    const coreInput = await convertDocumentInputIntoGreenInvoiceInput(initialInput, injector);
-    const input = {
-      ...coreInput,
-      client:
-        !coreInput.client || sendEmail
-          ? coreInput.client
-          : {
-              ...coreInput.client,
-              emails: [], // if client exists, and sendEmail is false, we don't want to send emails
-            },
-      emailContent,
-      attachment,
-    };
-
-    // A cancelling link makes Green Invoice cancel the linked documents on its own (and closing
-    // one that is no longer open fails), so only plainly linked documents are closed here - and
-    // only those still open: a partial credit links to an invoice-receipt that is already closed.
-    const isCancellation = initialInput.linkType === 'CANCEL';
-    const linkedDocumentIds = (coreInput.linkedDocumentIds ?? []).filter(
-      (id): id is string => !!id,
-    );
-    const linkedDocumentIdsToClose = isCancellation
-      ? []
-      : await getOpenLinkedDocumentIds(injector, linkedDocumentIds);
-
-    const document = await injector.get(GreenInvoiceClientProvider).addDocuments({ input });
-
-    if (!document) {
-      throw new GraphQLError('Failed to issue new document');
-    }
-
-    // validate all linked documents are closed
-    await Promise.all(
-      linkedDocumentIdsToClose.map(async id => {
-        await injector
-          .get(GreenInvoiceClientProvider)
-          .closeDocument(id)
-          .catch(e => {
-            const message = `ERROR: Failed to close Green Invoice linked document with ID ${id}`;
-            console.error(`${message}: ${e}`);
-          });
-      }),
-    );
-
-    if ('id' in document && document.id) {
-      issuedAtGreenInvoice = true;
-      const greenInvoiceDocument = await injector
-        .get(GreenInvoiceClientProvider)
-        .documentLoader.load(document.id);
-      if (!greenInvoiceDocument) {
-        console.error('Failed to fetch issued document from Green Invoice', document);
-        throw new GraphQLError('Failed to issue new document');
-      }
-
-      // Insert the new issued document to the DB, and close (or mark as cancelled) its linked
-      // documents in the same transaction: a failure in either stores none of it, and deletes the
-      // file the insert uploaded.
-      const newDocument = await insertNewDocumentFromGreenInvoice(
-        injector,
-        greenInvoiceDocument,
-        adminBusinessId,
-        chargeId,
-        async (insertedDocument, client) => {
-          if (!insertedDocument.charge_id) {
-            console.error('New document does not have a charge ID', insertedDocument);
-            throw new GraphQLError('Failed to issue new document');
-          }
-
-          // one statement at a time: they share the transaction's connection
-          for (const id of isCancellation ? linkedDocumentIds : linkedDocumentIdsToClose) {
-            await injector
-              .get(IssuedDocumentsProvider)
-              .updateIssuedDocumentByExternalId(
-                {
-                  externalId: id,
-                  status: isCancellation ? 'CANCELLED_BY_OTHER_DOC' : 'CLOSED',
-                },
-                client,
-              )
-              .catch(e => {
-                const message = `Failed to close linked document with ID ${id}`;
-                console.error(`${message}: ${e}`);
-                throw new Error(message);
-              });
-          }
-        },
-      );
-
-      if (!newDocument.charge_id) {
-        console.error('New document does not have a charge ID', newDocument);
-        throw new GraphQLError('Failed to issue new document');
-      }
-
-      return injector.get(ChargesProvider).getChargeByIdLoader.load(newDocument.charge_id);
-    }
-
-    console.error('Document issue failed', document);
-    throw new GraphQLError('Document issue failed');
-  } catch (error) {
-    console.error('Error issuing document:', error);
-    if (issuedAtGreenInvoice) {
-      throw new GraphQLError(
-        'The document was issued in Green Invoice but could not be saved in Accounter. Sync the documents from Green Invoice to add it, and do not issue it again.',
-      );
-    }
-    throw new GraphQLError('Error issuing document');
-  }
 }
