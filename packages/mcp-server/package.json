@@ -1,6 +1,6 @@
 {
   "name": "@accounter/mcp-server",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Remote MCP (Model Context Protocol) server giving AI assistants Accounter's GraphQL API through four tools: search, query, mutate and feedback",
   "repository": {

@@ -1,6 +1,6 @@
 {
   "name": "@accounter/masav-generator",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Fully typed generator of MASAV (Israeli Bank Clearing Center) credit-transfer files, such as a monthly salary run.",
   "repository": {

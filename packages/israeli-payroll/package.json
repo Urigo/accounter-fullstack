@@ -1,6 +1,6 @@
 {
   "name": "@accounter/israeli-payroll",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Israeli payroll calculation: cumulative income tax, credit points, Bituach Leumi and health, pension and training-fund rules, Forms 102/106/126 data, audits and labor-law calculators, with yearly law parameters and their official sources.",
   "repository": {
