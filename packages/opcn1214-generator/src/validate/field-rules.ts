@@ -130,7 +130,11 @@ function enumFindings(
 /** The findings of a number of `kind` in a field or code of `width` digits. */
 function numberFindings(kind: FieldKind, value: number, width: number, name: string): Finding[] {
   const findings: Finding[] = [];
-  if (value < 0) {
+  // Compare a scaled value as written (hundredths), so float residue such as -1e-14, which the
+  // encoder writes as 0, is not reported as negative. Values with more than 2 decimals fall back
+  // to the raw sign and also get field.decimals.
+  const writtenValue = DECIMAL_KINDS.has(kind) ? (scaleBy100Exact(value) ?? value * 100) : value;
+  if (writtenValue < 0) {
     findings.push({
       ruleId: 'field.negative',
       message: `${name} must not be negative.`,

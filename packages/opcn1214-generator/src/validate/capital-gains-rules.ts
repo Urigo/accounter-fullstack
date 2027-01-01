@@ -39,11 +39,11 @@ function otherTransactionsRecords(report: NormalizedReport): NormalizedRecord[] 
 }
 
 /**
- * True for a non-zero number: an optional amount of 0 is absent in the file (SPEC §8.4), so input
- * and parsed files are judged alike.
+ * True for a non-zero number as written to the file (hundredths): an optional amount that writes
+ * as 0 is absent (SPEC §8.4), so input and parsed files are judged alike.
  */
 function hasAmount(value: Primitive): boolean {
-  return typeof value === 'number' && value !== 0;
+  return typeof value === 'number' && Math.round(value * 100) !== 0;
 }
 
 /** 30xx@145 "רווח מקרן השקעות" (yes/no). */
@@ -175,7 +175,11 @@ function improvementExpense(report: NormalizedReport): Issue[] {
           }),
         ];
       }
-      if (typeof depreciation === 'number' && depreciation > expense) {
+      // Compared in hundredths, as written to the file: 14.46 + 49.59 + 35.95 is above 100.
+      if (
+        typeof depreciation === 'number' &&
+        Math.round(depreciation * 100) > Math.round(expense * 100)
+      ) {
         return [
           makeIssue('cg.improvements.expense', {
             message: `Improvement ${slot + 1} has an accumulated depreciation (${depreciation}) above its expense (${expense}).`,

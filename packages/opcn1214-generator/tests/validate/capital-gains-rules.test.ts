@@ -281,6 +281,13 @@ describe('cg.improvements.expense (SPEC §10.6, §15 A-32)', () => {
               improvements: [
                 { expense: 500, accumulatedDepreciation: 500, date: '2015-01-01', code50Amount: 1 },
                 { expense: 0.01, date: '2016-01-01', code50Amount: 0.01 },
+                {
+                  // Float residue: 14.46 + 49.59 + 35.95 is 100.00000000000001, written as 100.
+                  expense: 100,
+                  accumulatedDepreciation: 14.46 + 49.59 + 35.95,
+                  date: '2017-01-01',
+                  code50Amount: 1,
+                },
               ],
             }),
             otherTransactionsAppendix({ improvements: undefined }),

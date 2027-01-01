@@ -115,7 +115,7 @@ function isAbsent(report: NormalizedReport, record: NormalizedRecord, key: strin
  */
 function isPositive(report: NormalizedReport, record: NormalizedRecord, key: string): boolean {
   const value = record.values[key];
-  return !isAbsent(report, record, key) && typeof value === 'number' && value > 0;
+  return !isAbsent(report, record, key) && typeof value === 'number' && Math.round(value * 100) > 0;
 }
 
 /** A rule: when the flag or yes/no `condition` is true, the header field `key` must have a value. */

@@ -808,6 +808,13 @@ describe('fieldRules on synthetic records', () => {
       ]);
     });
 
+    it('does not report negative float residue that is written as zero', () => {
+      const issues = runRules(report3077({}, codePaths('027'), new Map([['027', -1e-14]]))).filter(
+        issue => issue.ruleId.startsWith('field.'),
+      );
+      expect(issues).toEqual([]);
+    });
+
     it('field.enum: rateX100 code 018 accepts 23 and 50 only', () => {
       const rate = (value: number) =>
         fieldRules(report3077({}, codePaths('018'), new Map([['018', value]])));
