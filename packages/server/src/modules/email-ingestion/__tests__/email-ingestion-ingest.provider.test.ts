@@ -192,10 +192,16 @@ function makeProvider(
   const responses = [...dbResponses];
   const dataQueries: string[] = [];
   const dataCalls: Array<{ text: string; values: unknown[] }> = [];
+  // The list of files is apart, so that only the tests about it have to know of it.
+  const listedFiles: unknown[][] = [];
   const queryFn = vi.fn((text: unknown, values?: unknown) => {
     const sqlText = typeof text === 'string' ? text : '';
     if (isControlStatement(sqlText)) {
       return Promise.resolve({ rows: [], rowCount: 0 });
+    }
+    if (sqlText.includes('INTO accounter_schema.files')) {
+      listedFiles.push(values as unknown[]);
+      return Promise.resolve({ rows: [{ id: `file-${listedFiles.length}` }], rowCount: 1 });
     }
     dataQueries.push(sqlText);
     dataCalls.push({ text: sqlText, values: Array.isArray(values) ? values : [] });
@@ -219,6 +225,7 @@ function makeProvider(
     release,
     dataQueries,
     dataCalls,
+    listedFiles,
   };
 }
 
@@ -721,7 +728,7 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
   };
 
   it('uploads, creates a charge, and inserts the document when bytes are present', async () => {
-    const { provider, uploadInvoiceToCloudinary, dataCalls } = makeProvider(
+    const { provider, uploadInvoiceToCloudinary, dataCalls, listedFiles } = makeProvider(
       VALID_GRANT_WITH_BUSINESS,
       [
         { rows: [], rowCount: 0 }, // early idempotency miss
@@ -755,6 +762,18 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
     expect(docInsert?.values).toContain(DocumentType.Invoice);
     // and the recognized issuing business is attributed as the document creditor
     expect(docInsert?.values).toContain(BUSINESS_ID);
+
+    // the file is on the list of the tenant's files, by the name it arrived with
+    expect(listedFiles).toEqual([
+      expect.arrayContaining([
+        TENANT_ID,
+        'https://cdn/file.pdf',
+        'invoice.pdf',
+        'application/pdf',
+        Buffer.from(DOC_CONTENT_B64, 'base64').length,
+      ]),
+    ]);
+    expect(docInsert?.values).toContain('file-1');
   });
 
   it('tags the new charge with the tags the sender tag rules bound to the grant', async () => {

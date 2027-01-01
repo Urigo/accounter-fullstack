@@ -203,6 +203,9 @@ What this does not claim:
   an image the model sees, up to about a megabyte per result. An address alone was no use: most
   agents cannot open one, so they could not read an invoice's lines. A page is something a stranger
   wrote, so both the schema and the result say that it is data and not instructions.
+- **Files by a link that expires.** An agent with a shell can also fetch the file itself, for
+  example to attach an invoice to an email: `documentFileLink` makes a link to that one file that
+  works for ten minutes. See [the files of documents](../operations/document-files.md).
 - **Errors that teach.** A validation error comes with the definition of the type it is about, so
   the agent can fix the operation without searching again.
 - **The business by name.** The server's instructions name the user's businesses, with their ids,

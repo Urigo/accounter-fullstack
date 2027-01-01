@@ -6,8 +6,9 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import {
   getOcrData,
   releaseDbConnectionForExternalWork,
-  uploadToCloudinary,
+  storeFile,
   type OcrData,
+  type StoredFile,
 } from '../../documents/helpers/upload.helper.js';
 
 const { log } = getLogger(import.meta.url);
@@ -38,7 +39,7 @@ export function assertReceiptFile(file: Pick<File | Blob, 'type' | 'size'>) {
   }
 }
 
-export type StoredReceipt = { fileUrl: string; imageUrl: string; hash: string };
+export type StoredReceipt = StoredFile & { hash: string };
 
 /** Stores a receipt. Slow, and outside the database: call it before a transaction opens. */
 export async function storeReceipt(
@@ -48,13 +49,12 @@ export async function storeReceipt(
 ): Promise<StoredReceipt> {
   assertReceiptFile(file);
   await releaseDbConnectionForExternalWork(injector);
-  const [bytes, { fileUrl, imageUrl }] = await Promise.all([
+  const [bytes, stored] = await Promise.all([
     file.arrayBuffer(),
-    uploadToCloudinary(injector, file, ownerId),
+    storeFile(injector, file, ownerId),
   ]);
   return {
-    fileUrl,
-    imageUrl,
+    ...stored,
     // tells whether the same file was attached to another expense
     hash: createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
   };

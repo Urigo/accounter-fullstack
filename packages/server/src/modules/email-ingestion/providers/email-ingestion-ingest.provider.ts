@@ -16,6 +16,7 @@ import {
   resolveOwnerSideFromUuids,
   type OcrData,
 } from '../../documents/helpers/upload.helper.js';
+import { addFile } from '../../documents/providers/files.provider.js';
 import type { IInsertDocumentsParams } from '../../documents/types.js';
 import { suggestionDataSchema } from '../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
 import { IngestOutcome, IngestReasonCode } from '../contracts.js';
@@ -172,10 +173,10 @@ const insertIngestChargeTags = sql<IInsertIngestChargeTagsQuery>`
 
 const insertIngestDocumentFull = sql<IInsertIngestDocumentFullQuery>`
   INSERT INTO accounter_schema.documents
-    (owner_id, charge_id, type, file_url, image_url, file_hash, serial_number, date,
+    (owner_id, charge_id, type, file_id, file_url, image_url, file_hash, serial_number, date,
      total_amount, currency_code, vat_amount, vat_report_date_override, no_vat_amount,
      allocation_number, exchange_rate_override, description, remarks, creditor_id, debtor_id)
-  VALUES ($ownerId!, $chargeId, $documentType, $fileUrl, $imageUrl, $fileHash, $serialNumber, $date,
+  VALUES ($ownerId!, $chargeId, $documentType, $fileId, $fileUrl, $imageUrl, $fileHash, $serialNumber, $date,
      $amount, $currencyCode, $vat, $vatReportDateOverride, $noVatAmount,
      $allocationNumber, $exchangeRateOverride, $description, $remarks, $creditorId, $debtorId)
   RETURNING id
@@ -658,8 +659,16 @@ export class EmailIngestionIngestProvider {
             type: doc.mimeType,
           });
           const dataUri = `data:${doc.mimeType};base64,${doc.content}`;
-          const [{ fileUrl, imageUrl }, ocrData] = await Promise.all([
-            this.cloudinaryProvider.uploadInvoiceToCloudinary(dataUri, tenantId),
+          const [stored, ocrData] = await Promise.all([
+            this.cloudinaryProvider
+              .uploadInvoiceToCloudinary(dataUri, tenantId)
+              .then(async ({ fileUrl, imageUrl }) => ({
+                fileId: await withTenantContext(this.dbProvider.pool, tenantId, client =>
+                  addFile({ ownerId: tenantId, address: fileUrl, file }, client),
+                ),
+                fileUrl,
+                imageUrl,
+              })),
             // isSensitive=false → run OCR (Anthropic), as the legacy path does.
             // The pre-resolved businesses/owner enable the OCR business matcher in
             // this control-plane context (see the read block above).
@@ -689,8 +698,7 @@ export class EmailIngestionIngestProvider {
           }
           const params = await getDocumentFromUrlsAndOcrData(
             injector,
-            fileUrl,
-            imageUrl,
+            stored,
             ocrData,
             tenantId,
             null,
@@ -863,6 +871,7 @@ export class EmailIngestionIngestProvider {
           ownerId: tenantId,
           chargeId,
           documentType: doc.documentType,
+          fileId: doc.fileId ?? null,
           fileUrl: doc.file ?? null,
           imageUrl: doc.image ?? null,
           fileHash: doc.fileHash ?? null,

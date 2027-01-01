@@ -25,7 +25,7 @@ import type {
 } from '../../app-providers/deel/schemas.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { uploadToCloudinary } from '../../documents/helpers/upload.helper.js';
+import { storeFile } from '../../documents/helpers/upload.helper.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import type {
   IGetDocumentsByChargeIdResult,
@@ -416,24 +416,24 @@ export async function prepareDeelInvoiceDocument(
 
     const fileHashPromise = file.text().then(content => hashStringToInt(content).toString());
 
-    // upload file to cloudinary
-    const fileUrlsPromise = uploadToCloudinary(injector, file, ownerId);
+    const storedPromise = storeFile(injector, file, ownerId);
 
     const workerNamePromise =
       isCreditsPurchase(match) || breakdownWorkerName(match)
         ? Promise.resolve(null)
         : getDeelContractWorkerName(injector, match.contract_id, deelBusinessId);
 
-    const [{ fileUrl, imageUrl }, fileHash, workerName] = await Promise.all([
-      fileUrlsPromise,
+    const [{ fileId, fileUrl, imageUrl }, fileHash, workerName] = await Promise.all([
+      storedPromise,
       fileHashPromise,
       workerNamePromise,
     ]);
 
     return {
       ownerId,
-      image: imageUrl ?? null,
-      file: fileUrl ?? null,
+      fileId,
+      image: imageUrl,
+      file: fileUrl,
       documentType: getDeelDocumentType(match.status),
       serialNumber: match.label,
       // the tenant's calendar day of the `issued_at` instant

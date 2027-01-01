@@ -64,6 +64,7 @@ export const MEMBERS = {
   expiry: 'expiry@e2e.example',
   assistant: 'assistant@e2e.example',
   backup: 'backup@e2e.example',
+  files: 'files@e2e.example',
 } as const;
 
 /** Five windows of the list: 150 charges. */
@@ -99,6 +100,14 @@ export const EDITABLE: ChargeGroup = {
   descriptions: ['Editable charge A', 'Editable charge B'],
   firstDate: '2025-09-01',
   empty: ['Editable charge C (empty)'],
+};
+
+/** For the test that uploads an invoice, which changes this charge; no other test reads it. */
+export const UPLOADABLE: ChargeGroup = {
+  search: 'uploadable',
+  counterparty: 'Umbrella Printing',
+  descriptions: ['Uploadable charge A'],
+  firstDate: '2025-02-20',
 };
 
 /** For the test that accepts a suggested tag, which changes this charge; no other test reads it. */
@@ -342,7 +351,15 @@ export const TAX_DOCUMENT = {
   figures: { profit: 38_900, fines: 1500, untaxableGifts: 400, taxableIncome: 40_000 },
 } as const;
 
-export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE, TAGGABLE, DISCUSSED] as const;
+export const CHARGE_GROUPS = [
+  ACME,
+  GLOBEX,
+  MERGEABLE,
+  EDITABLE,
+  UPLOADABLE,
+  TAGGABLE,
+  DISCUSSED,
+] as const;
 
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);

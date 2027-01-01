@@ -159,14 +159,14 @@ const insertEmployeeExpense = sql<IInsertEmployeeExpenseQuery>`
   INSERT INTO accounter_schema.employee_expenses (
     owner_id, employee_id, business_trip_id, type_id, date, amount, currency, vat_amount, merchant,
     description, nights, flight_class, business_class_price_usd, rental_days, is_fuel,
-    receipt_file_url, receipt_image_url, receipt_hash, status, source, submitted_by, submitted_at,
-    tax_code_id, netsuite_document_id
+    receipt_file_id, receipt_file_url, receipt_image_url, receipt_hash, status, source, submitted_by,
+    submitted_at, tax_code_id, netsuite_document_id
   )
   VALUES (
     $ownerId!, $employeeId!, $businessTripId, $typeId!, $date!, $amount!, $currency!, $vatAmount,
     $merchant, $description, $nights, $flightClass, $businessClassPriceUsd, $rentalDays, $isFuel!,
-    $receiptFileUrl, $receiptImageUrl, $receiptHash, $status!, $source!, $submittedBy, $submittedAt,
-    $taxCodeId, $netSuiteDocumentId
+    $receiptFileId, $receiptFileUrl, $receiptImageUrl, $receiptHash, $status!, $source!, $submittedBy,
+    $submittedAt, $taxCodeId, $netSuiteDocumentId
   )
   RETURNING id;`;
 
@@ -186,6 +186,7 @@ const updateEmployeeExpense = sql<IUpdateEmployeeExpenseQuery>`
     business_class_price_usd = $businessClassPriceUsd,
     rental_days = $rentalDays,
     is_fuel = $isFuel!,
+    receipt_file_id = COALESCE($receiptFileId, receipt_file_id),
     receipt_file_url = COALESCE($receiptFileUrl, receipt_file_url),
     receipt_image_url = CASE
       WHEN $receiptFileUrl::TEXT IS NULL THEN receipt_image_url

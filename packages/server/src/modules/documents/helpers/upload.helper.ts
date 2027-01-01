@@ -1,7 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { TIMELESS_DATE_REGEX } from '../../../shared/constants.js';
 import { Currency, DocumentType } from '../../../shared/enums.js';
-import { hashStringToInt } from '../../../shared/helpers/index.js';
+import { allSettledOrThrow, hashStringToInt } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { AnthropicProvider } from '../../app-providers/anthropic.js';
@@ -13,6 +13,7 @@ import type {
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { suggestionDataSchema } from '../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { FilesProvider } from '../providers/files.provider.js';
 import type { IInsertDocumentsParams } from '../types.js';
 
 const toBase64 = async (file: File | Blob): Promise<string> => {
@@ -20,24 +21,41 @@ const toBase64 = async (file: File | Blob): Promise<string> => {
   return 'data:' + file.type + ';base64,' + base64string;
 };
 
-/** Upload a document's file to Cloudinary, under the folder of its owner */
-export const uploadToCloudinary = async (
+/** A file that Accounter keeps. */
+export type StoredFile = {
+  /** Null only for a document from before the list of files, or that has no file of ours. */
+  fileId: string | null;
+  /** Where the storage has the file, and a picture of its first page. Only the server uses them. */
+  fileUrl: string;
+  imageUrl: string;
+};
+
+/** Puts a file in the storage and on the list of files of its owner. */
+export async function storeFile(
   injector: Injector,
   file: File | Blob,
   ownerId: string,
-) => {
+): Promise<StoredFile> {
   const base64string = await toBase64(file).catch(err => {
     throw new Error(`Failed to convert file to base64: ${err.message}`);
   });
+  const { fileUrl, imageUrl } = await injector
+    .get(CloudinaryProvider)
+    .uploadInvoiceToCloudinary(base64string, ownerId);
+  return { fileId: await listFile(injector, file, ownerId, fileUrl), fileUrl, imageUrl };
+}
 
-  try {
-    return injector.get(CloudinaryProvider).uploadInvoiceToCloudinary(base64string, ownerId);
-  } catch (e) {
-    const message = 'Error on uploading file to cloudinary';
-    console.error(`${message}: ${e}`);
-    throw new Error(message, { cause: e });
-  }
-};
+/** Puts a file that the storage has on the list. Others may still be uploading, or read by OCR. */
+async function listFile(
+  injector: Injector,
+  file: File | Blob,
+  ownerId: string,
+  address: string,
+): Promise<string> {
+  const fileId = await injector.get(FilesProvider).add({ ownerId, address, file });
+  await releaseDbConnectionForExternalWork(injector);
+  return fileId;
+}
 
 /** The JPEG rendition of a stored file (its first page, for a PDF): the same URL, `.jpg` ending. */
 export function imageUrlOf(fileUrl: string): string {
@@ -227,8 +245,7 @@ function figureOutSides(
 
 export async function getDocumentFromUrlsAndOcrData(
   injector: Injector,
-  fileUrl: string,
-  imageUrl: string,
+  { fileId, fileUrl, imageUrl }: StoredFile,
   ocrData: OcrData,
   adminBusinessId: string,
   chargeId?: string | null,
@@ -273,8 +290,9 @@ export async function getDocumentFromUrlsAndOcrData(
 
   const newDocument: IInsertDocumentsParams['documents'][number] = {
     ownerId: adminBusinessId,
-    image: imageUrl ?? null,
-    file: fileUrl ?? null,
+    fileId,
+    image: imageUrl,
+    file: fileUrl,
     documentType: ocrData.documentType,
     serialNumber: ocrData.serial ?? null,
     date: ocrData.date ?? null,
@@ -365,17 +383,24 @@ export async function getDocumentFromFile(
 
     // Buffer the file to allow multiple reads from a stream
     const buffer = await file.arrayBuffer();
-    const multiReadableFile = new Blob([buffer], { type: file.type });
+    const name = 'name' in file ? file.name : '';
+    const multiReadableFile = new File([buffer], name, { type: file.type });
 
     // Everything below is external I/O — Cloudinary and the OCR model — and can
     // run for minutes. Nothing here needs the database, so it must not hold a
     // connection open across it.
     await releaseDbConnectionForExternalWork(injector);
 
-    const [{ fileUrl, imageUrl }, ocrData, fileHash] = await Promise.all([
+    // Not `Promise.all`: reading the file can fail while it is still being stored, and then it would
+    // be in the storage and on no list.
+    const [stored, ocrData, fileHash] = await allSettledOrThrow([
       storedFileUrl
-        ? { fileUrl: storedFileUrl, imageUrl: imageUrlOf(storedFileUrl) }
-        : uploadToCloudinary(injector, multiReadableFile, ownerId),
+        ? listFile(injector, multiReadableFile, ownerId, storedFileUrl).then(fileId => ({
+            fileId,
+            fileUrl: storedFileUrl,
+            imageUrl: imageUrlOf(storedFileUrl),
+          }))
+        : storeFile(injector, multiReadableFile, ownerId),
       getOcrData(injector, multiReadableFile, isSensitive),
       hash ? Promise.resolve(hash) : getHashFromFile(multiReadableFile),
     ]);
@@ -391,15 +416,7 @@ export async function getDocumentFromFile(
     // Resolve isOwnerIssuer and counterpartyId from UUID matches (primary path).
     resolveOwnerSideFromUuids(ocrData, ownerId);
 
-    return getDocumentFromUrlsAndOcrData(
-      injector,
-      fileUrl,
-      imageUrl,
-      ocrData,
-      ownerId,
-      chargeId,
-      fileHash,
-    );
+    return getDocumentFromUrlsAndOcrData(injector, stored, ocrData, ownerId, chargeId, fileHash);
   } catch (e) {
     const message = 'Error extracting document data from file';
     console.error(`${message}: ${e}`);

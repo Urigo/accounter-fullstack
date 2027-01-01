@@ -44,6 +44,7 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { IGenerateChargeResult } from '../../charges/types.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
+import { FilesProvider } from '../../documents/providers/files.provider.js';
 import { IssuedDocumentsProvider } from '../../documents/providers/issued-documents.provider.js';
 import type { document_status, IInsertDocumentsParams } from '../../documents/types.js';
 import { parseStoredClientIntegrations } from '../../financial-entities/helpers/clients.helper.js';
@@ -836,10 +837,14 @@ export async function insertNewDocumentFromGreenInvoice(
   const fileUrl = links.en ?? links.origin;
 
   try {
-    // generate preview image via cloudinary
-    const imagePromise = injector
+    // A copy of our own. The storage fetches the document itself.
+    const copyPromise = injector
       .get(CloudinaryProvider)
-      .uploadInvoiceToCloudinary(fileUrl, ownerId);
+      .uploadInvoiceToCloudinary(fileUrl, ownerId)
+      .then(async copy => ({
+        imageUrl: copy.imageUrl,
+        fileId: await injector.get(FilesProvider).add({ ownerId, address: copy.fileUrl }),
+      }));
 
     // Get matching business
     const clientPromise = greenInvoiceDoc.client.id
@@ -867,8 +872,8 @@ export async function insertNewDocumentFromGreenInvoice(
       }
     };
 
-    const [{ imageUrl }, client, linkedDocumentIds, fileHash] = await Promise.all([
-      imagePromise,
+    const [{ fileId, imageUrl }, client, linkedDocumentIds, fileHash] = await Promise.all([
+      copyPromise,
       clientPromise,
       linkedDocumentsPromise,
       fileHashPromise(),
@@ -914,6 +919,7 @@ export async function insertNewDocumentFromGreenInvoice(
       // insert document
       const rawDocument: IInsertDocumentsParams['documents']['0'] = {
         ownerId: charge.owner_id,
+        fileId,
         image: imageUrl,
         file: fileUrl,
         documentType,

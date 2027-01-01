@@ -64,6 +64,7 @@ export function createMockDocument(overrides: Partial<Document> = {}): Document 
     is_reviewed: false,
     created_at: new Date('2024-01-14T08:00:00Z'),
     updated_at: new Date('2024-01-14T08:00:00Z'),
+    file_id: null,
     image_url: null,
     file_url: null,
     allocation_number: null,

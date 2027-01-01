@@ -339,6 +339,7 @@ const OWNED_TABLES = [
   'document_issue_attempts',
   'documents_issued',
   'documents',
+  'files',
   'clients_contracts',
   'charges',
 ];
@@ -429,6 +430,7 @@ beforeEach(async () => {
     'getGreenInvoiceCredentials',
   ).mockResolvedValue({ id: 'id', secret: 'secret' } as never);
   vi.spyOn(CloudinaryProvider.prototype, 'uploadInvoiceToCloudinary').mockResolvedValue({
+    fileUrl: 'https://files.test/document.pdf',
     imageUrl: 'https://files.test/document.jpg',
   } as never);
   greenInvoice.documents.length = 0;
@@ -456,6 +458,27 @@ describe('a document that is issued', () => {
         external_id: greenInvoice.documents[0]!.id,
         status: 'OPEN',
       }),
+    ]);
+  });
+
+  it('has a copy of its own in Accounter, beside its address at Green Invoice', async () => {
+    await issue();
+
+    const saved = await query(
+      `SELECT d.file_url, d.image_url, f.owner_id, f.storage, f.storage_key
+       FROM ${qualifyTable('documents')} d
+       JOIN ${qualifyTable('files')} f ON f.id = d.file_id
+       WHERE d.owner_id = $1`,
+      [OWNER_ID],
+    );
+    expect(saved).toEqual([
+      {
+        file_url: 'data:application/pdf,document',
+        image_url: 'https://files.test/document.jpg',
+        owner_id: OWNER_ID,
+        storage: 'CLOUDINARY',
+        storage_key: 'https://files.test/document.pdf',
+      },
     ]);
   });
 

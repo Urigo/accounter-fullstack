@@ -13,6 +13,7 @@ import { createOAuthServer } from './auth/oauth/server.js';
 import { signInPlugin } from './auth/sign-in-plugin.js';
 import { backupPlugin } from './backup/backup-plugin.js';
 import { env } from './environment.js';
+import { filesPlugin } from './files/files-plugin.js';
 import { cleanUpSignInData } from './jobs/clean-up-sign-in-data.js';
 import { cleanupExpiredInvitations, type Logger } from './jobs/cleanup-expired-invitations.js';
 import { scheduleDailyAtUtc, scheduleEvery } from './jobs/utils.js';
@@ -375,6 +376,7 @@ async function main() {
       ...(env.signIn ? [signInPlugin(env.signIn, application.injector)] : []),
       ...(oauthServer ? [oauthServer.plugin] : []),
       backupPlugin(env, dbProvider),
+      filesPlugin(env, dbProvider),
       dbCleanupPlugin(),
       authPlugin({ allowDevAuth: env.devAuth.enabled, signIn: env.signIn }),
       // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.

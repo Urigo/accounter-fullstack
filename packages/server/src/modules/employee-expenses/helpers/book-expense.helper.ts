@@ -210,6 +210,7 @@ export async function bookExpense(
     {
       documents: [
         {
+          fileId: expense.receipt_file_id,
           image: expense.receipt_image_url,
           file: expense.receipt_file_url,
           // money back to the employee less than what was paid is a credit

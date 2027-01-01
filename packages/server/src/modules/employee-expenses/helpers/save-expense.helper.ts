@@ -161,6 +161,7 @@ export async function saveExpense(
       businessClassPriceUsd: details.businessClassPriceUsd,
       rentalDays: details.rentalDays,
       isFuel: details.isFuel,
+      receiptFileId: stored?.fileId ?? null,
       receiptFileUrl: stored?.fileUrl ?? null,
       receiptImageUrl: stored?.imageUrl ?? null,
       receiptHash: stored?.hash ?? null,

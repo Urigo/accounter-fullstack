@@ -5,7 +5,7 @@ import { DeelClientProvider } from '../../../app-providers/deel/deel-client.prov
 import type { Invoice, PaymentReceipts } from '../../../app-providers/deel/schemas.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
-import { uploadToCloudinary } from '../../../documents/helpers/upload.helper.js';
+import { storeFile } from '../../../documents/helpers/upload.helper.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import type { IGetDocumentsByChargeIdResult } from '../../../documents/types.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
@@ -45,7 +45,7 @@ import { Currency, DocumentType } from '../../../../shared/enums.js';
 import type { DeelMiscExpense } from '../deel-bookkeeping.helper.js';
 
 vi.mock('../../../documents/helpers/upload.helper.js', () => ({
-  uploadToCloudinary: vi.fn(),
+  storeFile: vi.fn(),
 }));
 
 /** The tenant's Deel business, as stored on its Deel integration */
@@ -566,13 +566,12 @@ describe('insertDeelInvoiceRecord', () => {
       steps.push('download');
       return new Blob(['fictional invoice file']);
     });
-    vi.mocked(uploadToCloudinary).mockImplementation(async () => {
+    vi.mocked(storeFile).mockImplementation(async () => {
       steps.push('upload');
       return {
+        fileId: 'file-1',
         fileUrl: 'https://files.example.com/invoice.pdf',
         imageUrl: 'https://files.example.com/invoice.png',
-        publicId: 'invoice',
-        resourceType: 'raw' as const,
       };
     });
     const generateCharge = vi.fn(async () => {
@@ -781,7 +780,7 @@ describe('insertDeelInvoiceRecord', () => {
   });
 
   beforeEach(() => {
-    vi.mocked(uploadToCloudinary).mockReset();
+    vi.mocked(storeFile).mockReset();
   });
 
   it('uploads the file first, then writes the document and the invoice record in one transaction', async () => {
@@ -804,11 +803,12 @@ describe('insertDeelInvoiceRecord', () => {
       'commit',
     ]);
     // filed under the owner's folder
-    expect(uploadToCloudinary).toHaveBeenCalledWith(injector, expect.anything(), 'owner-1');
+    expect(storeFile).toHaveBeenCalledWith(injector, expect.anything(), 'owner-1');
     expect(insertDocuments).toHaveBeenCalledWith(
       {
         documents: [
           expect.objectContaining({
+            fileId: 'file-1',
             chargeId: 'charge-1',
             remarks: 'invoice-1',
             amount: 1000,
@@ -913,7 +913,7 @@ describe('insertDeelInvoiceRecord', () => {
     );
 
     expect(getSalaryInvoiceFile).not.toHaveBeenCalled();
-    expect(uploadToCloudinary).not.toHaveBeenCalled();
+    expect(storeFile).not.toHaveBeenCalled();
     expect(transaction).not.toHaveBeenCalled();
     expect(insertDocuments).not.toHaveBeenCalled();
     expect(insertDeelInvoiceRecords).toHaveBeenCalledWith(

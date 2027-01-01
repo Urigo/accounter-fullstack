@@ -43,8 +43,10 @@ export async function runMigrationAs(
 ): Promise<void> {
   await pool.transaction(async connection => {
     await connection.query(sql.unsafe`SET LOCAL ROLE ${sql.identifier([role])}`);
-    const query = migration.run({ sql: sql.unsafe, connection });
-    await connection.query(query as ReturnType<typeof sql.unsafe>);
+    const query = await migration.run({ sql: sql.unsafe, connection });
+    if (query) {
+      await connection.query(query);
+    }
   });
 }
 

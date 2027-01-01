@@ -8,6 +8,7 @@ import { BusinessTripsProvider } from '../../../business-trips/providers/busines
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { DepreciationProvider } from '../../../depreciation/providers/depreciation.provider.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
+import { FilesProvider } from '../../../documents/providers/files.provider.js';
 import { ExchangeRateNotAvailableError } from '../../../exchange-rates/helpers/exchange.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
@@ -57,7 +58,8 @@ function expenseInvoice(id: string, date: TimelessDateString = '2025-03-10' as T
     vat_report_date_override: null as TimelessDateString | null,
     exchange_rate_override: null,
     serial_number: id,
-    image_url: null,
+    file_id: `file-${id}`,
+    image_url: `picture-${id}`,
     allocation_number: null,
   };
 }
@@ -106,6 +108,15 @@ function createInjector(
     ],
     [DocumentsProvider, { getDocumentsByFilters: vi.fn().mockResolvedValue(documents) }],
     [
+      FilesProvider,
+      {
+        addressOf: (
+          { fileId, ownerId, recorded }: Parameters<FilesProvider['addressOf']>[0],
+          page: number,
+        ) => `page ${page} of ${fileId} of ${ownerId}, or ${recorded}`,
+      },
+    ],
+    [
       BusinessesProvider,
       { getAllBusinesses: vi.fn().mockResolvedValue([business(SUPPLIER_ID), business(CUSTOMER_ID)]) },
     ],
@@ -149,6 +160,15 @@ function createInjector(
 const filters = { monthDate: MARCH_2025, financialEntityId: OWNER_ID };
 const documentIds = (records: Array<{ documentId: string }>) =>
   records.map(record => record.documentId).sort();
+
+describe('VAT report record', () => {
+  it("shows the first page of the document's file", async () => {
+    const report = await getVatRecords({ filters }, createInjector([expenseInvoice('good')]));
+    expect(report.expenses).toMatchObject([
+      { documentUrl: `page 1 of file-good of ${OWNER_ID}, or picture-good` },
+    ]);
+  });
+});
 
 describe('VAT report with one document that cannot be computed (#4979)', () => {
   it('still reports the month when one document is dated where no VAT rate exists', async () => {

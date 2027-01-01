@@ -1,6 +1,7 @@
 import { createModule } from 'graphql-modules';
 import { DocumentIssueAttemptsProvider } from './providers/document-issue-attempts.provider.js';
 import { DocumentsProvider } from './providers/documents.provider.js';
+import { FilesProvider } from './providers/files.provider.js';
 import { IssuedDocumentsProvider } from './providers/issued-documents.provider.js';
 import { documentSuggestionsResolvers } from './resolvers/document-suggestions.resolver.js';
 import { documentsIssuingResolvers } from './resolvers/documents-issuing.resolver.js';
@@ -23,7 +24,12 @@ export const documentsModule = createModule({
     documentsIssuingResolvers,
     issuedDocumentsResolvers,
   ],
-  providers: () => [DocumentsProvider, IssuedDocumentsProvider, DocumentIssueAttemptsProvider],
+  providers: () => [
+    DocumentsProvider,
+    FilesProvider,
+    IssuedDocumentsProvider,
+    DocumentIssueAttemptsProvider,
+  ],
 });
 
 export * as DocumentsTypes from './types.js';

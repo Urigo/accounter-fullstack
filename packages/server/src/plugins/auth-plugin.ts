@@ -39,6 +39,11 @@ export type AuthPluginOptions = {
   allowDevAuth?: boolean;
   /** `env.signIn`. Without it there are no sessions, and the cookie is ignored. */
   signIn?: Pick<SignInConfig, 'allowedOrigins' | 'mcp' | 'publicUrl' | 'secureCookies'> | null;
+  /**
+   * Count the session cookie also when the request does not say which page it comes from, as when a
+   * browser loads a picture or opens a link. Only for a `GET` that changes nothing.
+   */
+  originOptional?: boolean;
 };
 
 /** Puts the credentials of a request on the Yoga context as `rawAuth`: see {@link findCredentials}. */
@@ -64,12 +69,13 @@ export const authPlugin = (options: AuthPluginOptions = {}): Plugin<{ rawAuth: R
  * 5. The session cookie: someone signed in to the web app.
  *
  * A browser sends the cookie by itself, whoever made the page that sends the request. So it counts
- * only in a request from one of our own pages, which the browser vouches for in `Origin`.
+ * only in a request from one of our own pages, which the browser vouches for in `Origin`. See
+ * `originOptional` for the one exception.
  */
 export async function findCredentials(
   request: Request,
   pool: QueryablePool | undefined,
-  { allowDevAuth = false, signIn = null }: AuthPluginOptions,
+  { allowDevAuth = false, signIn = null, originOptional = false }: AuthPluginOptions,
 ): Promise<{ rawAuth: RawAuth }> {
   const devAuthHeader = request.headers.get('x-dev-auth');
   const authHeader = request.headers.get('authorization');
@@ -149,7 +155,8 @@ export async function findCredentials(
     }
   }
 
-  if (signIn?.allowedOrigins.has(request.headers.get('origin') ?? '')) {
+  const origin = request.headers.get('origin');
+  if (signIn && (origin ? signIn.allowedOrigins.has(origin) : originOptional)) {
     const secret = readCookie(request, sessionCookieName(signIn));
     if (secret) {
       return { rawAuth: { authType: 'session', token: secret, ...scopeFields } };

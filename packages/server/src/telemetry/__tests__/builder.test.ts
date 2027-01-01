@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+import { LINK_PARAMETER } from '../../files/file-address.js';
 import { buildOtelSdk } from '../builder.js';
 
 // Prevent the env-file loader from reading any .env file during tests
@@ -170,6 +171,19 @@ describe('buildOtelSdk', () => {
 
       const [sdkConfig] = MockNodeSDK.mock.calls[0];
       expect(sdkConfig.instrumentations).toContain(mockInstrumentationBundle);
+    });
+
+    it('keeps what opens a file out of the traces', () => {
+      buildOtelSdk();
+
+      const config = vi.mocked(getNodeAutoInstrumentations).mock.calls[0]![0]!;
+      const hidden = config['@opentelemetry/instrumentation-http']?.redactedQueryParamsServer;
+      expect(hidden).toEqual(expect.arrayContaining([LINK_PARAMETER, 'sig', 'X-Amz-Signature']));
+
+      const isIgnored = config['@opentelemetry/instrumentation-undici']?.ignoreRequestHook;
+      const to = (origin: string) => isIgnored?.({ origin } as never);
+      expect(to('https://res.cloudinary.com')).toBe(true);
+      expect(to('https://api.example.com')).toBe(false);
     });
 
     it('configures fs/http/graphql auto-instrumentations', () => {
