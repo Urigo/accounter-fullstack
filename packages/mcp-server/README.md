@@ -436,6 +436,7 @@ startup. The template documents every variable; the table below is the summary.
 | `MCP_SERVER_SECRET`                | yes      | —                        | Secret shared with the GraphQL server, at least 32 characters      |
 | `MCP_SERVER_PORT`                  | no       | `3100`                   | TCP port the HTTP transport listens on                             |
 | `MCP_ENABLED`                      | no       | `1`                      | Master kill-switch (`1` on / `0` off)                              |
+| `MCP_LOG_LEVEL`                    | no       | `info`                   | Minimum level emitted (`debug`/`info`/`warn`/`error`); see below   |
 | `MCP_TOOL_ALLOWLIST`               | no       | `''` (all tools)         | Comma-separated tool names to expose; empty exposes every tool     |
 | `MCP_ENABLE_WRITE_TOOLS`           | no       | `0`                      | Offer `accounter_mutate`, the tool that changes data (`1` / `0`)   |
 | `MCP_LOCAL_DEV_AUTH_USER_ID`       | no       | — (off)                  | Local only: act as this user, send `X-Dev-Auth` upstream (below)   |
