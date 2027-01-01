@@ -447,6 +447,9 @@ const AcceptInvitationPage = lazyScreen(() =>
     default: m.AcceptInvitationPage,
   })),
 );
+const OpenFilePage = lazyScreen(() =>
+  import('../components/screens/open-file.js').then(m => ({ default: m.OpenFilePage })),
+);
 const WelcomePage = lazyScreen(() =>
   import('../components/screens/welcome.js').then(m => ({ default: m.WelcomePage })),
 );
@@ -547,6 +550,14 @@ export const routes: RouteObject[] = [
         element: withSuspense(AcceptInvitationPage),
         handle: {
           title: t('Accept Invitation'),
+        },
+      },
+      // Asks nobody to sign in: the API does, and sends them back here.
+      {
+        path: ROUTES.FILE(),
+        element: withSuspense(OpenFilePage),
+        handle: {
+          title: t('Opening your file'),
         },
       },
       // Authenticated but not linked to a business: outside the dashboard shell,

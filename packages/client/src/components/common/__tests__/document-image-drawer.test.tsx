@@ -146,6 +146,14 @@ describe('documentPageUrl', () => {
     );
   });
 
+  it('asks the server for a page of a file that Accounter keeps', () => {
+    const pages = 'https://api.example.com/files/0197f0a0-1111-7000-8000-000000000001/pages';
+    expect(documentPageUrl(`${pages}/1`, 1)).toBe(`${pages}/1`);
+    expect(documentPageUrl(`${pages}/1`, 12)).toBe(`${pages}/12`);
+    expect(documentPageUrl(`${pages}/1?link=a.b`, 2)).toBe(`${pages}/2?link=a.b`);
+    expect(documentPageUrl('https://example.com/files/1/pages/1', 2)).toBeNull();
+  });
+
   it('has no other pages for an image from anywhere else', () => {
     expect(documentPageUrl('https://example.com/scan.png', 1)).toBe('https://example.com/scan.png');
     expect(documentPageUrl('https://example.com/scan.png', 2)).toBeNull();

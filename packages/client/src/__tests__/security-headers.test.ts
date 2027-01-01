@@ -113,6 +113,12 @@ describe('contentSecurityPolicy', () => {
     expect(sourcesOf(policy, 'frame-src')).toEqual(["'none'"]);
   });
 
+  it('shows the pictures of documents, which come from the API', () => {
+    expect(sourcesOf(contentSecurityPolicy(ENV, 'production', []), 'img-src')).toContain(
+      'https://api.example.test',
+    );
+  });
+
   it("takes the API's address for the build's mode when none is given", () => {
     expect(sourcesOf(contentSecurityPolicy({}, 'staging', []), 'connect-src')).toEqual([
       "'self'",

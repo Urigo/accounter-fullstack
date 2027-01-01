@@ -56,7 +56,12 @@ export function ReceiptThumbnail({
       onClick={event => event.stopPropagation()}
     >
       {expense.receiptImageUrl ? (
-        <img src={expense.receiptImageUrl} alt="" className="size-full object-cover" />
+        <img
+          src={expense.receiptImageUrl}
+          alt=""
+          loading="lazy"
+          className="size-full object-cover"
+        />
       ) : (
         <FileText className="size-5" aria-hidden="true" />
       )}

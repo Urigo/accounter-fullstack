@@ -18,6 +18,7 @@ export const APP_PATHS = [
   'connect',
   'documents',
   'expenses',
+  'files',
   'login',
   'me',
   'netsuite',

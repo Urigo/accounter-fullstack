@@ -15,8 +15,8 @@ const HEADERS_FILE = '_headers';
 const MAX_LINE = 2000;
 
 /**
- * Where document images are stored. The addresses the server keeps start with `http:`, which a
- * browser upgrades; a source written with `http:` stands for both.
+ * Where the images are of documents that have only an address there. All others come from the API. A
+ * source written with `http:` stands for `https:` too.
  */
 const DOCUMENT_IMAGES = 'http://res.cloudinary.com';
 
@@ -45,7 +45,7 @@ export function contentSecurityPolicy(
     'script-src': ["'self'", ...scriptHashes],
     // Charts, dialogs and notifications bring styles of their own.
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', DOCUMENT_IMAGES],
+    'img-src': ["'self'", 'data:', 'blob:', apiOrigin(env, mode), DOCUMENT_IMAGES],
     'font-src': ["'self'", 'data:'],
     'connect-src': ["'self'", apiOrigin(env, mode)],
     'frame-src': ["'none'"],

@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom';
 import { ExternalLink, Maximize2, Minus, Plus, X } from 'lucide-react';
 import { t } from '../../i18n/index.js';
+import { keptFilePage } from '../../lib/kept-files.js';
 import { Button } from '../ui/button.js';
 import { Tooltip } from './tooltip.js';
 
@@ -47,17 +48,17 @@ export const MAX_PAGES = 30;
 const CLOUDINARY_IMAGE_UPLOAD = /^(https?:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.*)$/;
 
 /**
- * The URL of one page of the document. A document's image is Cloudinary's rendering of its file
- * (for a PDF, the first page), and Cloudinary renders any other page of the same upload when asked
- * with `pg_<n>`; past the last page it answers with an error. Null when the image is not such a
- * rendering, and only its own single page can be shown.
+ * The URL of one page of the document. A document's image is a picture of the first page of its
+ * file, and the server has one of every other page too; past the last page it answers with an
+ * error. So does Cloudinary, when asked with `pg_<n>`, for a document that has only an address
+ * there. Null when the image is from anywhere else, and only its own single page can be shown.
  */
 export function documentPageUrl(src: string, page: number): string | null {
   if (page === 1) {
     return src;
   }
   const match = CLOUDINARY_IMAGE_UPLOAD.exec(src);
-  return match ? `${match[1]}pg_${page}/${match[2]}` : null;
+  return match ? `${match[1]}pg_${page}/${match[2]}` : keptFilePage(src, page);
 }
 
 /**
