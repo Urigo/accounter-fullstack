@@ -1,8 +1,9 @@
+import { readFile } from 'node:fs/promises';
 import { createServer, request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, type Page, type Request } from '@playwright/test';
 import { WINDOW_SIZE, type ChargeGroup } from './data.js';
-import { SERVER_URL } from './env.js';
+import { SERVER_LOG, SERVER_URL } from './env.js';
 import { HEADER_OPERATIONS } from './header-operations.js';
 
 export type ChargesFilter = Record<string, unknown>;
@@ -96,6 +97,31 @@ export function onBlocked(page: Page, report: (message: string) => void): void {
       report(message.text());
     }
   });
+}
+
+/** The links the server has emailed to an address, oldest first. */
+export async function linksEmailedTo(address: string): Promise<string[]> {
+  const log = await readFile(SERVER_LOG, 'utf8');
+  return log
+    .split(/^--- Email to /m)
+    .filter(email => email.startsWith(`${address}: `))
+    .map(email => /https?:\/\/\S+/.exec(email)![0]);
+}
+
+/** Asks for a link on the sign-in screen, and returns the one that arrives. */
+export async function requestLink(page: Page, address: string): Promise<string> {
+  const { length } = await linksEmailedTo(address);
+  await page.getByLabel('Email address').fill(address);
+  await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await expect.poll(() => linksEmailedTo(address)).toHaveLength(length + 1);
+  return (await linksEmailedTo(address))[length]!;
+}
+
+/** Signs in from the sign-in screen that `page` shows, in the same tab. */
+export async function signInByEmail(page: Page, address: string): Promise<void> {
+  await page.goto(await requestLink(page, address));
+  await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
 /** GraphQL traffic on a page: the requests that are open, and when that last changed. */

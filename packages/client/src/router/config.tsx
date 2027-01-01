@@ -290,6 +290,9 @@ const BalanceReport = lazyScreen(() =>
     default: m.BalanceReport,
   })),
 );
+const BackupScreen = lazyScreen(() =>
+  import('../components/screens/backup/index.js').then(m => ({ default: m.BackupScreen })),
+);
 const PriceIndexCalculator = lazyScreen(() =>
   import('../components/screens/price-index-calculator/index.js').then(m => ({
     default: m.PriceIndexCalculator,
@@ -1328,6 +1331,11 @@ export const routes: RouteObject[] = [
                 element: <Navigate to={`${ROUTES.ADMIN.DASHBOARD}?create=1`} replace />,
               },
 
+              {
+                path: ROUTES.BACKUP.slice(1),
+                element: withSuspense(BackupScreen),
+                handle: { title: t('Backup'), breadcrumb: t('Backup') },
+              },
               {
                 path: ROUTES.ACCOUNT.slice(1),
                 element: withSuspense(AccountScreen),

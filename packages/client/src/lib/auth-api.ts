@@ -41,7 +41,7 @@ export function authErrorCode(error: unknown): string {
 }
 
 /** An address on the API's origin. */
-const apiUrl = (path: string): URL =>
+export const apiUrl = (path: string): URL =>
   new URL(
     path,
     new URL(

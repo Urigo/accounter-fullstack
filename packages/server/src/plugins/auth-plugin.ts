@@ -34,9 +34,27 @@ type QueryablePool = {
   query: (text: string, values?: unknown[]) => Promise<unknown>;
 };
 
+export type AuthPluginOptions = {
+  /** Honour `X-Dev-Auth`. Comes from `ALLOW_DEV_AUTH` (`env.devAuth.enabled`); local dev only. */
+  allowDevAuth?: boolean;
+  /** `env.signIn`. Without it there are no sessions, and the cookie is ignored. */
+  signIn?: Pick<SignInConfig, 'allowedOrigins' | 'mcp' | 'publicUrl' | 'secureCookies'> | null;
+};
+
+/** Puts the credentials of a request on the Yoga context as `rawAuth`: see {@link findCredentials}. */
+export const authPlugin = (options: AuthPluginOptions = {}): Plugin<{ rawAuth: RawAuth }> => {
+  if (options.allowDevAuth) {
+    console.warn('⚠️ DEV AUTH BYPASS ENABLED');
+  }
+
+  return useExtendContext((yogaContext: YogaInitialContext & { pool?: QueryablePool }) =>
+    findCredentials(yogaContext.request, yogaContext.pool, options),
+  );
+};
+
 /**
- * Finds the credentials of a request and puts them on the Yoga context as `rawAuth`. Whether they
- * are valid, and whose they are, is for `AuthContextProvider` to find out.
+ * Finds the credentials of a request. Whether they are valid, and whose they are, is for
+ * `AuthContextProvider` to find out.
  *
  * The first of these that the request has:
  * 1. `X-Dev-Auth: <user-id>`: local development only, behind `ALLOW_DEV_AUTH=1`.
@@ -48,121 +66,105 @@ type QueryablePool = {
  * A browser sends the cookie by itself, whoever made the page that sends the request. So it counts
  * only in a request from one of our own pages, which the browser vouches for in `Origin`.
  */
-export const authPlugin = ({
-  allowDevAuth = false,
-  signIn = null,
-}: {
-  /** Honour `X-Dev-Auth`. Comes from `ALLOW_DEV_AUTH` (`env.devAuth.enabled`); local dev only. */
-  allowDevAuth?: boolean;
-  /** `env.signIn`. Without it there are no sessions, and the cookie is ignored. */
-  signIn?: Pick<SignInConfig, 'allowedOrigins' | 'mcp' | 'publicUrl' | 'secureCookies'> | null;
-} = {}): Plugin<{ rawAuth: RawAuth }> => {
-  if (allowDevAuth) {
-    console.warn('⚠️ DEV AUTH BYPASS ENABLED');
+export async function findCredentials(
+  request: Request,
+  pool: QueryablePool | undefined,
+  { allowDevAuth = false, signIn = null }: AuthPluginOptions,
+): Promise<{ rawAuth: RawAuth }> {
+  const devAuthHeader = request.headers.get('x-dev-auth');
+  const authHeader = request.headers.get('authorization');
+  const apiKeyHeader = request.headers.get('x-api-key');
+  const gatewayCpTokenHeader = request.headers.get('x-gateway-cp-token');
+
+  // Parse the requested read scope once. Attach it only when the header was
+  // actually sent, so requests without it keep the original rawAuth shape.
+  const parsedScope = parseBusinessScopeHeader(request.headers.get(BUSINESS_SCOPE_HEADER));
+  const scopeFields: { requestedBusinessScope?: BusinessScopeParseResult } =
+    parsedScope.kind === 'absent' ? {} : { requestedBusinessScope: parsedScope };
+
+  // Dev bypass takes precedence when explicitly enabled and user is resolvable.
+  if (allowDevAuth && devAuthHeader) {
+    const userId = devAuthHeader.trim();
+    if (pool && userId.length > 0) {
+      const db = {
+        query: async (queryStatement: string, values?: unknown[]) => {
+          const result = await pool.query(queryStatement, values);
+          return {
+            ...(result as object),
+            rowCount:
+              typeof (result as { rowCount?: number | null }).rowCount === 'number'
+                ? (result as { rowCount: number }).rowCount
+                : 0,
+          };
+        },
+      } as Pick<DBProvider, 'query'>;
+
+      const context = await handleDevBypassAuth(db, userId);
+      if (context) {
+        return {
+          rawAuth: {
+            authType: 'devBypass',
+            token: userId,
+            ...scopeFields,
+          },
+        };
+      }
+    }
   }
 
-  return useExtendContext(
-    async (yogaContext: YogaInitialContext): Promise<{ rawAuth: RawAuth }> => {
-      const request = yogaContext.request;
-      const devAuthHeader = request.headers.get('x-dev-auth');
-      const authHeader = request.headers.get('authorization');
-      const apiKeyHeader = request.headers.get('x-api-key');
-      const gatewayCpTokenHeader = request.headers.get('x-gateway-cp-token');
-
-      // Parse the requested read scope once. Attach it only when the header was
-      // actually sent, so requests without it keep the original rawAuth shape.
-      const parsedScope = parseBusinessScopeHeader(request.headers.get(BUSINESS_SCOPE_HEADER));
-      const scopeFields: { requestedBusinessScope?: BusinessScopeParseResult } =
-        parsedScope.kind === 'absent' ? {} : { requestedBusinessScope: parsedScope };
-
-      // Dev bypass takes precedence when explicitly enabled and user is resolvable.
-      if (allowDevAuth && devAuthHeader) {
-        const userId = devAuthHeader.trim();
-        if (userId.length > 0) {
-          const pool = (yogaContext as YogaInitialContext & { pool?: QueryablePool }).pool;
-          if (pool) {
-            const db = {
-              query: async (queryStatement: string, values?: unknown[]) => {
-                const result = await pool.query(queryStatement, values);
-                return {
-                  ...(result as object),
-                  rowCount:
-                    typeof (result as { rowCount?: number | null }).rowCount === 'number'
-                      ? (result as { rowCount: number }).rowCount
-                      : 0,
-                };
-              },
-            } as Pick<DBProvider, 'query'>;
-
-            const context = await handleDevBypassAuth(db, userId);
-            if (context) {
-              return {
-                rawAuth: {
-                  authType: 'devBypass',
-                  token: userId,
-                  ...scopeFields,
-                },
-              };
-            }
-          }
-        }
-      }
-
-      // Gateway control-plane service identity (no tenant context)
-      if (gatewayCpTokenHeader) {
-        const token = gatewayCpTokenHeader.trim();
-        if (token.length > 0) {
-          return {
-            rawAuth: {
-              authType: 'gatewayControlPlane',
-              token,
-              ...scopeFields,
-            },
-          };
-        }
-      }
-
-      if (authHeader?.startsWith('Bearer ')) {
-        const token = authHeader.substring(7).trim();
-        if (token.length > 0) {
-          return {
-            rawAuth: { ...bearerAuth(token, request, signIn), ...scopeFields },
-          };
-        }
-      }
-
-      // Fallback to API key (e.g., automated tools)
-      if (apiKeyHeader) {
-        const token = apiKeyHeader.trim();
-        if (token.length > 0) {
-          return {
-            rawAuth: {
-              authType: 'apiKey',
-              token,
-              ...scopeFields,
-            },
-          };
-        }
-      }
-
-      if (signIn?.allowedOrigins.has(request.headers.get('origin') ?? '')) {
-        const secret = readCookie(request, sessionCookieName(signIn));
-        if (secret) {
-          return { rawAuth: { authType: 'session', token: secret, ...scopeFields } };
-        }
-      }
-
-      // Unauthenticated or malformed headers
+  // Gateway control-plane service identity (no tenant context)
+  if (gatewayCpTokenHeader) {
+    const token = gatewayCpTokenHeader.trim();
+    if (token.length > 0) {
       return {
         rawAuth: {
-          authType: null,
-          token: null,
+          authType: 'gatewayControlPlane',
+          token,
           ...scopeFields,
         },
       };
+    }
+  }
+
+  if (authHeader?.startsWith('Bearer ')) {
+    const token = authHeader.substring(7).trim();
+    if (token.length > 0) {
+      return {
+        rawAuth: { ...bearerAuth(token, request, signIn), ...scopeFields },
+      };
+    }
+  }
+
+  // Fallback to API key (e.g., automated tools)
+  if (apiKeyHeader) {
+    const token = apiKeyHeader.trim();
+    if (token.length > 0) {
+      return {
+        rawAuth: {
+          authType: 'apiKey',
+          token,
+          ...scopeFields,
+        },
+      };
+    }
+  }
+
+  if (signIn?.allowedOrigins.has(request.headers.get('origin') ?? '')) {
+    const secret = readCookie(request, sessionCookieName(signIn));
+    if (secret) {
+      return { rawAuth: { authType: 'session', token: secret, ...scopeFields } };
+    }
+  }
+
+  // Unauthenticated or malformed headers
+  return {
+    rawAuth: {
+      authType: null,
+      token: null,
+      ...scopeFields,
     },
-  );
-};
+  };
+}
 
 /** Tells the kinds of bearer tokens apart by how they look. Nothing here says that one is valid. */
 function bearerAuth(

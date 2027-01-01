@@ -6,6 +6,19 @@ import { holdConnection } from './hold-connection.js';
 
 type TypedQueryResult<Entity> = QueryResultBase & { rows: Entity[]; rowCount: number }; // NOTE: rowCount added to workaround pgTyped issue
 
+function beginStatement({
+  readOnly,
+  snapshot,
+}: {
+  readOnly?: boolean;
+  snapshot?: boolean;
+}): string {
+  if (snapshot) {
+    return 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY';
+  }
+  return readOnly ? 'BEGIN READ ONLY' : 'BEGIN';
+}
+
 /**
  * DBProvider - Singleton connection pool manager for PostgreSQL database access.
  *
@@ -80,17 +93,20 @@ export class DBProvider {
   /**
    * Runs `run` in a transaction on a connection of its own, and undoes it all if it throws.
    *
+   * With `snapshot`, which also makes it read only, every query sees the database as it was at the
+   * first one, whatever is saved meanwhile.
+   *
    * **WARNING**: like `pool`, this bypasses Row-Level Security (RLS). For what belongs to a business,
    * use `TenantAwareDBClient.transaction`.
    */
   public async transaction<T>(
     run: (client: PoolClient) => Promise<T>,
-    options: { readOnly?: boolean } = {},
+    options: { readOnly?: boolean; snapshot?: boolean } = {},
   ): Promise<T> {
     const { client, release } = await holdConnection(this.pool);
     let broken: Error | undefined;
     try {
-      await client.query(options.readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
+      await client.query(beginStatement(options));
       const result = await run(client);
       await client.query('COMMIT');
       return result;

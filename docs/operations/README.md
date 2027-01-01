@@ -8,6 +8,8 @@
   production into a new, timestamped local database for testing.
 - [Container images](container-images.md): building, running and checking the images of the API
   server and the MCP server.
+- [The backup of a business](business-backup.md): what is in the file that an owner downloads, and
+  what to decide when you add a table.
 
 ## Migration Conflict Guard
 

@@ -81,6 +81,7 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     '/reports/cpi-calculator',
     '/reports/securities-semi-annual',
     '/reports/validate-reports',
+    '/backup',
   ],
   payroll: ({ worker }) => [
     '/salaries',
