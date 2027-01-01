@@ -5,8 +5,9 @@ import {
   AnnualAuditIrsCodeProblem,
   AnnualAuditSortCodeEntityKind,
   AnnualAuditStepStatus,
-} from '@/gql/graphql.js';
+} from '@/gql/schema-types.js';
 import type { StepStatus } from '../../step-base.js';
+import type { SavedSteps } from '../../step-statuses.js';
 
 const { useQueryMock, classifyMock, refetchMock, toastErrorMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
@@ -23,7 +24,10 @@ const { useQueryMock, classifyMock, refetchMock, toastErrorMock } = vi.hoisted((
   toastErrorMock: vi.fn(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
 
 vi.mock('@/hooks/use-classify-entities.js', () => ({
   useClassifyEntities: () => ({ classify: classifyMock }),
@@ -113,7 +117,7 @@ type Checks = {
 
 async function render(
   { status, defaultTaxCategory = null, ...lists }: Checks,
-  manualData: { stepId: string; status: AnnualAuditStepStatus; notes: string | null }[] = [],
+  savedSteps: SavedSteps = [],
   queryError?: { message: string },
 ) {
   useQueryMock.mockReturnValue([
@@ -147,7 +151,7 @@ async function render(
         title="Validate Tax Categories & Business Codes"
         year={2025}
         adminBusinessId="owner"
-        manualData={manualData as never}
+        savedSteps={savedSteps}
         onStatusChange={onStatusChange}
       />,
     );
@@ -232,7 +236,7 @@ describe('Step05aValidateCodes', () => {
       taxCategoryIds: [],
       fromYear: 2025,
     });
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('marks a missing IRS code with a closing balance as blocking', async () => {
@@ -336,7 +340,7 @@ describe('Step05aValidateCodes', () => {
     expect(toastErrorMock).toHaveBeenCalledWith('Error', {
       description: 'The sort code of Supplier A was not saved: Not allowed',
     });
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("shows the server's reason when the ledger lock refuses an inline save", async () => {
@@ -355,7 +359,7 @@ describe('Step05aValidateCodes', () => {
         'The sort code of Supplier A was not saved: The ledger is locked for 2025: reopen it before changing this classification',
     });
     // the list is read again, so it still shows the account
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('is blocked and says so when the check cannot be loaded', async () => {
@@ -372,7 +376,15 @@ describe('Step05aValidateCodes', () => {
   it('keeps a manual status saved with a note over the derived one', async () => {
     const { container, onStatusChange } = await render(
       { missingSortCode: [SUPPLIER], missingIrsCode: [] },
-      [{ stepId: '5a', status: AnnualAuditStepStatus.Completed, notes: 'Reviewed by hand' }],
+      [
+        {
+          id: 'owner:2025:5a',
+          stepId: '5a',
+          status: AnnualAuditStepStatus.Completed,
+          notes: 'Reviewed by hand',
+          evidence: null,
+        },
+      ],
     );
 
     expect(lastStatus(onStatusChange)).toBe('completed');

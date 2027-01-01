@@ -37,15 +37,21 @@ const missingFieldHandlers: MissingFieldHandler[] = [
  * An object whose id is only unique inside its parent is filed under the parent instead. A row of a
  * dynamic report has the id of its account, and the draft and each saved baseline have a row for the
  * same account, in another place or under another name. An asset in the depreciation report has the
- * id of its depreciation record in every year's report, with other amounts in each. The financial
- * statements of a year are read as the draft and as the finalized copy, two documents of one year:
- * filed by the read that asked for them, neither can overwrite the other, whatever their ids. A
- * traveller of a business trip has the id of the person, on every trip they went on and in every
- * lodging they stayed in.
+ * id of its depreciation record in every year's report, with other amounts in each. A security held
+ * at a year's end, or missing its price then, has the security's id in every year. An account the
+ * annual audit finds without a sort code or an IRS code has its own id in every year's check. The
+ * financial statements of a year are read as the draft and as the finalized copy, two documents of
+ * one year: filed by the read that asked for them, neither can overwrite the other, whatever their
+ * ids. A traveller of a business trip has the id of the person, on every trip they went on and in
+ * every lodging they stayed in.
  */
 const OWNED_BY_PARENT = new Set([
   'DynamicReportNode',
   'DepreciationReportRecord',
+  'SecurityYearEndHolding',
+  'SecuritiesFairValueMissingPrice',
+  'AnnualAuditSortCodeEntity',
+  'AnnualAuditIrsCodeEntity',
   'FinancialStatements',
   'BusinessTripAttendee',
   'BusinessTripAttendeeStay',

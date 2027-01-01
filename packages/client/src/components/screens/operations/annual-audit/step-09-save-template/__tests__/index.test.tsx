@@ -7,12 +7,18 @@ import { Step09SaveTemplate } from '../index.js';
 
 // ── hoisted mocks ──────────────────────────────────────────────────────────
 
-const { useQueryMock, setStep09StatusMock, useSetAnnualAuditStep09StatusMock } = vi.hoisted(() => {
+const {
+  useQueryMock,
+  refetchTemplatesMock,
+  setStep09StatusMock,
+  useSetAnnualAuditStep09StatusMock,
+} = vi.hoisted(() => {
   const setStep09StatusMock = vi.fn();
   const useSetAnnualAuditStep09StatusMock = vi.fn();
 
   return {
     useQueryMock: vi.fn(),
+    refetchTemplatesMock: vi.fn(async () => undefined),
     setStep09StatusMock,
     useSetAnnualAuditStep09StatusMock,
   };
@@ -25,28 +31,8 @@ vi.mock('../../../../../../relay/section-query.js', async importOriginal => ({
   ),
 }));
 
-vi.mock('urql', () => ({
-  useQuery: useQueryMock,
-  useMutation: vi.fn(() => [{ fetching: false }, vi.fn()]),
-}));
-
 vi.mock('@/hooks/use-set-annual-audit-step09-status', () => ({
   useSetAnnualAuditStep09Status: useSetAnnualAuditStep09StatusMock,
-}));
-
-// Stub graphql documents so the module doesn't complain about missing codegen
-vi.mock('../../../../../../gql/graphql.js', () => ({
-  Step09SaveTemplateStatusDocument: {},
-  AnnualAuditReportType: {
-    BalanceSheet: 'BALANCE_SHEET',
-    ProfitAndLoss: 'PROFIT_AND_LOSS',
-  },
-  AnnualAuditStepStatus: {
-    Completed: 'COMPLETED',
-    InProgress: 'IN_PROGRESS',
-    Pending: 'PENDING',
-    Blocked: 'BLOCKED',
-  },
 }));
 
 // Stub shadcn/ui Select to simpler elements for test
@@ -127,7 +113,7 @@ async function render(props: {
   stepStatuses?: Array<{ stepId: string; status: string; evidence?: string | null }>;
   templates?: Array<{ id: string; name: string; isLocked: boolean; updated: Date }>;
   /** The page's step-status rows — step 05's evidence holds the working templates */
-  manualData?: Array<{
+  savedSteps?: Array<{
     id: string;
     stepId: string;
     status: string;
@@ -138,16 +124,10 @@ async function render(props: {
   const { year = 2024, id = '9', stepStatuses = [], templates = [] } = props;
   const adminBusinessId = props.adminBusinessId;
 
-  // First useQuery call → Step09SaveTemplateStatus (step statuses)
-  // Second useQuery call → AllDynamicReports (templates)
-  let callCount = 0;
-  useQueryMock.mockImplementation(() => {
-    callCount++;
-    if (callCount % 2 === 1) {
-      return [{ data: { annualAuditStepStatuses: stepStatuses }, fetching: false }, vi.fn()];
-    }
-    return [{ data: { allDynamicReports: templates }, fetching: false }, vi.fn()];
-  });
+  useQueryMock.mockReturnValue([
+    { data: { allDynamicReports: templates }, fetching: false },
+    refetchTemplatesMock,
+  ]);
 
   useSetAnnualAuditStep09StatusMock.mockReturnValue({
     fetching: false,
@@ -167,7 +147,7 @@ async function render(props: {
         year,
         adminBusinessId: adminBusinessId,
         onStatusChange: vi.fn(),
-        manualData: (props.manualData ?? []) as never,
+        savedSteps: [...stepStatuses, ...(props.savedSteps ?? [])] as never,
       }),
     );
     await Promise.resolve();
@@ -222,12 +202,6 @@ describe('Step09SaveTemplate', () => {
   });
 
   it('shows "blocked" status when no adminBusinessId is provided', async () => {
-    useQueryMock.mockReturnValue([{ data: undefined, fetching: false }, vi.fn()]);
-    useSetAnnualAuditStep09StatusMock.mockReturnValue({
-      fetching: false,
-      setStep09Status: vi.fn(),
-    });
-
     const { container, cleanup } = await render({});
 
     const card = container.querySelector('[data-testid="base-step-card"]');
@@ -400,6 +374,8 @@ describe('Step09SaveTemplate', () => {
     expect(setStep09StatusMock).toHaveBeenCalledWith({
       input: { ownerId: 'owner-1', year: 2024, templateName: 'template-A', reportType: PNL },
     });
+    // Locking it changes which templates can be picked
+    expect(refetchTemplatesMock).toHaveBeenCalledTimes(1);
 
     await cleanup();
   });
@@ -413,7 +389,7 @@ describe('Step09SaveTemplate', () => {
     const { container, cleanup } = await render({
       adminBusinessId: 'owner-1',
       templates,
-      manualData: workingEvidence({ balanceSheetTemplateName: 'bs-wip' }),
+      savedSteps: workingEvidence({ balanceSheetTemplateName: 'bs-wip' }),
     });
 
     const bsItems = slot(container, BS)?.querySelectorAll('option');
@@ -434,7 +410,7 @@ describe('Step09SaveTemplate', () => {
     const { container, cleanup } = await render({
       adminBusinessId: 'owner-1',
       templates,
-      manualData: workingEvidence({
+      savedSteps: workingEvidence({
         balanceSheetTemplateName: 'bs-wip',
         profitAndLossTemplateName: 'pnl-wip',
       }),
@@ -466,7 +442,7 @@ describe('Step09SaveTemplate', () => {
     const { container, cleanup } = await render({
       adminBusinessId: 'owner-1',
       templates: [makeTemplate({ name: 'wip', isLocked: false })],
-      manualData: workingEvidence({
+      savedSteps: workingEvidence({
         balanceSheetTemplateName: 'wip',
         profitAndLossTemplateName: 'wip',
       }),
@@ -496,7 +472,7 @@ describe('Step09SaveTemplate', () => {
         makeTemplate({ name: 'final-2023', isLocked: true }),
         makeTemplate({ name: 'pnl-wip', isLocked: false }),
       ],
-      manualData: workingEvidence({
+      savedSteps: workingEvidence({
         balanceSheetTemplateName: 'final-2023',
         profitAndLossTemplateName: 'pnl-wip',
       }),
@@ -532,7 +508,7 @@ describe('Step09SaveTemplate', () => {
         makeTemplate({ name: 'bs-wip', isLocked: false }),
         makeTemplate({ name: 'pnl-wip', isLocked: false }),
       ],
-      manualData: workingEvidence({
+      savedSteps: workingEvidence({
         balanceSheetTemplateName: 'bs-wip',
         profitAndLossTemplateName: 'pnl-wip',
       }),
@@ -547,6 +523,8 @@ describe('Step09SaveTemplate', () => {
     });
 
     expect(setStep09StatusMock).toHaveBeenCalledTimes(1);
+    // Nothing was locked: the templates are as they were
+    expect(refetchTemplatesMock).not.toHaveBeenCalled();
 
     await cleanup();
   });
@@ -565,7 +543,7 @@ describe('Step09SaveTemplate', () => {
         },
       ],
       templates: [makeTemplate({ name: 'wip', isLocked: true })],
-      manualData: workingEvidence({
+      savedSteps: workingEvidence({
         balanceSheetTemplateName: 'wip',
         profitAndLossTemplateName: 'wip',
       }),

@@ -1,8 +1,9 @@
 import { graphql } from 'react-relay';
-import { AnnualAuditStepStatus } from '../gql/graphql.js';
+import { AnnualAuditStepStatus } from '../gql/schema-types.js';
 import { t } from '../i18n/index.js';
 import type { UseSetAnnualAuditStepStatusMutation } from '../relay/__generated__/UseSetAnnualAuditStepStatusMutation.graphql.js';
 import type { MutationNode } from '../relay/use-mutation.js';
+import { fileStepStatus } from './file-step-status.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 const mutation: MutationNode<UseSetAnnualAuditStepStatusMutation> = graphql`
@@ -42,6 +43,7 @@ export const useSetAnnualAuditStepStatus = (): UseSetAnnualAuditStepStatus => {
       isCompleting(variables) ? t('Marking as done...') : t('Updating step status...'),
     errorMessage: ({ input }) => t('Error updating step {stepId} status', { stepId: input.stepId }),
     select: data => data.setAnnualAuditStepStatus,
+    updater: ({ input }) => fileStepStatus('setAnnualAuditStepStatus', input),
     successToast: (_result, variables) => ({
       title: isCompleting(variables) ? t('Step marked as done') : t('Step status updated'),
     }),

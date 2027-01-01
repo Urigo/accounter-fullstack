@@ -4,11 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 const { markDoneMock } = vi.hoisted(() => ({ markDoneMock: vi.fn() }));
 
-vi.mock('../../../../../../hooks/use-annual-audit-step.js', () => ({
+vi.mock('../../use-annual-audit-step.js', () => ({
   useAnnualAuditStep: () => ({
     status: 'pending',
     saving: false,
-    fetchingStatus: false,
     handleMarkDone: markDoneMock,
     handleUnmark: vi.fn(),
   }),
@@ -36,7 +35,7 @@ describe('Step18Form1214', () => {
           title="Generate 1214 Report"
           year={2025}
           adminBusinessId="owner"
-          manualData={[]}
+          savedSteps={[]}
         />,
       );
     });

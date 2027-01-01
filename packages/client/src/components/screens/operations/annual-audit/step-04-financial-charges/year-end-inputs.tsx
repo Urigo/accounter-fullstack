@@ -1,23 +1,19 @@
-import { useCallback, useMemo, type ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { AlertCircle, CheckCircle2, Clock } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { serverText } from '@/i18n/server-text.js';
 import { ROUTES } from '@/router/routes.js';
-import {
-  AnnualFinancialChargeInputsDocument,
-  type AnnualFinancialChargeInputsQuery,
-  type YearEndFinancialChargeKind,
-} from '../../../../../gql/graphql.js';
+import type { YearEndFinancialChargeKind } from '../../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
 import { t } from '../../../../../i18n/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../../providers/urql-error-handler.js';
+import type { YearEndInputsQuery } from '../../../../../relay/__generated__/YearEndInputsQuery.graphql.js';
+import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { Button } from '../../../../ui/button.js';
 
 // What each charge is computed from, and what of it is missing. A query of its own, over every slot:
 // the server refuses to generate a charge with a required input missing, so the step says so first
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualFinancialChargeInputs($ownerId: UUID, $year: TimelessDate!) {
+const inputsQuery = graphql`
+  query YearEndInputsQuery($ownerId: UUID, $year: TimelessDate!) {
     annualFinancialCharges(ownerId: $ownerId, year: $year) {
       id
       slots {
@@ -39,7 +35,7 @@ import { Button } from '../../../../ui/button.js';
   }
 `;
 
-type InputsSlot = AnnualFinancialChargeInputsQuery['annualFinancialCharges']['slots'][number];
+type InputsSlot = YearEndInputsQuery['response']['annualFinancialCharges']['slots'][number];
 export type YearEndInput = InputsSlot['inputs'][number];
 
 const isEstimated = (input: YearEndInput) => input.state === 'ESTIMATED';
@@ -51,17 +47,14 @@ const isBlocking = (input: YearEndInput) => input.required && isMissing(input);
  * generated now is an estimate, because the period has not ended
  */
 export function useYearEndInputs(ownerId: string | undefined, year: TimelessDateString) {
-  const [{ data, fetching, error }, refetchQuery] = useQuery({
-    query: AnnualFinancialChargeInputsDocument,
-    variables: { ownerId, year },
-    pause: !ownerId,
-    context: SUPPRESS_ERROR_TOAST_CONTEXT,
-  });
-  const refetch = useCallback(
-    () => refetchQuery({ requestPolicy: 'network-only' }),
-    [refetchQuery],
+  // `quiet`: the step shows a failure itself
+  const [{ data, fetching, error }, refetch] = useSectionQuery<YearEndInputsQuery>(
+    inputsQuery,
+    { ownerId, year },
+    { pause: !ownerId, quiet: true },
   );
-  const slots = data?.annualFinancialCharges.slots;
+  // The last answer outlives a check that failed: it says nothing about what is missing now
+  const slots = error ? undefined : data?.annualFinancialCharges.slots;
   const byKind = useMemo(
     () =>
       new Map<

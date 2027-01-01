@@ -27,7 +27,7 @@ describe('Step10ExportTrialBalance', () => {
     container.remove();
   });
 
-  const render = (evidence: string | null, refetchManualData?: () => void): void =>
+  const render = (evidence: string | null, refetchSavedSteps?: () => Promise<void>): void =>
     act(() =>
       root.render(
         <Step10ExportTrialBalance
@@ -35,10 +35,10 @@ describe('Step10ExportTrialBalance', () => {
           title="Export"
           year={2031}
           adminBusinessId="owner-1"
-          manualData={
+          savedSteps={
             [{ id: 'row', stepId: '10', status: 'PENDING', notes: null, evidence }] as never
           }
-          refetchManualData={refetchManualData}
+          refetchSavedSteps={refetchSavedSteps}
         />,
       ),
     );
@@ -56,7 +56,7 @@ describe('Step10ExportTrialBalance', () => {
   });
 
   it('asks for the date again when its browser tab is shown again', () => {
-    const refetch = vi.fn();
+    const refetch = vi.fn(async () => {});
     render(null, refetch);
     document.dispatchEvent(new Event('visibilitychange'));
     expect(refetch).toHaveBeenCalledTimes(1);

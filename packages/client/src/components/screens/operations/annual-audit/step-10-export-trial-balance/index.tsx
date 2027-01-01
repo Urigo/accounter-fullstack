@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactElement } from 'react';
 import { formatLongDate, type TimelessDateString } from '../../../../../helpers/dates.js';
 import { t } from '../../../../../i18n/index.js';
 import { ROUTES } from '../../../../../router/routes.js';
@@ -9,6 +9,8 @@ import { findStepEvidence } from '../template-slots.js';
 interface Step10Props extends BaseStepProps {
   year: number;
   adminBusinessId?: string;
+  /** Reads the saved steps again */
+  refetchSavedSteps?: () => Promise<void>;
 }
 
 /** When the year-end trial balance was last exported, as step 10's evidence has it. */
@@ -23,7 +25,12 @@ export function parseLastExport(evidence: string | null): Date | null {
   }
 }
 
-export function Step10ExportTrialBalance({ adminBusinessId, year, ...props }: Step10Props) {
+export function Step10ExportTrialBalance({
+  adminBusinessId,
+  year,
+  refetchSavedSteps,
+  ...props
+}: Step10Props): ReactElement {
   const fromDate = `${year}-01-01` as TimelessDateString;
   const toDate = `${year}-12-31` as TimelessDateString;
 
@@ -40,21 +47,20 @@ export function Step10ExportTrialBalance({ adminBusinessId, year, ...props }: St
   );
 
   const lastExport = useMemo(
-    () => parseLastExport(findStepEvidence(props.manualData, '10')),
-    [props.manualData],
+    () => parseLastExport(findStepEvidence(props.savedSteps, '10')),
+    [props.savedSteps],
   );
 
   // The report opens in a browser tab of its own: coming back from it may bring a new export date.
-  const { refetchManualData } = props;
   useEffect(() => {
     const onVisible = (): void => {
       if (document.visibilityState === 'visible') {
-        refetchManualData?.();
+        void refetchSavedSteps?.();
       }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [refetchManualData]);
+  }, [refetchSavedSteps]);
 
   return (
     <StepWithLink

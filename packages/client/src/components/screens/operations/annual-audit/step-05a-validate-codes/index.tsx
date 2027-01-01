@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useQuery } from 'urql';
 import { SortCodeSelect } from '@/components/common/inputs/sort-code-select.js';
 import { formatTimelessDate } from '@/helpers/dates.js';
 import { formatStringifyAmount } from '@/helpers/numbers.js';
 import { useClassifyEntities } from '@/hooks/use-classify-entities.js';
 import {
   AnnualAuditIrsCodeProblem,
-  AnnualAuditSortCodeChecksDocument,
   AnnualAuditSortCodeEntityKind,
   AnnualAuditStepStatus,
-  type AnnualAuditSortCodeChecksQuery,
-} from '../../../../../gql/graphql.js';
+} from '../../../../../gql/schema-types.js';
+import { requestErrorMessage } from '../../../../../helpers/response-error.js';
 import { t } from '../../../../../i18n/index.js';
+import type { Step05aValidateCodesQuery } from '../../../../../relay/__generated__/Step05aValidateCodesQuery.graphql.js';
+import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { ROUTES } from '../../../../../router/routes.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
 import { Badge } from '../../../../ui/badge.js';
@@ -21,13 +22,13 @@ import { Button } from '../../../../ui/button.js';
 import { CardContent } from '../../../../ui/card.js';
 import { Collapsible } from '../../../../ui/collapsible.js';
 import { Spinner } from '../../../../ui/spinner.js';
-import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
+import { ApprovalControl } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 import { StepDetails } from '../step-details.js';
+import { savedStep } from '../step-statuses.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualAuditSortCodeChecks($ownerId: UUID!, $year: Int!) {
+const sortCodeChecksQuery = graphql`
+  query Step05aValidateCodesQuery($ownerId: UUID!, $year: Int!) {
     annualAuditSortCodeChecks(ownerId: $ownerId, year: $year) {
       id
       status
@@ -71,7 +72,7 @@ import { StepDetails } from '../step-details.js';
 `;
 
 type MissingSortCodeEntity =
-  AnnualAuditSortCodeChecksQuery['annualAuditSortCodeChecks']['missingSortCode'][number];
+  Step05aValidateCodesQuery['response']['annualAuditSortCodeChecks']['missingSortCode'][number];
 type CheckedEntity = Pick<MissingSortCodeEntity, 'id' | 'kind'>;
 
 interface Step05aProps extends BaseStepProps {
@@ -172,17 +173,18 @@ export function Step05aValidateCodes({
   year,
   ...props
 }: Step05aProps): ReactElement {
-  const { id, onStatusChange, manualData, refetchManualData } = props;
+  const { id, onStatusChange } = props;
+  const { status: savedStatus, approval } = savedStep(props.savedSteps, id);
   const [isExpanded, setIsExpanded] = useState(true);
-  const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
   const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(() => new Set());
   const { classify } = useClassifyEntities();
 
-  const [{ data, fetching, error }, refetchChecks] = useQuery({
-    query: AnnualAuditSortCodeChecksDocument,
-    variables: { ownerId: adminBusinessId!, year },
-    pause: !adminBusinessId,
-  });
+  // `quiet`: the step shows a failure itself
+  const [{ data, fetching, error }, refetchChecks] = useSectionQuery<Step05aValidateCodesQuery>(
+    sortCodeChecksQuery,
+    { ownerId: adminBusinessId ?? '', year },
+    { pause: !adminBusinessId, quiet: true },
+  );
 
   const checks = data?.annualAuditSortCodeChecks;
   const missingSortCode = checks?.missingSortCode;
@@ -196,20 +198,8 @@ export function Step05aValidateCodes({
     serverStatus: checks?.status,
   });
 
-  const persistedStepRecord = useMemo(() => {
-    if (!Array.isArray(manualData)) return undefined;
-    return manualData.find(record => record.stepId === id);
-  }, [manualData, id]);
-
-  useEffect(() => {
-    const persistedStatus = persistedStepRecord?.status;
-    if (persistedStatus) {
-      setOverriddenStatus(gqlStatusToStepStatus(persistedStatus as AnnualAuditStepStatus));
-    }
-  }, [persistedStepRecord]);
-
-  const finalStatus = overriddenStatus ?? status;
-  const statusMismatch = overriddenStatus && overriddenStatus !== status;
+  const finalStatus = savedStatus ?? status;
+  const statusMismatch = savedStatus && savedStatus !== status;
 
   useEffect(() => {
     onStatusChange?.(id, finalStatus);
@@ -237,7 +227,7 @@ export function Step05aValidateCodes({
           }),
         });
       }
-      refetchChecks({ requestPolicy: 'network-only' });
+      void refetchChecks();
       setSavingIds(previous => {
         const next = new Set(previous);
         next.delete(entity.id);
@@ -252,15 +242,6 @@ export function Step05aValidateCodes({
     { label: t('Review Businesses'), href: ROUTES.BUSINESSES.FILTERED({ usedInYear: year }) },
     { label: t('Classification'), href: ROUTES.CLASSIFICATION },
   ];
-
-  // The step card and this form show what was read with the page: read it again
-  const onApprovalSaved = useCallback(
-    (savedStatus: StepStatus) => {
-      setOverriddenStatus(savedStatus);
-      refetchManualData?.();
-    },
-    [refetchManualData],
-  );
 
   return (
     <BaseStepCard
@@ -301,7 +282,7 @@ export function Step05aValidateCodes({
               {error && (
                 <Alert variant="destructive">
                   <AlertTitle>{t('The sort code check could not be loaded')}</AlertTitle>
-                  <AlertDescription>{error.message}</AlertDescription>
+                  <AlertDescription>{requestErrorMessage(error)}</AlertDescription>
                 </Alert>
               )}
 
@@ -486,16 +467,7 @@ export function Step05aValidateCodes({
               </div>
             </CardContent>
             <div className="px-6 pb-4 pt-2 border-t">
-              <ApprovalControl
-                ownerId={adminBusinessId}
-                year={year}
-                stepId={id}
-                initialStatus={
-                  (persistedStepRecord?.status as AnnualAuditStepStatus | undefined) ?? undefined
-                }
-                initialNotes={persistedStepRecord?.notes ?? null}
-                onSaved={onApprovalSaved}
-              />
+              <ApprovalControl ownerId={adminBusinessId} year={year} stepId={id} {...approval} />
             </div>
           </StepDetails>
         </Collapsible>

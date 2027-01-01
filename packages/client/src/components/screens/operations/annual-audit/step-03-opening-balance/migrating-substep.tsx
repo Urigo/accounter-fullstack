@@ -49,7 +49,7 @@ export function MigratingSubsteps({
         },
       ]}
       disabled={false}
-      manualData={[]}
+      savedSteps={undefined}
     >
       <BalanceChargeModal
         open={balanceChargeModalOpen}

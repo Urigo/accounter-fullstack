@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   Calculator,
   Download,
@@ -10,21 +10,26 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { useNavigate, useParams } from 'react-router';
-import { useQuery } from 'urql';
-import { AnnualAuditStepsStatusDocument } from '@/gql/graphql.js';
 import { ROUTES } from '@/router/routes.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { t } from '../../../../i18n/index.js';
 import { serverText } from '../../../../i18n/server-text.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { UserContext } from '../../../../providers/user-context.js';
+import type { AnnualAuditQuery } from '../../../../relay/__generated__/AnnualAuditQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
+import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Progress } from '../../../ui/progress.js';
 // Import step components
 import { auditLinkAction } from './audit-links.js';
+import { auditedYear } from './audit-year.js';
 import { Step00CompanySetup } from './step-00-company-setup/index.js';
 import { Step01ValidateCharges } from './step-01-validate-charges/index.js';
 import { Step02LedgerChanges } from './step-02-ledger-changes/index.js';
@@ -42,12 +47,13 @@ import { Step16Shaam6111 } from './step-16-shaam-6111/index.js';
 import { Step18Form1214 } from './step-18-form-1214/index.js';
 import type { StepStatus } from './step-base.js';
 import { SimpleStep } from './step-simple.js';
-import { isLoadingStepStatuses } from './step-statuses-loading.js';
+import { savedStep } from './step-statuses.js';
 import { YearPicker } from './year-picker.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualAuditStepsStatus($ownerId: UUID!, $year: Int!) {
+// What is saved for the steps, which every step reads its own part of. The facts a step checks (the
+// setup, the charges, the 6111 report) are queries of their own: each shows as soon as it is known.
+const annualAuditQuery = graphql`
+  query AnnualAuditQuery($ownerId: UUID!, $year: Int!, $previousYear: Int!) {
     annualAuditStepStatuses(ownerId: $ownerId, year: $year) {
       id
       stepId
@@ -55,27 +61,35 @@ import { YearPicker } from './year-picker.js';
       notes
       evidence
     }
+    previousYear: annualAuditStepStatuses(ownerId: $ownerId, year: $previousYear) {
+      id
+      stepId
+      evidence
+    }
   }
 `;
 
-export const AnnualAuditFlow = (): ReactNode => {
+export function AnnualAuditFlow(): ReactElement {
+  return (
+    <RelayProvider>
+      <AnnualAudit />
+    </RelayProvider>
+  );
+}
+
+function AnnualAudit(): ReactElement | null {
   const { setFiltersContext } = useContext(FiltersContext);
   const { userContext } = useContext(UserContext);
   const adminBusinessId = userContext?.context.adminBusinessId;
 
   const { year: yearFromUrl } = useParams<{ year: string }>();
   const navigate = useNavigate();
-  const currentFullYear = new Date().getFullYear();
-  const defaultYear = currentFullYear - 1;
-  const parsedYear = yearFromUrl ? Number(yearFromUrl) : defaultYear;
-  const isValidYear =
-    !Number.isNaN(parsedYear) && parsedYear >= 2000 && parsedYear <= currentFullYear;
-  const year = isValidYear ? parsedYear : defaultYear;
+  const { year, isValid: isValidYear } = auditedYear(yearFromUrl);
   useEffect(() => {
     if (!isValidYear) {
-      navigate(ROUTES.WORKFLOWS.ANNUAL_AUDIT(defaultYear), { replace: true });
+      navigate(ROUTES.WORKFLOWS.ANNUAL_AUDIT(year), { replace: true });
     }
-  }, [isValidYear, navigate, defaultYear]);
+  }, [isValidYear, navigate, year]);
 
   const changeYear = useCallback(
     (newYear: number) => {
@@ -94,78 +108,38 @@ export const AnnualAuditFlow = (): ReactNode => {
     );
   }, [year, setFiltersContext, changeYear]);
 
-  const [{ data, fetching, operation }, refetchStepStatuses] = useQuery({
-    query: AnnualAuditStepsStatusDocument,
-    variables: { ownerId: adminBusinessId!, year },
-    pause: !adminBusinessId,
-  });
-  // No urql cache is installed, so a step that writes shared step data asks for a fresh copy
-  const refetchManualData = useCallback(
-    () => refetchStepStatuses({ requestPolicy: 'network-only' }),
-    [refetchStepStatuses],
+  // `quiet`: the page shows a failure itself
+  const [{ data, fetching, error }, refetch] = useSectionQuery<AnnualAuditQuery>(
+    annualAuditQuery,
+    { ownerId: adminBusinessId ?? '', year, previousYear: year - 1 },
+    { pause: !adminBusinessId, quiet: true },
   );
-  const showLoadingCard = isLoadingStepStatuses({
-    adminBusinessId,
-    fetching,
-    hasData: !!data,
-    loadedYear: operation?.variables.year,
-    year,
-  });
+  const savedSteps = data?.annualAuditStepStatuses;
 
   // steps 0 to 21, and 5a
   const totalSteps = 23;
 
-  // Track step statuses to avoid double counting
-  const stepStatusesRef = useRef<Map<string, StepStatus>>(new Map());
-  const [completedSteps, setCompletedSteps] = useState(0);
   const [form901aNote, setForm901aNote] = useState<string | null>(null);
-  const [step7Status, setStep7Status] = useState<StepStatus>('pending');
 
-  const calculateStep7Status = useCallback(() => {
-    const step1Status = stepStatusesRef.current.get('1');
-    const step2Status = stepStatusesRef.current.get('2');
-    const step7NewStatus =
-      step1Status === 'completed' && step2Status === 'completed' ? 'completed' : 'pending';
-    const step7CurrentStatus = stepStatusesRef.current.get('7');
-    if (step7CurrentStatus === step7NewStatus) {
-      // No change in status, do nothing
-      return;
-    }
-    stepStatusesRef.current.set('7', step7NewStatus);
-    setStep7Status(step7NewStatus);
+  // What each step last reported. The rest follows from it: the count, and step 7, which is
+  // complete with steps 1 and 2.
+  const [statuses, setStatuses] = useState<Readonly<Record<string, StepStatus>>>({});
+  const handleStatusChange = useCallback((stepId: string, status: StepStatus) => {
+    setStatuses(current =>
+      current[stepId] === status ? current : { ...current, [stepId]: status },
+    );
   }, []);
-
-  const handleStatusChange = useCallback(
-    (stepId: string, status: StepStatus) => {
-      const previousStatus = stepStatusesRef.current.get(stepId);
-
-      // Only update if status actually changed
-      if (previousStatus !== status) {
-        stepStatusesRef.current.set(stepId, status);
-
-        // Recalculate completed steps count
-        const completedCount = Array.from(stepStatusesRef.current.values()).filter(
-          s => s === 'completed',
-        ).length;
-
-        setCompletedSteps(completedCount);
-      }
-
-      if (stepId === '1' || stepId === '2') {
-        calculateStep7Status();
-      }
-    },
-    [calculateStep7Status],
-  );
+  // Nothing is counted while no steps are shown: the statuses are of the year before then.
+  const completedSteps = data
+    ? Object.values(statuses).filter(status => status === 'completed').length
+    : 0;
+  const step7Status: StepStatus =
+    statuses['1'] === 'completed' && statuses['2'] === 'completed' ? 'completed' : 'pending';
 
   const progressPercentage = (completedSteps / totalSteps) * 100;
 
   const step1Ref = useRef<HTMLDivElement>(null);
   const step2Ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    calculateStep7Status();
-  }, [calculateStep7Status]);
 
   if (!isValidYear) {
     return null;
@@ -199,7 +173,7 @@ export const AnnualAuditFlow = (): ReactNode => {
           </Card>
         </div>
 
-        {showLoadingCard ? (
+        {fetching && !data && (
           <Card>
             <CardContent className="flex flex-col items-center justify-center gap-3 py-10">
               <AccounterBarSpinner className="text-muted-foreground" />
@@ -208,8 +182,24 @@ export const AnnualAuditFlow = (): ReactNode => {
               </p>
             </CardContent>
           </Card>
-        ) : (
-          <div className="space-y-4">
+        )}
+
+        {/* Without the saved steps, every one of them would show as if nobody had worked on it */}
+        {error && !data && !fetching && (
+          <Alert variant="destructive">
+            <AlertTitle>{t('Could not load the saved steps')}</AlertTitle>
+            <AlertDescription>
+              <p>{requestErrorMessage(error)}</p>
+              <Button variant="outline" size="sm" className="mt-2" onClick={() => void refetch()}>
+                {t('Try again')}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* The steps hold what the user opened and checked: another year or business starts over */}
+        {(data || !adminBusinessId) && (
+          <div key={`${adminBusinessId}:${year}`} className="space-y-4">
             {/* Step 0 - Company and year setup: the facts the annual forms share */}
             <Step00CompanySetup
               id="0"
@@ -220,7 +210,7 @@ export const AnnualAuditFlow = (): ReactNode => {
                 'Company identity, tax IDs, regimes and shareholders the annual forms share',
               )}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
               onForm901aNote={setForm901aNote}
             />
 
@@ -235,8 +225,7 @@ export const AnnualAuditFlow = (): ReactNode => {
                 'Ensure all charges of the year were reviewed, handle pending charges',
               )}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
-              refetchManualData={refetchManualData}
+              savedSteps={savedSteps}
             />
 
             {/* Step 2 - Pending Ledger Changes */}
@@ -248,8 +237,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               title={t('Check Pending Ledger Changes')}
               description={t('Ensure no pending ledger changes exist')}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
-              refetchManualData={refetchManualData}
+              savedSteps={savedSteps}
             />
 
             {/* Step 3 - Opening Balance Verification */}
@@ -260,8 +248,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               title={t('Verify Opening Balance')}
               description={t('Handle opening balance verification based on user type')}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
-              refetchManualData={refetchManualData}
+              savedSteps={savedSteps}
             />
 
             {/* Step 4 - Financial Charges */}
@@ -271,8 +258,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('Create various financial charges and reserves')}
               icon={<Calculator className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
-              refetchManualData={refetchManualData}
+              savedSteps={savedSteps}
               year={year}
               adminBusinessId={adminBusinessId}
             />
@@ -284,8 +270,8 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('Task management system for comprehensive audit checks')}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
-              refetchManualData={refetchManualData}
+              savedSteps={savedSteps}
+              previousYearSteps={data?.previousYear}
               year={year}
               adminBusinessId={adminBusinessId}
             />
@@ -302,8 +288,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               year={year}
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
-              refetchManualData={refetchManualData}
+              savedSteps={savedSteps}
             />
 
             {/* Steps 6 - Shareholders Data */}
@@ -313,7 +298,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('For 1214 report preparation')}
               icon={<Users className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
               actions={[
                 auditLinkAction('MANAGE_SHAREHOLDERS', t('Manage Shareholders'), year, {
                   openInNewTab: true,
@@ -328,7 +313,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('Ensure no charges approval or ledger regeneration pending')}
               icon={<Eye className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
               defaultStatus={step7Status}
               actions={[
                 {
@@ -362,7 +347,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               year={year}
               icon={<Lock className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
             />
 
             <Step09SaveTemplate
@@ -372,8 +357,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               year={year}
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
-              refetchManualData={refetchManualData}
+              savedSteps={savedSteps}
             />
 
             <Step10ExportTrialBalance
@@ -383,8 +367,8 @@ export const AnnualAuditFlow = (): ReactNode => {
               year={year}
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
-              refetchManualData={refetchManualData}
+              savedSteps={savedSteps}
+              refetchSavedSteps={refetch}
             />
 
             <Step11DepreciationReport
@@ -394,7 +378,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               year={year}
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
             />
 
             <SimpleStep
@@ -403,14 +387,10 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('With comparison numbers from last year')}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
               // Finalizing the year's statements completes the step on the server
               defaultStatus={
-                data?.annualAuditStepStatuses.some(
-                  step => step.stepId === '12' && step.status === 'COMPLETED',
-                )
-                  ? 'completed'
-                  : 'pending'
+                savedStep(savedSteps, '12').status === 'completed' ? 'completed' : 'pending'
               }
               actions={[auditLinkAction('FINANCIAL_REPORTS', t('Generate Reports'), year)]}
             />
@@ -422,7 +402,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               year={year}
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
             />
 
             <Step14TaxComplianceReport
@@ -432,7 +412,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               year={year}
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
             />
 
             <SimpleStep
@@ -441,7 +421,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={form901aNote ? serverText(form901aNote) : undefined}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
               actions={[
                 auditLinkAction('FORM_973', t('Generate 973'), year),
                 auditLinkAction('FORM_901A', t('Generate 901א'), year),
@@ -455,7 +435,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               year={year}
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
             />
 
             <SimpleStep
@@ -463,7 +443,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               title={t('Generate Dividend Report 1214ב')}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
               actions={[auditLinkAction('DIVIDEND_1214B', t('Generate Dividend Report'), year)]}
             />
 
@@ -474,7 +454,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               year={year}
               adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
             />
 
             <SimpleStep
@@ -483,7 +463,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('Compare 1214 tax expenses with ledger tax expenses')}
               icon={<Calculator className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
               actions={[auditLinkAction('COMPARE_TAX_EXPENSES', t('Compare Expenses'), year)]}
             />
 
@@ -493,7 +473,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('Handle signing process and accompanying documents')}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
               actions={[
                 auditLinkAction('SIGNING_PREPARE', t('Prepare Documents'), year),
                 auditLinkAction('SIGNING_DIGITAL', t('Digital Signing'), year),
@@ -506,7 +486,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               description={t('Submit annual report to companies government office')}
               icon={<Upload className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
-              manualData={data?.annualAuditStepStatuses}
+              savedSteps={savedSteps}
               actions={[
                 auditLinkAction('FILING_PREPARE', t('Prepare Filing'), year),
                 auditLinkAction('FILING_SUBMIT', t('Submit Report'), year),
@@ -535,4 +515,4 @@ export const AnnualAuditFlow = (): ReactNode => {
       </div>
     </PageLayout>
   );
-};
+}

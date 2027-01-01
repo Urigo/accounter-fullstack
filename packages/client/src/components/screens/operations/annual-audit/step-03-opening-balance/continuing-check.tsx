@@ -4,7 +4,7 @@ import { graphql } from 'react-relay';
 import { Link } from 'react-router';
 import { useSetAnnualAuditOpeningBalanceExplanation } from '@/hooks/use-set-annual-audit-opening-balance-explanation.js';
 import { getFinancialEntityHref, ROUTES, type FinancialEntityRef } from '@/router/routes.js';
-import type { AnnualAuditStepStatus } from '../../../../../gql/graphql.js';
+import type { AnnualAuditStepStatus } from '../../../../../gql/schema-types.js';
 import { formatLongDate, formatTimelessDate } from '../../../../../helpers/dates.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
 import { ltr, t } from '../../../../../i18n/index.js';
@@ -16,7 +16,6 @@ import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { Textarea } from '../../../../ui/textarea.js';
 import { ApprovalControl } from '../approval-control.js';
-import type { StepStatus } from '../step-base.js';
 
 const checkQuery = graphql`
   query ContinuingCheckQuery($ownerId: UUID!, $year: Int!) {
@@ -189,7 +188,6 @@ export function ContinuingOpeningBalanceCheck({
   stepId,
   initialStatus,
   initialNotes,
-  onSaved,
   isOpen = true,
 }: {
   ownerId: string;
@@ -197,7 +195,6 @@ export function ContinuingOpeningBalanceCheck({
   stepId: string;
   initialStatus?: AnnualAuditStepStatus;
   initialNotes?: string | null;
-  onSaved: (status: StepStatus) => void;
   /** Whether the step is open. It stays rendered while closed, so opening it again checks again */
   isOpen?: boolean;
 }): ReactElement {
@@ -309,7 +306,6 @@ export function ContinuingOpeningBalanceCheck({
           stepId={stepId}
           initialStatus={initialStatus}
           initialNotes={initialNotes}
-          onSaved={onSaved}
           completionBlockedReason={completionBlockedReason(check)}
         />
       </div>

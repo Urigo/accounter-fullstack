@@ -1,8 +1,7 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Clock, Loader2 } from 'lucide-react';
-import type { AnnualAuditStepsStatusQuery } from '@/gql/graphql.js';
 import { t } from '../../../../i18n/index.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
@@ -14,6 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from '../../../ui/card.js';
+import { savedStep, type SavedSteps } from './step-statuses.js';
 
 export type StepStatus = 'completed' | 'in-progress' | 'pending' | 'blocked' | 'loading';
 
@@ -25,9 +25,8 @@ export interface BaseStepProps {
   icon?: ReactNode;
   level?: number;
   onStatusChange?: (stepId: string, status: StepStatus) => void;
-  manualData: AnnualAuditStepsStatusQuery['annualAuditStepStatuses'] | undefined;
-  /** Re-fetches `manualData` after a step changes shared step data (e.g. evidence) */
-  refetchManualData?: () => void;
+  /** The saved steps of the year, this one's row among them; a save updates them */
+  savedSteps: SavedSteps | undefined;
 }
 
 export interface StepAction {
@@ -123,14 +122,9 @@ export function BaseStepCard({
   onToggleExpanded,
   level = 0,
   disabled = false,
-  manualData,
+  savedSteps,
 }: BaseStepCardProps) {
-  const persistedStepRecord = useMemo(() => {
-    if (!Array.isArray(manualData)) return undefined;
-    return manualData.find(record => record.stepId === id);
-  }, [manualData, id]);
-
-  const persistedManualNotes = persistedStepRecord?.notes ?? null;
+  const notes = savedStep(savedSteps, id).approval.initialNotes;
   return (
     <SubstepWrapper ref={ref} level={level}>
       <Card className="mb-4">
@@ -208,12 +202,12 @@ export function BaseStepCard({
             </div>
           </CardContent>
         )}
-        {(footer || persistedManualNotes) && (
+        {(footer || notes) && (
           <CardFooter className="flex flex-col gap-2 items-start">
             {footer}
-            {persistedManualNotes && (
+            {notes && (
               <div className="mt-2 text-sm text-muted-foreground">
-                {t('Notes: {notes}', { notes: persistedManualNotes })}
+                {t('Notes: {notes}', { notes })}
               </div>
             )}
           </CardFooter>

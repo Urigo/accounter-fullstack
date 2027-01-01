@@ -9,9 +9,9 @@ const { useQueryMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
 }));
 
-vi.mock('urql', () => ({
-  useQuery: useQueryMock,
-  useMutation: vi.fn(() => [{ fetching: false }, vi.fn()]),
+vi.mock('../../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
 }));
 
 vi.mock('@/router/routes.js', () => ({
@@ -19,22 +19,6 @@ vi.mock('@/router/routes.js', () => ({
     REPORTS: {
       TRIAL_BALANCE: () => '/trial-balance',
     },
-  },
-}));
-
-vi.mock('../../../../../../gql/graphql.js', () => ({
-  AnnualAuditOpeningBalanceStatusDocument: {},
-  AnnualAuditOpeningBalanceUserType: {
-    Continuing: 'CONTINUING',
-    Migrating: 'MIGRATING',
-    New: 'NEW',
-    Error: 'ERROR',
-  },
-  AnnualAuditStepStatus: {
-    Completed: 'COMPLETED',
-    InProgress: 'IN_PROGRESS',
-    Pending: 'PENDING',
-    Blocked: 'BLOCKED',
   },
 }));
 
@@ -96,7 +80,6 @@ vi.mock('../../approval-control.js', () => ({
       'data-initial-status': initialStatus ?? '',
       'data-initial-notes': initialNotes ?? '',
     }),
-  gqlStatusToStepStatus: (status: string) => status.toLowerCase(),
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -104,7 +87,7 @@ vi.mock('../../approval-control.js', () => ({
 
 import { Step03OpeningBalance } from '../index.js';
 import type { StepStatus } from '../../step-base.js';
-import type { AnnualAuditStepsStatusQuery } from '@/gql/graphql.js';
+import type { SavedSteps } from '../../step-statuses.js';
 
 type QueryState = {
   data?: unknown;
@@ -114,11 +97,11 @@ type QueryState = {
 
 async function renderStep03(params: {
   openingState: QueryState;
-  manualData?: AnnualAuditStepsStatusQuery['annualAuditStepStatuses'];
+  savedSteps?: SavedSteps;
   adminBusinessId?: string;
   onStatusChange?: (stepId: string, status: StepStatus) => void;
 }): Promise<{ container: HTMLDivElement; cleanup: () => Promise<void> }> {
-  const { openingState, manualData, adminBusinessId, onStatusChange = vi.fn() } = params;
+  const { openingState, savedSteps, adminBusinessId, onStatusChange = vi.fn() } = params;
 
   useQueryMock.mockReturnValue([
     { data: openingState.data, fetching: !!openingState.fetching, error: openingState.error },
@@ -138,7 +121,7 @@ async function renderStep03(params: {
         year: 2024,
         adminBusinessId,
         onStatusChange,
-        manualData,
+        savedSteps,
       }),
     );
     await Promise.resolve();
@@ -177,7 +160,7 @@ describe('Step03OpeningBalance', () => {
         fetching: false,
       },
       adminBusinessId: 'owner-1',
-      manualData: [
+      savedSteps: [
         {
           id: 'owner-1:2024:3',
           stepId: '3',
@@ -205,7 +188,7 @@ describe('Step03OpeningBalance', () => {
         fetching: false,
       },
       adminBusinessId: 'owner-1',
-      manualData: [],
+      savedSteps: [],
     });
 
     const card = container.querySelector('[data-testid="base-step-card"]');
@@ -214,14 +197,14 @@ describe('Step03OpeningBalance', () => {
     await cleanup();
   });
 
-  it('uses derived status while manualData is not yet available', async () => {
+  it('uses derived status while savedSteps is not yet available', async () => {
     const { container, cleanup } = await renderStep03({
       openingState: {
         data: { annualAuditOpeningBalanceStatus: CONTINUING_STATUS_INFO },
         fetching: false,
       },
       adminBusinessId: 'owner-1',
-      manualData: undefined,
+      savedSteps: undefined,
     });
 
     const card = container.querySelector('[data-testid="base-step-card"]');
@@ -233,7 +216,7 @@ describe('Step03OpeningBalance', () => {
   it('shows blocked status when adminBusinessId is absent', async () => {
     const { container, cleanup } = await renderStep03({
       openingState: { fetching: false },
-      manualData: [],
+      savedSteps: [],
       adminBusinessId: undefined,
     });
 
@@ -248,7 +231,7 @@ describe('Step03OpeningBalance', () => {
     const { container, cleanup } = await renderStep03({
       openingState: { fetching: true },
       adminBusinessId: 'owner-1',
-      manualData: [],
+      savedSteps: [],
     });
 
     const card = container.querySelector('[data-testid="base-step-card"]');
@@ -261,7 +244,7 @@ describe('Step03OpeningBalance', () => {
     const { container, cleanup } = await renderStep03({
       openingState: { fetching: false, error: new Error('Network error') },
       adminBusinessId: 'owner-1',
-      manualData: [],
+      savedSteps: [],
     });
 
     const card = container.querySelector('[data-testid="base-step-card"]');
@@ -283,7 +266,7 @@ describe('Step03OpeningBalance', () => {
         },
       },
       adminBusinessId: 'owner-1',
-      manualData: [],
+      savedSteps: [],
       onStatusChange,
     });
 
@@ -294,14 +277,15 @@ describe('Step03OpeningBalance', () => {
 
   // ── userType branch rendering ──────────────────────────────────────────────
 
-  it('renders Configuration Incomplete alert when statusInfo is null after fetch', async () => {
+  it('says why the opening balance could not be checked', async () => {
     const { container, cleanup } = await renderStep03({
-      openingState: { fetching: false, data: { annualAuditOpeningBalanceStatus: null } },
+      openingState: { fetching: false, error: new Error('The books could not be read') },
       adminBusinessId: 'owner-1',
-      manualData: [],
+      savedSteps: [],
     });
 
-    expect(container.textContent).toContain('Configuration Incomplete');
+    expect(container.textContent).toContain('Could not check the opening balance');
+    expect(container.textContent).toContain('The books could not be read');
 
     await cleanup();
   });
@@ -321,7 +305,7 @@ describe('Step03OpeningBalance', () => {
         },
       },
       adminBusinessId: 'owner-1',
-      manualData: [],
+      savedSteps: [],
     });
 
     expect(container.textContent).toContain('No Opening Balance Required');
@@ -344,7 +328,7 @@ describe('Step03OpeningBalance', () => {
         },
       },
       adminBusinessId: 'owner-1',
-      manualData: [],
+      savedSteps: [],
     });
 
     expect(container.textContent).toContain('Configuration Error');
@@ -368,7 +352,7 @@ describe('Step03OpeningBalance', () => {
         },
       },
       adminBusinessId: 'owner-1',
-      manualData: [],
+      savedSteps: [],
     });
 
     expect(container.querySelector('[data-testid="migrating-substeps"]')).not.toBeNull();
@@ -384,7 +368,7 @@ describe('Step03OpeningBalance', () => {
         data: { annualAuditOpeningBalanceStatus: CONTINUING_STATUS_INFO },
       },
       adminBusinessId: 'owner-1',
-      manualData: [],
+      savedSteps: [],
     });
 
     expect(container.querySelector('[data-testid="continuing-check"]')).not.toBeNull();

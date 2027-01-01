@@ -1,45 +1,17 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { graphql } from 'react-relay';
-import { useQuery } from 'urql';
+import { useCallback, useEffect, useMemo, type ReactElement } from 'react';
 import { useSetAnnualAuditStep09Status } from '@/hooks/use-set-annual-audit-step09-status.js';
-import {
-  AnnualAuditStepStatus,
-  Step09SaveTemplateStatusDocument,
-} from '../../../../../gql/graphql.js';
 import { AnnualAuditReportType } from '../../../../../gql/schema-types.js';
 import { t } from '../../../../../i18n/index.js';
-import type { Step09SaveTemplateQuery } from '../../../../../relay/__generated__/Step09SaveTemplateQuery.graphql.js';
-import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { Button } from '../../../../ui/button.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { savedStep } from '../step-statuses.js';
 import { selectableTemplateOptions, TemplateSelect } from '../template-select.js';
 import {
   findStepEvidence,
   parseLockedTemplates,
   parseWorkingTemplates,
 } from '../template-slots.js';
-
-const templatesQuery = graphql`
-  query Step09SaveTemplateQuery {
-    allDynamicReports {
-      id
-      name
-      isLocked
-    }
-  }
-`;
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Step09SaveTemplateStatus($ownerId: UUID!, $year: Int!) {
-    annualAuditStepStatuses(ownerId: $ownerId, year: $year) {
-      id
-      stepId
-      status
-      evidence
-    }
-  }
-`;
+import { useReportTemplates } from '../use-report-templates.js';
 
 interface Step09Props extends BaseStepProps {
   year: number;
@@ -113,65 +85,49 @@ function FinalSlot({
   );
 }
 
-export function Step09SaveTemplate(props: Step09Props) {
-  const [status, setStatus] = useState<StepStatus>('pending');
-  const { adminBusinessId, id, onStatusChange, year, manualData, refetchManualData } = props;
+export function Step09SaveTemplate(props: Step09Props): ReactElement {
+  const { adminBusinessId, id, onStatusChange, year, savedSteps } = props;
   const { fetching: saving, setStep09Status } = useSetAnnualAuditStep09Status();
-
-  const [{ data: statusData, fetching: fetchingStatus }, refetchStatus] = useQuery({
-    query: Step09SaveTemplateStatusDocument,
-    variables: { ownerId: adminBusinessId!, year },
-    pause: !adminBusinessId,
-  });
-
-  const [{ data: templatesData, fetching: fetchingTemplates }, refetchTemplates] =
-    useSectionQuery<Step09SaveTemplateQuery>(templatesQuery, {});
-
-  // Report status changes to parent
-  useEffect(() => onStatusChange?.(id, status), [status, onStatusChange, id]);
-
-  const step09Record = useMemo(
-    () => statusData?.annualAuditStepStatuses.find(s => s.stepId === id),
-    [statusData, id],
-  );
+  const {
+    templates,
+    fetching: fetchingTemplates,
+    refetch: refetchTemplates,
+  } = useReportTemplates();
 
   // What this year actually locks, per report: a report not locked yet stays empty in its picker
-  const final = useMemo(() => parseLockedTemplates(step09Record?.evidence), [step09Record]);
-  // Working templates are picked in step 05, which shares the page's step-status query
+  const final = useMemo(
+    () => parseLockedTemplates(findStepEvidence(savedSteps, id)),
+    [savedSteps, id],
+  );
+  // Working templates are picked in step 05
   const working = useMemo(
-    () => parseWorkingTemplates(findStepEvidence(manualData, '5')),
-    [manualData],
+    () => parseWorkingTemplates(findStepEvidence(savedSteps, '5')),
+    [savedSteps],
   );
 
+  const savedStatus = savedStep(savedSteps, id).status;
   const bothLocked = !!final.balanceSheetTemplateName && !!final.profitAndLossTemplateName;
 
-  // Update status badge
-  useEffect(() => {
-    if (!adminBusinessId) {
-      setStatus('blocked');
-    } else if (fetchingStatus || fetchingTemplates || saving) {
-      setStatus('loading');
-    } else if (step09Record?.status === AnnualAuditStepStatus.Completed && bothLocked) {
-      setStatus('completed');
-    } else if (step09Record?.status === AnnualAuditStepStatus.InProgress) {
-      setStatus('in-progress');
-    } else {
-      setStatus('pending');
-    }
-  }, [adminBusinessId, fetchingStatus, fetchingTemplates, saving, step09Record, bothLocked]);
+  let status: StepStatus = 'pending';
+  if (!adminBusinessId) {
+    status = 'blocked';
+  } else if (fetchingTemplates || saving) {
+    status = 'loading';
+  } else if (savedStatus === 'completed' && bothLocked) {
+    status = 'completed';
+  } else if (savedStatus === 'in-progress') {
+    status = 'in-progress';
+  }
 
-  const templates = useMemo(() => templatesData?.allDynamicReports ?? [], [templatesData]);
+  // Report status changes to parent
+  useEffect(() => {
+    onStatusChange?.(id, status);
+  }, [status, onStatusChange, id]);
+
   const lockedNames = useMemo(
     () => [final.balanceSheetTemplateName, final.profitAndLossTemplateName],
     [final],
   );
-
-  const afterSave = useCallback(() => {
-    refetchStatus({ requestPolicy: 'network-only' });
-    // Locking changes which templates are selectable
-    void refetchTemplates();
-    refetchManualData?.();
-  }, [refetchStatus, refetchTemplates, refetchManualData]);
 
   const onTemplateSelected = useCallback(
     async (reportType: AnnualAuditReportType, templateName: string) => {
@@ -179,10 +135,10 @@ export function Step09SaveTemplate(props: Step09Props) {
       const saved = await setStep09Status({
         input: { ownerId: adminBusinessId, year, templateName, reportType },
       });
-      // A failed save already showed its error; nothing changed to refetch
-      if (saved) afterSave();
+      // Locking changes which templates are selectable
+      if (saved) void refetchTemplates();
     },
-    [adminBusinessId, year, setStep09Status, afterSave],
+    [adminBusinessId, year, setStep09Status, refetchTemplates],
   );
 
   // One click to lock what was worked on, for whichever reports differ from what's locked. A
@@ -233,8 +189,8 @@ export function Step09SaveTemplate(props: Step09Props) {
         savedAny = true;
       }
     }
-    if (savedAny) afterSave();
-  }, [adminBusinessId, year, pendingWorking, setStep09Status, afterSave]);
+    if (savedAny) void refetchTemplates();
+  }, [adminBusinessId, year, pendingWorking, setStep09Status, refetchTemplates]);
 
   const description = useMemo(() => {
     if (status !== 'completed') {
@@ -253,7 +209,7 @@ export function Step09SaveTemplate(props: Step09Props) {
 
   return (
     <BaseStepCard {...props} status={status} description={description}>
-      {adminBusinessId && !fetchingTemplates && !fetchingStatus && (
+      {adminBusinessId && !fetchingTemplates && (
         <div className="space-y-3 px-6 pb-4">
           <FinalSlot
             label={t('Balance Sheet')}

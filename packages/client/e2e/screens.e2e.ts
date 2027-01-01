@@ -102,15 +102,18 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     '/netsuite/bank-feed',
     '/netsuite/settings',
   ],
-  'trips, securities and the rest': ({ trip, worker }) => [
+  'annual audit': () => [
     '/workflows/annual-audit',
     `/workflows/annual-audit/${year}`,
+    '/securities/year-end-prices',
+    `/securities/year-end-prices?year=${year}`,
+  ],
+  'trips, securities and the rest': ({ trip, worker }) => [
     '/business-trips',
     `/business-trips/${trip}`,
     `/business-trips/${trip}/travellers/${worker}`,
     '/bank-deposits',
     '/securities',
-    '/securities/year-end-prices',
     '/account',
     '/admin',
     '/admin/agent-feedback',
@@ -121,6 +124,7 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
 const ON_RELAY: ReadonlySet<string> = new Set([
   'reports',
   'payroll',
+  'annual audit',
   'employee expenses and NetSuite',
 ]);
 

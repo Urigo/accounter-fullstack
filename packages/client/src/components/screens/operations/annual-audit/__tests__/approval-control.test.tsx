@@ -44,7 +44,7 @@ vi.mock('../../../../ui/select.js', () => ({
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
 
-import { AnnualAuditStepStatus } from '../../../../../gql/graphql.js';
+import { AnnualAuditStepStatus } from '../../../../../gql/schema-types.js';
 import { ApprovalControl } from '../approval-control.js';
 
 let root: Root | null = null;
@@ -65,7 +65,6 @@ async function render(props: {
         ownerId: 'owner-1',
         stepId: '3',
         year: 2025,
-        onSaved: vi.fn(),
         ...props,
       }),
     );

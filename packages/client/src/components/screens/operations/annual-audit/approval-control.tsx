@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { useSetAnnualAuditStepStatus } from '@/hooks/use-set-annual-audit-step-status.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
-import { AnnualAuditStepStatus } from '../../../../gql/graphql.js';
+import { AnnualAuditStepStatus } from '../../../../gql/schema-types.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Label } from '../../../ui/label.js';
@@ -14,20 +14,6 @@ import {
   SelectValue,
 } from '../../../ui/select.js';
 import { Textarea } from '../../../ui/textarea.js';
-import { type StepStatus } from './step-base.js';
-
-export function gqlStatusToStepStatus(status: AnnualAuditStepStatus): StepStatus {
-  switch (status) {
-    case AnnualAuditStepStatus.Completed:
-      return 'completed';
-    case AnnualAuditStepStatus.InProgress:
-      return 'in-progress';
-    case AnnualAuditStepStatus.Blocked:
-      return 'blocked';
-    default:
-      return 'pending';
-  }
-}
 
 /** The status as it reads on screen: the enum value in words */
 const STATUS_LABELS: Record<string, string> = {
@@ -48,7 +34,6 @@ export function ApprovalControl({
   year,
   initialStatus,
   initialNotes,
-  onSaved,
   completionBlockedReason,
   completionNote,
 }: {
@@ -57,8 +42,6 @@ export function ApprovalControl({
   year: number;
   initialStatus?: AnnualAuditStepStatus;
   initialNotes?: string | null;
-  /** After a save. The caller reads the statuses again: they are what the step card shows */
-  onSaved: (status: StepStatus) => void;
   /** set while the step may not be marked as done: COMPLETED cannot be chosen, and this says why */
   completionBlockedReason?: string | null;
   /**
@@ -71,7 +54,7 @@ export function ApprovalControl({
     initialStatus ?? AnnualAuditStepStatus.Pending,
   );
   const [notes, setNotes] = useState(initialNotes ?? '');
-  // What is stored: the props, or this control's own last save if the parent does not reload them
+  // What is stored: the props, or this control's own last save until it reaches them
   const [saved, setSaved] = useState({
     status: initialStatus ?? AnnualAuditStepStatus.Pending,
     notes: initialNotes ?? '',
@@ -82,9 +65,8 @@ export function ApprovalControl({
     t('You have an unsaved accountant approval. Discard it and leave?'),
   );
 
-  // The statuses are read again after each save, here or in another step. What was stored before
-  // tells a field nobody touched, which follows the new value, from one with an unsaved change,
-  // which stays as it was typed.
+  // A save updates the props. What was stored before tells a field nobody touched, which follows
+  // the new value, from one with an unsaved change, which stays as it was typed.
   const storedRef = useRef(saved);
 
   useEffect(() => {
@@ -118,9 +100,8 @@ export function ApprovalControl({
       // the completion note is shown as saved, unless the notes were edited during the save
       setNotes(current => (current === notes ? savedNotes : current));
       setSaved(storedRef.current);
-      onSaved(gqlStatusToStepStatus(result.status));
     }
-  }, [setStepStatus, ownerId, year, selectedStatus, notes, stepId, onSaved, completionNote]);
+  }, [setStepStatus, ownerId, year, selectedStatus, notes, stepId, completionNote]);
 
   return (
     <Card className="mt-3 ps-4">

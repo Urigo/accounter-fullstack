@@ -101,7 +101,6 @@ async function render(state: { data?: unknown; fetching?: boolean; error?: unkno
         ownerId: 'owner-1',
         year: 2025,
         stepId: '3',
-        onSaved: vi.fn(),
       }),
     );
     await Promise.resolve();
