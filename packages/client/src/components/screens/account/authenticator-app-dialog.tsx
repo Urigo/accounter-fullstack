@@ -71,20 +71,19 @@ export function AuthenticatorAppDialog({
                 )}
               </DialogDescription>
             </DialogHeader>
+            {app ? <AppDetails app={app} /> : null}
+            {/* Beside the field: on a phone, the top of the dialog is out of sight there. */}
             <Refusal code={error} />
             {app ? (
-              <>
-                <AppDetails app={app} />
-                <CodeForm
-                  submitLabel={t('Turn on')}
-                  pending={!!pending}
-                  onSubmit={code =>
-                    attempt('add', async () =>
-                      setRecoveryCodes(await addAuthenticatorApp({ token: app.token, code })),
-                    )
-                  }
-                />
-              </>
+              <CodeForm
+                submitLabel={t('Turn on')}
+                pending={!!pending}
+                onSubmit={code =>
+                  attempt('add', async () =>
+                    setRecoveryCodes(await addAuthenticatorApp({ token: app.token, code })),
+                  )
+                }
+              />
             ) : error ? null : (
               <div className="flex justify-center p-8">
                 <AccounterBarSpinner />
