@@ -217,6 +217,13 @@ test('issues what was chosen, as it was edited, and the header’s task counts d
       await route.fulfill({ json: { data: { recentIssuedDocumentsByType: [] } } });
       return;
     }
+    if (body?.operationName === 'IssueDocumentClientQuery') {
+      // So is the name Green Invoice has for the client
+      const response = await route.fetch();
+      const { data } = (await response.json()) as { data: unknown };
+      await route.fulfill({ response, json: { data } });
+      return;
+    }
     if (!body?.variables?.generateDocumentsInfo) {
       await route.fallback();
       return;
