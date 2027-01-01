@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { PasskeyAuthenticator } from './helpers/passkey-authenticator.js';
 import { Phone, setUpPhone } from './helpers/phone.js';
@@ -33,6 +34,8 @@ const BEFORE = Date.now();
 const THE_DAY = new Date(BEFORE + 5 * 60_000);
 const theDayComes = () => vi.setSystemTime(THE_DAY);
 
+/** The business `db.seedAdmin()` creates. */
+const BUSINESS_ID = makeUUID('business', 'Admin Business');
 const SET_UP = '/auth/second-step/authenticator';
 const VIEWER = '{ viewer { email secondStepDue } }';
 const ACCOUNT = `{ myAccount {
@@ -197,8 +200,8 @@ describe('from the day on', () => {
     const userId = await userIdOf(pool(), email);
     await pool().query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
-       SELECT $1, id, 'business_owner' FROM ${qualifyTable('businesses_admin')} LIMIT 1`,
-      [userId],
+       VALUES ($1, $2, 'business_owner')`,
+      [userId, BUSINESS_ID],
     );
     const { data } = await browser.graphql(
       'mutation { createAccessToken(input: { name: "Script" }) { token } }',
