@@ -333,6 +333,8 @@ export const ROUTES = {
     ALL: '/documents',
     ISSUE_DOCUMENT: '/documents/issue-document',
     ISSUE_DOCUMENTS: '/documents/issue-documents',
+    /** What clients are billed for `month` (`yyyy-MM`) */
+    ISSUE_DOCUMENTS_FOR: (month: string) => `/documents/issue-documents?month=${month}`,
     /** The income waiting for a receipt, oldest first; `openNext` opens the first one's preview */
     RECEIPTS_TO_ISSUE: (openNext?: boolean) =>
       openNext ? '/documents/receipts-to-issue?open=next' : '/documents/receipts-to-issue',

@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Link } from 'react-router';
+import { useClientDocumentsDue } from '../../hooks/use-client-documents-due.js';
 import { usePaysThroughDeel } from '../../hooks/use-pays-through-deel.js';
 import { t } from '../../i18n/index.js';
 import {
@@ -23,7 +24,7 @@ import {
 /** Within this many days a deadline is shown in amber. */
 const SOON_DAYS = 3;
 /** Enough for every kind of deadline to be listed at least once. */
-const LISTED_DEADLINES = 6;
+const LISTED_DEADLINES = 7;
 
 /** The next monthly filing or salary payment, with the ones after it in a menu. */
 export function NextDeadline(): ReactElement | null {
@@ -31,8 +32,12 @@ export function NextDeadline(): ReactElement | null {
   // Deel salaries are due with a VAT report, which comes first.
   const [wanted, setWanted] = useState(false);
   const paysThroughDeel = usePaysThroughDeel(wanted);
+  const clientDocuments = useClientDocumentsDue();
   const today = new Date();
-  const deadlines = upcomingDeadlines(today, LISTED_DEADLINES, { paysThroughDeel });
+  const deadlines = upcomingDeadlines(today, LISTED_DEADLINES, {
+    paysThroughDeel,
+    clientDocuments,
+  });
   const next = deadlines[0];
   if (!next) {
     return null;

@@ -205,5 +205,9 @@
   "Duplicate [action]": "שכפול",
   "Duplicate [IRS code]": "כפול",
   "Revoke [access]": "שלילת גישה",
-  "Record [document]": "רשומה"
+  "Record [document]": "רשומה",
+  "Client documents": "מסמכים ללקוחות",
+  "{shortTitle} for {periodLabel}: {count} to issue": "{shortTitle} על {periodLabel}: {count} להפקה",
+  "{days} days ago": "לפני {days} ימים",
+  "yesterday": "אתמול"
 }

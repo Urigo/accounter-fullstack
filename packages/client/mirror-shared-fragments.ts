@@ -11,7 +11,7 @@ import {
 
 /**
  * Writes Relay copies of the urql fragments that Relay screens hand to components urql screens use
- * too (a transactions, documents or ledger table, the document preview), into
+ * too (a transactions, documents or ledger table), into
  * `src/relay/shared-fragments.ts`.
  *
  * Those components read the urql fragment, and its generated type is the type of their data. A
@@ -31,8 +31,6 @@ export const SHARED_FRAGMENTS = [
   'LedgerRecordsTableFields',
   'SecurityDescriptorFields',
   'SecurityExecutionFields',
-  'IssueDocumentClientFields',
-  'NewDocumentDraft',
   'DiscussionViewFields',
   'TableSalariesFields',
 ] as const;

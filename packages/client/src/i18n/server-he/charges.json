@@ -489,5 +489,7 @@
   "Failed to fetch the prior period of the charge": "אחזור התקופה הקודמת של החיוב נכשל",
   "The prior period of charge ID=\"{0}\" cannot be changed: it has locked ledger records in {1}, and the change would alter the tax of that year.": "לא ניתן לשנות את התקופה הקודמת של חיוב מזהה \"{0}\": יש לו פקודות יומן נעולות בשנת {1}, והשינוי היה משנה את המס של אותה שנה.",
   "These charges cannot be merged: they do not have the same prior period (the earlier tax year a charge belongs to). Set the same one on all of them, or remove it, and merge again.": "לא ניתן למזג את החיובים האלה: התקופה הקודמת שלהם (שנת המס המוקדמת שהחיוב שייך לה) אינה זהה. יש לקבוע לכולם אותה תקופה, או להסיר אותה, ולמזג שוב.",
-  "Charge ID=\"{0}\" books no income or expense after {1}. A prior period is an earlier year than the one the charge is booked in.": "לחיוב מזהה \"{0}\" אין הכנסה או הוצאה רשומה אחרי שנת {1}. תקופה קודמת היא שנה מוקדמת מזו שבה החיוב נרשם."
+  "Charge ID=\"{0}\" books no income or expense after {1}. A prior period is an earlier year than the one the charge is booked in.": "לחיוב מזהה \"{0}\" אין הכנסה או הוצאה רשומה אחרי שנת {1}. תקופה קודמת היא שנה מוקדמת מזו שבה החיוב נרשם.",
+  "The same document is already being issued": "אותו מסמך כבר נמצא בהפקה",
+  "The same document was already issued: {0}": "אותו מסמך כבר הופק: {0}"
 }

@@ -2,7 +2,7 @@
 
 exports[`Form901aReport markup > a compact form, with more markets than the form has lines, while reloading 1`] = `
 "<div class="flex flex-col gap-5" id="main-page">
-<div class="flex items-center justify-between print:hidden">
+<div class="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3 print:hidden">
 <div>
 <h2 class="hc-voice-display w-full">Form 901א</h2>
 <p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
@@ -415,7 +415,7 @@ exports[`Form901aReport markup > a compact form, with more markets than the form
 
 exports[`Form901aReport markup > a failed load 1`] = `
 "<div class="flex flex-col gap-5" id="main-page">
-<div class="flex items-center justify-between print:hidden">
+<div class="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3 print:hidden">
 <div>
 <h2 class="hc-voice-display w-full">Form 901א</h2>
 <p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
@@ -455,7 +455,7 @@ exports[`Form901aReport markup > a failed load 1`] = `
 
 exports[`Form901aReport markup > a form that is not required, with errors and unattributed revenue 1`] = `
 "<div class="flex flex-col gap-5" id="main-page">
-<div class="flex items-center justify-between print:hidden">
+<div class="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3 print:hidden">
 <div>
 <h2 class="hc-voice-display w-full">Form 901א</h2>
 <p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
@@ -860,7 +860,7 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 
 exports[`Form901aReport markup > a load error while the previous report is still shown 1`] = `
 "<div class="flex flex-col gap-5" id="main-page">
-<div class="flex items-center justify-between print:hidden">
+<div class="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3 print:hidden">
 <div>
 <h2 class="hc-voice-display w-full">Form 901א</h2>
 <p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
@@ -1226,7 +1226,7 @@ exports[`Form901aReport markup > a load error while the previous report is still
 
 exports[`Form901aReport markup > a required form with markets, warnings and info 1`] = `
 "<div class="flex flex-col gap-5" id="main-page">
-<div class="flex items-center justify-between print:hidden">
+<div class="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3 print:hidden">
 <div>
 <h2 class="hc-voice-display w-full">Form 901א</h2>
 <p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
@@ -1624,7 +1624,7 @@ exports[`Form901aReport markup > a required form with markets, warnings and info
 
 exports[`Form901aReport markup > an undecided market box and form 908 filed without a date 1`] = `
 "<div class="flex flex-col gap-5" id="main-page">
-<div class="flex items-center justify-between print:hidden">
+<div class="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3 print:hidden">
 <div>
 <h2 class="hc-voice-display w-full">Form 901א</h2>
 <p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
@@ -1990,7 +1990,7 @@ exports[`Form901aReport markup > an undecided market box and form 908 filed with
 
 exports[`Form901aReport markup > loading the first time 1`] = `
 "<div class="flex flex-col gap-5" id="main-page">
-<div class="flex items-center justify-between print:hidden">
+<div class="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3 print:hidden">
 <div>
 <h2 class="hc-voice-display w-full">Form 901א</h2>
 <p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>

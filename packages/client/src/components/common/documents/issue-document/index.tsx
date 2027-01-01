@@ -8,7 +8,7 @@ import {
   DocumentLanguage,
   DocumentType,
   DocumentVatType,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import { useIssueDocument } from '../../../../hooks/use-issue-document.js';
 import { usePreviewDocument } from '../../../../hooks/use-preview-document.js';
 import { t } from '../../../../i18n/index.js';

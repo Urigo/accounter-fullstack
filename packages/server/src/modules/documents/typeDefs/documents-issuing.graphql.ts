@@ -18,11 +18,21 @@ export default gql`
       " The type to draft. Omitted: deduced from the document "
       type: DocumentType
     ): DocumentDraft! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " What the business's client contracts are billed for one month: each contract's draft, and the documents already issued for it. Nothing is issued; pass the drafts of the contracts that are TO_ISSUE to issueGreenInvoiceDocuments "
+    contractsBilling(
+      " A date in the month being billed, normally its first day "
+      issueMonth: TimelessDate!
+    ): ContractsBilling! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
     " One draft per active client contract with a MONTHLY billing cycle, for billing the given month: the contract's document type, amount and currency, dated the first day of the following month and due at its end. Nothing is issued; pass the drafts to issueGreenInvoiceDocuments. Fails when a contract's client has no Green Invoice id "
     periodicalDocumentDrafts(
       " A date in the month being billed, normally its first day "
       issueMonth: TimelessDate!
-    ): [DocumentDraft!]! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    ): [DocumentDraft!]!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @deprecated(
+        reason: "Use contractsBilling, which also tells which contracts were already billed for the month"
+      )
     " As periodicalDocumentDrafts, but for the given contracts only, whatever their billing cycle or status. Contract ids that do not exist are skipped "
     periodicalDocumentDraftsByContracts(
       " A date in the month being billed, normally its first day "
@@ -36,13 +46,16 @@ export default gql`
       clientId: UUID!
       " A date in the month being billed, normally its first day "
       issueMonth: TimelessDate!
-    ): DocumentDraft! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    ): DocumentDraft!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @deprecated(reason: "Use contractsBilling, or periodicalDocumentDraftsByContracts")
   }
 
   extend type Mutation {
-    " Issues several documents (invoices, receipts, proformas) through the invoicing provider (Green Invoice) in one call. Each is issued as issueGreenInvoiceDocument does, with the email sent to the client and a new charge per document unless it links to an existing one. Issuing a tax document cannot be undone; it can only be cancelled by a credit invoice. Always returns success true: check errors, which lists the documents that failed. "
+    " Issues several documents (invoices, receipts, proformas) through the invoicing provider (Green Invoice) in one call. Each is issued as issueGreenInvoiceDocument does, with the email sent to the client and a new charge per document unless it links to an existing one. A document that says exactly what an issued one does (client, type, date, text and amount) is refused, so a batch sent twice bills nobody twice. Issuing a tax document cannot be undone; it can only be cancelled by a credit invoice. Always returns success true: check errors, which lists the documents that failed. "
     issueGreenInvoiceDocuments(
-      " The documents to issue, normally reviewed drafts from periodicalDocumentDrafts "
+      " The documents to issue, normally reviewed drafts from contractsBilling "
       generateDocumentsInfo: [DocumentIssueInput!]!
     ): GenerateDocumentsResult!
       @requiresAuth
@@ -69,6 +82,46 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(external: true)
+  }
+
+  " The billing of a business's client contracts for one month "
+  type ContractsBilling {
+    id: ID!
+    " first day of the month billed "
+    issueMonth: TimelessDate!
+    " the day the month's documents are dated: the first of the month after "
+    documentsDate: TimelessDate!
+    " how many contracts are still to be billed: those TO_ISSUE and those BLOCKED "
+    outstandingCount: Int!
+    " how many contracts are billed for the month, whether or not it was done: all but those NOT_DUE "
+    dueCount: Int!
+    " every active monthly contract, and the yearly ones whose term starts with the documents' month, or in the month billed while no document was issued for them. By client name "
+    contracts: [ContractBilling!]!
+  }
+
+  " Where one contract stands in a month's billing "
+  type ContractBilling {
+    id: ID!
+    contract: Contract!
+    status: ContractBillingStatus!
+    " the documents that bill the contract for the month, cancelled ones left out: when ISSUED, normally one, and more mean the client was billed more than once; when UNCLEAR, the ones to look at "
+    documents: [FinancialDocument!]!
+    " the document to issue for the month; null when BLOCKED "
+    draft: DocumentDraft
+  }
+
+  " Whether a contract was billed for a month. Told by the client's issued documents: what they say they are for, and their date "
+  enum ContractBillingStatus {
+    " no document was issued for the month "
+    TO_ISSUE
+    " a document was issued for the month "
+    ISSUED
+    " the client has a document of the same date whose text does not say what it is for. Look at it before issuing another "
+    UNCLEAR
+    " nothing to bill: the contract starts later, or has ended and is no longer billed "
+    NOT_DUE
+    " no document was issued, and none can be drafted: see Contract.issueBlocker "
+    BLOCKED
   }
 
   " result type for issueGreenInvoiceDocuments"

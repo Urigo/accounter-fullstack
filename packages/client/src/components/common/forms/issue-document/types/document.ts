@@ -8,7 +8,7 @@ import type {
   DocumentType,
   DocumentVatType,
   PaymentType,
-} from '../../../../../gql/graphql.js';
+} from '../../../../../gql/schema-types.js';
 
 type Discount = {
   amount: number;

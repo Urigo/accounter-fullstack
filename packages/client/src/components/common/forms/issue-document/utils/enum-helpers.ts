@@ -7,7 +7,7 @@ import {
   DocumentType,
   DocumentVatType,
   PaymentType,
-} from '../../../../../gql/graphql.js';
+} from '../../../../../gql/schema-types.js';
 import { currencyCodeToLabel, getDocumentNameFromType } from '../../../../../helpers/index.js';
 import { t } from '../../../../../i18n/index.js';
 

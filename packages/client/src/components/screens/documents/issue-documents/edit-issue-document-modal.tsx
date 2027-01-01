@@ -33,6 +33,7 @@ export function EditIssueDocumentModal({ onApprove, draft }: Props): ReactElemen
             <Button
               className="size-7.5"
               variant="secondary"
+              aria-label={t('Edit document')}
               onClick={() => setOpen(curr => !curr)}
               type="button"
             >

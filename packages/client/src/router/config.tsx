@@ -26,6 +26,7 @@ import {
   expenseSettingsLoader,
   expensesLoader,
   financialStatementsLoader,
+  issueDocumentsLoader,
   loadAllChargesScreen,
   loadBusinessScreen,
   loadTaxCategoryScreen,
@@ -751,7 +752,8 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: 'issue-documents',
-                    element: withSuspense(IssueDocuments),
+                    element: withSuspense(IssueDocuments, <TableSkeleton />),
+                    loader: issueDocumentsLoader,
                     handle: {
                       title: t('Issue Monthly Documents'),
                       breadcrumb: t('Issue Monthly Documents'),

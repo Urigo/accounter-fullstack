@@ -9,8 +9,6 @@ import {
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
   type PreviewDocumentInput,
 } from '@/components/common/index.js';
-import { NewDocumentDraftFragmentDoc } from '@/gql/graphql.js';
-import { getFragmentData } from '@/gql/index.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { getDocumentNameFromType } from '@/helpers/documents.js';
 import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
@@ -18,7 +16,6 @@ import { ROUTES } from '@/router/routes.js';
 import { t } from '../../i18n/index.js';
 import type { IssueDocumentsModalQuery } from '../../relay/__generated__/IssueDocumentsModalQuery.graphql.js';
 import { useSectionQuery } from '../../relay/section-query.js';
-import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 import { ConfirmationModal } from '../common/index.js';
 import { MonthPickerInput } from '../common/inputs/month-picker-input.js';
 import { EditIssueDocumentModal } from '../screens/documents/issue-documents/edit-issue-document-modal.js';
@@ -40,7 +37,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 const issueDocumentsModalQuery = graphql`
   query IssueDocumentsModalQuery($issueMonth: TimelessDate!, $contractIds: [UUID!]!) {
     periodicalDocumentDraftsByContracts(issueMonth: $issueMonth, contractIds: $contractIds) {
-      ...sharedFragments_NewDocumentDraft @relay(mask: false)
+      ...PreviewDocumentModal_draft @relay(mask: false)
     }
   }
 `;
@@ -66,9 +63,7 @@ export const IssueDocumentsModal = ({ contractIds, onClose }: Props): ReactEleme
     if (data?.periodicalDocumentDraftsByContracts) {
       setDocumentDrafts(
         data.periodicalDocumentDraftsByContracts.map(draft =>
-          convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
-            getFragmentData(NewDocumentDraftFragmentDoc, asUrqlFragment(draft)),
-          ),
+          convertNewDocumentDraftFragmentIntoPreviewDocumentInput(draft),
         ),
       );
     }

@@ -4,6 +4,7 @@ import { t } from '../i18n/index.js';
 import type { UseIssueMonthlyDocumentsMutation } from '../relay/__generated__/UseIssueMonthlyDocumentsMutation.graphql.js';
 import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
+import { notifyDocumentIssued } from './use-on-document-issued.js';
 
 const mutation: MutationNode<UseIssueMonthlyDocumentsMutation> = graphql`
   mutation UseIssueMonthlyDocumentsMutation($generateDocumentsInfo: [DocumentIssueInput!]!) {
@@ -64,6 +65,10 @@ export const useIssueMonthlyDocuments = (): UseIssueMonthlyDocuments => {
 
   return {
     fetching,
-    issueDocuments: async variables => void (await execute(variables)),
+    issueDocuments: async variables => {
+      await execute(variables);
+      // Also when it failed: some may have been issued before the connection was lost.
+      notifyDocumentIssued();
+    },
   };
 };

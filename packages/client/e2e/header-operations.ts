@@ -6,6 +6,7 @@
  */
 export const HEADER_OPERATIONS: ReadonlySet<string> = new Set([
   'AttentionBadgeQuery',
+  'UseClientDocumentsDueQuery',
   'SyncStatusQuery',
   'ReceiptsToIssueBadgeQuery',
   'UseOpenIssuesCountQuery',

@@ -3,7 +3,12 @@ import type { _DOLLAR_defs_Document } from '@accounter/green-invoice-graphql';
 import type { BillingCycle, ResolversTypes } from '../../../__generated__/types.js';
 import { Currency, DocumentType } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
-import { endOfTimelessMonth, todayTimelessDate } from '../../../shared/helpers/index.js';
+import {
+  addMonthsToTimelessDate,
+  endOfTimelessMonth,
+  startOfTimelessMonth,
+  todayTimelessDate,
+} from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
 import {
@@ -11,9 +16,11 @@ import {
   getChargeDocumentsMeta,
 } from '../../charges/helpers/common.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { contractIssueBlocker } from '../../contracts/helpers/contracts.helper.js';
 import { ContractsProvider } from '../../contracts/providers/contracts.provider.js';
 import { IGetContractsByIdsResult } from '../../contracts/types.js';
 import { parseStoredClientIntegrations } from '../../financial-entities/helpers/clients.helper.js';
+import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
 import {
   convertDocumentInputIntoGreenInvoiceInput,
@@ -22,6 +29,7 @@ import {
 } from '../../green-invoice/helpers/green-invoice.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { getDocumentNameFromType } from '../helpers/common.helper.js';
+import { describeContractsBilling } from '../helpers/contracts-billing.helper.js';
 import {
   convertContractToDraft,
   deduceVatTypeFromBusiness,
@@ -38,6 +46,7 @@ import {
   hasOwnInvoice,
   validateDocumentLinkType,
 } from '../helpers/issue-document.helper.js';
+import { issueOnce } from '../helpers/issue-once.helper.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
 import { IssuedDocumentsProvider } from '../providers/issued-documents.provider.js';
 import type { DocumentsModule, IGetIssuedDocumentsByIdsResult } from '../types.js';
@@ -402,6 +411,46 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       };
       return draft;
     },
+    contractsBilling: async (_, { issueMonth }, { injector }) => {
+      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      const contracts = (
+        await injector.get(ContractsProvider).getContractsByAdminBusinessIdLoader.load(ownerId)
+      ).filter(contract => contract.is_active);
+      const clientIds = [...new Set(contracts.map(contract => contract.client_id))];
+      const [documents, clients, businesses] = await Promise.all([
+        Promise.all(
+          clientIds.map(id =>
+            injector.get(IssuedDocumentsProvider).getIssuedDocumentsByClientIdLoader.load(id),
+          ),
+        ),
+        Promise.all(
+          clientIds.map(id => injector.get(ClientsProvider).getClientByIdLoader.load(id)),
+        ),
+        Promise.all(
+          clientIds.map(id => injector.get(BusinessesProvider).getBusinessByIdLoader.load(id)),
+        ),
+      ]);
+      const integrations = new Map(
+        clients.map(client => [client?.business_id, client?.integrations]),
+      );
+      const names = new Map(businesses.map(business => [business?.id, business?.name ?? '']));
+      const nameOf = ({ client_id }: { client_id: string }) => names.get(client_id) ?? '';
+
+      return {
+        ownerId,
+        issueMonth: startOfTimelessMonth(issueMonth),
+        contracts: describeContractsBilling(
+          contracts,
+          documents.flat(),
+          issueMonth,
+          contract => contractIssueBlocker(contract, integrations.get(contract.client_id)) !== null,
+        ).sort(
+          (a, b) =>
+            nameOf(a.contract).localeCompare(nameOf(b.contract)) ||
+            a.contract.id.localeCompare(b.contract.id),
+        ),
+      };
+    },
     periodicalDocumentDrafts: async (_, { issueMonth }, { injector }) => {
       const { locality } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       const openContracts = await injector.get(ContractsProvider).getAllOpenContracts();
@@ -466,12 +515,12 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
 
       await Promise.all(
         generateDocumentsInfo.map(async document =>
-          executeDocumentIssue(injector, ownerId, document, undefined, true, undefined, true).catch(
-            e => {
-              console.error(e);
-              errors.push(`${document.client?.name ?? document.client?.id}: ${e.message}`);
-            },
-          ),
+          issueOnce(injector, ownerId, document, () =>
+            executeDocumentIssue(injector, ownerId, document, undefined, true, undefined, true),
+          ).catch(e => {
+            console.error(e);
+            errors.push(`${document.client?.name ?? document.client?.id}: ${e.message}`);
+          }),
         ),
       );
 
@@ -543,6 +592,31 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       } catch (e) {
         throw errorSimplifier('Error generating document preview', e);
       }
+    },
+  },
+  ContractsBilling: {
+    id: ({ ownerId, issueMonth }) => `${ownerId}:${issueMonth}`,
+    issueMonth: ({ issueMonth }) => issueMonth,
+    documentsDate: ({ issueMonth }) => addMonthsToTimelessDate(issueMonth, 1),
+    outstandingCount: ({ contracts }) =>
+      contracts.filter(({ status }) => status === 'TO_ISSUE' || status === 'BLOCKED').length,
+    dueCount: ({ contracts }) => contracts.filter(({ status }) => status !== 'NOT_DUE').length,
+    contracts: ({ contracts }) => contracts,
+  },
+  ContractBilling: {
+    id: ({ contract, issueMonth }) => `${contract.id}:${issueMonth}`,
+    contract: ({ contract }) => contract,
+    status: ({ status }) => status,
+    documents: ({ documents }) => documents,
+    draft: async ({ contract, issueMonth }, _, { injector }) => {
+      const client = await injector
+        .get(ClientsProvider)
+        .getClientByIdLoader.load(contract.client_id);
+      if (contractIssueBlocker(contract, client?.integrations)) {
+        return null;
+      }
+      const { locality } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      return convertContractToDraft(injector, contract, locality, issueMonth);
     },
   },
   Client: {
