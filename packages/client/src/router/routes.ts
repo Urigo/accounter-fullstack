@@ -280,6 +280,8 @@ export const ROUTES = {
   /** `ACCOUNT` for somebody who is in no business, and so has no app around it. */
   WELCOME_ACCOUNT: '/welcome/account',
   ACCEPT_INVITATION: (token = ':token') => `/accept-invitation/${token}`,
+  /** Leads on to a file, after signing in. The server writes the address: `files-plugin.ts`. */
+  FILE: (fileId = ':fileId') => `/files/${fileId}`,
   NETWORK_ERROR: '/network-error',
 
   CHARGES: {

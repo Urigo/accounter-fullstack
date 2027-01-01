@@ -6,6 +6,7 @@ import type { InsertDocumentInput, UpdateDocumentFieldsInput } from '../../../gq
 import { TIMELESS_DATE_REGEX } from '../../../helpers/consts.js';
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
 import { t } from '../../../i18n/index.js';
+import { isKeptFile } from '../../../lib/kept-files.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
 import type { EditDocumentQuery } from '../../../relay/__generated__/EditDocumentQuery.graphql.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
@@ -372,36 +373,39 @@ export const ModifyDocumentFields = ({
         />
       </FormSection>
 
-      <FormSection title={t('File links')}>
-        <FormField
-          name="image"
-          control={control}
-          defaultValue={document?.image}
-          render={({ field }) => (
-            <FormItem className={FULL_ROW}>
-              <FormLabel>{t('Image URL')}</FormLabel>
-              <FormControl>
-                <Input {...field} value={field.value?.toString()} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          name="file"
-          control={control}
-          defaultValue={document?.file}
-          render={({ field }) => (
-            <FormItem className={FULL_ROW}>
-              <FormLabel>{t('File URL')}</FormLabel>
-              <FormControl>
-                <Input {...field} value={field.value?.toString()} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </FormSection>
+      {/* A file that Accounter keeps is the document itself: no link can take its place. */}
+      {!isKeptFile(document?.image) && !isKeptFile(document?.file) && (
+        <FormSection title={t('File links')}>
+          <FormField
+            name="image"
+            control={control}
+            defaultValue={document?.image}
+            render={({ field }) => (
+              <FormItem className={FULL_ROW}>
+                <FormLabel>{t('Image URL')}</FormLabel>
+                <FormControl>
+                  <Input {...field} value={field.value?.toString()} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            name="file"
+            control={control}
+            defaultValue={document?.file}
+            render={({ field }) => (
+              <FormItem className={FULL_ROW}>
+                <FormLabel>{t('File URL')}</FormLabel>
+                <FormControl>
+                  <Input {...field} value={field.value?.toString()} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </FormSection>
+      )}
     </>
   );
 };

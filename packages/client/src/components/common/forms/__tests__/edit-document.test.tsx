@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   vat: { raw: 29.41, currency: 'ILS' } as { raw: number; currency: string } | null,
   /** How long the debtor/creditor list takes to load; 0 is a list the lookup cache holds. */
   entitiesDelayMs: 0,
+  image: 'https://example.com/image',
+  file: 'https://example.com/file',
   updateDocument: vi.fn<(variables: unknown) => Promise<unknown>>(),
 }));
 
@@ -29,8 +31,8 @@ vi.mock('../../../../relay/form-query.js', () => ({
       __typename: 'Invoice',
       id: 'doc-1',
       documentType: state.documentType,
-      image: 'https://example.com/image',
-      file: 'https://example.com/file',
+      image: state.image,
+      file: state.file,
       description: 'Taxi ride',
       remarks: null,
       serialNumber: '1001',
@@ -77,6 +79,8 @@ describe('EditDocument', () => {
     state.documentType = 'INVOICE';
     state.vat = { raw: 29.41, currency: 'ILS' };
     state.entitiesDelayMs = 0;
+    state.image = 'https://example.com/image';
+    state.file = 'https://example.com/file';
     vi.clearAllMocks();
   });
 
@@ -100,6 +104,28 @@ describe('EditDocument', () => {
 
     await screen.findByText('Image URL');
     expect(screen.queryByText('Serial Number')).toBeNull();
+  });
+
+  it.each([
+    ['opens both', 'https://api.example.com/files/0197f0a0-1111-7000-8000-000000000001'],
+    ['has a copy of an issued invoice', 'https://invoicing.example.com/documents/17'],
+  ])('offers no links to replace a file when Accounter %s', async (_case, file) => {
+    const ours = 'https://api.example.com/files/0197f0a0-1111-7000-8000-000000000001';
+    state.image = `${ours}/pages/1`;
+    state.file = file;
+    state.updateDocument.mockResolvedValue({ document: { id: 'doc-1' } });
+    openDialog();
+
+    fireEvent.change(await screen.findByLabelText('Remarks'), { target: { value: 'Paid' } });
+    expect(screen.queryByText('File links')).toBeNull();
+    expect(screen.queryByText('File URL')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledOnce());
+    expect(state.updateDocument).toHaveBeenCalledExactlyOnceWith({
+      documentId: 'doc-1',
+      fields: { remarks: 'Paid' },
+    });
   });
 
   it('sends only what changed, and closes once it is saved', async () => {
