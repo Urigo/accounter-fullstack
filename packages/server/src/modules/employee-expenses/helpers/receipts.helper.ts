@@ -4,6 +4,11 @@ import type { Injector } from 'graphql-modules';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import {
+  CloudinaryProvider,
+  settleWithUpload,
+  type CloudinaryUpload,
+} from '../../app-providers/cloudinary.js';
+import {
   getOcrData,
   releaseDbConnectionForExternalWork,
   uploadToCloudinary,
@@ -38,9 +43,18 @@ export function assertReceiptFile(file: Pick<File | Blob, 'type' | 'size'>) {
   }
 }
 
-export type StoredReceipt = { fileUrl: string; imageUrl: string; hash: string };
+export type StoredReceipt = {
+  fileUrl: string;
+  imageUrl: string;
+  hash: string;
+  /** The stored file: the caller deletes it when saving the expense fails. */
+  upload: CloudinaryUpload;
+};
 
-/** Stores a receipt. Slow, and outside the database: call it before a transaction opens. */
+/**
+ * Stores a receipt. Slow, and outside the database: call it before a transaction opens. When
+ * reading the file fails once it is stored, the stored file is deleted before the error is thrown.
+ */
 export async function storeReceipt(
   injector: Injector,
   file: File | Blob,
@@ -48,15 +62,17 @@ export async function storeReceipt(
 ): Promise<StoredReceipt> {
   assertReceiptFile(file);
   await releaseDbConnectionForExternalWork(injector);
-  const [bytes, { fileUrl, imageUrl }] = await Promise.all([
-    file.arrayBuffer(),
+  const [{ fileUrl, imageUrl, publicId, resourceType }, bytes] = await settleWithUpload(
+    injector.get(CloudinaryProvider),
     uploadToCloudinary(injector, file, ownerId),
-  ]);
+    file.arrayBuffer(),
+  );
   return {
     fileUrl,
     imageUrl,
     // tells whether the same file was attached to another expense
     hash: createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
+    upload: { publicId, resourceType },
   };
 }
 

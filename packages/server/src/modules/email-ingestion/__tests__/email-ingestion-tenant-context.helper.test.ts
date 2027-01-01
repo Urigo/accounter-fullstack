@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import {
   isConnectionLevelError,
+  isUnknownCommitOutcome,
+  UnknownCommitOutcomeError,
   withPoolReadRetry,
   withTenantContext,
 } from '../helpers/email-ingestion-tenant-context.helper.js';
@@ -100,6 +102,28 @@ describe('isConnectionLevelError', () => {
 
   it('does not treat a non-Error as connection-level', () => {
     expect(isConnectionLevelError('Connection terminated')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// isUnknownCommitOutcome
+// ---------------------------------------------------------------------------
+
+describe('isUnknownCommitOutcome', () => {
+  it('is true for a connection lost while COMMIT was in flight', () => {
+    expect(isUnknownCommitOutcome(new UnknownCommitOutcomeError('outcome unknown'))).toBe(true);
+  });
+
+  it('is true for Postgres answering 08007 (transaction resolution unknown)', () => {
+    expect(
+      isUnknownCommitOutcome(Object.assign(new Error('resolution unknown'), { code: '08007' })),
+    ).toBe(true);
+  });
+
+  it('is false for a failure that rolled the transaction back', () => {
+    expect(isUnknownCommitOutcome(new Error('duplicate key value'))).toBe(false);
+    expect(isUnknownCommitOutcome(new Error('Connection terminated unexpectedly'))).toBe(false);
+    expect(isUnknownCommitOutcome('08007')).toBe(false);
   });
 });
 
@@ -242,6 +266,38 @@ describe('withTenantContext', () => {
 
     await expect(withTenantContext(pool, 'tenant-1', vi.fn())).rejects.toThrow(/outcome unknown/);
     expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports an unknown outcome for a socket error it does not retry, during COMMIT', async () => {
+    // Not one of the connection errors the helper retries, but the COMMIT may still have applied
+    const unreachable = Object.assign(new Error('connect ENETUNREACH'), { code: 'ENETUNREACH' });
+    const client: FakeClient = {
+      ...healthyClient(),
+      query: vi.fn().mockImplementation((text: string) =>
+        text === 'COMMIT' ? Promise.reject(unreachable) : Promise.resolve({ rows: [] }),
+      ),
+    };
+    const { pool } = makePool([client]);
+
+    await expect(withTenantContext(pool, 'tenant-1', vi.fn())).rejects.toBeInstanceOf(
+      UnknownCommitOutcomeError,
+    );
+  });
+
+  it('passes on a COMMIT Postgres refused as it is: nothing was saved', async () => {
+    const refused = Object.assign(new Error('violates foreign key constraint'), {
+      code: '23503',
+      severity: 'ERROR',
+    });
+    const client: FakeClient = {
+      ...healthyClient(),
+      query: vi.fn().mockImplementation((text: string) =>
+        text === 'COMMIT' ? Promise.reject(refused) : Promise.resolve({ rows: [] }),
+      ),
+    };
+    const { pool } = makePool([client]);
+
+    await expect(withTenantContext(pool, 'tenant-1', vi.fn())).rejects.toBe(refused);
   });
 
   it('rolls back and releases the connection when the callback throws', async () => {

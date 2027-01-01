@@ -361,10 +361,40 @@ describe('TenantAwareDBClient', () => {
       });
     });
 
-    it('rejects when the commit itself fails', async () => {
+    it('reports an unknown outcome when the connection fails while the commit is in flight', async () => {
+      // Postgres may have applied the COMMIT and lost the connection before its reply arrived
       vi.mocked(mockPoolClient.query).mockImplementation((async (text: string) => {
         if (text === 'COMMIT') {
-          throw new Error('connection lost');
+          throw new Error('Connection terminated unexpectedly');
+        }
+        return { rows: [] };
+      }) as any);
+
+      await expect(tenantDBClient.transaction(async () => 'saved')).rejects.toMatchObject({
+        message:
+          'The connection to the database was lost while the transaction was being committed, so it may or may not have been saved.',
+        extensions: { code: 'TRANSACTION_OUTCOME_UNKNOWN' },
+      });
+      // The connection's state is unknown after a failed commit, so it is not reused
+      expect(mockPoolClient.release).toHaveBeenCalledWith(true);
+    });
+
+    it.each([
+      [
+        'Postgres rejects it (a deferred constraint)',
+        Object.assign(new Error('insert or update violates foreign key constraint'), {
+          code: '23503',
+          severity: 'ERROR',
+        }),
+      ],
+      [
+        'pg never sends it, on a connection it knows is broken',
+        new Error('Client has encountered a connection error and is not queryable'),
+      ],
+    ])('reports nothing saved when the commit fails because %s', async (_why, error) => {
+      vi.mocked(mockPoolClient.query).mockImplementation((async (text: string) => {
+        if (text === 'COMMIT') {
+          throw error;
         }
         return { rows: [] };
       }) as any);
@@ -372,8 +402,6 @@ describe('TenantAwareDBClient', () => {
       await expect(tenantDBClient.transaction(async () => 'saved')).rejects.toMatchObject({
         extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
       });
-      // The connection's state is unknown after a failed commit, so it is not reused
-      expect(mockPoolClient.release).toHaveBeenCalledWith(true);
     });
 
     it('rejects when the connection was lost while the callback ran, without a commit', async () => {

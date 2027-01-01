@@ -108,6 +108,7 @@
   "This write belongs to a database transaction that has already ended, so it was not run: it could no longer be saved or undone with the rest.": "פעולת הכתיבה הזו שייכת לטרנזקציה של מסד הנתונים שכבר הסתיימה, ולכן לא בוצעה: כבר לא היה ניתן לשמור או לבטל אותה יחד עם השאר.",
   "Auth context not available. TenantAwareDBClient requires active authentication.": "נתוני ההתחברות אינם זמינים. TenantAwareDBClient דורש משתמש מחובר.",
   "The transaction could not be committed; nothing was saved.": "לא ניתן היה להשלים את הטרנזקציה במסד הנתונים; דבר לא נשמר.",
+  "The connection to the database was lost while the transaction was being committed, so it may or may not have been saved.": "החיבור למסד הנתונים נותק בזמן השלמת הטרנזקציה, ולכן ייתכן שהיא נשמרה וייתכן שלא.",
   "Unauthenticated": "לא מחוברים למערכת",
   "Missing businessId in AuthContext": "חסר businessId ב-AuthContext",
   "Timeout acquiring mutex": "תם הזמן שהוקצב להמתנה לנעילה (mutex)",
