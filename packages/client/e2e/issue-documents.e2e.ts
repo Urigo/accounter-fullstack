@@ -297,7 +297,7 @@ test('a list that could not be read says so, whatever the header read, and tries
   });
   // The header's task reads the same month's billing, with fewer fields.
   const task = page.waitForResponse(response =>
-    reads(response.request(), 'UseClientDocumentsDueQuery'),
+    reads(response.request(), 'UseDocumentsToIssueQuery'),
   );
   await page.goto('/documents/issue-documents');
   await task;
