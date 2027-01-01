@@ -33,16 +33,16 @@ function stored(
 }
 
 describe('exchangeRatesSyncStart', () => {
-  it('backfills from 2010 when no BOI rate is stored', () => {
-    expect(exchangeRatesSyncStart(null)).toBe('2010-01-01');
+  it('fetches the whole history when no BOI rate is stored', () => {
+    expect(exchangeRatesSyncStart(null)).toBe('1948-01-01');
   });
 
   it('re-fetches a week before the latest stored BOI date', () => {
     expect(exchangeRatesSyncStart(date('2026-12-03'))).toBe('2026-11-26');
   });
 
-  it('never starts before the backfill start', () => {
-    expect(exchangeRatesSyncStart(date('2010-01-03'))).toBe('2010-01-01');
+  it('never starts before the history start', () => {
+    expect(exchangeRatesSyncStart(date('1948-01-03'))).toBe('1948-01-01');
   });
 });
 
@@ -51,9 +51,12 @@ describe('buildExchangeRateRows', () => {
 
   it('keeps one row per date and currency, oldest first, and drops today', () => {
     const rows = buildExchangeRateRows(rates, date('2026-12-08'));
-    // seven currencies on each of two days
-    expect(rows).toHaveLength(7 * 2);
-    expect(rows.slice(0, 7).every(r => r.exchangeDate === '2026-12-04')).toBe(true);
+    // the retired DEM and ECU rates, then 14 currencies on each of two days
+    expect(rows).toHaveLength(2 + 14 * 2);
+    expect(rows.slice(0, 2).map(r => [r.exchangeDate, r.currency])).toEqual([
+      ['1998-12-31', 'XEU'],
+      ['2002-01-25', 'DEM'],
+    ]);
     expect(rows.some(r => r.exchangeDate >= '2026-12-08')).toBe(false);
     expect(rows.find(r => r.exchangeDate === '2026-12-04' && r.currency === 'JPY')).toEqual({
       exchangeDate: '2026-12-04',
@@ -65,7 +68,7 @@ describe('buildExchangeRateRows', () => {
   });
 
   it('keeps every past date', () => {
-    expect(buildExchangeRateRows(rates, date('2026-12-09'))).toHaveLength(7 * 3);
+    expect(buildExchangeRateRows(rates, date('2026-12-09'))).toHaveLength(2 + 14 * 3);
   });
 
   it('keeps the last of duplicate rates and normalizes their decimals', () => {

@@ -6,10 +6,10 @@ import {
 } from '../../app-providers/boi-exchange-rates-client.js';
 
 /**
- * The first date a full sync, or one with no Bank of Israel rate stored yet, fetches; the legacy
- * scraper used the same bound
+ * The first date a full sync fetches: before BOI's oldest series (USD, from 1948-05-15), so the
+ * whole history of every currency is stored.
  */
-export const EXCHANGE_RATES_BACKFILL_START = '2010-01-01' as TimelessDateString;
+export const EXCHANGE_RATES_BACKFILL_START = '1948-01-01' as TimelessDateString;
 
 /**
  * How many days before the latest stored date an incremental sync re-fetches, so a rate BOI
