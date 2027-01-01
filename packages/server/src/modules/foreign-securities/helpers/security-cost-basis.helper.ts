@@ -159,6 +159,17 @@ export const TRANSFER_PAIRING_WINDOW_DAYS = 10;
 /** Fractional units (funds, ETFs) leave float residue; anything below this counts as nothing */
 const UNITS_EPSILON = 1e-6;
 
+/**
+ * The bank's feed records each quantity rounded to two decimals. A lot drawn can therefore fall
+ * short of the disposed quantity by up to half a hundredth, and the disposal adds half a hundredth
+ * of its own: a shortfall within this per-lot tolerance is a rounding residue, not a missing
+ * purchase.
+ */
+export const QUANTITY_ROUNDING_PER_LOT = 0.005;
+
+const quantityRoundingTolerance = (lotsDrawn: number) =>
+  lotsDrawn > 0 ? (lotsDrawn + 1) * QUANTITY_ROUNDING_PER_LOT + UNITS_EPSILON : 0;
+
 type LotEffect =
   | 'BUY'
   | 'ADD_AT_GROSS_VALUE'
@@ -388,6 +399,21 @@ function takeUnits(lots: Lot[], units: number): Lot[] {
   return taken;
 }
 
+/** Adds a rounding residue to the last drawn lot without changing what that lot cost in total. */
+function absorbRoundingResidue(taken: Lot[], shortfall: number): void {
+  const last = taken[taken.length - 1];
+  if (!last) {
+    return;
+  }
+  if (last.unitCost == null) {
+    last.units += shortfall;
+    return;
+  }
+  const totalCost = last.units * last.unitCost;
+  last.units += shortfall;
+  last.unitCost = totalCost / last.units;
+}
+
 type ReplayState = {
   lotsByAccount: Map<AccountKey, Lot[]>;
   /** Accounts whose history starts mid-position, by their own shortfall or lots moved in from one */
@@ -497,8 +523,13 @@ function replayLots(
           break;
         }
         const taken = takeUnits(lots, units);
-        if (units - sumUnits(taken) > UNITS_EPSILON) {
-          openingUnknownAccounts.add(accountKeyOf(execution));
+        const shortfall = units - sumUnits(taken);
+        if (shortfall > UNITS_EPSILON) {
+          if (shortfall <= quantityRoundingTolerance(taken.length)) {
+            absorbRoundingResidue(taken, shortfall);
+          } else {
+            openingUnknownAccounts.add(accountKeyOf(execution));
+          }
         }
         pendingTransfers.push({
           execution,
@@ -565,8 +596,11 @@ function replayLots(
         break;
       }
       case 'CONSUME': {
-        // more taken out than the history put in means it starts mid-position
-        if (units - sumUnits(takeUnits(lots, units)) > UNITS_EPSILON) {
+        // more taken out than the history put in means it starts mid-position, unless the
+        // shortfall is within the feed's rounding tolerance
+        const taken = takeUnits(lots, units);
+        const shortfall = units - sumUnits(taken);
+        if (shortfall > UNITS_EPSILON && shortfall > quantityRoundingTolerance(taken.length)) {
           openingUnknownAccounts.add(accountKeyOf(execution));
         }
         break;
@@ -636,8 +670,9 @@ export function calculateFifoCostBasis(
   let coveredUnits = 0;
   let unknownCostUnits = 0;
   const costedLots: FifoLot[] = [];
+  const taken = takeUnits(sourceLots, redeemedUnits);
   const reviewNotes = new Set<string>();
-  for (const lot of takeUnits(sourceLots, redeemedUnits)) {
+  for (const lot of taken) {
     if (lot.unitCost == null || !lot.source) {
       unknownCostUnits += lot.units;
       if (lot.reviewNote) {
@@ -649,7 +684,20 @@ export function calculateFifoCostBasis(
       costedLots.push({ ...lot.source, units: lot.units, costForeign: lot.units * lot.unitCost });
     }
   }
-  const missingUnits = redeemedUnits - coveredUnits - unknownCostUnits;
+  let missingUnits = redeemedUnits - coveredUnits - unknownCostUnits;
+  // A shortfall within the feed's rounding tolerance is residue from the rounded quantities, not
+  // a missing purchase: absorb it into the last costed lot (its cost stays what was paid), or into
+  // the unknown-cost units when no costed lot was drawn.
+  if (missingUnits > UNITS_EPSILON && missingUnits <= quantityRoundingTolerance(taken.length)) {
+    if (costedLots.length > 0) {
+      const lastCostedLot = costedLots[costedLots.length - 1];
+      lastCostedLot.units += missingUnits;
+      coveredUnits += missingUnits;
+    } else {
+      unknownCostUnits += missingUnits;
+    }
+    missingUnits = 0;
+  }
 
   const historyStartDate = live
     .filter(execution => sameAccount(execution, redemption))
