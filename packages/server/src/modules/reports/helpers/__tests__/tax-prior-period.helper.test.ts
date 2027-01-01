@@ -299,12 +299,14 @@ describe('a marked charge of a business trip', () => {
       ],
       /** Shekels to the dollar, by day */
       rates = {} as Record<string, number>,
+      ledgerLock = null as string | null,
     } = {},
   ) {
     const adminContext = {
       ...ADMIN_CONTEXT,
       defaultLocalCurrency: 'ILS',
       defaultCryptoConversionFiatCurrency: 'USD',
+      ledgerLock,
     } as AdminContext;
     const injector = mockInjector(marks, [
       [
@@ -595,6 +597,31 @@ describe('a marked charge of a business trip', () => {
 
   it('changes no excess when its category has none', async () => {
     expect(await computeTrip({ flight: 2024 })).toMatchObject({ excess: 300, priorPeriod: 1000 });
+  });
+
+  it('counts, and warns of its refund, alike in a trip over the year end once 2025 is locked', async () => {
+    const trip = {
+      crossing: true,
+      hotels: [expense('hotel', 400), expense('refund', -100)],
+    };
+    const marks = { meals: 2024, refund: 2024 };
+    const open = await computeTrip(marks, trip);
+    expect(open.tripWarnings).toContainEqual(expect.stringContaining('a refund of accommodation'));
+    expect(await computeTrip(marks, { ...trip, ledgerLock: '2025-12-31' })).toEqual(open);
+  });
+
+  it('leaves the refund of a trip that a year kept as reported leaves out unnamed', async () => {
+    const trip = {
+      crossing: true,
+      year: 2024,
+      hotels: [expense('hotel', 400), expense('refund', -100)],
+    };
+    const refundWarnings = async (ledgerLock: string | null) =>
+      (await computeTrip({ refund: 2023 }, { ...trip, ledgerLock })).tripWarnings.filter(warning =>
+        warning.includes('a refund of accommodation'),
+      );
+    expect(await refundWarnings(null)).toHaveLength(1);
+    expect(await refundWarnings('2024-12-31')).toEqual([]);
   });
 
   it('counts once in a trip that crosses the year end too', async () => {

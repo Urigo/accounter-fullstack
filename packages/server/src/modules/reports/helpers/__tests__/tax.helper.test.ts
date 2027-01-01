@@ -1,8 +1,9 @@
 import type { Injector } from 'graphql-modules';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessTripAttendeesProvider } from '../../../business-trips/providers/business-trips-attendees.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
+import { businessTripSummary } from '../../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import {
@@ -27,6 +28,13 @@ import {
 import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
 import { ChargePriorPeriodProvider } from '../../../charges/providers/charge-prior-period.provider.js';
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
+
+vi.mock('../../../business-trips/resolvers/business-trip-summary.resolver.js', async original => {
+  const actual = await original<
+    typeof import('../../../business-trips/resolvers/business-trip-summary.resolver.js')
+  >();
+  return { ...actual, businessTripSummary: vi.fn(actual.businessTripSummary) };
+});
 
 const YEAR = 2025;
 const BANK_SORT_CODE = 100;
@@ -69,8 +77,9 @@ const STANDARD_SORT_CODES: SortCodeRow[] = [...STANDARD_SORT_CODE_TAX_TREATMENTS
   ([key, tax_treatment]) => ({ key, tax_treatment }),
 );
 
-const adminContext = (ownerId: string) => ({
+const adminContext = (ownerId: string, ledgerLock?: string) => ({
   ownerId,
+  ledgerLock,
   general: {
     taxCategories: {
       fineTaxCategoryId: 'fines',
@@ -330,6 +339,38 @@ describe('a business trip that crosses the year end', () => {
     // the fake has no attendees: no days in the year, so the trip adds and names nothing
     expect(result.businessTripsExcessExpensesAmount).toBe(0);
     expect(result.yearEndBusinessTripsLeftOut).toEqual([]);
+  });
+
+  it.each([
+    // reported before trips across the year end were counted: locking it restores what was reported
+    [2024, { open: 400, locked: 0 }],
+    [2025, { open: 400, locked: 400 }],
+  ])('is in %i once its ledger is locked only if the year was reported with it', async (year, expected) => {
+    const amountWhen = async (ledgerLock?: string) => {
+      vi.mocked(businessTripSummary).mockResolvedValueOnce({
+        rows: [{ type: 'TOTAL', excessExpenditure: { raw: 700 } }],
+      } as never);
+      const injector = fakeInjector([], STANDARD_SORT_CODES);
+      Object.assign(injector.get(BusinessTripsProvider), {
+        getBusinessTripsCrossingDates: async () => [{ id: 'trip-9', name: 'London' }],
+      });
+      Object.assign(injector.get(BusinessTripAttendeesProvider), {
+        getBusinessTripsAttendeesByBusinessTripIdLoader: {
+          load: async () => [{ arrival: `${year}-12-28`, departure: `${year + 1}-01-03` }],
+        },
+      });
+      const result = await calculateYearTax(
+        injector,
+        year,
+        new Map([[year, [revenue(1000)]]]),
+        undefined,
+        adminContext('owner', ledgerLock) as never,
+      );
+      return result.businessTripsExcessExpensesAmount;
+    };
+
+    expect(await amountWhen()).toBeCloseTo(expected.open);
+    expect(await amountWhen(`${year}-12-31`)).toBeCloseTo(expected.locked);
   });
 });
 

@@ -37,6 +37,7 @@ import {
   isResearchAndDevelopmentSortCode,
   PROFIT_LOSS_SORT_CODES,
 } from './profit-and-loss.helper.js';
+import { isKeptAsReported } from './reported-year.helper.js';
 
 /**
  * First tax year that keeps reserves (the sort codes with the `RESERVES` tax treatment, 931 in the
@@ -294,7 +295,8 @@ export async function calculateTaxAmounts(
     });
   // trips that cross the start or the end of the year: the year gets the part of its days. A
   // charge booked in another year of the trip counts in that part, unless it belongs to a year
-  // before this one. A locked year leaves these trips out, so a mark never changes its amount
+  // before this one. So a mark can change a year the charge books nothing in: when that year is
+  // locked, `setPriorPeriodYear` refuses it
   const yearEndBusinessTripsPromise = injector
     .get(BusinessTripsProvider)
     .getBusinessTripsCrossingDates({
@@ -525,20 +527,18 @@ export async function calculateTaxAmounts(
     }
   }
 
-  // A year whose ledger is locked stays as it was reported
-  const yearLocked =
-    !!ownerAdminContext.ledgerLock && ownerAdminContext.ledgerLock >= `${year}-12-31`;
+  const keptAsReported = isKeptAsReported(year, ownerAdminContext.ledgerLock);
 
-  // A trip that crosses the year end adds the part of its days in this year. A year whose ledger
-  // is locked was reported without it and stays so: the part is only named.
-  const yearEnd = yearEndBusinessTripParts(yearEndBusinessTrips, year, yearLocked);
+  // A trip that crosses the year end adds the part of its days in this year. A year that is kept as
+  // it was reported was reported without it: the part is only named.
+  const yearEnd = yearEndBusinessTripParts(yearEndBusinessTrips, year, keptAsReported);
   businessTripsExcessExpensesAmount += yearEnd.amount;
   unsummarisedBusinessTrips.push(...yearEnd.unsummarised);
 
   const tripsWithUncheckedRefunds = [
     ...businessTrips,
     ...yearEndBusinessTrips.filter(
-      trip => !yearLocked && businessTripDaysShareInYear(trip.attendees, year) > 0,
+      trip => !keptAsReported && businessTripDaysShareInYear(trip.attendees, year) > 0,
     ),
   ]
     .filter(trip => trip.uncheckedRefund)
@@ -646,9 +646,9 @@ export async function calculateTaxAmounts(
     });
   const correctSecuritiesIncome = securitiesIncomeWith(kind => kind.foreignTax);
   const correctTax = currentTaxWith(correctSecuritiesIncome);
-  // A locked year was reported with everything on the withholding categories credited as foreign
-  // tax, and stays so: what it would be is only named
-  const creditsAllWithheldTax = yearLocked;
+  // A year that is kept as it was reported was reported with everything on the withholding
+  // categories credited as foreign tax: what it would be is only named
+  const creditsAllWithheldTax = keptAsReported;
   const securitiesIncomeForeignTax = creditsAllWithheldTax
     ? securitiesIncomeWith(kind => kind.balance)
     : correctSecuritiesIncome;
@@ -784,13 +784,13 @@ export function businessTripDaysShareInYear(
  * year's days, and a trip is seldom paid for on the days it is taken: flights are bought ahead and
  * a card is debited weeks later.
  *
- * `locked`: the ledger of the year is locked. The year was reported without these trips, so its
- * part is left out of the amount and listed in `leftOut` for a warning.
+ * `keptAsReported`: the year is locked, and was reported without these trips, so its part is left
+ * out of the amount and listed in `leftOut` for a warning.
  */
 export function yearEndBusinessTripParts(
   trips: ReadonlyArray<YearEndBusinessTrip>,
   year: number,
-  locked: boolean,
+  keptAsReported: boolean,
 ): {
   amount: number;
   leftOut: Array<{ name: string; amount: number }>;
@@ -811,7 +811,7 @@ export function yearEndBusinessTripParts(
     if (part === 0) {
       continue;
     }
-    if (locked) {
+    if (keptAsReported) {
       leftOut.push({ name: trip.name, amount: part });
     } else {
       amount += part;

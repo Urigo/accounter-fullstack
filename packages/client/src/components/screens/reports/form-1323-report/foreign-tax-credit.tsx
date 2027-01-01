@@ -58,7 +58,7 @@ export function ForeignTaxCredit({
       <h2 className="font-semibold">{t('Compared with the foreign tax credit')}</h2>
       <p className="mb-3 text-sm text-gray-600">
         {t(
-          'The form states only the foreign tax the bank withheld on dividends and interest. The tax computation also counts tax booked by hand, and in a year whose ledger is locked it still counts all the tax booked with them, so the two can differ.',
+          'The form states only the foreign tax the bank withheld on dividends and interest. The tax computation also counts tax booked by hand, and in a year up to 2024 whose ledger is locked it still counts all the tax booked with them, so the two can differ.',
         )}{' '}
         <Link className="underline" to={ROUTES.REPORTS.TAX(year)}>
           {t('Tax report')}

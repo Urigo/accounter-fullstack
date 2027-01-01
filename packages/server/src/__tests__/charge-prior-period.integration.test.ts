@@ -147,6 +147,49 @@ async function seedExpense(
   );
 }
 
+async function lockLedger(date: string) {
+  await query(`UPDATE ${qualifyTable('businesses_admin')} SET ledger_lock = $1 WHERE id = $2`, [
+    date,
+    OWNER_ID,
+  ]);
+}
+
+/** A business trip with one meal, which an employee paid and the charge pays back */
+async function seedTrip(chargeId: string, arrival: string, departure: string, kind = 'BUSINESS') {
+  const tripId = randomUUID();
+  const expenseId = randomUUID();
+  await query(
+    `INSERT INTO ${qualifyTable('business_trips')} (id, name, owner_id, kind)
+     VALUES ($1, $2, $3, $4)`,
+    [tripId, `Example trip of ${arrival}, ${kind}`, OWNER_ID, kind],
+  );
+  await query(
+    `INSERT INTO ${qualifyTable('business_trips_attendees')}
+       (business_trip_id, attendee_business_id, arrival, departure, owner_id)
+     VALUES ($1, $2, $3, $4, $2)`,
+    [tripId, OWNER_ID, arrival, departure],
+  );
+  await query(
+    `INSERT INTO ${qualifyTable('business_trips_transactions')}
+       (id, business_trip_id, category, owner_id)
+     VALUES ($1, $2, 'TRAVEL_AND_SUBSISTENCE', $3)`,
+    [expenseId, tripId, OWNER_ID],
+  );
+  await query(
+    `INSERT INTO ${qualifyTable('business_trips_employee_payments')}
+       (id, charge_id, date, amount, currency, employee_business_id, owner_id)
+     VALUES ($1, $2, $3, 100, 'ILS', $4, $4)`,
+    [expenseId, chargeId, arrival, OWNER_ID],
+  );
+}
+
+const seedMark = (chargeId: string, year: number) =>
+  query(
+    `INSERT INTO ${qualifyTable('charge_prior_period_adjustments')}
+       (charge_id, owner_id, belongs_to_year) VALUES ($1, $2, $3)`,
+    [chargeId, OWNER_ID, year],
+  );
+
 async function storedYear(chargeId: string): Promise<number | null> {
   const [row] = await query<{ belongs_to_year: number }>(
     `SELECT belongs_to_year FROM ${qualifyTable('charge_prior_period_adjustments')}
@@ -172,6 +215,10 @@ async function removeData(includingOwners: boolean) {
       [OWNER_IDS],
     );
     for (const [table, column] of [
+      ['business_trips_employee_payments', 'owner_id'],
+      ['business_trips_transactions', 'owner_id'],
+      ['business_trips_attendees', 'owner_id'],
+      ['business_trips', 'owner_id'],
       ['charges', 'owner_id'],
       ['audit_logs', 'business_id'],
     ]) {
@@ -280,6 +327,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   actingUserId = USER_ID;
   await removeData(false);
+  await lockLedger(LOCK_DATE);
 });
 
 afterAll(async () => {
@@ -377,6 +425,78 @@ describe('setChargePriorPeriodYear', () => {
     );
     expect((await setYear(chargeId, 2022)).errors).toBeUndefined();
     expect(await storedYear(chargeId)).toBe(2022);
+  });
+
+  describe('of a charge that paid for a business trip over the year end', () => {
+    /** Booked in 2026 alone, so no ledger record of it is locked */
+    const seedTripCharge = async (arrival: string, departure: string, kind?: string) => {
+      const chargeId = await seedCharge();
+      await seedExpense(chargeId, '2026-01-20');
+      await seedTrip(chargeId, arrival, departure, kind);
+      return chargeId;
+    };
+    const refusal = async (chargeId: string, year: number | null) => {
+      const [error] = (await setYear(chargeId, year)).errors ?? [];
+      return error && { code: error.extensions?.code, message: error.message };
+    };
+    const IN_LOCKED_2025 = {
+      code: 'LEDGER_LOCK_ERROR',
+      message: expect.stringContaining(
+        'which is partly in the locked year 2025, and the change would alter the tax of that year',
+      ),
+    };
+
+    it.each([
+      ['end', '2025-12-28', '2026-01-03'],
+      ['start', '2024-12-28', '2025-01-03'],
+    ])(
+      'is refused when the trip crosses the %s of a locked year after 2024',
+      async (_, arrival, departure) => {
+        const chargeId = await seedTripCharge(arrival, departure);
+        await lockLedger('2025-12-31');
+
+        expect(await refusal(chargeId, 2024)).toEqual(IN_LOCKED_2025);
+        // of 2025 itself, it stays in the part of 2025
+        expect(await refusal(chargeId, 2025)).toBeUndefined();
+        expect(await refusal(chargeId, 2024)).toEqual(IN_LOCKED_2025);
+        expect(await refusal(chargeId, null)).toBeUndefined();
+        expect(await storedYear(chargeId)).toBeNull();
+      },
+    );
+
+    it('is refused with the name of the trip', async () => {
+      const chargeId = await seedTripCharge('2025-12-28', '2026-01-03');
+      await lockLedger('2025-12-31');
+      expect((await refusal(chargeId, 2024))?.message).toContain(
+        'it paid expenses of the business trip "Example trip of 2025-12-28, BUSINESS"',
+      );
+    });
+
+    it('is refused when it takes a mark off, and not when both years are earlier', async () => {
+      const chargeId = await seedTripCharge('2025-12-28', '2026-01-03');
+      await seedMark(chargeId, 2024);
+      await lockLedger('2025-12-31');
+
+      expect(await refusal(chargeId, null)).toEqual(IN_LOCKED_2025);
+      expect(await refusal(chargeId, 2025)).toEqual(IN_LOCKED_2025);
+      expect(await storedYear(chargeId)).toBe(2024);
+      expect(await refusal(chargeId, 2023)).toBeUndefined();
+      expect(await storedYear(chargeId)).toBe(2023);
+    });
+
+    it('is allowed when it changes no locked year', async () => {
+      // a locked 2024 leaves these trips out, and 2025 is open
+      const overLocked2024 = await seedTripCharge('2024-12-28', '2025-01-03');
+      expect(await refusal(overLocked2024, 2023)).toBeUndefined();
+
+      await lockLedger('2025-12-31');
+      // a year takes a trip within it out by its own records, and 2025 has none of the charge
+      const within2025 = await seedTripCharge('2025-06-01', '2025-06-05');
+      expect(await refusal(within2025, 2024)).toBeUndefined();
+      // an event for the employees has no excess expenses
+      const event = await seedTripCharge('2025-12-28', '2026-01-03', 'WELFARE');
+      expect(await refusal(event, 2024)).toBeUndefined();
+    });
   });
 
   it('refuses a charge that only pays, after the year, what it booked in it', async () => {
