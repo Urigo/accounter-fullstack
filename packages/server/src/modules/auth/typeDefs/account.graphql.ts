@@ -40,6 +40,8 @@ export default gql`
     signInMethods: [SignInMethod!]!
     " The app whose codes the caller signs in with after Google or an emailed link; null when that takes no second step "
     authenticatorApp: AuthenticatorApp
+    " How many recovery codes were not used yet. Each stands in for the second step once "
+    recoveryCodesLeft: Int!
     " The browsers the caller is signed in on, last used first "
     sessions: [AccountSession!]!
     " The last times someone signed in to the account, newest first "
@@ -85,8 +87,6 @@ export default gql`
   type AuthenticatorApp {
     addedAt: DateTime!
     lastUsedAt: DateTime
-    " How many recovery codes were not used yet. Each stands in for the app once "
-    recoveryCodesLeft: Int!
   }
 
   " Result of createRecoveryCodes "

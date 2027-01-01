@@ -58,6 +58,8 @@ export const accountResolvers: AuthModule.Resolvers = {
       injector.get(MyAccountProvider).listSignInMethods(account),
     authenticatorApp: (account, _, { injector }) =>
       injector.get(MyAccountProvider).getAuthenticatorApp(account),
+    recoveryCodesLeft: (account, _, { injector }) =>
+      injector.get(MyAccountProvider).countRecoveryCodes(account),
     sessions: (account, _, { injector }) => injector.get(MyAccountProvider).listSessions(account),
     recentSignIns: (account, _, { injector }) =>
       injector.get(MyAccountProvider).listRecentSignIns(account),

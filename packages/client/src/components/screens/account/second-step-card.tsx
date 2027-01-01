@@ -22,8 +22,8 @@ const accountFragment = graphql`
     authenticatorApp {
       addedAt
       lastUsedAt
-      recoveryCodesLeft
     }
+    recoveryCodesLeft
   }
 `;
 
@@ -36,7 +36,7 @@ export function SecondStepCard({
   /** An app was added on this page, by a request the store does not learn from. */
   onAdded: () => void;
 }): ReactElement {
-  const { authenticatorApp: app } = useFragment(accountFragment, account);
+  const { authenticatorApp: app, recoveryCodesLeft } = useFragment(accountFragment, account);
   const { removeAuthenticatorApp, fetching } = useRemoveAuthenticatorApp();
   const [refusal, setRefusal] = useState<'REAUTH_REQUIRED' | null>(null);
 
@@ -84,9 +84,9 @@ export function SecondStepCard({
             icon={<LifeBuoy />}
             title={t('Recovery codes')}
             facts={[
-              app.recoveryCodesLeft === 1
+              recoveryCodesLeft === 1
                 ? t('1 code left')
-                : t('{count} codes left', { count: app.recoveryCodesLeft }),
+                : t('{count} codes left', { count: recoveryCodesLeft }),
             ]}
           >
             <NewRecoveryCodesDialog />

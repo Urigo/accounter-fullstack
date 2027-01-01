@@ -29,7 +29,7 @@ vi.mock('@accounter/green-invoice-graphql', unbuiltPackageStub);
 vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
 
 const VIEWER = '{ viewer { email } }';
-const APP_OF = '{ myAccount { authenticatorApp { lastUsedAt recoveryCodesLeft } } }';
+const SECOND_STEP = '{ myAccount { authenticatorApp { lastUsedAt } recoveryCodesLeft } }';
 const KINDS = '{ myAccount { signInMethods { kind } } }';
 const REMOVE = 'mutation { removeAuthenticatorApp { authenticatorApp { addedAt } } }';
 const NEW_CODES = 'mutation { createRecoveryCodes { codes } }';
@@ -92,8 +92,8 @@ async function openLink(email: string, returnTo?: string) {
 const enter = (browser: TestBrowser, code: string) => browser.post('/auth/second-step', { code });
 const emailOf = async (browser: TestBrowser) =>
   (await browser.graphql(VIEWER)).data?.viewer?.email ?? null;
-const appOf = async (browser: TestBrowser) =>
-  (await browser.graphql(APP_OF)).data?.myAccount.authenticatorApp;
+const secondStepOf = async (browser: TestBrowser) =>
+  (await browser.graphql(SECOND_STEP)).data?.myAccount;
 const kindsOf = async (browser: TestBrowser) =>
   (await browser.graphql(KINDS)).data?.myAccount.signInMethods.map(
     ({ kind }: { kind: string }) => kind,
@@ -278,7 +278,10 @@ describe('a recovery code', () => {
     const { browser } = await openLink(email);
     const typed = code.toLowerCase().replaceAll('-', ' ');
     expect((await enter(browser, typed)).body.status).toBe('SIGNED_IN');
-    expect(await appOf(owner)).toEqual({ lastUsedAt: null, recoveryCodesLeft: 9 });
+    expect(await secondStepOf(owner)).toEqual({
+      authenticatorApp: { lastUsedAt: null },
+      recoveryCodesLeft: 9,
+    });
     const { data } = await browser.graphql('{ myAccount { recentSignIns { secondStep } } }');
     expect(data?.myAccount.recentSignIns[0]).toEqual({ secondStep: 'RECOVERY_CODE' });
 
@@ -334,7 +337,7 @@ describe('the authenticator app', () => {
     const add = (code: string, from = browser) =>
       from.post('/auth/authenticator/add', { token, code });
     expect(await add('000000')).toMatchObject(WRONG);
-    expect(await appOf(browser)).toBeNull();
+    expect(await secondStepOf(browser)).toEqual({ authenticatorApp: null, recoveryCodesLeft: 0 });
     expect((await openLink(email)).body.status).toBe('SIGNED_IN');
 
     const stranger = app.openBrowser();
@@ -343,7 +346,10 @@ describe('the authenticator app', () => {
 
     expect((await add(phone.code())).body.recoveryCodes).toHaveLength(10);
     expect(await add(phone.nextCode())).toMatchObject(EXPIRED);
-    expect(await appOf(browser)).toEqual({ lastUsedAt: null, recoveryCodesLeft: 10 });
+    expect(await secondStepOf(browser)).toEqual({
+      authenticatorApp: { lastUsedAt: null },
+      recoveryCodesLeft: 10,
+    });
     expect((await openLink(email)).body).toEqual(WAITS);
     await vi.waitFor(() =>
       expect(subjectsTo(email)).toContainEqual(expect.stringMatching(/^Signing in .* now takes/)),

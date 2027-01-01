@@ -68,9 +68,12 @@ export class MyAccountProvider {
     ].sort((a, b) => a.addedAt.getTime() - b.addedAt.getTime());
   }
 
-  public async getAuthenticatorApp({ userId }: MyAccountProto) {
-    const app = await this.secondStep.getApp(userId);
-    return app && { ...app, recoveryCodesLeft: await this.secondStep.countRecoveryCodes(userId) };
+  public getAuthenticatorApp({ userId }: MyAccountProto) {
+    return this.secondStep.getApp(userId);
+  }
+
+  public countRecoveryCodes({ userId }: MyAccountProto): Promise<number> {
+    return this.secondStep.countRecoveryCodes(userId);
   }
 
   public async listSessions({ userId }: MyAccountProto) {

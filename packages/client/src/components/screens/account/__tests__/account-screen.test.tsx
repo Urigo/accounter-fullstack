@@ -95,13 +95,13 @@ const APP = {
 const AUTHENTICATOR = {
   addedAt: '2026-01-02T10:00:00.000Z',
   lastUsedAt: null,
-  recoveryCodesLeft: 9,
 };
 const ACCOUNT = {
   __typename: 'MyAccount',
   id: 'me',
   signInMethods: [LAPTOP, EMAIL],
   authenticatorApp: null as typeof AUTHENTICATOR | null,
+  recoveryCodesLeft: 0,
   sessions: [HERE, PHONE],
   recentSignIns: [
     { ...PHONE, id: 'sign-in-1', method: 'GOOGLE', secondStep: 'AUTHENTICATOR_APP' },
@@ -376,7 +376,7 @@ describe('two-step sign-in', () => {
       address: 'otpauth://totp/Accounter:dana%40example.com?secret=JBSWY3DPEHPK3PXP',
     });
     api.addAuthenticatorApp.mockImplementation(async () => {
-      account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR };
+      account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR, recoveryCodesLeft: 10 };
       return CODES;
     });
     const container = await open();
@@ -402,7 +402,7 @@ describe('two-step sign-in', () => {
     await clickOn(dialog(), 'I kept them');
     await settle();
     expect(document.body.innerHTML).not.toContain(CODES[0]);
-    expect(row(container, 'Recovery codes').textContent).toContain('9 codes left');
+    expect(row(container, 'Recovery codes').textContent).toContain('10 codes left');
   });
 
   it('takes another code when the first one was wrong', async () => {
@@ -436,7 +436,7 @@ describe('two-step sign-in', () => {
   });
 
   it('removes the app', async () => {
-    account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR };
+    account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR, recoveryCodesLeft: 10 };
     onChange = () => ({ data: { removeAuthenticatorApp: ACCOUNT } });
     const container = await open();
 
@@ -447,12 +447,12 @@ describe('two-step sign-in', () => {
   });
 
   it('makes new recovery codes, once confirmed', async () => {
-    account = { ...ACCOUNT, authenticatorApp: { ...AUTHENTICATOR, recoveryCodesLeft: 1 } };
+    account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR, recoveryCodesLeft: 1 };
     onChange = () => ({
       data: {
         createRecoveryCodes: {
           codes: CODES,
-          account: { ...ACCOUNT, authenticatorApp: AUTHENTICATOR },
+          account: { ...ACCOUNT, authenticatorApp: AUTHENTICATOR, recoveryCodesLeft: 9 },
         },
       },
     });
