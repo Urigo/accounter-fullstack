@@ -10,8 +10,10 @@ import type { McpConfig, SignInConfig } from '../../auth/config.js';
 import type { EmailMessage } from '../../auth/emails.js';
 import { createOAuthServer } from '../../auth/oauth/server.js';
 import { signInPlugin } from '../../auth/sign-in-plugin.js';
+import { backupPlugin } from '../../backup/backup-plugin.js';
 import { env } from '../../environment.js';
 import { createGraphQLApp } from '../../modules-app.js';
+import { DBProvider } from '../../modules/app-providers/db.provider.js';
 import { EmailProvider } from '../../modules/auth/providers/email.provider.js';
 import {
   GoogleSignInProvider,
@@ -144,6 +146,7 @@ export async function createSignInApp(
     plugins: [
       signInPlugin(appEnv.signIn!, application.injector),
       ...(oauthServer ? [oauthServer.plugin] : []),
+      backupPlugin(appEnv, application.injector.get(DBProvider)),
       dbCleanupPlugin(),
       authPlugin({ signIn: appEnv.signIn }),
       ...(agents ? agentPlugins(transformedSchema, { confirmationSecret: 'test' }) : []),

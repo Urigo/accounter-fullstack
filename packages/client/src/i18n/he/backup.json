@@ -1,0 +1,23 @@
+{
+  "Backup": "גיבוי",
+  "The books of a business, in one file that you keep.": "הספרים של העסק, בקובץ אחד שנשאר אצלכם.",
+  "Download a backup": "הורדת גיבוי",
+  "The download begins at once. Each one is on record, with who made it and when.": "ההורדה מתחילה מיד. כל הורדה נרשמת, עם השם והמועד.",
+  "Download backup": "הורדת הגיבוי",
+  "{size} so far. Stay on this page until it is done.": "עד עכשיו הגיעו {size}. הישארו בעמוד הזה עד הסיום.",
+  "The backup is complete: {size}, in your downloads as": "הגיבוי שלם: {size}, בתיקיית ההורדות שלכם בשם",
+  "What is in it": "מה יש בו",
+  "The books, as tables that open in Excel: ledger, documents, transactions, customers and suppliers, salaries, tax settings and the rest.": "הספרים, כטבלאות שנפתחות ב־Excel: פקודות יומן, מסמכים, תנועות, לקוחות וספקים, משכורות, הגדרות מס וכל השאר.",
+  "The files of salary payments.": "הקבצים של תשלומי השכר.",
+  "A list of all the files, with a checksum of each.": "רשימה של כל הקבצים, עם סכום ביקורת של כל אחד מהם.",
+  "A README that explains the tables, also how to open them in Excel without losing digits.": "קובץ README שמסביר את הטבלאות, וגם איך לפתוח אותן ב־Excel בלי לאבד ספרות.",
+  "Not in it: the files of invoices and receipts themselves. The documents table has the links to them.": "לא כלולים: הקבצים של החשבוניות והקבלות עצמם. הקישורים אליהם נמצאים בטבלת המסמכים.",
+  "When to make one, and where to keep it": "מתי לגבות, והיכן לשמור",
+  "The Israeli bookkeeping rules ask for a backup in the first week of every quarter: January, April, July and October.": "לפי הוראות ניהול פנקסי חשבונות יש לערוך גיבוי בשבוע הראשון של כל רבעון: ינואר, אפריל, יולי ואוקטובר.",
+  "Keep it in Israel, at another place than the books, and tell your assessing officer in writing where that is.": "שמרו אותו בישראל, במקום אחר מהמקום שבו מוחזקים הספרים, והודיעו על המקום בכתב לפקיד השומה.",
+  "It has salaries and identity numbers in it. Keep it where only those who need it can open it.": "יש בו משכורות ומספרי זהות. שמרו אותו במקום שרק מי שצריך יכול לפתוח.",
+  "The download broke off before the end. Try again.": "ההורדה נקטעה לפני הסוף. נסו שוב.",
+  "Another backup is being made. Try again in a minute.": "גיבוי אחר נערך כרגע. נסו שוב בעוד דקה.",
+  "Only an owner or an accountant of a business can download its backup.": "רק בעלים או רואה חשבון של העסק יכולים להוריד את הגיבוי שלו.",
+  "The backup could not be made. Try again in a minute.": "לא הצלחנו ליצור את הגיבוי. נסו שוב בעוד דקה."
+}

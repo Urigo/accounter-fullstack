@@ -1,0 +1,86 @@
+const date = (madeAt: Date, locale: string) =>
+  madeAt.toLocaleString(locale, {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: 'Asia/Jerusalem',
+  });
+
+/** The text beside the tables of a backup, for whoever opens it years later and without Accounter. */
+export function readMe({
+  name,
+  taxNumber,
+  databaseVersion,
+  madeAt,
+}: {
+  name: string | null;
+  taxNumber: string | null;
+  databaseVersion: string;
+  madeAt: Date;
+}): string {
+  const lines = [
+    'גיבוי של הספרים ב-Accounter',
+    '',
+    `העסק: ${name ?? '-'}`,
+    `מספר עוסק או חברה: ${taxNumber ?? '-'}`,
+    `נוצר: ${date(madeAt, 'he-IL')}, שעון ישראל`,
+    '',
+    'מה יש כאן',
+    '- tables: הספרים, קובץ אחד לכל טבלה של Accounter. הקבצים נפתחים ב-Excel ובכל גיליון אלקטרוני.',
+    '  ledger_records.csv: פקודות היומן. documents.csv: חשבוניות וקבלות. transactions.csv: תנועות בבנק ובכרטיסי אשראי.',
+    '  financial_entities.csv: שמות החשבונות, הלקוחות והספקים. שאר הטבלאות מפנות אליהם לפי המזהה בעמודה id.',
+    '- files: קבצים ש-Accounter שומר בעצמו, כמו הקבצים של תשלומי השכר. לכל קובץ תיקייה בשם המזהה שלו בטבלה.',
+    '- contents.csv: כל הקבצים, מספר השורות בכל טבלה וסכום ביקורת (SHA-256) של כל קובץ.',
+    '',
+    'מה אין כאן',
+    '- הקבצים של החשבוניות והקבלות עצמם. הקישורים אליהם נמצאים ב-documents.csv, בעמודות file_url ו-image_url.',
+    '- מי יכול להיכנס ל-Accounter, סיסמאות ומפתחות.',
+    '- מה ששייך לפעולה של Accounter ולא לספרים: רישומי המערכת, הודעות מייל שהתקבלו, ושורות של בנק או חברת אשראי שלא הפכו לתנועה.',
+    '',
+    'ב-Excel',
+    '- לחיצה כפולה פותחת טבלה, אבל Excel משמיט אפסים בתחילת מספר ומעגל מספרים של יותר מ-15 ספרות. כדי לראות כל ערך כמו שהוא: נתונים, מטקסט/CSV, וכל העמודות כטקסט.',
+    '- לא לשמור את הקבצים מתוך Excel. הוא שומר את מה שהוא מציג.',
+    "- הסימן ' בתחילת טקסט אינו חלק ממנו. הוא מופיע כשהטקסט מתחיל בסימן ש-Excel היה מפעיל כנוסחה, כמו = או +.",
+    '',
+    'איך לשמור',
+    '- יש כאן את כל הספרים, כולל משכורות ומספרי זהות. כדאי לשמור את הקובץ במקום שרק מי שצריך יכול לפתוח.',
+    '- לפי הוראות ניהול פנקסי חשבונות, סעיף 25(ו), יש לערוך גיבוי בשבוע הראשון של כל רבעון, ולשמור אותו בישראל, במקום אחר מהמקום שבו מוחזקים הספרים ושעליו נמסרה הודעה בכתב לפקיד השומה.',
+    '',
+    '----------------------------------------',
+    '',
+    'A backup of the books in Accounter',
+    '',
+    `Business: ${name ?? '-'}`,
+    `Tax number: ${taxNumber ?? '-'}`,
+    `Made: ${date(madeAt, 'en-GB')}, Israel time`,
+    '',
+    'What is here',
+    '- tables: the books, one file for each table of Accounter. They open in Excel and in every other spreadsheet.',
+    '  ledger_records.csv: the journal entries. documents.csv: invoices and receipts. transactions.csv: bank and credit card movements.',
+    '  financial_entities.csv: the names of the accounts, customers and suppliers. The other tables refer to them by the id in the column id.',
+    '- files: files that Accounter keeps itself, such as those of salary payments. Each is in a folder named after its id in the table.',
+    '- contents.csv: every file, how many rows each table has, and a checksum (SHA-256) of each file.',
+    '',
+    'What is not here',
+    '- The files of the invoices and receipts themselves. The links to them are in documents.csv, in the columns file_url and image_url.',
+    '- Who may come in to Accounter, passwords and keys.',
+    '- What belongs to the work of Accounter and not to the books: its logs, the emails that came in, and lines of a bank or a card company that became no transaction.',
+    '',
+    'In Excel',
+    '- A double click opens a table, but Excel drops zeros at the beginning of a number, and rounds numbers of more than 15 digits. To see every value as it is: Data, From Text/CSV, and all columns as text.',
+    '- Do not save the files from Excel. It saves what it shows.',
+    "- A ' at the beginning of a text is not a part of it. It is there when the text begins with a sign that Excel would run as a formula, such as = or +.",
+    '',
+    'Keeping it',
+    '- All of the books are in here, with salaries and identity numbers. Keep the file where only those who need it can open it.',
+    '- The Israeli bookkeeping rules, section 25(f), ask for a backup in the first week of every quarter. It is kept in Israel, at another place than the books, and the assessing officer is told in writing where.',
+    '',
+    'For programs',
+    '- In the tables, nothing between two commas is a missing value, and "" is an empty text.',
+    "- When a text begins with a ', take that one off. What is left is the text, also when it begins with another '.",
+    '- Times are as they were in Israel, with their offset from UTC (+02 or +03). A created_at or updated_at without an offset is in UTC.',
+    '- PostgreSQL reads a table with COPY ... FROM ... WITH (FORMAT csv, HEADER), into a table that has the columns of its first line.',
+    `- The tables are those of Accounter's database after the migration ${databaseVersion}.`,
+    '',
+  ];
+  return lines.join('\r\n');
+}

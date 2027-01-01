@@ -11,6 +11,7 @@ import { useOperationLimits } from '@accounter/yoga-plugin-agent-api';
 import { isSameSite } from './auth/config.js';
 import { createOAuthServer } from './auth/oauth/server.js';
 import { signInPlugin } from './auth/sign-in-plugin.js';
+import { backupPlugin } from './backup/backup-plugin.js';
 import { env } from './environment.js';
 import { cleanUpSignInData } from './jobs/clean-up-sign-in-data.js';
 import { cleanupExpiredInvitations, type Logger } from './jobs/cleanup-expired-invitations.js';
@@ -373,6 +374,7 @@ async function main() {
       requestLogPlugin(),
       ...(env.signIn ? [signInPlugin(env.signIn, application.injector)] : []),
       ...(oauthServer ? [oauthServer.plugin] : []),
+      backupPlugin(env, dbProvider),
       dbCleanupPlugin(),
       authPlugin({ allowDevAuth: env.devAuth.enabled, signIn: env.signIn }),
       // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.
