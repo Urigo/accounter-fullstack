@@ -9,13 +9,11 @@ import {
   DocumentLinkType,
   DocumentType,
   DocumentVatType,
-  type IssueDocumentClientFieldsFragment,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import { useGetAllClients } from '../../../../hooks/use-get-all-clients.js';
 import { t } from '../../../../i18n/index.js';
 import type { IssueDocumentClientQuery } from '../../../../relay/__generated__/IssueDocumentClientQuery.graphql.js';
 import { useFormQuery } from '../../../../relay/form-query.js';
-import { asUrqlFragment } from '../../../../relay/shared-fragment-data.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Input } from '../../../ui/input.js';
 import { Label } from '../../../ui/label.js';
@@ -28,8 +26,8 @@ import {
 } from '../../../ui/select.js';
 import { Switch } from '../../../ui/switch.js';
 import { Textarea } from '../../../ui/textarea.js';
-import { normalizeClientInfo } from '../../index.js';
 import { ClientForm } from './client-form.js';
+import { normalizeClientInfo } from './document-draft.js';
 import { IncomeForm } from './income-form.js';
 import { PaymentForm } from './payment-form.js';
 import type { DocumentClient, Income, Payment, PreviewDocumentInput } from './types/document.js';
@@ -57,7 +55,7 @@ const clientQuery = graphql`
           name
         }
       }
-      ...sharedFragments_IssueDocumentClientFields @relay(mask: false)
+      ...DocumentDraft_client @relay(mask: false)
     }
   }
 `;
@@ -114,9 +112,7 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
   // on client info data change, update form client
   useEffect(() => {
     if (clientInfoData?.client?.integrations.greenInvoiceInfo) {
-      const clientInfo = normalizeClientInfo(
-        asUrqlFragment<IssueDocumentClientFieldsFragment>(clientInfoData.client),
-      );
+      const clientInfo = normalizeClientInfo(clientInfoData.client);
       updateClient(clientInfo);
     }
     if (

@@ -23,6 +23,11 @@ an email, which the server prints instead of sending (`EMAIL_PROVIDER=console`, 
 `test-results/e2e-server.log`), and with a passkey held by a device that Chrome plays. All other
 tests run under dev auth.
 
+Nothing is issued for real. The server loads `green-invoice/register.ts` first, which sends every
+call to Green Invoice to a stand-in and leaves file storage out. `issue-documents.e2e.ts` runs the
+stand-in (`green-invoice/stand-in.ts`) and counts what each client got. In the other files nobody
+answers, so a call to Green Invoice fails.
+
 `vite preview` sends the security headers of the deployed site (`security-headers.ts`).
 `screens.e2e.ts` and `sign-in.e2e.ts` fail when those block something a page needs.
 
@@ -52,8 +57,9 @@ Then run the suite:
 yarn test:e2e
 ```
 
-Ports 4000 (server), 4183 and 4184 (the two clients) must be free: nothing that already runs is
-reused, so a dev server pointed at another database can't be picked up by mistake.
+Ports 4000 (server), 4001 (the Green Invoice stand-in), 4183 and 4184 (the two clients) must be
+free: nothing that already runs is reused, so a dev server pointed at another database can't be
+picked up by mistake.
 
 ### Beside a dev server
 
@@ -64,14 +70,14 @@ E2E_SERVER_PORT=4100 E2E_CLIENT_PORT=4283 yarn test:e2e
 ```
 
 `E2E_SERVER_PORT` is passed to the server as `SERVER_PORT` and into both client builds as their
-GraphQL URL. The client that signs people in is served one port above `E2E_CLIENT_PORT`. The clients
-are built into `dist-e2e-<port>` and `dist-e2e-<port>-sessions` for any port but 4000, because the
-API URL is inlined into the bundle: `E2E_SKIP_CLIENT_BUILD=1` therefore never serves a build aimed
-at another server. Pick ports outside the ones `yarn stack` hands out (servers on 4010–4090, clients
-on 3011–3091), the benchmark previews (4191, 4192) and the default ones; 4100 and 4283 (with 4284)
-are clear of all of them. The suite does not take its ports from `yarn stack`: a stack's ports
-belong to its running server and client, and the suite always starts its own on a database of its
-own.
+GraphQL URL. The stand-in for Green Invoice takes the port above it, or `E2E_GREEN_INVOICE_PORT`.
+The client that signs people in is served one port above `E2E_CLIENT_PORT`. The clients are built
+into `dist-e2e-<port>` and `dist-e2e-<port>-sessions` for any port but 4000, because the API URL is
+inlined into the bundle: `E2E_SKIP_CLIENT_BUILD=1` therefore never serves a build aimed at another
+server. Pick ports outside the ones `yarn stack` hands out (servers on 4010–4090, clients on
+3011–3091), the benchmark previews (4191, 4192) and the default ones; 4100 and 4283 (with 4284) are
+clear of all of them. The suite does not take its ports from `yarn stack`: a stack's ports belong to
+its running server and client, and the suite always starts its own on a database of its own.
 
 Useful while iterating:
 

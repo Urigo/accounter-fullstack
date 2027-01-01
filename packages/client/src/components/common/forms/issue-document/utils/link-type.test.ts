@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DocumentLinkType, DocumentType } from '../../../../../gql/graphql.js';
+import { DocumentLinkType, DocumentType } from '../../../../../gql/schema-types.js';
 import { getLinkTypeForDocumentType } from './link-type.js';
 
 describe('getLinkTypeForDocumentType', () => {

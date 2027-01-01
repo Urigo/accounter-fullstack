@@ -57,6 +57,10 @@ export default defineConfig({
           path: '/businesses/contracts',
           module: 'src/components/screens/businesses/clients/contracts/contracts.tsx',
         },
+        {
+          path: '/documents/issue-documents',
+          module: 'src/components/screens/documents/issue-documents/index.tsx',
+        },
       ],
       // Every signed-in page waits for the user context, read by a chunk that brings Relay.
       {

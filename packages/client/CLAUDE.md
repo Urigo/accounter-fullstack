@@ -1,9 +1,9 @@
 # Client Package
 
 React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
-page, the tax category page, the contracts page, every report, the payroll screens, the app's header
-and the picker lists read through Relay instead of urql, and the rest is moving there: see
-[Relay](#relay-all-charges-business-tax-category-report-and-payroll-pages) below.
+page, the tax category page, the contracts page, monthly billing, every report, the payroll screens,
+the app's header and the picker lists read through Relay instead of urql, and the rest is moving
+there: see [Relay](#relay-all-charges-business-tax-category-report-and-payroll-pages) below.
 
 ## Directory Structure
 
@@ -90,11 +90,10 @@ and the picker lists read through Relay instead of urql, and the rest is moving 
   fragment `ChargeExpansionFields`: after changing the fields of a section, run
   `yarn workspace @accounter/client mirror:expansion` and `yarn generate:relay`, or
   `charge-expansion.test.ts` fails.
-- Components the business page shares with urql screens (tables, document drafts) keep their urql
-  fragments. Relay queries read those fields through generated copies
-  (`src/relay/shared-fragments.ts`). After changing one of those fragments, run
-  `yarn workspace @accounter/client mirror:fragments` and `yarn generate:relay`, or
-  `shared-fragments.test.ts` fails.
+- Components the business page shares with urql screens (tables) keep their urql fragments. Relay
+  queries read those fields through generated copies (`src/relay/shared-fragments.ts`). After
+  changing one of those fragments, run `yarn workspace @accounter/client mirror:fragments` and
+  `yarn generate:relay`, or `shared-fragments.test.ts` fails.
 - Unit tests of a component that reads a fragment mock `useFragment` to return its key and pass
   plain data (`src/relay/testing.ts`).
 - A charge mutation that hands back the charge selects its row fragment (`...ChargeRows_charges`),

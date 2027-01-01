@@ -6,7 +6,7 @@ import {
   DocumentPaymentRecordCardType,
   PaymentType,
   type Currency,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';

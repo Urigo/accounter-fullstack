@@ -10,6 +10,7 @@ import type {
   _DOLLAR_defs_DocumentLinkedDocument,
   _DOLLAR_defs_DocumentType,
   _DOLLAR_defs_ExpenseDocumentType,
+  _DOLLAR_defs_getClientResponse,
   _DOLLAR_defs_VatType,
   query_getDocument_payment_items_cardType,
   query_getDocument_payment_items_type,
@@ -33,8 +34,13 @@ import {
   formatCurrency,
   hashStringToInt,
 } from '../../../shared/helpers/index.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
-import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
+import {
+  GreenInvoiceClientProvider,
+  upstreamErrorDetails,
+} from '../../app-providers/green-invoice-client.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { IGenerateChargeResult } from '../../charges/types.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
@@ -805,6 +811,14 @@ export async function getLinkedDocuments(
   return linkedDocumentsIds;
 }
 
+/** What the charge made for an imported document is called: after what the document bills. */
+function newChargeDescription({ income, description }: _DOLLAR_defs_Document): string {
+  if (income?.[0]?.description) {
+    return income.flatMap(item => item?.description || []).join(', ');
+  }
+  return description || 'Green Invoice generated charge';
+}
+
 export async function insertNewDocumentFromGreenInvoice(
   injector: Injector,
   greenInvoiceDoc: _DOLLAR_defs_Document,
@@ -874,93 +888,82 @@ export async function insertNewDocumentFromGreenInvoice(
     }
 
     let charge: IGenerateChargeResult | undefined = undefined;
-
     if (chargeId) {
       charge = await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId);
       if (!charge) {
         throw new Error(`Charge with ID ${chargeId} not found`);
       }
-    } else {
-      // Generate new parent charge
+    }
+    // Loaded for the inserts below: nothing is read in the transaction, as a read there could join
+    // one from outside it, which waits for it to end
+    await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-      let userDescription = 'Green Invoice generated charge';
-
-      const income = greenInvoiceDoc.income;
-      if (income && income.length > 0 && income[0]!.description && income[0]!.description !== '') {
-        userDescription = income
-          .filter(item => item?.description)
-          .map(item => item!.description)
-          .join(', ');
-      } else if (greenInvoiceDoc.description && greenInvoiceDoc.description !== '') {
-        userDescription = greenInvoiceDoc.description;
-      }
-
-      charge = await injector.get(ChargesProvider).generateCharge({
+    // All or nothing: a document that is saved without its issued record would be imported again
+    return await injector.get(TenantAwareDBClient).transaction(async () => {
+      charge ??= await injector.get(ChargesProvider).generateCharge({
         ownerId,
-        userDescription,
+        userDescription: newChargeDescription(greenInvoiceDoc),
         type: 'COMMON',
       });
       if (!charge) {
         throw new Error('Failed to generate charge');
       }
-      chargeId = charge.id;
-    }
 
-    const counterpartyId = client?.business_id ?? null;
+      const counterpartyId = client?.business_id ?? null;
 
-    // insert document
-    const rawDocument: IInsertDocumentsParams['documents']['0'] = {
-      ownerId: charge.owner_id,
-      image: imageUrl,
-      file: fileUrl,
-      documentType,
-      serialNumber: greenInvoiceDoc.number,
-      date: greenInvoiceDoc.documentDate,
-      amount: greenInvoiceDoc.amount,
-      currencyCode: formatCurrency(greenInvoiceDoc.currency),
-      vat: greenInvoiceDoc.vat,
-      chargeId,
-      vatReportDateOverride: null,
-      noVatAmount: null,
-      creditorId: isOwnerCreditor ? ownerId : counterpartyId,
-      debtorId: isOwnerCreditor ? counterpartyId : ownerId,
-      allocationNumber: null, // TODO: add allocation number from GreenInvoice API
-      exchangeRateOverride: null,
-      fileHash,
-      remarks: greenInvoiceDoc.remarks || null,
-      description: greenInvoiceDoc.description || null,
-    };
+      // insert document
+      const rawDocument: IInsertDocumentsParams['documents']['0'] = {
+        ownerId: charge.owner_id,
+        image: imageUrl,
+        file: fileUrl,
+        documentType,
+        serialNumber: greenInvoiceDoc.number,
+        date: greenInvoiceDoc.documentDate,
+        amount: greenInvoiceDoc.amount,
+        currencyCode: formatCurrency(greenInvoiceDoc.currency),
+        vat: greenInvoiceDoc.vat,
+        chargeId: charge.id,
+        vatReportDateOverride: null,
+        noVatAmount: null,
+        creditorId: isOwnerCreditor ? ownerId : counterpartyId,
+        debtorId: isOwnerCreditor ? counterpartyId : ownerId,
+        allocationNumber: null, // TODO: add allocation number from GreenInvoice API
+        exchangeRateOverride: null,
+        fileHash,
+        remarks: greenInvoiceDoc.remarks || null,
+        description: greenInvoiceDoc.description || null,
+      };
 
-    const newDocumentResponse = await injector
-      .get(DocumentsProvider)
-      .insertDocuments({ documents: [rawDocument] });
-    if (!newDocumentResponse || newDocumentResponse.length === 0) {
-      throw new Error('Failed to insert document');
-    }
-    const newDocument = newDocumentResponse[0];
+      const [newDocument] = await injector
+        .get(DocumentsProvider)
+        .insertDocuments({ documents: [rawDocument] });
+      if (!newDocument) {
+        throw new Error('Failed to insert document');
+      }
 
-    // insert issued document
-    await injector
-      .get(IssuedDocumentsProvider)
-      .insertIssuedDocuments({
-        issuedDocuments: [
-          {
-            ownerId: newDocument.owner_id,
-            externalId: greenInvoiceDoc.id,
-            id: newDocument.id,
-            status: greenInvoiceToDocumentStatus(greenInvoiceDoc.status),
-            linkedDocumentIds,
-          },
-        ],
-      })
-      .catch(e => {
-        console.error('Failed to insert issued document', e);
-        throw new GraphQLError(
-          `Failed to insert issued document for Green Invoice ID: ${greenInvoiceDoc.id}`,
-        );
-      });
+      // insert issued document
+      await injector
+        .get(IssuedDocumentsProvider)
+        .insertIssuedDocuments({
+          issuedDocuments: [
+            {
+              ownerId: newDocument.owner_id,
+              externalId: greenInvoiceDoc.id,
+              id: newDocument.id,
+              status: greenInvoiceToDocumentStatus(greenInvoiceDoc.status),
+              linkedDocumentIds,
+            },
+          ],
+        })
+        .catch(e => {
+          console.error('Failed to insert issued document', e);
+          throw new GraphQLError(
+            `Failed to insert issued document for Green Invoice ID: ${greenInvoiceDoc.id}`,
+          );
+        });
 
-    return newDocument;
+      return newDocument;
+    });
   } catch (e) {
     // The document itself stays out of the message: the request log records it, and the document
     // carries client details and amounts.
@@ -997,6 +1000,54 @@ export async function getGreenInvoiceDocuments(injector: Injector, recursive: bo
   return documents;
 }
 
+/** Gets every document that is emailed. */
+export const COPY_ADDRESS = 'ap@the-guild.dev'; // TODO: remove hardcoded email
+
+/** The client as Green Invoice has it now. Throws what a person can read when it cannot be had. */
+async function readGreenInvoiceClient(
+  injector: Injector,
+  id: string,
+): Promise<_DOLLAR_defs_getClientResponse & { id: string }> {
+  const client = await injector
+    .get(GreenInvoiceClientProvider)
+    .clientLoader.load(id)
+    .catch((error: unknown) => {
+      log('warn', 'green-invoice-client-not-read', {
+        greenInvoiceClientId: id,
+        ...upstreamErrorDetails(error),
+      });
+      throw new GraphQLError('Green Invoice did not give the details of the client');
+    });
+  // An error can also come as the answer itself, which has no id
+  if (!client?.id) {
+    throw new GraphQLError(`Green Invoice client with ID ${id} not found`);
+  }
+  return { ...client, id: client.id };
+}
+
+/**
+ * Who a document is emailed to, each address once: our own copy, and the addresses given with the
+ * document, or else the client's in Green Invoice.
+ */
+export async function getRecipients(
+  injector: Injector,
+  given: readonly string[] | null | undefined,
+  greenInvoiceClientId: string,
+): Promise<string[]> {
+  const addressesOf = (emails: readonly (string | null)[] | null | undefined): string[] =>
+    (emails ?? []).flatMap(email => email?.trim() || []);
+  let addresses = addressesOf(given);
+  if (addresses.length === 0) {
+    addresses = addressesOf((await readGreenInvoiceClient(injector, greenInvoiceClientId)).emails);
+  }
+  const seen = new Set<string>();
+  return [COPY_ADDRESS, ...addresses].filter(address => {
+    const isNew = !seen.has(address.toLowerCase());
+    seen.add(address.toLowerCase());
+    return isNew;
+  });
+}
+
 export async function convertDocumentInputIntoGreenInvoiceInput(
   initialInput: DocumentIssueInput,
   injector: Injector,
@@ -1019,21 +1070,9 @@ export async function convertDocumentInputIntoGreenInvoiceInput(
         `Client with business ID ${initialInput.client.id} not found in Green Invoice`,
       );
     }
-    const greenInvoiceClient = await injector
-      .get(GreenInvoiceClientProvider)
-      .clientLoader.load(greenInvoiceId);
-    if (!greenInvoiceClient) {
-      throw new GraphQLError(`Green Invoice client with ID ${greenInvoiceId} not found`);
-    }
-    const emails: (string | null)[] = ['ap@the-guild.dev']; // TODO: remove hardcoded email
-    const inputEmails = initialInput.client?.emails?.filter(Boolean) ?? [];
-    if (inputEmails.length) {
-      emails.push(...inputEmails);
-    } else {
-      emails.push(...(greenInvoiceClient.emails ?? []));
-    }
+    const { id } = await readGreenInvoiceClient(injector, greenInvoiceId);
     client = {
-      id: greenInvoiceClient.id,
+      id,
       country: countryCodeToGreenInvoiceCountry(initialInput.client.country as CountryCode),
       name: initialInput.client.name,
       phone: initialInput.client.phone,
@@ -1044,7 +1083,7 @@ export async function convertDocumentInputIntoGreenInvoiceInput(
       zip: initialInput.client.zipCode,
       fax: initialInput.client.fax,
       mobile: initialInput.client.mobile,
-      emails,
+      emails: await getRecipients(injector, initialInput.client.emails, greenInvoiceId),
     };
   }
 
@@ -1053,6 +1092,7 @@ export async function convertDocumentInputIntoGreenInvoiceInput(
     -readonly [P in keyof DocumentIssueInput]: DocumentIssueInput[P];
   }> = { ...initialInput };
   delete cleanedInput.language;
+  delete cleanedInput.billing;
 
   const input: _DOLLAR_defs_DocumentInputNew_Input = {
     ...cleanedInput,

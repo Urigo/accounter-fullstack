@@ -1,15 +1,15 @@
 import type { LoaderFunctionArgs } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import query from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import {
   getDefaultVatReportMonth,
   legacyVatReportHref,
   readVatReportFilterFromUrl,
-  shiftVatReportMonth,
   VAT_REPORT_FILTER_PARAM,
   vatReportHref,
   vatReportVariables,
 } from '../../../components/reports/vat-monthly-report/utils.js';
+import { shiftMonth } from '../../../helpers/months.js';
+import query from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import { vatMonthlyReportLoader } from '../vat-monthly-report-loader.js';
 
 const { canSendMock, prefetchMock, readContextMock, rememberedMock } = vi.hoisted(() => ({
@@ -122,7 +122,11 @@ describe('vatMonthlyReportLoader', () => {
   it('sends an old link to the same report at its new address', async () => {
     rememberedMock.mockReturnValue({ adminBusinessId: 'owner-1' });
     const response = await runLoader(
-      filterParam({ financialEntityId: 'owner-1', monthDate: '2025-10-15', chargesType: 'EXPENSE' }),
+      filterParam({
+        financialEntityId: 'owner-1',
+        monthDate: '2025-10-15',
+        chargesType: 'EXPENSE',
+      }),
     );
 
     expect(response?.status).toBe(302);
@@ -143,9 +147,9 @@ describe('VAT report URLs', () => {
   });
 
   it('leaves the admin business and the whole report out of the URL', () => {
-    expect(vatReportHref({ financialEntityId: 'owner-1', monthDate: '2026-01-15' }, 'owner-1')).toBe(
-      '/reports/vat-monthly/2026-01',
-    );
+    expect(
+      vatReportHref({ financialEntityId: 'owner-1', monthDate: '2026-01-15' }, 'owner-1'),
+    ).toBe('/reports/vat-monthly/2026-01');
   });
 
   it('opens the previous month for a path that is not a month', () => {
@@ -155,8 +159,8 @@ describe('VAT report URLs', () => {
   });
 
   it('steps across years', () => {
-    expect(shiftVatReportMonth('2026-01', -1)).toBe('2025-12');
-    expect(shiftVatReportMonth('2026-12', 1)).toBe('2027-01');
+    expect(shiftMonth('2026-01', -1)).toBe('2025-12');
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
   });
 
   it('opens the default report from a broken old link', () => {

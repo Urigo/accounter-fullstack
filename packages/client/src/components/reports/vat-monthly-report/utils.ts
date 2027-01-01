@@ -31,13 +31,6 @@ export function vatReportMonth(monthDate: string): string {
   return monthDate.slice(0, 7);
 }
 
-/** The month before (`-1`) or after (`1`) `month` (`yyyy-MM`). */
-export function shiftVatReportMonth(month: string, by: number): string {
-  const [year, monthNumber] = month.split('-').map(Number);
-  const date = new Date(Date.UTC(year, monthNumber - 1 + by, 1));
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
 /**
  * The report of one month: `/reports/vat-monthly/2026-10`, with `?business=` only for a business
  * other than the admin business and `?type=` only when one side is asked for.

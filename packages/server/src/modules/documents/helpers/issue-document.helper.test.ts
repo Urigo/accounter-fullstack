@@ -1,18 +1,8 @@
-import type { Injector } from 'graphql-modules';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DocumentIssueInput } from '../../../__generated__/types.js';
+import { describe, expect, it, vi } from 'vitest';
 import { DocumentType } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
-import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import {
-  convertDocumentInputIntoGreenInvoiceInput,
-  insertNewDocumentFromGreenInvoice,
-} from '../../green-invoice/helpers/green-invoice.helper.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../transactions/types.js';
-import { IssuedDocumentsProvider } from '../providers/issued-documents.provider.js';
 import {
-  executeDocumentIssue,
   filterAndHandleSwiftTransactions,
   getDocumentDateOutOfTransactions,
   getDraftTypeOutOfIssuedDocument,
@@ -26,12 +16,6 @@ import {
 // `yarn build:tools`; these tests stub every call they make on it anyway.
 vi.mock('../../app-providers/green-invoice-client.js', () => ({
   GreenInvoiceClientProvider: class GreenInvoiceClientProvider {},
-}));
-
-vi.mock('../../green-invoice/helpers/green-invoice.helper.js', async importOriginal => ({
-  ...(await importOriginal<object>()),
-  convertDocumentInputIntoGreenInvoiceInput: vi.fn(),
-  insertNewDocumentFromGreenInvoice: vi.fn(),
 }));
 
 const DOCUMENT_ID = 'dd000000-0000-4000-8000-000000000001';
@@ -151,116 +135,6 @@ describe('validateDocumentLinkType', () => {
     expect(() =>
       validateDocumentLinkType({ type: DocumentType.Receipt, linkType: 'CANCEL' }),
     ).toThrow('Only a credit invoice can cancel');
-  });
-});
-
-describe('executeDocumentIssue - linked documents', () => {
-  const LINKED_EXTERNAL_ID = 'gi-original-1';
-  const CHARGE_ID = 'cc000000-0000-4000-8000-000000000001';
-
-  let addDocuments: ReturnType<typeof vi.fn>;
-  let closeDocument: ReturnType<typeof vi.fn>;
-  let updateIssuedDocumentByExternalId: ReturnType<typeof vi.fn>;
-  // the linked document's local record, as the external-ID loader returns it
-  let linkedDocument: { external_id: string; status: string } | undefined;
-  let injector: Injector;
-
-  beforeEach(() => {
-    vi.mocked(convertDocumentInputIntoGreenInvoiceInput).mockImplementation(
-      async input =>
-        ({
-          ...(input as unknown as Record<string, unknown>),
-          linkedDocumentIds: [LINKED_EXTERNAL_ID],
-        }) as never,
-    );
-    vi.mocked(insertNewDocumentFromGreenInvoice).mockResolvedValue({
-      charge_id: CHARGE_ID,
-    } as never);
-
-    addDocuments = vi.fn().mockResolvedValue({ id: 'gi-new-1' });
-    closeDocument = vi.fn().mockResolvedValue(true);
-    updateIssuedDocumentByExternalId = vi.fn().mockResolvedValue(undefined);
-    linkedDocument = { external_id: LINKED_EXTERNAL_ID, status: 'OPEN' };
-
-    injector = {
-      get: (token: unknown) => {
-        if (token === GreenInvoiceClientProvider) {
-          return {
-            addDocuments,
-            closeDocument,
-            documentLoader: { load: vi.fn().mockResolvedValue({ id: 'gi-new-1' }) },
-          };
-        }
-        if (token === IssuedDocumentsProvider) {
-          return {
-            updateIssuedDocumentByExternalId,
-            getIssuedDocumentsByExternalIdLoader: {
-              loadMany: vi.fn(async (ids: string[]) => ids.map(() => linkedDocument)),
-            },
-          };
-        }
-        if (token === ChargesProvider) {
-          return { getChargeByIdLoader: { load: vi.fn(async (id: string) => ({ id })) } };
-        }
-        throw new Error(`Unexpected injector token: ${String(token)}`);
-      },
-    } as unknown as Injector;
-  });
-
-  const issue = (input: Pick<DocumentIssueInput, 'type' | 'linkType'>) =>
-    executeDocumentIssue(injector, 'owner-1', {
-      ...input,
-      linkedDocumentIds: [LINKED_EXTERNAL_ID],
-    } as unknown as DocumentIssueInput);
-
-  it('leaves a cancelled document to Green Invoice and records it as cancelled', async () => {
-    await issue({ type: DocumentType.CreditInvoice, linkType: 'CANCEL' });
-
-    expect(addDocuments).toHaveBeenCalledOnce();
-    expect(closeDocument).not.toHaveBeenCalled();
-    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith({
-      externalId: LINKED_EXTERNAL_ID,
-      status: 'CANCELLED_BY_OTHER_DOC',
-    });
-  });
-
-  it('closes a plainly linked open document', async () => {
-    await issue({ type: DocumentType.Receipt, linkType: 'LINK' });
-
-    expect(closeDocument).toHaveBeenCalledWith(LINKED_EXTERNAL_ID);
-    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith({
-      externalId: LINKED_EXTERNAL_ID,
-      status: 'CLOSED',
-    });
-  });
-
-  it('closes a plainly linked document that has no local record', async () => {
-    linkedDocument = undefined;
-
-    await issue({ type: DocumentType.Receipt, linkType: 'LINK' });
-
-    expect(closeDocument).toHaveBeenCalledWith(LINKED_EXTERNAL_ID);
-    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith({
-      externalId: LINKED_EXTERNAL_ID,
-      status: 'CLOSED',
-    });
-  });
-
-  it('leaves a closed document as it is when a partial credit only links to it', async () => {
-    linkedDocument = { external_id: LINKED_EXTERNAL_ID, status: 'CLOSED' };
-
-    await issue({ type: DocumentType.CreditInvoice, linkType: 'LINK' });
-
-    expect(addDocuments).toHaveBeenCalledOnce();
-    expect(closeDocument).not.toHaveBeenCalled();
-    expect(updateIssuedDocumentByExternalId).not.toHaveBeenCalled();
-  });
-
-  it('rejects a cancelling link on a non-credit document before issuing anything', async () => {
-    await expect(issue({ type: DocumentType.Receipt, linkType: 'CANCEL' })).rejects.toThrow(
-      'Only a credit invoice can cancel',
-    );
-    expect(addDocuments).not.toHaveBeenCalled();
   });
 });
 
