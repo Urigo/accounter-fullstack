@@ -32,6 +32,8 @@ const { log } = getLogger(import.meta.url);
 
 /** How long Green Invoice has to list its documents, while a person waits for it. */
 const LIST_TIMEOUT_MS = 20_000;
+/** The most documents that it lists at a time. */
+const PAGE_SIZE = 100;
 
 export type ExpenseDraft = NonNullable<
   Extract<
@@ -236,25 +238,35 @@ export class GreenInvoiceClientProvider {
     });
   }
 
-  private newestDocuments: Promise<_DOLLAR_defs_Document[]> | null = null;
-
   /**
-   * The hundred documents that were created last, as they were when this operation first asked. Throws
-   * when Green Invoice does not list them.
+   * A page of its documents, the one created last first. Throws when they do not come like that: a
+   * document that is overlooked here could be issued again.
    */
-  public getNewestDocuments(): Promise<_DOLLAR_defs_Document[]> {
-    this.newestDocuments ??= withTimeout(
+  public async listNewestDocuments(
+    page = 1,
+  ): Promise<{ documents: _DOLLAR_defs_Document[]; isLastPage: boolean }> {
+    const result = await withTimeout(
       retryOnRateLimit(() =>
-        this.searchDocuments({ input: { pageSize: 100, sort: 'creationDate', page: 1 } }),
+        this.searchDocuments({ input: { pageSize: PAGE_SIZE, sort: 'creationDate', page } }),
       ),
       LIST_TIMEOUT_MS,
-    ).then(result => {
-      // An error can also come as the answer itself, which has no items
-      if (!result?.items) {
-        throw new Error('Green Invoice did not list its documents');
-      }
-      return result.items.filter(document => document !== null);
-    });
+    );
+    // An error can also come as the answer itself, which has no items
+    if (!result?.items) {
+      throw new Error('Green Invoice did not list its documents');
+    }
+    const documents = result.items.filter(document => document !== null);
+    if (documents.length > 0 && documents[0]!.creationDate < documents.at(-1)!.creationDate) {
+      throw new Error('Green Invoice did not list its documents newest first');
+    }
+    return { documents, isLastPage: result.items.length < PAGE_SIZE };
+  }
+
+  private newestDocuments: Promise<_DOLLAR_defs_Document[]> | null = null;
+
+  /** The first page of them, as it was when this operation first asked. */
+  public getNewestDocuments(): Promise<_DOLLAR_defs_Document[]> {
+    this.newestDocuments ??= this.listNewestDocuments().then(({ documents }) => documents);
     return this.newestDocuments;
   }
 

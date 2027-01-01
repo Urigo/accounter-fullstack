@@ -54,8 +54,6 @@ const { log } = getLogger(import.meta.url);
 
 /** How long Green Invoice has to issue the document. Mostly it takes a second or two. */
 const ANSWER_TIMEOUT_MS = 60_000;
-/** How long it has to list its documents, after that. */
-const LIST_TIMEOUT_MS = 20_000;
 /** An attempt this fresh is still on its way, not stuck. */
 const UNDER_WAY_MS = 90_000;
 /** When to look in Green Invoice for a document it did not confirm. */
@@ -64,7 +62,6 @@ const LOOK_AFTER_MS = [2000, 5000];
 const CLOCK_DIFFERENCE_MS = 5 * 60_000;
 const SAVE_TRIES = 3;
 const SAVE_AGAIN_AFTER_MS = 1000;
-const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
 
 const BEING_ISSUED = 'This document is being issued right now';
@@ -292,30 +289,13 @@ async function getDocumentsCreatedSince(
   injector: Injector,
   since: number,
 ): Promise<_DOLLAR_defs_Document[]> {
+  const greenInvoice = injector.get(GreenInvoiceClientProvider);
   const created: _DOLLAR_defs_Document[] = [];
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const result = await retryOnRateLimit(() =>
-      withTimeout(
-        injector.get(GreenInvoiceClientProvider).searchDocuments({
-          input: { pageSize: PAGE_SIZE, sort: 'creationDate', page },
-        }),
-        LIST_TIMEOUT_MS,
-      ),
-    );
-    if (!result?.items) {
-      throw new Error('Green Invoice did not list its documents');
-    }
-    const documents = result.items.filter(document => document !== null);
+    const { documents, isLastPage } = await greenInvoice.listNewestDocuments(page);
     created.push(...documents.filter(document => createdAt(document) >= since));
-    if (result.items.length < PAGE_SIZE) {
-      return created;
-    }
-    const newest = createdAt(documents[0]!);
-    const oldest = createdAt(documents.at(-1)!);
-    if (newest < oldest) {
-      throw new Error('Green Invoice did not list its documents newest first');
-    }
-    if (oldest < since) {
+    const oldest = documents.at(-1);
+    if (isLastPage || (oldest && createdAt(oldest) < since)) {
       return created;
     }
   }

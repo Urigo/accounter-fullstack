@@ -677,6 +677,18 @@ describe('when something fails', () => {
       'Green Invoice did not list its documents, so it is not known what was issued there',
     ],
     [
+      'Green Invoice lists the oldest documents first',
+      () => {
+        for (const creationDate of [1, 2]) {
+          Object.assign(greenInvoice.issue({ type: '_300', currency: 'USD', client: { id: 'another' } }), { creationDate });
+        }
+        breakNext('searchDocuments_query', () => ({
+          searchDocuments: { items: greenInvoice.documents.splice(0) },
+        }));
+      },
+      'Green Invoice did not list its documents, so it is not known what was issued there',
+    ],
+    [
       'its client cannot be read',
       () => breakNext('getClient_query', lost),
       'Green Invoice did not give the details of the client',
