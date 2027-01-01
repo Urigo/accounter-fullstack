@@ -73,13 +73,20 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
   const call = pageCalls(config, injector);
   const returnTo = (path: string | undefined) => safeReturnTo(path, config.frontendUrl);
 
+  /** The secret of the sign-in that waits for its second step in this browser. */
+  const waitingToken = (request: Request) => readCookie(request, secondStepCookieName(config));
+  const nothingWaits = clearedCookieHeader(config, secondStepCookieName(config));
+
   /** The secret of an outcome goes only into a cookie, where no script can read it. */
   const outcomeCookies = (outcome: SignInOutcome): string[] => {
     if (outcome.kind === 'ADDED') {
       return [];
     }
     const name = OUTCOME_COOKIES[outcome.kind](config);
-    return [cookieHeader(config, name, outcome.secret, outcome.maxAgeSeconds)];
+    return [
+      cookieHeader(config, name, outcome.secret, outcome.maxAgeSeconds),
+      ...(outcome.kind === 'SIGNED_IN' ? [nothingWaits] : []),
+    ];
   };
 
   /** The outcome for a page that called with `fetch`. */
@@ -172,6 +179,7 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
         await signIn.signInWithPasskey({
           response: body.response as unknown as AuthenticationResponseJSON,
           returnTo: returnTo(body.returnTo),
+          token: waitingToken(request),
           browser,
         }),
       );
@@ -188,14 +196,12 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
     },
 
     'GET /auth/second-step': async ({ request }) =>
-      json(await signIn.getSecondStep(readCookie(request, secondStepCookieName(config)))),
+      json(await signIn.getSecondStep(waitingToken(request))),
 
     'POST /auth/second-step': async ({ request, browser }) => {
       const { code } = await readBody(request, bodies.secondStep);
-      const token = readCookie(request, secondStepCookieName(config));
-      return withCookies(answer(await signIn.finishSecondStep({ token, code, browser })), [
-        clearedCookieHeader(config, secondStepCookieName(config)),
-      ]);
+      const token = waitingToken(request);
+      return answer(await signIn.finishSecondStep({ token, code, browser }));
     },
 
     'POST /auth/authenticator/start': async ({ browser }) =>
@@ -211,7 +217,7 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
       await signIn.signOut(browser);
       return json(
         { status: 'SIGNED_OUT' },
-        { cookies: [clearedCookieHeader(config, sessionCookieName(config))] },
+        { cookies: [clearedCookieHeader(config, sessionCookieName(config)), nothingWaits] },
       );
     },
   };

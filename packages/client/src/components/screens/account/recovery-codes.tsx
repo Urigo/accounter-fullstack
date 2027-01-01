@@ -48,10 +48,7 @@ export function RecoveryCodes({
       <DialogFooter>
         <Button
           variant="outline"
-          onClick={() => {
-            writeToClipboard(codes.join('\n'));
-            setIsCopied(true);
-          }}
+          onClick={async () => setIsCopied(await writeToClipboard(codes.join('\n')))}
         >
           {isCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
           {isCopied ? t('Copied') : t('Copy')}
@@ -90,6 +87,10 @@ export function NewRecoveryCodesDialog(): ReactElement {
     <Dialog
       open={open}
       onOpenChange={next => {
+        // The codes are on their way, and nobody could see them later.
+        if (fetching) {
+          return;
+        }
         setOpen(next);
         setCodes(null);
         setRefusal(null);

@@ -5,6 +5,11 @@ import { GraphQLError } from 'graphql';
  * wording for each code; the message is for the logs and for whoever calls the API directly.
  */
 const SIGN_IN_ERRORS = {
+  APP_UNREADABLE: {
+    status: 503,
+    message:
+      'The codes of your authenticator app cannot be checked any more. Use a recovery code or a passkey, then set the app up again.',
+  },
   BAD_REQUEST: { status: 400, message: 'The request is missing something or has a wrong value.' },
   CODE_WRONG: { status: 403, message: 'This code is wrong, or it was used before.' },
   EMAIL_UNCONFIRMED: {

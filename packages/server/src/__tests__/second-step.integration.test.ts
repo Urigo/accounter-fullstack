@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { totpCode, totpStepAt } from '../auth/totp.js';
+import { UserSessionsProvider } from '../modules/auth/providers/user-sessions.provider.js';
+import { encryptCredential } from '../modules/provider-credentials/helpers/encryption.js';
 import { setLogWriter } from '../observability/log.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { PasskeyAuthenticator } from './helpers/passkey-authenticator.js';
@@ -89,6 +91,56 @@ async function openLink(email: string, returnTo?: string) {
   return { browser, body };
 }
 
+/** A device with a passkey for the account that the browser is signed in to. */
+async function addPasskey(browser: TestBrowser) {
+  const device = new PasskeyAuthenticator(APP_URL, 'localhost');
+  const { body } = await browser.post('/auth/passkey/options', { add: true });
+  const response = device.create(body.challenge);
+  await browser.post('/auth/passkey/add', { name: 'Laptop', response });
+  return device;
+}
+
+async function usePasskey(browser: TestBrowser, device: PasskeyAuthenticator) {
+  const { body } = await browser.post('/auth/passkey/options');
+  return browser.post('/auth/passkey/sign-in', { response: device.get(body.challenge) });
+}
+
+/** Sends requests that change one account, all of them before the first goes on. In this order. */
+async function atOnce<T>(email: string, requests: (() => Promise<T>)[]): Promise<T[]> {
+  const other = await pool().connect();
+  try {
+    await other.query('BEGIN');
+    const { rows } = await other.query<{ pid: number }>(
+      `SELECT PG_BACKEND_PID() AS pid FROM ${qualifyTable('user_accounts')}
+       WHERE email = $1 FOR UPDATE`,
+      [email],
+    );
+    const answers: Promise<T>[] = [];
+    for (const send of requests) {
+      answers.push(send());
+      await vi.waitFor(async () => {
+        const waiting = await pool().query(
+          `WITH RECURSIVE waiting AS (
+             SELECT $1::int AS pid
+             UNION
+             SELECT activity.pid
+             FROM waiting
+             JOIN pg_stat_activity activity ON waiting.pid = ANY (PG_BLOCKING_PIDS(activity.pid))
+           )
+           SELECT pid FROM waiting WHERE pid <> $1`,
+          [rows[0].pid],
+        );
+        expect(waiting.rowCount).toBe(answers.length);
+      });
+    }
+    await other.query('COMMIT');
+    return await Promise.all(answers);
+  } finally {
+    await other.query('ROLLBACK');
+    other.release();
+  }
+}
+
 const enter = (browser: TestBrowser, code: string) => browser.post('/auth/second-step', { code });
 const emailOf = async (browser: TestBrowser) =>
   (await browser.graphql(VIEWER)).data?.viewer?.email ?? null;
@@ -172,21 +224,41 @@ describe('signing in to an account with an authenticator app', () => {
   });
 
   it('takes none with a passkey', async () => {
-    const { email, browser } = await openPerson();
-    const device = new PasskeyAuthenticator(APP_URL, 'localhost');
-    const { body: adding } = await browser.post('/auth/passkey/options', { add: true });
-    await browser.post('/auth/passkey/add', {
-      name: 'Laptop',
-      response: device.create(adding.challenge),
-    });
-
-    const { browser: other } = await openLink(email);
-    const page = await other.request('/auth/second-step');
+    const { email, browser: owner } = await openPerson();
+    const device = await addPasskey(owner);
+    googleSays({ subject: `google-${email}`, email });
+    const browser = app.openBrowser();
+    await throughGoogle(browser, { returnTo: '/charges' });
+    const page = await browser.request('/auth/second-step');
     expect(await page.json()).toMatchObject({ passkey: true });
-    const { body: options } = await other.post('/auth/passkey/options');
-    const response = device.get(options.challenge);
-    expect((await other.post('/auth/passkey/sign-in', { response })).body.status).toBe('SIGNED_IN');
-    expect(await emailOf(other)).toBe(email);
+
+    const { body } = await usePasskey(browser, device);
+    expect(body).toEqual({ status: 'SIGNED_IN', returnTo: '/charges' });
+    expect([...browser.cookies.values()].map(({ name }) => name)).toEqual(['accounter_session']);
+    const { data } = await browser.graphql('{ myAccount { recentSignIns { method secondStep } } }');
+    expect(data?.myAccount.recentSignIns[0]).toEqual({ method: 'PASSKEY', secondStep: null });
+    // It was the second step of signing in with Google, which now opens the account as well.
+    expect(await kindsOf(browser)).toEqual(['EMAIL', 'PASSKEY', 'GOOGLE']);
+  });
+
+  it('is not finished by the passkey of another account, which opens that one', async () => {
+    const [{ email, browser: owner }, other] = [await openPerson(), await openPerson()];
+    const device = await addPasskey(other.browser);
+    googleSays({ subject: `google-${email}`, email });
+    const browser = app.openBrowser();
+    await throughGoogle(browser);
+    expect((await usePasskey(browser, device)).body.status).toBe('SIGNED_IN');
+    expect(await emailOf(browser)).toBe(other.email);
+    expect(await kindsOf(owner)).toEqual(['EMAIL']);
+    expect(await kindsOf(other.browser)).toEqual(['EMAIL', 'PASSKEY']);
+  });
+
+  it('does not wait any longer once the person signs out', async () => {
+    const { email, browser } = await openPerson();
+    await browser.post('/auth/email/finish', await requestLink(app, browser, email));
+    expect(browser.cookies.size).toBe(2);
+    await browser.post('/auth/sign-out');
+    expect(browser.cookies.size).toBe(0);
   });
 
   it('goes on after a wrong code, and with each code only once', async () => {
@@ -254,6 +326,7 @@ describe('a login whose second step was not done', () => {
 
   it('no longer counts once it is removed', async () => {
     const { email, browser: owner, phone } = await openPerson();
+    const device = await addPasskey(owner);
     googleSays({ subject: `google-${email}`, email });
     await throughGoogle(owner);
     await enter(owner, phone.nextCode());
@@ -267,6 +340,9 @@ describe('a login whose second step was not done', () => {
     await owner.graphql('mutation ($id: ID!) { removeSignInMethod(id: $id) { id } }', { id });
     expect((await enter(browser, phone.nextCode())).body.error.code).toBe('METHOD_REMOVED');
     expect(await emailOf(browser)).toBeNull();
+    // A passkey does without it.
+    expect((await usePasskey(browser, device)).body.status).toBe('SIGNED_IN');
+    expect(await kindsOf(browser)).toEqual(['EMAIL', 'PASSKEY']);
   });
 });
 
@@ -316,10 +392,25 @@ describe('a recovery code', () => {
     const { browser } = await openLink(email);
     expect(await enter(browser, recoveryCodes[0])).toMatchObject(WRONG);
     expect((await enter(browser, codes[0])).status).toBe(200);
+    await vi.waitFor(() =>
+      expect(subjectsTo(email)).toContainEqual(expect.stringMatching(/^New recovery codes/)),
+    );
 
     await ageSessions(pool(), await userIdOf(pool(), email), 16);
     const { errors } = await owner.graphql(NEW_CODES);
     expect(errors?.[0].extensions?.code).toBe('REAUTH_REQUIRED');
+  });
+
+  it('is one of ten, also when new ones are made twice at once', async () => {
+    const { email, browser } = await openPerson();
+    const [first, last] = await atOnce(email, [
+      () => browser.graphql(NEW_CODES),
+      () => browser.graphql(NEW_CODES),
+    ]);
+    expect((await secondStepOf(browser)).recoveryCodesLeft).toBe(10);
+    const { browser: other } = await openLink(email);
+    expect(await enter(other, first.data?.createRecoveryCodes.codes[0])).toMatchObject(WRONG);
+    expect((await enter(other, last.data?.createRecoveryCodes.codes[0])).status).toBe(200);
   });
 });
 
@@ -372,13 +463,108 @@ describe('the authenticator app', () => {
     }
   });
 
-  it('is replaced by another one', async () => {
+  it('is replaced by another one, and the person is told', async () => {
     const { email, browser: owner, phone: old, recoveryCodes } = await openPerson();
     const { phone } = await setUpPhone(owner);
     const { browser } = await openLink(email);
     expect(await enter(browser, old.nextCode())).toMatchObject(WRONG);
     expect(await enter(browser, recoveryCodes[0])).toMatchObject(WRONG);
     expect((await enter(browser, phone.code())).status).toBe(200);
+    await vi.waitFor(() =>
+      expect(subjectsTo(email)).toContainEqual(expect.stringMatching(/app was replaced/)),
+    );
+  });
+
+  it('signs out whoever came in with the login alone', async () => {
+    const email = newEmail();
+    const [browser, other] = [app.openBrowser(), app.openBrowser()];
+    await signInByEmail(app, browser, email);
+    await signInByEmail(app, other, email);
+    await setUpPhone(browser);
+    expect(await emailOf(browser)).toBe(email);
+    expect(await emailOf(other)).toBeNull();
+    expect((await other.post('/auth/authenticator/start')).body.error.code).toBe('REAUTH_REQUIRED');
+  });
+
+  it.each([
+    [
+      'another app',
+      async (browser: TestBrowser) => {
+        const { body } = await browser.post('/auth/authenticator/start');
+        const code = new Phone(body.address).code();
+        return () => browser.post('/auth/authenticator/add', { token: body.token, code });
+      },
+    ],
+    [
+      'a passkey',
+      async (browser: TestBrowser) => {
+        const { body } = await browser.post('/auth/passkey/options', { add: true });
+        const response = new PasskeyAuthenticator(APP_URL, 'localhost').create(body.challenge);
+        return () => browser.post('/auth/passkey/add', { name: 'Theirs', response });
+      },
+    ],
+    [
+      'another address',
+      async (browser: TestBrowser) => {
+        const link = await requestLink(app, browser, newEmail(), { add: true });
+        return () => browser.post('/auth/email/finish', link);
+      },
+    ],
+    ['new codes', async (browser: TestBrowser) => () => browser.graphql(NEW_CODES)],
+    ['its removal', async (browser: TestBrowser) => () => browser.graphql(REMOVE)],
+  ])('keeps them from adding %s in the same moment', async (_, prepare) => {
+    const email = newEmail();
+    const [browser, other] = [app.openBrowser(), app.openBrowser()];
+    await signInByEmail(app, browser, email);
+    await signInByEmail(app, other, email);
+    const { body } = await browser.post('/auth/authenticator/start');
+    const phone = new Phone(body.address);
+    const [added, refused] = await atOnce<unknown>(email, [
+      () => browser.post('/auth/authenticator/add', { token: body.token, code: phone.code() }),
+      await prepare(other),
+    ]);
+    expect(added).toMatchObject({ status: 200 });
+    expect(JSON.stringify(refused)).toContain('"code":"UNAUTHENTICATED"');
+    expect(await kindsOf(browser)).toEqual(['EMAIL']);
+
+    const { recoveryCodes } = (added as { body: { recoveryCodes: string[] } }).body;
+    for (const code of [phone.nextCode(), recoveryCodes[0]]) {
+      const { browser: later } = await openLink(email);
+      expect((await enter(later, code)).status).toBe(200);
+    }
+  });
+
+  it('counts for a session that an earlier version of the server began without it', async () => {
+    const { email, browser: owner } = await openPerson();
+    const browser = app.openBrowser();
+    const { secret: value } = await app.injector.get(UserSessionsProvider).start({
+      userId: await userIdOf(pool(), email),
+      method: 'EMAIL',
+      from: { ipAddress: browser.ipAddress, userAgent: null },
+    });
+    browser.cookies.set('session', { name: 'accounter_session', value, path: '/' });
+    const { data } = await owner.graphql('{ myAccount { sessions { isCurrent } } }');
+    expect(data?.myAccount.sessions).toEqual([{ isCurrent: true }]);
+    expect(await emailOf(browser)).toBeNull();
+    // It does not come back either when a login is enough again.
+    await owner.graphql(REMOVE);
+    expect(await emailOf(browser)).toBeNull();
+  });
+
+  it('leads to a recovery code when it cannot be read any more', async () => {
+    const { email, phone, recoveryCodes } = await openPerson();
+    // As after `CREDENTIALS_ENCRYPTION_KEY` was changed.
+    await pool().query(
+      `UPDATE ${qualifyTable('user_authenticator_apps')} SET secret_encrypted = $2
+       WHERE user_id = $1`,
+      [await userIdOf(pool(), email), encryptCredential('secret', 'ab'.repeat(32))],
+    );
+    const { browser } = await openLink(email);
+    expect(await enter(browser, phone.nextCode())).toMatchObject({
+      status: 503,
+      body: { error: { code: 'APP_UNREADABLE' } },
+    });
+    expect((await enter(browser, recoveryCodes[0])).status).toBe(200);
   });
 
   it('can be removed, and then a login is enough again', async () => {

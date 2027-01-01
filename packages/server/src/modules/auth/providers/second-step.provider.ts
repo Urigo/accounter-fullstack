@@ -139,11 +139,14 @@ export class SecondStepProvider {
     return { token, secret: toBase32(secret), address: totpAddress(secret, account) };
   }
 
-  /** Adds the app, in place of the one the person had. Returns their new recovery codes. */
+  /**
+   * Adds the app, in place of the one the person had, and makes new recovery codes. To be called in a
+   * transaction that locked the account.
+   */
   public async addApp(
     params: { userId: string; token: string; code: string },
     client: PoolClient,
-  ): Promise<string[]> {
+  ): Promise<{ isReplacement: boolean; recoveryCodes: string[] }> {
     const { userId, token, code } = params;
     const flow = await this.flows.take('AUTHENTICATOR_APP', token, client);
     if (flow?.userId !== userId) {
@@ -154,8 +157,9 @@ export class SecondStepProvider {
     if (step === null) {
       throw new SignInError('CODE_WRONG');
     }
+    const isReplacement = !!(await this.getApp(userId, client));
     await saveAuthenticatorApp.run({ userId, secretEncrypted, step }, client);
-    return this.replaceRecoveryCodes(userId, client);
+    return { isReplacement, recoveryCodes: await this.replaceRecoveryCodes(userId, client) };
   }
 
   /** False when there was none. The recovery codes go with it: they stand in for the app. */
@@ -207,7 +211,17 @@ export class SecondStepProvider {
 
   private async useAppCode(userId: string, code: string, client: PoolClient) {
     const [app] = await getAuthenticatorApp.run({ userId }, client);
-    const step = app ? findTotpStep(this.decrypt(app.secret_encrypted), code) : null;
+    if (!app) {
+      return [];
+    }
+    let secret: Buffer;
+    try {
+      secret = this.decrypt(app.secret_encrypted);
+    } catch (cause) {
+      // `CREDENTIALS_ENCRYPTION_KEY` was changed. Their recovery codes go on working.
+      throw new SignInError('APP_UNREADABLE', { cause, userId });
+    }
+    const step = findTotpStep(secret, code);
     return step === null ? [] : useAuthenticatorCode.run({ userId, step }, client);
   }
 

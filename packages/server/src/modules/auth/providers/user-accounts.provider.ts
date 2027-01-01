@@ -385,6 +385,17 @@ export type OpenedAccount = {
 /** A login or a passkey, named the way its owner would recognize it. */
 export type WayIn = { kind: LoginProvider | 'PASSKEY'; label: string };
 
+/** A passkey that was checked and is not saved yet. */
+export type NewPasskey = {
+  userId: string;
+  credentialId: string;
+  publicKey: Uint8Array;
+  counter: number;
+  transports: string[];
+  name: string;
+  synced: boolean;
+};
+
 /**
  * People and the ways they sign in. An account (`user_accounts`) is a person; memberships, sessions
  * and tokens hang on it. A login or a passkey opens exactly one account.
@@ -402,6 +413,11 @@ export class UserAccountsProvider {
   public async get(userId: string) {
     const [account] = await getAccount.run({ userId }, this.db.pool);
     return account ?? null;
+  }
+
+  /** Makes changes to how the person signs in wait for each other, until the transaction ends. */
+  public async lock(userId: string, client: PoolClient): Promise<void> {
+    await lockAccount.run({ userId }, client);
   }
 
   /** The businesses the person belongs to, the last one that changed first. */
@@ -471,9 +487,15 @@ export class UserAccountsProvider {
 
   /**
    * Adds a login to the account of the person who is signed in and just proved it is theirs. False
-   * for one nobody used before whose address may not be theirs any more.
+   * for one nobody used before whose address may not be theirs any more. `check` runs once the
+   * account is locked, and nothing is added if it throws.
    */
-  public add(userId: string, proven: ProvenLogin, from: ClientInfo): Promise<boolean> {
+  public add(
+    userId: string,
+    proven: ProvenLogin,
+    from: ClientInfo,
+    check?: (client: PoolClient) => Promise<void>,
+  ): Promise<boolean> {
     const login = toLogin(proven);
     return this.db.transaction(async client => {
       await this.lockSignIns(login, client);
@@ -486,6 +508,7 @@ export class UserAccountsProvider {
         throw new SignInError('METHOD_IN_USE');
       }
       await lockAccount.run({ userId }, client);
+      await check?.(client);
       await this.connect(login, userId, previous, client);
       await this.audit(client, 'SIGN_IN_METHOD_ADDED', userId, {
         client: from,
@@ -593,18 +616,11 @@ export class UserAccountsProvider {
   }
 
   public async addPasskey(
-    passkey: {
-      userId: string;
-      credentialId: string;
-      publicKey: Uint8Array;
-      counter: number;
-      transports: string[];
-      name: string;
-      synced: boolean;
-    },
+    passkey: NewPasskey,
     client: ClientInfo,
+    outer?: PoolClient,
   ): Promise<void> {
-    await this.db.transaction(async db => {
+    await this.inTransaction(outer, async db => {
       const [row] = await insertPasskey.run(
         { ...passkey, publicKey: Buffer.from(passkey.publicKey) },
         db,

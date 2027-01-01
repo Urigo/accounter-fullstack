@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMutationDedupe } from '../../../../helpers/mutation-dedupe.js';
 import { AuthApiError } from '../../../../lib/auth-api.js';
 import {
@@ -125,7 +125,12 @@ type Account = typeof ACCOUNT;
 let account: Account;
 let asked: { operation: string; variables: object }[];
 /** What the server does on a change: the fields it returns, once it has made it. */
-let onChange: (operation: string, variables: Record<string, unknown>) => TestPayload;
+let onChange: (
+  operation: string,
+  variables: Record<string, unknown>,
+) => TestPayload | Promise<TestPayload>;
+
+afterEach(() => vi.unstubAllGlobals());
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -369,12 +374,15 @@ describe('two-step sign-in', () => {
   const codesShown = (): string[] =>
     [...dialog().querySelectorAll('li')].map(({ textContent }) => textContent);
 
-  it('sets up an app with its first code, and shows the recovery codes once', async () => {
+  beforeEach(() => {
     api.startAuthenticatorApp.mockResolvedValue({
       token: 'app-token',
       secret: 'JBSWY3DPEHPK3PXP',
       address: 'otpauth://totp/Accounter:dana%40example.com?secret=JBSWY3DPEHPK3PXP',
     });
+  });
+
+  it('sets up an app with its first code, and shows the recovery codes once', async () => {
     api.addAuthenticatorApp.mockImplementation(async () => {
       account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR, recoveryCodesLeft: 10 };
       return CODES;
@@ -405,12 +413,38 @@ describe('two-step sign-in', () => {
     expect(row(container, 'Recovery codes').textContent).toContain('10 codes left');
   });
 
-  it('takes another code when the first one was wrong', async () => {
-    api.startAuthenticatorApp.mockResolvedValue({
-      token: 'app-token',
-      secret: 'JBSWY3DPEHPK3PXP',
-      address: 'otpauth://totp/Accounter',
+  it('cannot be closed while the recovery codes are on their way', async () => {
+    const answer = Promise.withResolvers<string[]>();
+    api.addAuthenticatorApp.mockReturnValue(answer.promise);
+    const container = await open();
+    await clickOn(container, 'Set up an authenticator app');
+    await fillIn(dialog(), 'input[name="code"]', '123456');
+
+    await clickOn(dialog(), 'Close');
+    answer.resolve(CODES);
+    await settle();
+
+    expect(codesShown()).toEqual(CODES);
+  });
+
+  it('shows an app that was added although no answer came', async () => {
+    api.addAuthenticatorApp.mockImplementation(async () => {
+      account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR, recoveryCodesLeft: 10 };
+      throw new AuthApiError('UNREACHABLE');
     });
+    const container = await open();
+    await clickOn(container, 'Set up an authenticator app');
+    await fillIn(dialog(), 'input[name="code"]', '123456');
+    await settle();
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain('could not be reached');
+
+    await clickOn(dialog(), 'Close');
+    await settle();
+
+    expect(row(container, 'Authenticator app').textContent).toContain('Never used');
+  });
+
+  it('takes another code when the first one was wrong', async () => {
     api.addAuthenticatorApp.mockRejectedValueOnce(new AuthApiError('CODE_WRONG'));
     api.addAuthenticatorApp.mockResolvedValueOnce(CODES);
     const container = await open();
@@ -468,6 +502,31 @@ describe('two-step sign-in', () => {
     expect(codesShown()).toEqual(CODES);
     await clickOn(dialog(), 'I kept them');
     expect(row(container, 'Recovery codes').textContent).toContain('9 codes left');
+  });
+
+  it('keeps the dialog while new recovery codes are on their way, and copies them', async () => {
+    account = { ...ACCOUNT, authenticatorApp: AUTHENTICATOR, recoveryCodesLeft: 1 };
+    const answer = Promise.withResolvers<TestPayload>();
+    onChange = () => answer.promise;
+    const container = await open();
+    await clickOn(container, 'New codes');
+    await clickOn(dialog(), 'Make new codes');
+    await settle();
+
+    await clickOn(dialog(), 'Close');
+    answer.resolve({ data: { createRecoveryCodes: { codes: CODES, account } } });
+    await settle();
+    expect(codesShown()).toEqual(CODES);
+
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    writeText.mockRejectedValueOnce(new Error('Not allowed here'));
+    await clickOn(dialog(), 'Copy');
+    expect(control(dialog(), 'Copied')).toBeNull();
+    await clickOn(dialog(), 'Copy');
+    expect(control(dialog(), 'Copied')).not.toBeNull();
+    expect(writeText).toHaveBeenLastCalledWith(CODES.join('\n'));
   });
 });
 
