@@ -39,6 +39,54 @@ const isInFolderOfAnother = sql.fragment`
     AND lower(address) !~ ('/upload/(v[0-9]+/)?' || owner_id || '/')`;
 
 /**
+ * Puts the files that documents and receipts name by their address on the list, and has them name
+ * the files by their id. It does only what is not done yet, so it can run again.
+ */
+export async function listFiles(
+  connection: Parameters<MigrationExecutor['run']>[0]['connection'],
+): Promise<void> {
+  await connection.query(sql.unsafe`
+    INSERT INTO accounter_schema.files (owner_id, storage, storage_key, created_at)
+    SELECT owner_id, 'CLOUDINARY', address, MIN(created_at)
+    FROM (
+      SELECT owner_id, created_at, ${originalOfDocument} AS address
+      FROM accounter_schema.documents document
+      WHERE file_id IS NULL
+      UNION ALL
+      SELECT owner_id, created_at, ${originalOfReceipt}
+      FROM accounter_schema.employee_expenses
+    ) known
+    WHERE address IS NOT NULL AND NOT (${isInFolderOfAnother})
+    GROUP BY owner_id, address
+    ORDER BY MIN(created_at)
+    ON CONFLICT ON CONSTRAINT files_storage_key_unique DO NOTHING
+  `);
+  await connection.query(sql.unsafe`
+    UPDATE accounter_schema.documents document
+    SET file_id = file.id
+    FROM accounter_schema.files file
+    WHERE document.file_id IS NULL
+      AND file.owner_id = document.owner_id
+      AND file.storage_key = ${originalOfDocument}
+  `);
+  // Without the trigger, which would say that every expense was changed just now.
+  await connection.query(sql.unsafe`
+    ALTER TABLE accounter_schema.employee_expenses DISABLE TRIGGER set_updated_at;
+  `);
+  await connection.query(sql.unsafe`
+    UPDATE accounter_schema.employee_expenses expense
+    SET receipt_file_id = file.id
+    FROM accounter_schema.files file
+    WHERE expense.receipt_file_id IS DISTINCT FROM file.id
+      AND file.owner_id = expense.owner_id
+      AND file.storage_key = ${originalOfReceipt}
+  `);
+  await connection.query(sql.unsafe`
+    ALTER TABLE accounter_schema.employee_expenses ENABLE TRIGGER set_updated_at;
+  `);
+}
+
+/**
  * A list of the files that Accounter keeps: invoices, receipts and other documents.
  *
  * Until now a document held only the address of its file, at which anyone who had it could open the
@@ -55,7 +103,7 @@ const isInFolderOfAnother = sql.fragment`
  * `documents.file_id` and `employee_expenses.receipt_file_id` name the file. The addresses beside
  * them stay, and are still written: the version before this one reads them. What that version adds
  * while this one is being released has an address and no file, and a receipt that it replaces still
- * names the former one. The next migration of this table sees to both.
+ * names the former one. So the next migration of this table calls `listFiles` once more.
  *
  * The migrator runs forward only. To roll back by hand:
  * `ALTER TABLE accounter_schema.documents DROP COLUMN file_id;`
@@ -115,41 +163,9 @@ export default {
         'The receipt of the expense';
     `);
 
-    await connection.query(sql.unsafe`
-      INSERT INTO accounter_schema.files (owner_id, storage, storage_key, created_at)
-      SELECT owner_id, 'CLOUDINARY', address, MIN(created_at)
-      FROM (
-        SELECT owner_id, created_at, ${originalOfDocument} AS address
-        FROM accounter_schema.documents document
-        UNION ALL
-        SELECT owner_id, created_at, ${originalOfReceipt}
-        FROM accounter_schema.employee_expenses
-      ) known
-      WHERE address IS NOT NULL AND NOT (${isInFolderOfAnother})
-      GROUP BY owner_id, address
-      ORDER BY MIN(created_at)
-    `);
-    await connection.query(sql.unsafe`
-      UPDATE accounter_schema.documents document
-      SET file_id = file.id
-      FROM accounter_schema.files file
-      WHERE file.owner_id = document.owner_id
-        AND file.storage_key = ${originalOfDocument}
-    `);
-    // Without the trigger, which would say that every expense was changed just now.
-    await connection.query(sql.unsafe`
-      ALTER TABLE accounter_schema.employee_expenses DISABLE TRIGGER set_updated_at;
-    `);
-    await connection.query(sql.unsafe`
-      UPDATE accounter_schema.employee_expenses expense
-      SET receipt_file_id = file.id
-      FROM accounter_schema.files file
-      WHERE file.owner_id = expense.owner_id
-        AND file.storage_key = ${originalOfReceipt}
-    `);
+    await listFiles(connection);
 
     await connection.query(sql.unsafe`
-      ALTER TABLE accounter_schema.employee_expenses ENABLE TRIGGER set_updated_at;
       ALTER TABLE accounter_schema.documents FORCE ROW LEVEL SECURITY;
       ALTER TABLE accounter_schema.documents_issued FORCE ROW LEVEL SECURITY;
       ALTER TABLE accounter_schema.employee_expenses FORCE ROW LEVEL SECURITY;
