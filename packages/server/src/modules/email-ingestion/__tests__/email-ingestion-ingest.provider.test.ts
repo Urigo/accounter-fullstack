@@ -1044,6 +1044,79 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
     expect(chargeInsert?.values).toContain(`Email documents: ${MSG_ID}`);
   });
 
+  it('stores the copy of an invoice that the body of the email repeats as OTHER', async () => {
+    const read = { type: DocumentType.Invoice, referenceCode: 'INV-1', fullAmount: 10, currency: 'USD' };
+    extractInvoiceDetails.mockResolvedValueOnce(read).mockResolvedValueOnce(read);
+    const file = inputWithContent.extractedDocuments[0]!;
+    const { provider, dataCalls } = makeProvider(VALID_GRANT_WITH_BUSINESS, [
+      { rows: [], rowCount: 0 }, // early idempotency miss
+      { rows: [], rowCount: 0 }, // document-by-hash miss, body
+      { rows: [], rowCount: 0 }, // document-by-hash miss, attachment
+      ...prepareContextRows(),
+      ...insertedRows,
+    ]);
+
+    await provider.performIngest(
+      {
+        ...inputWithContent,
+        extractedDocuments: [
+          { ...file, filename: 'body.pdf', content: Buffer.from('%PDF body').toString('base64') },
+          file,
+        ],
+      },
+      ocrInjector,
+    );
+
+    const inserts = dataCalls.filter(c => c.text.includes('INTO accounter_schema.documents'));
+    expect(inserts).toHaveLength(2);
+    expect(inserts[0]!.values).toContain(DocumentType.Other);
+    expect(inserts[1]!.values).toContain(DocumentType.Invoice);
+  });
+
+  it("asks for the supplier's earlier documents only for a lone receipt that names its invoice", async () => {
+    const read = {
+      type: DocumentType.Receipt,
+      referenceCode: '70001234',
+      fullAmount: 10,
+      currency: 'USD',
+      date: '2026-06-30',
+    };
+    const earlier = {
+      type: 'INVOICE_RECEIPT',
+      serial_number: 'ABCD-0053',
+      date: '2026-05-31',
+      total_amount: 10,
+      currency_code: 'USD',
+      charge_id: 'charge-0',
+    };
+    const reads = [
+      { rows: [], rowCount: 0 }, // early idempotency miss
+      { rows: [], rowCount: 0 }, // document-by-hash miss
+      ...prepareContextRows(),
+    ];
+    const isHistoryRead = (c: { text: string }) => c.text.includes('SELECT type, serial_number');
+
+    extractInvoiceDetails.mockResolvedValueOnce(read);
+    const without = makeProvider(VALID_GRANT_WITH_BUSINESS, [...reads, ...insertedRows]);
+    await without.provider.performIngest(inputWithContent, ocrInjector);
+    expect(without.dataCalls.some(isHistoryRead)).toBe(false);
+
+    extractInvoiceDetails.mockResolvedValueOnce({ ...read, invoiceNumber: 'ABCD-0054' });
+    const named = makeProvider(VALID_GRANT_WITH_BUSINESS, [
+      ...reads,
+      { rows: [earlier], rowCount: 1 },
+      ...insertedRows,
+    ]);
+    await named.provider.performIngest(inputWithContent, ocrInjector);
+    expect(named.dataCalls.find(isHistoryRead)?.values).toEqual(
+      expect.arrayContaining([TENANT_ID, BUSINESS_ID, '2026-06-30']),
+    );
+    const insert = named.dataCalls.find(c => c.text.includes('INTO accounter_schema.documents'));
+    expect(insert?.values).toEqual(
+      expect.arrayContaining([DocumentType.InvoiceReceipt, 'ABCD-0054']),
+    );
+  });
+
   it('skips upload and charge creation when the document hash already exists', async () => {
     const { provider, uploadInvoiceToCloudinary, dataCalls } = makeProvider(
       VALID_GRANT_WITH_BUSINESS,
