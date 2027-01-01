@@ -254,6 +254,10 @@ export class SignInProvider {
     passkey: boolean;
   }> {
     const { userId, login, returnTo } = await this.findWaiting(token);
+    if (!(await this.secondStep.getApp(userId))) {
+      // The person removed it meanwhile, in another browser. A login is enough again.
+      throw new SignInError('STEP_EXPIRED');
+    }
     const passkeys = await this.accounts.listPasskeys(userId);
     return { email: login.email, returnTo, passkey: passkeys.length > 0 };
   }
@@ -364,10 +368,12 @@ export class SignInProvider {
       try {
         // This is that second step, so the login now opens the account too.
         const waiting = { token, userId, ...flow.data };
-        return await this.finishWaiting(waiting, browser, async (_, client) => {
+        const signedIn = await this.finishWaiting(waiting, browser, async (_, client) => {
           await this.accounts.usePasskey(passkey, client);
           return 'PASSKEY';
         });
+        // They may have left the page of that login, and want to go somewhere else by now.
+        return { ...signedIn, returnTo };
       } catch (error) {
         // The login may have been removed meanwhile. A passkey does not need it.
         if (!(error instanceof SignInError)) {
@@ -409,6 +415,12 @@ export class SignInProvider {
     }
   }
 
+  /** Signs the person out of every browser but the one with this session. Returns of how many. */
+  public endOtherSessions(session: UserSession): Promise<number> {
+    const { id, userId } = session;
+    return this.change(session, client => this.sessions.endOthers(userId, id, client));
+  }
+
   /**
    * Removes a way to sign in, and ends every other session: one that came in through it must not
    * outlive it. Null when the account has no such login or passkey.
@@ -441,8 +453,8 @@ export class SignInProvider {
   }
 
   /**
-   * Changes how the person gets in, for a session that {@link requireRecentSession} let through. The
-   * changes of one account wait for each other, and one may have ended the session of the next.
+   * Changes how the person gets in, or where they are signed in. The changes of one account wait for
+   * each other, and one may have ended the session of the next.
    */
   private change<T>(session: UserSession, run: (client: PoolClient) => Promise<T>): Promise<T> {
     return this.db.transaction(async client => {

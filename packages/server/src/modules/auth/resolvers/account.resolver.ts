@@ -23,8 +23,9 @@ export const accountResolvers: AuthModule.Resolvers = {
     },
     createRecoveryCodes: async (_, __, { injector }) => {
       const provider = injector.get(MyAccountProvider);
-      const codes = await provider.createRecoveryCodes();
-      return { codes, account: await provider.get() };
+      // First, because nothing may fail after the codes were made: they cannot be read again.
+      const account = await provider.get();
+      return { codes: await provider.createRecoveryCodes(), account };
     },
     endSession: async (_, { id }, { injector }) => {
       const provider = injector.get(MyAccountProvider);

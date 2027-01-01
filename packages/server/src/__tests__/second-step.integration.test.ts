@@ -100,9 +100,10 @@ async function addPasskey(browser: TestBrowser) {
   return device;
 }
 
-async function usePasskey(browser: TestBrowser, device: PasskeyAuthenticator) {
+async function usePasskey(browser: TestBrowser, device: PasskeyAuthenticator, returnTo?: string) {
   const { body } = await browser.post('/auth/passkey/options');
-  return browser.post('/auth/passkey/sign-in', { response: device.get(body.challenge) });
+  const response = device.get(body.challenge);
+  return browser.post('/auth/passkey/sign-in', { response, returnTo });
 }
 
 /** Sends requests that change one account, all of them before the first goes on. In this order. */
@@ -232,8 +233,9 @@ describe('signing in to an account with an authenticator app', () => {
     const page = await browser.request('/auth/second-step');
     expect(await page.json()).toMatchObject({ passkey: true });
 
-    const { body } = await usePasskey(browser, device);
-    expect(body).toEqual({ status: 'SIGNED_IN', returnTo: '/charges' });
+    // On another page by now, which an assistant opened.
+    const { body } = await usePasskey(browser, device, '/connect/1');
+    expect(body).toEqual({ status: 'SIGNED_IN', returnTo: '/connect/1' });
     expect([...browser.cookies.values()].map(({ name }) => name)).toEqual(['accounter_session']);
     const { data } = await browser.graphql('{ myAccount { recentSignIns { method secondStep } } }');
     expect(data?.myAccount.recentSignIns[0]).toEqual({ method: 'PASSKEY', secondStep: null });
@@ -488,7 +490,7 @@ describe('the authenticator app', () => {
 
   it.each([
     [
-      'another app',
+      'adding another app',
       async (browser: TestBrowser) => {
         const { body } = await browser.post('/auth/authenticator/start');
         const code = new Phone(body.address).code();
@@ -496,7 +498,7 @@ describe('the authenticator app', () => {
       },
     ],
     [
-      'a passkey',
+      'adding a passkey',
       async (browser: TestBrowser) => {
         const { body } = await browser.post('/auth/passkey/options', { add: true });
         const response = new PasskeyAuthenticator(APP_URL, 'localhost').create(body.challenge);
@@ -504,15 +506,19 @@ describe('the authenticator app', () => {
       },
     ],
     [
-      'another address',
+      'adding another address',
       async (browser: TestBrowser) => {
         const link = await requestLink(app, browser, newEmail(), { add: true });
         return () => browser.post('/auth/email/finish', link);
       },
     ],
-    ['new codes', async (browser: TestBrowser) => () => browser.graphql(NEW_CODES)],
-    ['its removal', async (browser: TestBrowser) => () => browser.graphql(REMOVE)],
-  ])('keeps them from adding %s in the same moment', async (_, prepare) => {
+    ['making new codes', async (browser: TestBrowser) => () => browser.graphql(NEW_CODES)],
+    ['removing it', async (browser: TestBrowser) => () => browser.graphql(REMOVE)],
+    [
+      'signing the person out',
+      async (browser: TestBrowser) => () => browser.graphql('mutation { endOtherSessions { id } }'),
+    ],
+  ])('keeps them from %s in the same moment', async (_, prepare) => {
     const email = newEmail();
     const [browser, other] = [app.openBrowser(), app.openBrowser()];
     await signInByEmail(app, browser, email);
@@ -579,6 +585,8 @@ describe('the authenticator app', () => {
     const { data } = await browser.graphql(REMOVE);
     expect(data?.removeAuthenticatorApp).toEqual({ authenticatorApp: null });
     expect((await openLink(email)).body.status).toBe('SIGNED_IN');
+    // Nothing asks for a code any more, so there is nothing to finish here.
+    expect((await waiting.request('/auth/second-step')).status).toBe(410);
     expect(await enter(waiting, '000000')).toMatchObject(WRONG);
     expect((await browser.graphql(NEW_CODES)).errors).toHaveLength(1);
     const { rows } = await pool().query(

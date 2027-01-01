@@ -178,6 +178,11 @@ WHERE user_id = '<user id>';
 DELETE FROM accounter_schema.user_recovery_codes
 WHERE user_id = '<user id>';
 
+-- The phone may still be signed in
+UPDATE accounter_schema.user_sessions
+SET revoked_at = NOW()
+WHERE user_id = '<user id>' AND revoked_at IS NULL;
+
 INSERT INTO accounter_schema.audit_logs (user_id, action, entity, entity_id, details)
 VALUES (
   '<user id>', 'AUTHENTICATOR_APP_REMOVED', 'UserAccount', '<user id>',
