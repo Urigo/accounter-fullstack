@@ -287,8 +287,9 @@ const supplies = (over: Record<string, unknown> = {}) => ({
 beforeAll(async () => {
   vi.spyOn(CloudinaryProvider.prototype, 'uploadInvoiceToCloudinary').mockImplementation(
     async (content, ownerId) => ({
-      fileUrl: `https://files.example.com/${ownerId}/${content.length}.pdf`,
-      imageUrl: `https://files.example.com/${ownerId}/${content.length}.jpg`,
+      // Without encryption, as the files uploaded until January 2027 were recorded.
+      fileUrl: `http://res.cloudinary.com/demo/image/upload/${ownerId}/${content.length}.pdf`,
+      imageUrl: `http://res.cloudinary.com/demo/image/upload/${ownerId}/${content.length}.jpg`,
       publicId: 'example',
       resourceType: 'image',
     }),
@@ -570,7 +571,7 @@ describe('an expense of a trip', () => {
       amount: { raw: 900, currency: 'ILS' },
       businessTripId: tripId,
     });
-    expect(expense.receiptUrl).toMatch(/^https:\/\/files\.example\.com\//);
+    expect(expense.receiptUrl).toMatch(/^https:\/\/res\.cloudinary\.com\//);
   });
 
   it('waits for the manager first', async () => {
