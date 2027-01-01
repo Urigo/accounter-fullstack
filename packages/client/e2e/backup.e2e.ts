@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { unzip } from '../../server/src/__tests__/helpers/unzip.js';
-import { CHARGE_GROUPS, MEMBERS } from './data.js';
+import { ACME, MEMBERS } from './data.js';
 import { SESSION_CLIENT_URL } from './env.js';
 import { onBlocked, signInByEmail } from './helpers.js';
 
@@ -29,9 +29,7 @@ test('an owner downloads the books of the business', async ({ page }) => {
 
   const files = unzip(await readFile(await download.path()));
   const charges = files['tables/charges.csv']!.toString();
-  for (const { descriptions } of CHARGE_GROUPS) {
-    expect(charges).toContain(`"${descriptions.at(-1)}"`);
-  }
+  expect(ACME.descriptions.filter(text => !charges.includes(`"${text}"`))).toEqual([]);
   expect(Object.keys(files)).toEqual(expect.arrayContaining(['contents.csv', 'README.txt']));
   expect(blocked).toEqual([]);
 });
