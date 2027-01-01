@@ -69,14 +69,16 @@ const ALL_WORKERS = [WORKER_A, WORKER_B, WORKER_C, OTHER_WORKER];
 
 const OPEN_MONTH = '2026-02';
 
-/** Logging days goes by the real calendar: this month and last month, as YYYY-MM. */
-function monthOf(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-}
+/**
+ * Logging days goes by the real calendar: this month and the ones around it, as YYYY-MM. In UTC,
+ * as the server reads it: at the start of a month, the computer's own month can be a different one.
+ */
 const NOW = new Date();
-const THIS_MONTH = monthOf(NOW);
-const LAST_MONTH = monthOf(new Date(NOW.getFullYear(), NOW.getMonth() - 1, 1));
-const NEXT_MONTH = monthOf(new Date(NOW.getFullYear(), NOW.getMonth() + 1, 1));
+const monthFromNow = (months: number) =>
+  new Date(Date.UTC(NOW.getUTCFullYear(), NOW.getUTCMonth() + months, 1)).toISOString().slice(0, 7);
+const LAST_MONTH = monthFromNow(-1);
+const THIS_MONTH = monthFromNow(0);
+const NEXT_MONTH = monthFromNow(1);
 /** the first Sunday (a working day in Israel) of a month, YYYY-MM-DD */
 function firstSundayOf(month: string, plusDays = 0) {
   const [year, monthNumber] = month.split('-').map(Number);
@@ -563,14 +565,15 @@ describe('payroll self-service', () => {
   });
 
   it("stores submitted days on the caller's own record, awaiting approval", async () => {
+    // A month of the real calendar, because employees see the last twelve months only.
     const data = await execute<{ submitMyMonthInputs: Record<string, unknown> }>(
       EMPLOYEE_A_USER,
       SUBMIT,
-      { month: OPEN_MONTH, vacationDays: 2, sickDays: 1, note: 'two days off' },
+      { month: LAST_MONTH, vacationDays: 2, sickDays: 1, note: 'two days off' },
     );
     expect(data.submitMyMonthInputs).toEqual({
       workerId: WORKER_A,
-      month: OPEN_MONTH,
+      month: LAST_MONTH,
       status: 'SUBMITTED',
       vacationDays: 2,
       sickDays: 1,

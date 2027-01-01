@@ -242,7 +242,9 @@ test.describe('Balance report', () => {
     for (const name of ['More filters', 'Views']) {
       const button = page.getByRole('button', { name, exact: true });
       await button.scrollIntoViewIfNeeded();
-      await expect(button).toBeInViewport({ ratio: 1 });
+      // Not 1: the row scrolls by whole pixels, so a fraction of one can stay outside. That changes
+      // every year, because one of the row's buttons is named after last year.
+      await expect(button).toBeInViewport({ ratio: 0.95 });
     }
   });
 
