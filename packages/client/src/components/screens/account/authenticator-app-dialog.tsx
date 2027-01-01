@@ -32,18 +32,30 @@ export function AuthenticatorAppDialog({
   const [open, setOpen] = useState(false);
   const [app, setApp] = useState<NewAuthenticatorApp | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<readonly string[] | null>(null);
+  // Even without an answer, the app may have been added.
+  const [isSent, setIsSent] = useState(false);
   const { pending, error, attempt } = useAuthAttempt();
 
   const openOrClose = (next: boolean): void => {
+    // The answer has the recovery codes, and nobody could see them later.
+    if (pending === 'add') {
+      return;
+    }
     setOpen(next);
     setApp(null);
     setRecoveryCodes(null);
+    setIsSent(false);
     if (next) {
       void attempt('start', async () => setApp(await startAuthenticatorApp()));
-    } else if (recoveryCodes) {
+    } else if (isSent) {
       // Not before: the card then looks different, and would take the dialog with the codes away.
       onAdded();
     }
+  };
+
+  const add = async (token: string, code: string): Promise<void> => {
+    setIsSent(true);
+    await attempt('add', async () => setRecoveryCodes(await addAuthenticatorApp({ token, code })));
   };
 
   // A click beside the dialog must not take the codes away before they were kept.
@@ -66,7 +78,8 @@ export function AuthenticatorAppDialog({
               <DialogDescription>
                 {t(
                   'Scan the QR code with an app such as Google Authenticator, then enter the code it shows.',
-                )}
+                )}{' '}
+                {t('You will be signed out everywhere else.')}
               </DialogDescription>
             </DialogHeader>
             {app ? <AppDetails app={app} /> : null}
@@ -76,11 +89,7 @@ export function AuthenticatorAppDialog({
               <CodeForm
                 submitLabel={t('Turn on')}
                 pending={!!pending}
-                onSubmit={code =>
-                  attempt('add', async () =>
-                    setRecoveryCodes(await addAuthenticatorApp({ token: app.token, code })),
-                  )
-                }
+                onSubmit={code => add(app.token, code)}
               />
             ) : error ? null : (
               <div className="flex justify-center p-8">

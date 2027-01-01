@@ -76,13 +76,20 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
   const call = pageCalls(config, injector);
   const returnTo = (path: string | undefined) => safeReturnTo(path, config.frontendUrl);
 
+  /** The secret of the sign-in that waits for its second step in this browser. */
+  const waitingToken = (request: Request) => readCookie(request, secondStepCookieName(config));
+  const nothingWaits = clearedCookieHeader(config, secondStepCookieName(config));
+
   /** The secret of an outcome goes only into a cookie, where no script can read it. */
   const outcomeCookies = (outcome: SignInOutcome): string[] => {
     if (outcome.kind === 'ADDED') {
       return [];
     }
     const name = OUTCOME_COOKIES[outcome.kind](config);
-    return [cookieHeader(config, name, outcome.secret, outcome.maxAgeSeconds)];
+    return [
+      cookieHeader(config, name, outcome.secret, outcome.maxAgeSeconds),
+      ...(outcome.kind === 'SIGNED_IN' ? [nothingWaits] : []),
+    ];
   };
 
   /** The outcome for a page that called with `fetch`. */
@@ -98,17 +105,10 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
     }
   };
 
-  /** The secret of the sign-in that waits for its second step in this browser. */
-  const waitingToken = (request: Request) => readCookie(request, secondStepCookieName(config));
-
   /** Signed in with a second step that was set up just now. */
   const answerWithCodes = (signedIn: SignedInWithCodes): Response => {
     const { kind, returnTo, recoveryCodes } = signedIn;
-    const cookies = [
-      ...outcomeCookies(signedIn),
-      clearedCookieHeader(config, secondStepCookieName(config)),
-    ];
-    return json({ status: kind, returnTo, recoveryCodes }, { cookies });
+    return json({ status: kind, returnTo, recoveryCodes }, { cookies: outcomeCookies(signedIn) });
   };
 
   /** The page of the web app that a browser goes on to. */
@@ -188,6 +188,7 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
         await signIn.signInWithPasskey({
           response: body.response as unknown as AuthenticationResponseJSON,
           returnTo: returnTo(body.returnTo),
+          token: waitingToken(request),
           browser,
         }),
       );
@@ -209,9 +210,7 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
     'POST /auth/second-step': async ({ request, browser }) => {
       const { code } = await readBody(request, bodies.secondStep);
       const token = waitingToken(request);
-      return withCookies(answer(await signIn.finishSecondStep({ token, code, browser })), [
-        clearedCookieHeader(config, secondStepCookieName(config)),
-      ]);
+      return answer(await signIn.finishSecondStep({ token, code, browser }));
     },
 
     'POST /auth/second-step/authenticator/start': async ({ request }) =>
@@ -246,7 +245,7 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
       await signIn.signOut(browser);
       return json(
         { status: 'SIGNED_OUT' },
-        { cookies: [clearedCookieHeader(config, sessionCookieName(config))] },
+        { cookies: [clearedCookieHeader(config, sessionCookieName(config)), nothingWaits] },
       );
     },
   };

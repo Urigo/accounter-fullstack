@@ -48,8 +48,11 @@ export function SecondStepCard({
     signInMethods,
   } = useFragment(accountFragment, account);
   const hasPasskey = signInMethods.some(({ kind }) => kind === 'PASSKEY');
-  // For a passkey alone, only where everybody needs a second step: a login is enough elsewhere.
-  const takesRecoveryCodes = !!app || (hasPasskey && !!requiredFrom);
+  const hasLogin = signInMethods.some(({ kind }) => kind === 'GOOGLE' || kind === 'EMAIL');
+  const isRequired = !!requiredFrom && new Date(requiredFrom) <= new Date();
+  // For a passkey alone, only where everybody needs a second step: a login is enough elsewhere. And
+  // only beside a login, since a code finishes a sign-in that began with one.
+  const takesRecoveryCodes = !!app || (hasPasskey && hasLogin && !!requiredFrom);
   const { removeAuthenticatorApp, fetching } = useRemoveAuthenticatorApp();
   const [refusal, setRefusal] = useState<string | null>(null);
 
@@ -62,7 +65,7 @@ export function SecondStepCard({
   };
 
   return (
-    <AccountCard title={t('Two-step sign-in')} description={describe(requiredFrom)}>
+    <AccountCard title={t('Two-step sign-in')} description={describe(requiredFrom, isRequired)}>
       <Refusal code={refusal} />
       {app ? null : (
         <AuthenticatorAppDialog onAdded={onAdded}>
@@ -90,13 +93,10 @@ export function SecondStepCard({
               </AuthenticatorAppDialog>
               <ConfirmationModal
                 title={t('Remove the authenticator app?')}
-                description={
-                  requiredFrom
-                    ? t('Its codes will no longer sign you in.')
-                    : t(
-                        'Google or an emailed link is then enough to sign in to your account. Your recovery codes stop working.',
-                      )
-                }
+                description={describeRemoval({
+                  isRequired,
+                  keepsRecoveryCodes: hasPasskey && !!requiredFrom,
+                })}
                 labels={{ confirm: t('Remove'), cancel: t('Cancel') }}
                 onConfirm={() => void remove()}
               >
@@ -119,19 +119,27 @@ export function SecondStepCard({
   );
 }
 
-function describe(requiredFrom: string | null | undefined): string {
+function describeRemoval(params: { isRequired: boolean; keepsRecoveryCodes: boolean }): string {
+  if (params.isRequired) {
+    return t('Its codes will no longer sign you in.');
+  }
+  const enough = t('Google or an emailed link is then enough to sign in to your account.');
+  return params.keepsRecoveryCodes ? enough : `${enough} ${t('Your recovery codes stop working.')}`;
+}
+
+function describe(requiredFrom: string | null | undefined, isRequired: boolean): string {
   if (!requiredFrom) {
     return t(
       'With an authenticator app, signing in with Google or an emailed link also takes a code from your phone. A passkey needs no code: it is two steps in one.',
     );
   }
-  return new Date(requiredFrom).getTime() > Date.now()
+  return isRequired
     ? t(
-        'From {date}, everybody signs in with a passkey, or with Google or an emailed link and a code from an authenticator app. Set up at least one of the two before.',
-        { date: showDay(requiredFrom) },
+        'Everybody signs in with a passkey, or with Google or an emailed link and a code from an authenticator app. It is best to have both, in case you lose one.',
       )
     : t(
-        'Everybody signs in with a passkey, or with Google or an emailed link and a code from an authenticator app. It is best to have both, in case you lose one.',
+        'From {date}, everybody signs in with a passkey, or with Google or an emailed link and a code from an authenticator app. Set up at least one of the two before.',
+        { date: showDay(requiredFrom) },
       );
 }
 

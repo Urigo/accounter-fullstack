@@ -70,6 +70,10 @@ export function NewRecoveryCodesDialog(): ReactElement {
     <Dialog
       open={open}
       onOpenChange={next => {
+        // The codes are on their way, and nobody could see them later.
+        if (fetching) {
+          return;
+        }
         setOpen(next);
         setCodes(null);
         setRefusal(null);

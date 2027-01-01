@@ -6,6 +6,9 @@ import { t } from '../i18n/index.js';
  * this browser.
  */
 const AUTH_ERROR_TEXT: Record<string, string> = {
+  APP_UNREADABLE: t(
+    'The codes of your authenticator app cannot be checked any more. Use a recovery code or a passkey, then set the app up again on your account page.',
+  ),
   BAD_REQUEST: t('Something in the request was not right. Reload the page and try again.'),
   CODE_WRONG: t('This code is wrong, or it was used before.'),
   EMAIL_UNCONFIRMED: t(

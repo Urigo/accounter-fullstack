@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   addEmailAddressEmail,
+  authenticatorAppChangedEmail,
   confirmGoogleEmail,
   invitationEmail,
+  recoveryCodesCreatedEmail,
   signInLinkEmail,
   signInMethodsChangedEmail,
 } from '../emails.js';
@@ -29,6 +31,14 @@ describe('emails', () => {
         method: { en: 'a passkey', he: 'מפתח כניסה' },
         accountUrl: LINK,
       }),
+    ],
+    [
+      'authenticatorAppChangedEmail',
+      authenticatorAppChangedEmail({ to: 'ada@example.com', change: 'replaced', accountUrl: LINK }),
+    ],
+    [
+      'recoveryCodesCreatedEmail',
+      recoveryCodesCreatedEmail({ to: 'ada@example.com', accountUrl: LINK }),
     ],
   ])('%s has its link in both languages, as text and as HTML', (_, email) => {
     expect(email.to).toBe('ada@example.com');

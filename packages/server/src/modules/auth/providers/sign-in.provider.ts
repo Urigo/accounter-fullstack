@@ -6,6 +6,7 @@ import {
   addEmailAddressEmail,
   authenticatorAppChangedEmail,
   confirmGoogleEmail,
+  recoveryCodesCreatedEmail,
   signInLinkEmail,
   signInMethodsChangedEmail,
   type EmailMessage,
@@ -259,7 +260,12 @@ export class SignInProvider {
     passkey: boolean;
   }> {
     const { userId, login, returnTo } = await this.findWaiting(token);
-    return { email: login.email, returnTo, ...(await this.secondStep.getSetUp(userId)) };
+    const steps = await this.secondStep.getSetUp(userId);
+    if (!steps.app && !this.secondStep.isRequired) {
+      // The person removed their app meanwhile, in another browser. A login is enough again.
+      throw new SignInError('STEP_EXPIRED');
+    }
+    return { email: login.email, returnTo, ...steps };
   }
 
   /** Finishes a sign-in with a code from the authenticator app, or with a recovery code. */
@@ -291,10 +297,10 @@ export class SignInProvider {
     const { app, browser } = params;
     const waiting = await this.findSetUp(params.token);
     const { userId } = waiting;
-    const finished = await this.finishSetUp(waiting, browser, async client => ({
-      step: 'AUTHENTICATOR_APP',
-      recoveryCodes: await this.saveApp({ userId, ...app, browser }, client),
-    }));
+    const finished = await this.finishSetUp(waiting, browser, async client => {
+      const { recoveryCodes } = await this.saveApp({ userId, ...app, browser }, client);
+      return { step: 'AUTHENTICATOR_APP', recoveryCodes };
+    });
     this.announceAuthenticatorApp(userId, 'added');
     return finished;
   }
@@ -334,37 +340,42 @@ export class SignInProvider {
   }
 
   /**
-   * From now on, a login alone does not sign in to the account. Returns the recovery codes, which
-   * cannot be read back later.
+   * From now on, a login alone does not sign in to the account. Ends every other session: one that a
+   * login alone had opened must not outlive that. Returns the recovery codes, which cannot be read
+   * back later.
    */
   public async addAuthenticatorApp(params: {
     token: string;
     code: string;
     browser: Browser;
   }): Promise<string[]> {
-    const { userId } = this.requireRecentSession(params.browser);
-    const recoveryCodes = await this.db.transaction(client =>
-      this.saveApp({ userId, ...params }, client),
-    );
-    this.announceAuthenticatorApp(userId, 'added');
+    const session = this.requireRecentSession(params.browser);
+    const { userId } = session;
+    const { recoveryCodes, isReplacement } = await this.change(session, async client => {
+      const saved = await this.saveApp({ userId, ...params }, client);
+      await this.sessions.addSecondStep(session.id, 'AUTHENTICATOR_APP', client);
+      await this.sessions.endOthers(userId, session.id, client);
+      return saved;
+    });
+    this.announceAuthenticatorApp(userId, isReplacement ? 'replaced' : 'added');
     return recoveryCodes;
   }
 
   private async saveApp(
     params: { userId: string; token: string; code: string; browser: Browser },
     client: PoolClient,
-  ): Promise<string[]> {
+  ): Promise<{ recoveryCodes: string[]; isReplacement: boolean }> {
     const { userId, token, code, browser } = params;
-    const recoveryCodes = await this.secondStep.addApp({ userId, token, code }, client);
-    const event = { client: browser.client };
+    const saved = await this.secondStep.addApp({ userId, token, code }, client);
+    const event = { client: browser.client, details: { replaced: saved.isReplacement } };
     await this.accounts.recordForUser('AUTHENTICATOR_APP_ADDED', userId, event, client);
-    return recoveryCodes;
+    return saved;
   }
 
   public async removeAuthenticatorApp(browser: Browser): Promise<void> {
-    const { userId } = this.requireRecentSession(browser);
-    const removed = await this.db.transaction(async client => {
-      await this.accounts.lock(userId, client);
+    const session = this.requireRecentSession(browser);
+    const { userId } = session;
+    const removed = await this.change(session, async client => {
       const removed = await this.secondStep.removeApp(userId, client);
       if (removed) {
         const event = { client: browser.client };
@@ -378,14 +389,17 @@ export class SignInProvider {
   }
 
   /** Returns new recovery codes, which cannot be read back later. The earlier ones stop working. */
-  public createRecoveryCodes(browser: Browser): Promise<string[]> {
-    const { userId } = this.requireRecentSession(browser);
-    return this.db.transaction(async client => {
+  public async createRecoveryCodes(browser: Browser): Promise<string[]> {
+    const session = this.requireRecentSession(browser);
+    const { userId } = session;
+    const codes = await this.change(session, async client => {
       const codes = await this.secondStep.createRecoveryCodes(userId, client);
       const event = { client: browser.client };
       await this.accounts.recordForUser('RECOVERY_CODES_CREATED', userId, event, client);
       return codes;
     });
+    this.notify(userId, (to, accountUrl) => recoveryCodesCreatedEmail({ to, accountUrl }));
+    return codes;
   }
 
   public passkeySignInOptions() {
@@ -395,15 +409,34 @@ export class SignInProvider {
   public async signInWithPasskey(params: {
     response: AuthenticationResponseJSON;
     returnTo: string;
+    /** The secret of a login that waits for its second step in this browser, if there is one. */
+    token: string | null;
     browser: Browser;
   }): Promise<SignInOutcome> {
-    const passkey = await this.passkeys.verify(params.response);
+    const { response, returnTo, token, browser } = params;
+    const passkey = await this.passkeys.verify(response);
+    const { userId } = passkey;
+    const flow = token ? await this.flows.find('SECOND_STEP', token) : null;
+    if (token && flow?.userId === userId) {
+      try {
+        // This is that second step, so the login now opens the account too.
+        const waiting = { token, userId, ...flow.data };
+        return await this.finishWaiting(waiting, browser, async (_, client) => {
+          await this.accounts.usePasskey(passkey, client);
+          return 'PASSKEY';
+        });
+      } catch (error) {
+        // The login may have been removed meanwhile. A passkey does not need it.
+        if (!(error instanceof SignInError)) {
+          throw error;
+        }
+      }
+    }
     const session = await this.db.transaction(async client => {
       await this.accounts.usePasskey(passkey, client);
-      const { userId } = passkey;
-      return this.startSession({ userId, method: 'PASSKEY', browser: params.browser }, client);
+      return this.startSession({ userId, method: 'PASSKEY', browser }, client);
     });
-    return { kind: 'SIGNED_IN', ...session, returnTo: params.returnTo };
+    return { kind: 'SIGNED_IN', ...session, returnTo };
   }
 
   public passkeyRegistrationOptions(browser: Browser) {
@@ -415,11 +448,12 @@ export class SignInProvider {
     name: string;
     browser: Browser;
   }): Promise<void> {
-    const { userId } = this.requireRecentSession(params.browser);
-    const { response, name } = params;
+    const { response, name, browser } = params;
+    const session = this.requireRecentSession(browser);
+    const { userId } = session;
     const passkey = await this.passkeys.verifyNew({ userId, response, name });
-    const event = { client: params.browser.client, reason: 'added_while_signed_in' } as const;
-    await this.accounts.addPasskey(passkey, event);
+    const event = { client: browser.client, reason: 'added_while_signed_in' } as const;
+    await this.change(session, client => this.accounts.addPasskey(passkey, event, client));
     this.announce({ userId, change: 'added', way: { kind: 'PASSKEY', label: name } });
   }
 
@@ -438,14 +472,15 @@ export class SignInProvider {
    * outlive it. Null when the account has no such login or passkey.
    */
   public async removeWayIn(params: { id: string; browser: Browser }): Promise<WayIn | null> {
-    const { id: sessionId, userId } = this.requireRecentSession(params.browser);
+    const session = this.requireRecentSession(params.browser);
+    const { userId } = session;
     const methods = this.methods();
     const offered: LoginProvider[] = [
       ...(methods.google ? (['GOOGLE'] as const) : []),
       ...(methods.email ? (['EMAIL'] as const) : []),
     ];
     const from = params.browser.client;
-    const { removed, addresses } = await this.db.transaction(async client => {
+    const { removed, addresses } = await this.change(session, async client => {
       // Read before the removal, so that the address that goes is told as well.
       const addresses = await this.accounts.listAddresses(userId, client);
       const removed = await this.accounts.removeWayIn(
@@ -454,7 +489,7 @@ export class SignInProvider {
       );
       if (removed) {
         await this.secondStep.afterRemoval(userId, client);
-        await this.sessions.endOthers(userId, sessionId, client);
+        await this.sessions.endOthers(userId, session.id, client);
       }
       return { removed, addresses };
     });
@@ -462,6 +497,24 @@ export class SignInProvider {
       this.announce({ userId, change: 'removed', way: removed, addresses });
     }
     return removed;
+  }
+
+  /**
+   * Changes how the person gets in, for a session that {@link requireRecentSession} let through. The
+   * changes of one account wait for each other, and one may have ended the session of the next.
+   */
+  private change<T>(session: UserSession, run: (client: PoolClient) => Promise<T>): Promise<T> {
+    return this.db.transaction(async client => {
+      await this.accounts.lock(session.userId, client);
+      await this.requireOpen(session, client);
+      return run(client);
+    });
+  }
+
+  private async requireOpen(session: UserSession, client: PoolClient): Promise<void> {
+    if (!(await this.sessions.isOpen(session.id, client))) {
+      throw new SignInError('UNAUTHENTICATED');
+    }
   }
 
   /**
@@ -478,10 +531,14 @@ export class SignInProvider {
     const { login, forUserId, returnTo, browser } = params;
     const way: WayIn = { kind: login.provider, label: login.email };
     if (forUserId) {
-      if (browser.session?.userId !== forUserId) {
+      const { session } = browser;
+      if (session?.userId !== forUserId) {
         throw new SignInError('UNAUTHENTICATED');
       }
-      if (!(await this.accounts.add(forUserId, login, browser.client))) {
+      const added = await this.accounts.add(forUserId, login, browser.client, client =>
+        this.requireOpen(session, client),
+      );
+      if (!added) {
         return null;
       }
       this.announce({ userId: forUserId, change: 'added', way });
@@ -759,7 +816,7 @@ export class SignInProvider {
     );
   }
 
-  private announceAuthenticatorApp(userId: string, change: 'added' | 'removed'): void {
+  private announceAuthenticatorApp(userId: string, change: 'added' | 'replaced' | 'removed'): void {
     this.notify(userId, (to, accountUrl) =>
       authenticatorAppChangedEmail({ to, change, accountUrl }),
     );

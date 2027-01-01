@@ -165,20 +165,30 @@ describe('before the day', () => {
 });
 
 describe('from the day on', () => {
-  it('ends the sessions that took one step', async () => {
+  it('ends the sessions that took one step, for good', async () => {
     const { email, browser: old } = await openPerson();
-    const { phone } = await setUpPhone(old);
-    const { browser: recent } = await openLink(email);
-    await recent.post('/auth/second-step', { code: phone.nextCode() });
-    const device = await addPasskey(recent);
+    const device = await addPasskey(old);
     const withPasskey = await signInWith(device);
-    expect((await accountOf(recent)).sessions).toHaveLength(3);
+    expect((await accountOf(withPasskey)).sessions).toHaveLength(2);
 
     theDayComes();
-    expect(await viewerOf(old)).toBeNull();
-    expect(await viewerOf(recent)).toEqual({ email, secondStepDue: null });
+    expect((await accountOf(withPasskey)).sessions).toHaveLength(1);
     expect(await viewerOf(withPasskey)).toEqual({ email, secondStepDue: null });
-    expect((await accountOf(recent)).sessions).toHaveLength(2);
+    expect(await viewerOf(old)).toBeNull();
+    // As when the day is put off.
+    vi.setSystemTime(BEFORE);
+    expect(await viewerOf(old)).toBeNull();
+  });
+
+  it('leaves the session that set up an app, and one that showed its code', async () => {
+    const { email, browser } = await openPerson();
+    const { phone } = await setUpPhone(browser);
+    const { browser: other } = await openLink(email);
+    await other.post('/auth/second-step', { code: phone.nextCode() });
+
+    theDayComes();
+    expect(await viewerOf(browser)).toMatchObject({ email });
+    expect(await viewerOf(other)).toMatchObject({ email });
   });
 
   it('leaves tokens alone: a program cannot do a second step', async () => {

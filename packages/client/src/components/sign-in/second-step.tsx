@@ -27,6 +27,13 @@ const STEPS = {
   APP: { title: t('Enter the code'), description: t('Your authenticator app shows the code.') },
   RECOVERY: { title: t('Enter the code'), description: t('Each recovery code works once.') },
   PASSKEY: { title: t('Use your passkey'), description: t('That also takes your passkey.') },
+  /** The same, in a browser that cannot use it. */
+  PASSKEY_ELSEWHERE: {
+    title: t('Enter the code'),
+    description: t(
+      'That also takes your passkey, which this browser cannot use. Sign in with another browser, or enter a recovery code.',
+    ),
+  },
 };
 
 /**
@@ -95,7 +102,14 @@ export function SecondStep({ returnTo }: { returnTo: string }): ReactElement {
     return <SetUpSecondStep email={email} auth={auth} onStartAgain={startAgain} />;
   }
 
-  const step = isRecovery ? 'RECOVERY' : app ? 'APP' : offersPasskey ? 'PASSKEY' : 'RECOVERY';
+  const step = isRecovery
+    ? 'RECOVERY'
+    : app
+      ? 'APP'
+      : offersPasskey
+        ? 'PASSKEY'
+        : 'PASSKEY_ELSEWHERE';
+  const takesRecoveryCode = step === 'RECOVERY' || step === 'PASSKEY_ELSEWHERE';
   const { title, description } = STEPS[step];
   return (
     <SignInFrame
@@ -106,7 +120,7 @@ export function SecondStep({ returnTo }: { returnTo: string }): ReactElement {
       {step === 'PASSKEY' ? null : (
         <CodeForm
           key={step}
-          isRecovery={step === 'RECOVERY'}
+          isRecovery={takesRecoveryCode}
           submitLabel={t('Sign in')}
           pending={pending === 'code'}
           disabled={!!pending}
@@ -131,7 +145,7 @@ export function SecondStep({ returnTo }: { returnTo: string }): ReactElement {
             {t('Use a passkey')}
           </Button>
         ) : null}
-        {step === 'RECOVERY' ? null : (
+        {takesRecoveryCode ? null : (
           <Button variant="link" className="w-full" onClick={() => setIsRecovery(true)}>
             {t('Use a recovery code')}
           </Button>

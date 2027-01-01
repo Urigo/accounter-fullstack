@@ -49,10 +49,7 @@ export function CopyRecoveryCodes({
     <Button
       variant="outline"
       className={className}
-      onClick={() => {
-        writeToClipboard(codes.join('\n'));
-        setIsCopied(true);
-      }}
+      onClick={async () => setIsCopied(await writeToClipboard(codes.join('\n')))}
     >
       {isCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
       {isCopied ? t('Copied') : t('Copy')}

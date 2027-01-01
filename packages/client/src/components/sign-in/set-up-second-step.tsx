@@ -10,7 +10,7 @@ import {
   type SignedInWithCodes,
 } from '../../lib/auth-api.js';
 import { addFirstPasskey, loadPasskeys, supportsPasskeys } from '../../lib/passkeys.js';
-import { enter } from '../../lib/sign-in.js';
+import { enter, openAppOnReload } from '../../lib/sign-in.js';
 import { Button } from '../ui/button.js';
 import { Spinner } from '../ui/spinner.js';
 import { AppDetails } from './app-details.js';
@@ -35,6 +35,11 @@ export function SetUpSecondStep({
   const [app, setApp] = useState<NewAuthenticatorApp | null>(null);
   const [signedIn, setSignedIn] = useState<SignedInWithCodes | null>(null);
   const offersPasskey = supportsPasskeys();
+
+  const showCodes = (outcome: SignedInWithCodes): void => {
+    openAppOnReload();
+    setSignedIn(outcome);
+  };
 
   useEffect(() => {
     if (offersPasskey) {
@@ -82,7 +87,7 @@ export function SetUpSecondStep({
           pending={!!pending}
           onSubmit={code =>
             attempt('add', async () =>
-              setSignedIn(await addFirstAuthenticatorApp({ token: app.token, code })),
+              showCodes(await addFirstAuthenticatorApp({ token: app.token, code })),
             )
           }
         />
@@ -118,7 +123,7 @@ export function SetUpSecondStep({
               className="w-full"
               disabled={!!pending}
               onClick={() =>
-                void attempt('passkey', async () => setSignedIn(await addFirstPasskey()))
+                void attempt('passkey', async () => showCodes(await addFirstPasskey()))
               }
             >
               {pending === 'passkey' ? <Spinner /> : <KeyRound />}

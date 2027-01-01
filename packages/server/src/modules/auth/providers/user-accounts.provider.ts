@@ -487,9 +487,15 @@ export class UserAccountsProvider {
 
   /**
    * Adds a login to the account of the person who is signed in and just proved it is theirs. False
-   * for one nobody used before whose address may not be theirs any more.
+   * for one nobody used before whose address may not be theirs any more. `check` runs once the
+   * account is locked, and nothing is added if it throws.
    */
-  public add(userId: string, proven: ProvenLogin, from: ClientInfo): Promise<boolean> {
+  public add(
+    userId: string,
+    proven: ProvenLogin,
+    from: ClientInfo,
+    check?: (client: PoolClient) => Promise<void>,
+  ): Promise<boolean> {
     const login = toLogin(proven);
     return this.db.transaction(async client => {
       await this.lockSignIns(login, client);
@@ -502,6 +508,7 @@ export class UserAccountsProvider {
         throw new SignInError('METHOD_IN_USE');
       }
       await lockAccount.run({ userId }, client);
+      await check?.(client);
       await this.connect(login, userId, previous, client);
       await this.audit(client, 'SIGN_IN_METHOD_ADDED', userId, {
         client: from,
