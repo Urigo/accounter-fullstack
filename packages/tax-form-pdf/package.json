@@ -1,6 +1,6 @@
 {
   "name": "@accounter/tax-form-pdf",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Fills the flat PDF forms of the Israel Tax Authority: Hebrew and mixed text, one digit per box, tick boxes, a continuation sheet, and reading the filled form back to check it.",
   "repository": {
