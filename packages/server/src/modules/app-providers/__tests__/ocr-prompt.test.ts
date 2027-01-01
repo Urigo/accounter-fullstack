@@ -16,6 +16,7 @@ describe('OCR_PROMPT', () => {
       'Issuer and recipient details',
       'Monetary amounts',
       'Date and reference numbers',
+      'Invoice number',
       'Allocation number',
       'Description or remarks',
       'INVOICE_RECEIPT',

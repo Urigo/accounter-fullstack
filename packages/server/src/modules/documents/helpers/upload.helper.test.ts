@@ -150,6 +150,19 @@ describe('getOcrData', () => {
     await expect(ocrDateFor('2026-02-30')).resolves.toBeUndefined();
     await expect(ocrDateFor('2026-13-01')).resolves.toBeUndefined();
   });
+
+  it('tells the invoice number printed on a receipt from the number of the receipt', async () => {
+    const extractInvoiceDetails = vi
+      .fn()
+      .mockResolvedValueOnce({ referenceCode: '70001234', invoiceNumber: 'ABCD-0054' })
+      .mockResolvedValueOnce({ referenceCode: '70001235', invoiceNumber: '' });
+    const provider = { releaseIdleConnection: vi.fn(), extractInvoiceDetails };
+    const injector = { get: () => provider } as unknown as Injector;
+    const read = () => getOcrData(injector, new Blob(['r']), false, { businesses: [] });
+
+    await expect(read()).resolves.toMatchObject({ serial: '70001234', invoiceNumber: 'ABCD-0054' });
+    expect((await read()).invoiceNumber).toBeUndefined();
+  });
 });
 
 describe('getDocumentFromFile', () => {

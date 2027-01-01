@@ -25,7 +25,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `DROP TABLE accounter_schema.user_recovery_codes, accounter_schema.user_authenticator_apps;`
  */
 export default {
-  name: '2027-01-01T16-00-00.second-step.sql',
+  name: '2027-01-01T17-00-00.second-step.sql',
   run: ({ sql }) => sql`
     CREATE TABLE accounter_schema.user_authenticator_apps (
       user_id          UUID        NOT NULL
