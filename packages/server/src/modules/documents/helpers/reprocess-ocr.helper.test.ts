@@ -301,6 +301,24 @@ describe('reprocessDocumentOcr', () => {
     expect(getOcrData).toHaveBeenCalledTimes(1);
   });
 
+  it('reads a file back with encryption, also when its address was recorded without', async () => {
+    const document = unprocessedRow({
+      file_url: 'http://res.cloudinary.com/demo/doc.heic',
+      image_url: 'http://res.cloudinary.com/demo/doc.jpg',
+    });
+    const { injector } = makeInjector(document, filledRow(document));
+    fetchRemoteDocument
+      .mockResolvedValueOnce(new File([new Uint8Array([1])], 'doc.heic', { type: 'image/heic' }))
+      .mockResolvedValueOnce(new File([new Uint8Array([1])], 'doc.jpg', { type: 'image/jpeg' }));
+
+    await reprocessDocumentOcr(injector, DOCUMENT_ID);
+
+    expect(fetchRemoteDocument.mock.calls).toEqual([
+      ['https://res.cloudinary.com/demo/doc.heic'],
+      ['https://res.cloudinary.com/demo/doc.jpg'],
+    ]);
+  });
+
   it('falls back to the image derivative when the original cannot be fetched at all', async () => {
     // A stored GIF is the motivating case: the model accepts image/gif but the fetch allowlist does
     // not, so the original is refused before its type can even be inspected.
