@@ -12,11 +12,20 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 
 type Props = {
   onApprove: (draft: PreviewDocumentInput) => void;
+  /** What approving does. By default it keeps the changes. */
+  approveLabel?: string;
+  /** Holds approving back until the preview shows the document as it is now. */
+  needsPreview?: boolean;
   draft: PreviewDocumentInput;
 };
 
 /** The issue form of one document, beside its preview and what its client was sent before. */
-export function EditIssueDocumentContent({ onApprove, draft }: Props): ReactElement {
+export function EditIssueDocumentContent({
+  onApprove,
+  approveLabel = t('Accept Changes'),
+  needsPreview = false,
+  draft,
+}: Props): ReactElement {
   const [isPreviewCurrent, setIsPreviewCurrent] = useState(false);
   const [previewContent, setPreviewContent] = useState<string | null>(null);
   const { previewDocument, fetching: previewFetching } = usePreviewDocument();
@@ -96,9 +105,13 @@ export function EditIssueDocumentContent({ onApprove, draft }: Props): ReactElem
                 )}
               </Button>
 
-              <Button onClick={() => onApprove(document)} className="flex-1">
+              <Button
+                onClick={() => onApprove(document)}
+                disabled={needsPreview && (previewFetching || !isPreviewCurrent)}
+                className="flex-1"
+              >
                 <Check className="w-4 h-4 me-2" />
-                {t('Accept Changes')}
+                {approveLabel}
               </Button>
             </div>
 

@@ -8,6 +8,7 @@ import { getDocumentNameFromType } from '../../../../helpers/documents.js';
 import { inOneLine, t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { ROUTES } from '../../../../router/routes.js';
+import { draftAmount } from '../../../common/documents/issue-review/draft-amount.js';
 import type { PreviewDocumentInput } from '../../../common/forms/issue-document/types/document.js';
 import { wholeAmount } from '../../../contracts/contracts-totals.js';
 import { Preview } from '../../../documents-table/cells/preview.js';
@@ -22,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../../ui/table.js';
-import { canIssue, draftAmount, notesOf, type ContractBilling } from './billing-model.js';
+import { canIssue, notesOf, type ContractBilling } from './billing-model.js';
 import { EditIssueDocumentModal } from './edit-issue-document-modal.js';
 
 /** What a phone has no room for as columns. */
@@ -212,7 +213,7 @@ export function OutstandingTable({
                   {draft && emails.length === 0 && t('The address in Green Invoice')}
                 </TableCell>
                 <TableCell>
-                  {draft && (
+                  {draft && canIssue(row) && (
                     <div className="flex justify-end gap-1">
                       {isEdited(id) && (
                         <Button

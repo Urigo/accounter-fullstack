@@ -3,6 +3,8 @@ import type { _DOLLAR_defs_Document } from '@accounter/green-invoice-graphql';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
+import { leaveOutKnown } from '../../documents/helpers/documents-not-here.helper.js';
+import { settleAttempts } from '../../documents/helpers/issue-once.helper.js';
 import { IssuedDocumentsProvider } from '../../documents/providers/issued-documents.provider.js';
 import type {
   IGetAllIssuedDocumentsResult,
@@ -55,6 +57,8 @@ export const greenInvoiceResolvers: GreenInvoiceModule.Resolvers = {
       const ownerId = trimmedOwnerId
         ? await injector.get(ScopeProvider).resolveWriteTarget(trimmedOwnerId)
         : (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
+      // First what was issued here and is not saved yet, as it is known where that belongs
+      await settleAttempts(injector, ownerId);
       const greenInvoiceDocuments = await getGreenInvoiceDocuments(injector, !singlePageLimit);
 
       const issuedDocuments = await injector.get(IssuedDocumentsProvider).getAllIssuedDocuments();
@@ -96,7 +100,7 @@ export const greenInvoiceResolvers: GreenInvoiceModule.Resolvers = {
 
       // run insertions first, to avoid broken linked documents
       await Promise.all(
-        newDocuments.map(async greenInvoiceDoc => {
+        (await leaveOutKnown(injector, ownerId, newDocuments)).map(async greenInvoiceDoc => {
           const newDocument = await insertNewDocumentFromGreenInvoice(
             injector,
             greenInvoiceDoc,

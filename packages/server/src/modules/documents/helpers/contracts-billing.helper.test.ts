@@ -1,20 +1,14 @@
-import type { Injector } from 'graphql-modules';
-import { describe, expect, it, vi } from 'vitest';
-import type { DocumentIssueInput } from '../../../__generated__/types.js';
+import { describe, expect, it } from 'vitest';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { IGetAllOpenContractsResult } from '../../contracts/types.js';
 import type { IGetIssuedDocumentsByClientIdsResult } from '../types.js';
-import { describeContractsBilling } from './contracts-billing.helper.js';
-import { issueOnce } from './issue-once.helper.js';
-
-vi.mock('../providers/issued-documents.provider.js', () => ({
-  IssuedDocumentsProvider: class IssuedDocumentsProvider {},
-}));
+import { billingPeriodOf, describeContractsBilling } from './contracts-billing.helper.js';
 
 const OWNER = 'owner';
 const CLIENT = 'client';
 type Contract = IGetAllOpenContractsResult;
 type Document = IGetIssuedDocumentsByClientIdsResult;
+type Attempt = Parameters<typeof describeContractsBilling>[2][number];
 
 const contract = (overrides: Partial<Contract> = {}): Contract =>
   ({
@@ -50,14 +44,31 @@ const document = (overrides: Partial<Document> = {}): Document =>
     ...overrides,
   }) as Document;
 
+/** What issuing a document here for the contract's November leaves behind. */
+const attempt = (overrides: Partial<Attempt> = {}): Attempt => ({
+  contract_id: 'contract',
+  billing_period: '2026-11-01' as TimelessDateString,
+  external_id: 'issued here',
+  is_here: true,
+  ...overrides,
+});
+
 const billing = (
   contracts: Contract[],
   documents: Document[],
-  { month = '2026-11-15', blocked = false } = {},
+  {
+    month = '2026-11-15',
+    blocked = false,
+    attempts = [],
+  }: { month?: string; blocked?: boolean; attempts?: Attempt[] } = {},
 ) =>
-  describeContractsBilling(contracts, documents, month as TimelessDateString, () => blocked).map(
-    ({ contract: { id }, status, documents: found }) => [id, status, ...found.map(d => d.id)],
-  );
+  describeContractsBilling(
+    contracts,
+    documents,
+    attempts,
+    month as TimelessDateString,
+    () => blocked,
+  ).map(({ contract: { id }, status, documents: found }) => [id, status, ...found.map(d => d.id)]);
 
 describe('a monthly contract', () => {
   it('is to be issued until a document of its client says the month', () => {
@@ -217,82 +228,128 @@ describe('a yearly contract', () => {
   });
 });
 
-describe('issueOnce', () => {
-  const input = (overrides: object = {}): DocumentIssueInput =>
-    ({
-      client: { id: CLIENT, name: 'Client' },
-      type: 'PROFORMA',
-      date: '2026-12-01',
-      currency: 'USD',
-      description: 'GraphQL Hive Pro Plan - November 2026',
-      income: [{ price: 1000, quantity: 1 }],
-      ...overrides,
-    }) as unknown as DocumentIssueInput;
-  const injector = (documents: Document[]) =>
-    ({
-      get: () => ({ getIssuedDocumentsByClientIdLoader: { load: async () => documents } }),
-    }) as unknown as Injector;
-
-  it('refuses what was already issued, naming the document', async () => {
-    const issue = vi.fn();
-    await expect(issueOnce(injector([document()]), OWNER, input(), issue)).rejects.toThrow(
-      'The same document was already issued: 40001',
-    );
-    expect(issue).not.toHaveBeenCalled();
-    // With local VAT the stored total includes it
-    await expect(
-      issueOnce(
-        injector([document({ total_amount: 1180, vat_amount: 180 })]),
-        OWNER,
-        input(),
-        issue,
-      ),
-    ).rejects.toThrow('already issued');
+describe('a contract whose document was issued here', () => {
+  const edited = document({
+    external_id: 'issued here',
+    description: 'As agreed',
+    total_amount: 7,
   });
 
-  it('issues what differs in any way, or replaces a document that no longer stands', async () => {
-    const issue = vi.fn(async () => 'issued');
-    for (const other of [
-      input({ description: 'GraphQL Hive Pro Plan - December 2026' }),
-      input({ date: '2026-12-02' }),
-      input({ type: 'INVOICE' }),
-      input({ currency: 'EUR' }),
-      input({ income: [{ price: 1000, quantity: 2 }] }),
-      input({ client: { id: 'someone else' } }),
+  it('is billed by it, whatever it says, for its own month only', () => {
+    const attempts = [attempt()];
+    expect(billing([contract()], [edited], { attempts })).toEqual([
+      ['contract', 'ISSUED', 'document'],
+    ]);
+    for (const month of ['2026-10-01', '2026-12-01']) {
+      expect(billing([contract()], [edited], { attempts, month })).toEqual([
+        ['contract', 'TO_ISSUE'],
+      ]);
+    }
+    // Even where the text is another month's, or another contract's
+    const misleading = document({ external_id: 'issued here' });
+    const october = [attempt({ billing_period: '2026-10-01' as TimelessDateString })];
+    expect(billing([contract()], [misleading], { attempts: october })).toEqual([
+      ['contract', 'TO_ISSUE'],
+    ]);
+    expect(
+      billing([contract()], [misleading], { attempts: [attempt({ contract_id: 'another' })] }),
+    ).toEqual([['contract', 'TO_ISSUE']]);
+  });
+
+  it('tells two contracts that ask for the same document apart', () => {
+    const twins = [contract(), contract({ id: 'twin' })];
+    const mine = document({ external_id: 'issued here' });
+    expect(billing(twins, [mine], { attempts: [attempt()] })).toEqual([
+      ['contract', 'ISSUED', 'document'],
+      ['twin', 'TO_ISSUE'],
+    ]);
+    const other = document({ id: 'other', external_id: 'issued too' });
+    const attempts = [attempt(), attempt({ contract_id: 'twin', external_id: 'issued too' })];
+    expect(billing(twins, [mine, other], { attempts })).toEqual([
+      ['contract', 'ISSUED', 'document'],
+      ['twin', 'ISSUED', 'other'],
+    ]);
+  });
+
+  it('is to be billed again once it was cancelled, and asked about once it was closed unpaid', () => {
+    const attempts = [attempt()];
+    expect(billing([contract()], [{ ...edited, status: 'CANCELLED' }], { attempts })).toEqual([
+      ['contract', 'TO_ISSUE'],
+    ]);
+    expect(billing([contract()], [{ ...edited, status: 'CLOSED' }], { attempts })).toEqual([
+      ['contract', 'UNCLEAR', 'document'],
+    ]);
+  });
+
+  it('is pending while it is not known what became of it, whatever else is there', () => {
+    for (const pending of [
+      attempt({ external_id: null, is_here: false }),
+      // Issued, and not saved here yet
+      attempt({ is_here: false }),
     ]) {
-      await expect(issueOnce(injector([document()]), OWNER, other, issue)).resolves.toBe('issued');
+      const attempts = [pending];
+      for (const options of [{ attempts }, { attempts, blocked: true }]) {
+        expect(billing([contract()], [], options)).toEqual([['contract', 'PENDING']]);
+      }
+      expect(billing([contract()], [document()], { attempts })).toEqual([['contract', 'PENDING']]);
+      expect(billing([contract()], [], { attempts, month: '2026-10-01' })).toEqual([
+        ['contract', 'TO_ISSUE'],
+      ]);
     }
-    for (const status of ['CANCELLED', 'CLOSED'] as const) {
-      await expect(
-        issueOnce(injector([document({ status })]), OWNER, input(), issue),
-      ).resolves.toBe('issued');
+  });
+});
+
+describe('the term a yearly contract is billed for', () => {
+  const termOf = (start_date: string, end_date: string, month: string) =>
+    billingPeriodOf({ billing_cycle: 'annual', start_date, end_date } as Contract, month as never);
+
+  it.each([
+    ['a year', '2026-10-31'],
+    ['a year to its anniversary', '2026-11-01'],
+    ['a year and a half', '2027-04-30'],
+  ])('is its only one for a contract of %s', (_, end) => {
+    for (const month of ['2025-09-01', '2026-03-01', '2026-10-01', '2027-10-01']) {
+      expect(termOf('2025-11-01', end, month)).toBe('2025-11-01');
     }
-    const receipt = document({
-      id: 'receipt',
-      type: 'INVOICE_RECEIPT',
-      linked_document_ids: ['document'],
-    });
-    await expect(
-      issueOnce(injector([document({ status: 'CLOSED' }), receipt]), OWNER, input(), issue),
-    ).rejects.toThrow('already issued');
   });
 
-  it('lets one of two sent together through, and another try after a failure', async () => {
-    let finish!: () => void;
-    const issue = vi.fn(() => new Promise<void>(resolve => (finish = resolve)));
-    const first = issueOnce(injector([]), OWNER, input(), issue);
-    await expect(issueOnce(injector([]), OWNER, input(), issue)).rejects.toThrow(
-      'already being issued',
-    );
-    finish();
-    await first;
-    expect(issue).toHaveBeenCalledTimes(1);
+  it('is the year that has begun for a contract of several', () => {
+    const term = (month: string) => termOf('2026-11-01', '2029-10-31', month);
+    // The documents for September are dated in October, and those for October in November
+    expect(['2026-10-01', '2027-09-15', '2027-10-01', '2028-09-30'].map(term)).toEqual([
+      '2026-11-01',
+      '2026-11-01',
+      '2027-11-01',
+      '2027-11-01',
+    ]);
+    expect(['2028-10-01', '2029-10-01', '2035-01-01'].map(term)).toEqual([
+      '2028-11-01',
+      '2028-11-01',
+      '2028-11-01',
+    ]);
+  });
 
-    await expect(
-      issueOnce(injector([]), OWNER, input(), async () => Promise.reject(new Error('refused'))),
-    ).rejects.toThrow('refused');
-    await expect(issueOnce(injector([]), OWNER, input(), async () => 'issued')).resolves.toBe(
-      'issued',
-    );
+  it('lists a contract of several years once a year, and counts each year by itself', () => {
+    const years = contract({
+      billing_cycle: 'annual',
+      start_date: '2026-11-01',
+      end_date: '2028-10-31',
+    } as Partial<Contract>);
+    const first = document({ description: 'The first year', date: '2026-11-01' });
+    expect(billing([years], [first], { month: '2026-10-01' })).toEqual([
+      ['contract', 'ISSUED', 'document'],
+    ]);
+    expect(billing([years], [first], { month: '2027-03-01' })).toEqual([]);
+    expect(billing([years], [first], { month: '2027-10-01' })).toEqual([['contract', 'TO_ISSUE']]);
+    // There is no third year
+    expect(billing([years], [first], { month: '2028-10-01' })).toEqual([]);
+  });
+
+  it('can be a few days off in an attempt, as the start of a contract can be corrected', () => {
+    const yearly = contract({ billing_cycle: 'annual', start_date: '2026-12-05' } as never);
+    const attempts = [
+      attempt({ billing_period: '2026-12-01' as TimelessDateString, is_here: false }),
+    ];
+    expect(billing([yearly], [], { attempts })).toEqual([['contract', 'PENDING']]);
   });
 });

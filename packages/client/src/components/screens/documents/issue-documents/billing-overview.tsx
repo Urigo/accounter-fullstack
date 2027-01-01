@@ -1,21 +1,33 @@
-import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
 import { formatTimelessDate, type TimelessDateString } from '../../../../helpers/dates.js';
-import { useIssueMonthlyDocuments } from '../../../../hooks/use-issue-monthly-documents.js';
+import { useCheckUnconfirmedDocuments } from '../../../../hooks/use-check-unconfirmed-documents.js';
 import { useOnDocumentIssued } from '../../../../hooks/use-on-document-issued.js';
-import { ltr, t } from '../../../../i18n/index.js';
+import { t } from '../../../../i18n/index.js';
 import type { BillingOverview_billing$key } from '../../../../relay/__generated__/BillingOverview_billing.graphql.js';
 import { ROUTES } from '../../../../router/routes.js';
+import { totalOf } from '../../../common/documents/issue-review/draft-amount.js';
 import { convertNewDocumentDraftFragmentIntoPreviewDocumentInput } from '../../../common/forms/issue-document/document-draft.js';
 import type { PreviewDocumentInput } from '../../../common/forms/issue-document/types/document.js';
-import { ConfirmationModal } from '../../../common/modals/confirmation-modal.js';
-import { wholeAmount } from '../../../contracts/contracts-totals.js';
+import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Button } from '../../../ui/button.js';
 import { Spinner } from '../../../ui/spinner.js';
-import { canIssue, groupBilling, isSelectedAtFirst, totalOf } from './billing-model.js';
+import { canIssue, groupBilling, isSelectedAtFirst } from './billing-model.js';
 import { IssuedTable, NotDueList, OutstandingTable } from './billing-tables.js';
+
+// The last step, which the list does not need to show itself.
+const loadReview = () => import('../../../common/documents/issue-review/issue-review-dialog.js');
+const IssueReviewDialog = lazy(() => loadReview().then(m => ({ default: m.IssueReviewDialog })));
 
 type Props = {
   billing: BillingOverview_billing$key;
@@ -25,7 +37,7 @@ type Props = {
   reloading: boolean;
 };
 
-/** One month's billing. Documents are chosen, looked over and issued together. */
+/** One month's billing. Documents are chosen here, and looked over and issued in a dialog. */
 export function BillingOverview({ billing: billingKey, reload, reloading }: Props): ReactElement {
   const billing = useFragment(
     graphql`
@@ -109,12 +121,15 @@ export function BillingOverview({ billing: billingKey, reload, reloading }: Prop
   const selected = selectable.filter(row => chosen.get(row.id) ?? isSelectedAtFirst(row));
   const selectedDrafts = selected.map(({ id }) => drafts.get(id)!);
 
-  const { issueDocuments, fetching } = useIssueMonthlyDocuments();
-  const issuing = fetching || reloading;
+  /** The documents in the dialog, as they were when it was opened. */
+  const [reviewed, setReviewed] = useState<PreviewDocumentInput[] | null>(null);
+  // Once the list is on screen, so that the dialog opens at once
+  useEffect(() => void loadReview(), []);
   useOnDocumentIssued(reload);
 
+  const unconfirmedCount = contracts.filter(({ status }) => status === 'PENDING').length;
   const date = formatTimelessDate(documentsDate as TimelessDateString);
-  const total = totalOf(selectedDrafts).map(wholeAmount).join(' + ');
+  const total = totalOf(selectedDrafts);
   const choose = (rows: readonly { id: string }[], value: boolean) =>
     setChosen(
       current => new Map([...current, ...rows.map(({ id }): [string, boolean] => [id, value])]),
@@ -138,6 +153,7 @@ export function BillingOverview({ billing: billingKey, reload, reloading }: Prop
         count={groups.outstanding.length}
         note={t('Dated {date}', { date })}
       >
+        {unconfirmedCount > 0 && <Unconfirmed count={unconfirmedCount} />}
         {groups.outstanding.length > 0 ? (
           <OutstandingTable
             rows={groups.outstanding}
@@ -152,7 +168,7 @@ export function BillingOverview({ billing: billingKey, reload, reloading }: Prop
             allSelected={selectable.length > 0 && selected.length === selectable.length}
             onSelect={(id, value) => choose([{ id }], value)}
             onSelectAll={value => choose(selectable, value)}
-            disabled={issuing}
+            disabled={reloading}
           />
         ) : (
           <p className="rounded-lg border p-6 text-center text-muted-foreground">
@@ -180,36 +196,56 @@ export function BillingOverview({ billing: billingKey, reload, reloading }: Prop
               </bdi>
             )}
           </span>
-          <ConfirmationModal
-            title={
-              selected.length === 1
-                ? t('Are you sure you want to issue this document?')
-                : t('Are you sure you want to issue {count} documents?', { count: selected.length })
-            }
-            description={
-              selected.length === 1
-                ? t(
-                    '{total}, dated {date}. It is emailed to the client, and cannot be taken back, only credited.',
-                    { total: ltr(total), date },
-                  )
-                : t(
-                    '{total} in all, dated {date}. Each one is emailed to its client, and cannot be taken back, only credited.',
-                    { total: ltr(total), date },
-                  )
-            }
-            labels={{ cancel: t('Cancel'), confirm: t('Issue') }}
-            onConfirm={() => void issueDocuments({ generateDocumentsInfo: selectedDrafts })}
-          >
-            <Button size="sm" disabled={issuing}>
-              {issuing && <Spinner />}
-              {selected.length === 1
-                ? t('Issue 1 document')
-                : t('Issue {count} documents', { count: selected.length })}
-            </Button>
-          </ConfirmationModal>
+          <Button size="sm" disabled={reloading} onClick={() => setReviewed(selectedDrafts)}>
+            {reloading && <Spinner />}
+            {selected.length === 1
+              ? t('Review 1 document')
+              : t('Review {count} documents', { count: selected.length })}
+          </Button>
         </div>
       )}
+      {reviewed && (
+        <Suspense fallback={null}>
+          <IssueReviewDialog
+            documents={reviewed}
+            onClose={() => setReviewed(null)}
+            onSent={() => setReviewed(null)}
+          />
+        </Suspense>
+      )}
     </div>
+  );
+}
+
+/** Some documents may be out, and may not. Nobody can tell before Green Invoice is asked. */
+function Unconfirmed({ count }: { count: number }): ReactElement {
+  const { checkUnconfirmedDocuments, fetching } = useCheckUnconfirmedDocuments();
+  return (
+    <Alert>
+      <AlertTitle>
+        {count === 1
+          ? t('1 document is not confirmed by Green Invoice')
+          : t('{count} documents are not confirmed by Green Invoice', { count })}
+      </AlertTitle>
+      <AlertDescription className="space-y-2">
+        <p>
+          {count === 1
+            ? t('It may have been issued, so no other is sent in its place until that is known.')
+            : t(
+                'They may have been issued, so no others are sent in their place until that is known.',
+              )}
+        </p>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={fetching}
+          onClick={() => void checkUnconfirmedDocuments()}
+        >
+          {fetching && <Spinner />}
+          {t('Look in Green Invoice')}
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 

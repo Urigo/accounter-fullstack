@@ -116,6 +116,10 @@ export const documentDraftFragment = graphql`
     linkedDocumentIds
     linkedPaymentId
     linkType
+    billing {
+      contractId
+      issueMonth
+    }
   }
 `;
 
@@ -182,6 +186,7 @@ export function convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
       : undefined,
     linkedPaymentId: documentDraft.linkedPaymentId || undefined,
     linkType: documentDraft.linkType || undefined,
+    billing: documentDraft.billing || undefined,
     type: documentTypeOverride || documentDraft.type,
   };
 }

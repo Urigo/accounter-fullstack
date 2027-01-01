@@ -4,6 +4,7 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { ContractsProvider } from '../../../contracts/providers/contracts.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { ClientsProvider } from '../../../financial-entities/providers/clients.provider.js';
+import { DocumentIssueAttemptsProvider } from '../../providers/document-issue-attempts.provider.js';
 import { IssuedDocumentsProvider } from '../../providers/issued-documents.provider.js';
 import { documentsIssuingResolvers } from '../documents-issuing.resolver.js';
 
@@ -31,6 +32,7 @@ const CONTRACTS = [
   contract('zebra'),
   contract('apple'),
   contract('mango', { plan: null }),
+  contract('pear'),
   contract('retired', { is_active: false }),
 ];
 const loader = (load: (id: string) => unknown) => ({ load: vi.fn(async (id: string) => load(id)) });
@@ -52,7 +54,16 @@ const documents = loader(id =>
       ]
     : [],
 );
+const attempts = loader(() => [
+  {
+    contract_id: 'contract of pear',
+    billing_period: '2026-11-01',
+    external_id: null,
+    is_here: false,
+  },
+]);
 const PROVIDERS = new Map<unknown, unknown>([
+  [DocumentIssueAttemptsProvider, { getAttemptsByOwnerIdLoader: attempts }],
   [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: OWNER }) }],
   [ContractsProvider, { getContractsByAdminBusinessIdLoader: loader(() => CONTRACTS) }],
   [IssuedDocumentsProvider, { getIssuedDocumentsByClientIdLoader: documents }],
@@ -84,12 +95,18 @@ describe('contractsBilling', () => {
       ['apple', 'TO_ISSUE'],
       // One that cannot be billed does not fail the others
       ['mango', 'BLOCKED'],
+      // Sent, and not answered
+      ['pear', 'PENDING'],
       ['zebra', 'ISSUED'],
     ]);
+    // A document that is saved meanwhile is then among the documents
+    expect(attempts.load.mock.invocationCallOrder[0]).toBeLessThan(
+      documents.load.mock.invocationCallOrder[0]!,
+    );
     expect(documents.load).not.toHaveBeenCalledWith('retired');
     const field = (name: string) => ContractsBilling[name](billing, {}, { injector });
     expect(field('documentsDate')).toBe('2026-12-01');
-    expect(field('outstandingCount')).toBe(2);
-    expect(field('dueCount')).toBe(3);
+    expect(field('outstandingCount')).toBe(3);
+    expect(field('dueCount')).toBe(4);
   });
 });

@@ -1,4 +1,4 @@
-import type { ContractBillingStatus, DocumentIssueInput } from '../../../__generated__/types.js';
+import type { ContractBillingStatus } from '../../../__generated__/types.js';
 import { DocumentType } from '../../../shared/enums.js';
 import {
   addMonthsToTimelessDate,
@@ -13,24 +13,35 @@ import {
 } from '../../contracts/helpers/contracts.helper.js';
 import type { IGetAllOpenContractsResult } from '../../contracts/types.js';
 import { normalizeDocumentType } from '../resolvers/common.js';
-import type { ContractBillingProto, IGetIssuedDocumentsByClientIdsResult } from '../types.js';
+import type {
+  ContractBillingProto,
+  IGetDocumentIssueAttemptsResult,
+  IGetIssuedDocumentsByClientIdsResult,
+} from '../types.js';
+import { comparedText, isForAmount } from './document-content.helper.js';
 
 /*
  * Which contracts are billed for a month, and which already were.
  *
- * A document does not name the contract it was issued for. It does say the same thing the contract's
- * draft says: the client, the product and plan, and the month billed ("GraphQL Hive Pro Plan -
- * November 2026"). So the documents themselves are the record, however they were issued, and for the
- * months before this was read as for those after.
+ * A document issued here for a contract is linked to it (`document_issue_attempts`), whatever its
+ * text was changed to. Any other, such as one issued in Green Invoice itself, does not name its
+ * contract. It does say the same thing the contract's draft says: the client, the product and plan,
+ * and the month billed ("GraphQL Hive Pro Plan - November 2026"). So the text tells for those.
  */
 
 type Contract = IGetAllOpenContractsResult;
 type IssuedDocument = IGetIssuedDocumentsByClientIdsResult;
+type IssueAttempt = Pick<
+  IGetDocumentIssueAttemptsResult,
+  'contract_id' | 'billing_period' | 'external_id' | 'is_here'
+>;
 
 /** An ended contract is still due while one of this many months before was billed. */
 const STILL_BILLED_MONTHS = 3;
 /** A yearly contract's document is dated within this many days of the day its term starts. */
 const ANNUAL_DOCUMENT_DAYS = 75;
+/** A term of a contract of several years is a whole year, give or take a month. */
+const MIN_TERM_DAYS = 330;
 const RECEIPTS: ReadonlySet<DocumentType> = new Set([
   DocumentType.Receipt,
   DocumentType.InvoiceReceipt,
@@ -38,14 +49,16 @@ const RECEIPTS: ReadonlySet<DocumentType> = new Set([
 /** " - November 2026" at the end: the document bills a month. */
 const MONTH_SUFFIX = /\s-\s[a-z]+ \d{4}$/;
 
-const normalized = (description: string | null | undefined): string =>
-  (description ?? '').trim().toLowerCase();
-
-const isCancelled = ({ status }: Pick<IssuedDocument, 'status'>): boolean =>
-  status === 'CANCELLED' || status === 'CANCELLED_BY_OTHER_DOC';
-
 const typeOf = ({ type }: Pick<IssuedDocument, 'type'>): DocumentType =>
   normalizeDocumentType(type);
+
+/**
+ * Whether the document no longer stands. A credit invoice stands with CANCELLED_BY_OTHER_DOC: Green
+ * Invoice has one status for a document that cancels another, and it is saved as that.
+ */
+export const isCancelled = (document: Pick<IssuedDocument, 'status' | 'type'>): boolean =>
+  document.status === 'CANCELLED' ||
+  (document.status === 'CANCELLED_BY_OTHER_DOC' && typeOf(document) !== DocumentType.CreditInvoice);
 
 /**
  * The proformas that were taken back: closed, while no invoice or receipt was made from them.
@@ -55,17 +68,17 @@ const typeOf = ({ type }: Pick<IssuedDocument, 'type'>): DocumentType =>
  * A receipt can settle several proformas and name only some of them, so one whose charge has a
  * receipt was paid, unless the receipt names another that says the same: then this is a copy.
  */
-function findWithdrawn(documents: readonly IssuedDocument[]): ReadonlySet<string> {
+export function findWithdrawn(documents: readonly IssuedDocument[]): ReadonlySet<string> {
   const standing = documents.filter(document => !isCancelled(document));
   const named = new Set(standing.flatMap(({ linked_document_ids }) => linked_document_ids ?? []));
   const chargesWithReceipt = new Set(
     standing.filter(document => RECEIPTS.has(typeOf(document))).map(({ charge_id }) => charge_id),
   );
   const contentOf = ({ debtor_id, description, total_amount }: IssuedDocument): string =>
-    JSON.stringify([debtor_id, normalized(description), Number(total_amount)]);
+    JSON.stringify([debtor_id, comparedText(description), Number(total_amount)]);
   const namedContents = new Set(
     standing
-      .filter(({ id, description }) => named.has(id) && normalized(description))
+      .filter(({ id, description }) => named.has(id) && comparedText(description))
       .map(contentOf),
   );
 
@@ -80,53 +93,37 @@ function findWithdrawn(documents: readonly IssuedDocument[]): ReadonlySet<string
   return new Set(standing.filter(isWithdrawn).map(({ id }) => id));
 }
 
-/** Whether the document is for this sum, before VAT or with it. */
-function isForAmount(document: IssuedDocument, amount: number): boolean {
-  const total = Number(document.total_amount ?? 0);
-  return [total, total - Number(document.vat_amount ?? 0)].some(
-    sum => Math.abs(sum - amount) < 0.01,
-  );
+const isAnnual = (contract: Pick<Contract, 'billing_cycle'>): boolean =>
+  normalizeBillingCycle(contract.billing_cycle) === 'ANNUAL';
+
+/**
+ * What the contract's document for the month bills, by its first day: the month, or the yearly term
+ * that has begun by the end of the month the document is dated in. A contract has one term, and one
+ * of several years has one for each: billing it for a year it does not cover takes a renewal.
+ */
+export function billingPeriodOf(
+  contract: Pick<Contract, 'billing_cycle' | 'start_date' | 'end_date'>,
+  month: TimelessDateString,
+): TimelessDateString {
+  if (!isAnnual(contract)) {
+    return startOfTimelessMonth(month);
+  }
+  const lastDay = endOfTimelessMonth(addMonthsToTimelessDate(startOfTimelessMonth(month), 1));
+  const termOf = (year: number) => addMonthsToTimelessDate(contract.start_date, year * 12);
+  const hasTerm = (start: TimelessDateString) =>
+    start <= lastDay && differenceInTimelessDays(contract.end_date, start) >= MIN_TERM_DAYS;
+  let year = 0;
+  while (hasTerm(termOf(year + 1))) {
+    year += 1;
+  }
+  return termOf(year);
 }
 
 /** Null when the contract has no product or plan, so nothing can be drafted from it. */
 function draftDescription(contract: Contract, month: TimelessDateString): string | null {
   return contract.product && contract.plan
-    ? normalized(buildContractDocumentDescription(contract, month))
+    ? comparedText(buildContractDocumentDescription(contract, month))
     : null;
-}
-
-/** The client's documents that can tell whether a contract was billed. None is cancelled. */
-type Candidates = {
-  /** the invoices and proformas */
-  bills: IssuedDocument[];
-  /** the invoice-receipts: made from a bill, or the bill itself when there is no other */
-  receipts: IssuedDocument[];
-  /** the bills that were taken back */
-  withdrawn: IssuedDocument[];
-};
-
-function candidatesFor(
-  contract: Contract,
-  documents: readonly IssuedDocument[],
-  withdrawn: ReadonlySet<string>,
-): Candidates {
-  const billTypes = new Set<DocumentType>([
-    DocumentType.Invoice,
-    DocumentType.Proforma,
-    normalizeDocumentType(contract.document_type),
-  ]);
-  const own = documents.filter(
-    document =>
-      document.debtor_id === contract.client_id &&
-      document.owner_id === contract.owner_id &&
-      !isCancelled(document),
-  );
-  const bills = own.filter(document => billTypes.has(typeOf(document)));
-  return {
-    bills: bills.filter(({ id }) => !withdrawn.has(id)),
-    receipts: own.filter(document => typeOf(document) === DocumentType.InvoiceReceipt),
-    withdrawn: bills.filter(({ id }) => withdrawn.has(id)),
-  };
 }
 
 /** `certain` says what it bills in its text, `possible` does not. */
@@ -145,14 +142,14 @@ function findMonthlyDocuments(
     .toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
     .toLowerCase()}`;
   const candidates = documents.filter(({ description }) => {
-    const text = normalized(description);
+    const text = comparedText(description);
     return text === own || !ofSiblings.includes(text);
   });
 
   const saysMonth = candidates.filter(({ description }) =>
-    normalized(description).endsWith(suffix),
+    comparedText(description).endsWith(suffix),
   );
-  const exact = saysMonth.filter(({ description }) => normalized(description) === own);
+  const exact = saysMonth.filter(({ description }) => comparedText(description) === own);
   if (exact.length > 0) {
     // Two contracts of one client for the same product and plan: only the amount tells them apart.
     return {
@@ -170,7 +167,7 @@ function findMonthlyDocuments(
     certain: [],
     possible: candidates.filter(
       ({ date, description }) =>
-        date === documentsDate && !MONTH_SUFFIX.test(normalized(description)),
+        date === documentsDate && !MONTH_SUFFIX.test(comparedText(description)),
     ),
   };
 }
@@ -182,16 +179,99 @@ function findAnnualDocuments(
   month: TimelessDateString,
 ): Found {
   const own = draftDescription(contract, month);
+  const termStart = billingPeriodOf(contract, month);
   const nearStart = documents.filter(
     ({ date, description }) =>
       date &&
-      Math.abs(differenceInTimelessDays(date, contract.start_date)) <= ANNUAL_DOCUMENT_DAYS &&
-      !MONTH_SUFFIX.test(normalized(description)),
+      Math.abs(differenceInTimelessDays(date, termStart)) <= ANNUAL_DOCUMENT_DAYS &&
+      !MONTH_SUFFIX.test(comparedText(description)),
   );
   const certain = nearStart.filter(
-    document => normalized(document.description) === own || isForAmount(document, contract.amount),
+    document =>
+      comparedText(document.description) === own || isForAmount(document, contract.amount),
   );
   return { certain, possible: certain.length > 0 ? [] : nearStart };
+}
+
+/** The period can be a few days off for a yearly contract whose start was corrected since. */
+const isForPeriod = (
+  { contract_id, billing_period }: IssueAttempt,
+  contract: Contract,
+  month: TimelessDateString,
+): boolean =>
+  contract_id === contract.id &&
+  !!billing_period &&
+  Math.abs(differenceInTimelessDays(billing_period, billingPeriodOf(contract, month))) <=
+    (isAnnual(contract) ? ANNUAL_DOCUMENT_DAYS : 0);
+
+type Verdict = Pick<ContractBillingProto, 'documents'> & {
+  status: Extract<ContractBillingStatus, 'PENDING' | 'ISSUED' | 'UNCLEAR'>;
+};
+
+/**
+ * Tells whether a contract was billed for a month, or for its yearly term. Null: nothing says it
+ * was. `contracts` are those its documents could be for instead.
+ */
+export function createBillingJudge(
+  contracts: readonly Contract[],
+  documents: readonly IssuedDocument[],
+  attempts: readonly IssueAttempt[],
+): (contract: Contract, month: TimelessDateString) => Verdict | null {
+  const withdrawn = findWithdrawn(documents);
+  const standing = documents.filter(document => !isCancelled(document));
+  const links = new Map(
+    attempts
+      .filter(({ contract_id, external_id }) => contract_id && external_id)
+      .map(attempt => [attempt.external_id, attempt]),
+  );
+
+  return (contract, month) => {
+    if (attempts.some(attempt => !attempt.is_here && isForPeriod(attempt, contract, month))) {
+      return { status: 'PENDING', documents: [] };
+    }
+
+    const own = standing.filter(
+      ({ debtor_id, owner_id }) =>
+        debtor_id === contract.client_id && owner_id === contract.owner_id,
+    );
+    const linked = own.filter(({ external_id }) => {
+      const link = links.get(external_id);
+      return link && isForPeriod(link, contract, month);
+    });
+    const unlinked = own.filter(({ external_id }) => !links.has(external_id));
+
+    const siblings = contracts.filter(
+      other => other.id !== contract.id && other.client_id === contract.client_id,
+    );
+    const find = (candidates: readonly IssuedDocument[]): Found =>
+      isAnnual(contract)
+        ? findAnnualDocuments(contract, candidates, month)
+        : findMonthlyDocuments(contract, siblings, candidates, month);
+
+    const billTypes = new Set<DocumentType>([
+      DocumentType.Invoice,
+      DocumentType.Proforma,
+      normalizeDocumentType(contract.document_type),
+    ]);
+    const isWithdrawn = ({ id }: IssuedDocument): boolean => withdrawn.has(id);
+    const bills = unlinked.filter(document => billTypes.has(typeOf(document)));
+    const billed = find(bills.filter(document => !isWithdrawn(document)));
+    const certain = [...linked.filter(document => !isWithdrawn(document)), ...billed.certain];
+    if (certain.length === 0) {
+      // An invoice-receipt is made from a bill, or is the bill itself when there is no other
+      const receipts = unlinked.filter(
+        document => typeOf(document) === DocumentType.InvoiceReceipt,
+      );
+      certain.push(...find(receipts).certain);
+    }
+    if (certain.length > 0) {
+      return { status: 'ISSUED', documents: certain };
+    }
+
+    const takenBack = find(bills.filter(isWithdrawn));
+    const doubtful = [...billed.possible, ...linked, ...takenBack.certain, ...takenBack.possible];
+    return doubtful.length > 0 ? { status: 'UNCLEAR', documents: doubtful } : null;
+  };
 }
 
 /**
@@ -202,115 +282,49 @@ function findAnnualDocuments(
 export function describeContractsBilling(
   contracts: readonly Contract[],
   documents: readonly IssuedDocument[],
+  attempts: readonly IssueAttempt[],
   issueMonth: TimelessDateString,
   isBlocked: (contract: Contract) => boolean,
 ): ContractBillingProto[] {
   const month = startOfTimelessMonth(issueMonth);
   const documentsMonth = addMonthsToTimelessDate(month, 1);
-  const withdrawnIds = findWithdrawn(documents);
+  const judge = createBillingJudge(contracts, documents, attempts);
 
   const billingOf = (contract: Contract): ContractBillingProto | null => {
-    const describe = (status: ContractBillingStatus, found: IssuedDocument[] = []) => ({
-      contract,
-      issueMonth: month,
-      status,
-      documents: found,
-    });
-    const outstanding = () => describe(isBlocked(contract) ? 'BLOCKED' : 'TO_ISSUE');
+    const describe = (
+      billing: Pick<ContractBillingProto, 'status'> & Partial<ContractBillingProto>,
+    ): ContractBillingProto => ({ contract, issueMonth: month, documents: [], ...billing });
+    const outstanding = () => describe({ status: isBlocked(contract) ? 'BLOCKED' : 'TO_ISSUE' });
 
-    const { bills, receipts, withdrawn } = candidatesFor(contract, documents, withdrawnIds);
-    /** Where the documents leave the contract. Null: there are none. */
-    const judge = (find: (candidates: readonly IssuedDocument[]) => Found) => {
-      const billed = find(bills);
-      const certain = billed.certain.length > 0 ? billed.certain : find(receipts).certain;
-      if (certain.length > 0) {
-        return describe('ISSUED', certain);
-      }
-      const takenBack = find(withdrawn);
-      const doubtful = [...billed.possible, ...takenBack.certain, ...takenBack.possible];
-      return doubtful.length > 0 ? describe('UNCLEAR', doubtful) : null;
-    };
-
-    if (normalizeBillingCycle(contract.billing_cycle) === 'ANNUAL') {
-      if (contract.start_date < month || contract.start_date > endOfTimelessMonth(documentsMonth)) {
+    if (isAnnual(contract)) {
+      const termStart = billingPeriodOf(contract, month);
+      if (termStart < month || termStart > endOfTimelessMonth(documentsMonth)) {
         return null;
       }
-      const billing = judge(candidates => findAnnualDocuments(contract, candidates, month));
+      const verdict = judge(contract, month);
       // One that started in the month billed is here only while it needs someone
-      return contract.start_date < documentsMonth && billing?.status === 'ISSUED'
+      return termStart < documentsMonth && verdict?.status === 'ISSUED'
         ? null
-        : (billing ?? outstanding());
+        : verdict
+          ? describe(verdict)
+          : outstanding();
     }
 
-    const siblings = contracts.filter(
-      other => other.id !== contract.id && other.client_id === contract.client_id,
-    );
-    const billingFor = (of: TimelessDateString) =>
-      judge(candidates => findMonthlyDocuments(contract, siblings, candidates, of));
-    const billing = billingFor(month);
-    if (billing) {
-      return billing;
+    const verdict = judge(contract, month);
+    if (verdict) {
+      return describe(verdict);
     }
     const ended = contract.end_date < month;
     const stillBilled = () =>
       Array.from({ length: STILL_BILLED_MONTHS }, (_, index) =>
         addMonthsToTimelessDate(month, -index - 1),
-      ).some(earlier => billingFor(earlier)?.status === 'ISSUED');
+      ).some(earlier => judge(contract, earlier)?.status === 'ISSUED');
     return contract.start_date > endOfTimelessMonth(month) || (ended && !stillBilled())
-      ? describe('NOT_DUE')
+      ? describe({ status: 'NOT_DUE' })
       : outstanding();
   };
 
   return contracts
     .map(billingOf)
     .filter((billing): billing is ContractBillingProto => billing !== null);
-}
-
-/**
- * The document already issued that says exactly what this one would: same client, type, date, text
- * and amount. Issuing it again would bill the client twice, unless that one was cancelled or taken
- * back.
- */
-export function findIssuedTwin(
-  input: DocumentIssueInput,
-  ownerId: string,
-  clientDocuments: readonly IssuedDocument[],
-): IssuedDocument | undefined {
-  const amount = (input.income ?? []).reduce(
-    (sum, { price, quantity }) => sum + price * quantity,
-    0,
-  );
-  const withdrawn = findWithdrawn(clientDocuments);
-  return clientDocuments.find(
-    document =>
-      document.owner_id === ownerId &&
-      document.debtor_id === input.client?.id &&
-      !isCancelled(document) &&
-      !withdrawn.has(document.id) &&
-      typeOf(document) === input.type &&
-      document.date === input.date &&
-      document.currency_code === input.currency &&
-      normalized(document.description) === normalized(input.description) &&
-      isForAmount(document, amount),
-  );
-}
-
-/** Documents with one key bill the same thing. Null: it lacks the client, date or text to tell. */
-export function issueKey(input: DocumentIssueInput, ownerId: string): string | null {
-  if (!input.client?.id || !input.date || !normalized(input.description)) {
-    return null;
-  }
-  const amount = (input.income ?? []).reduce(
-    (sum, { price, quantity }) => sum + price * quantity,
-    0,
-  );
-  return JSON.stringify([
-    ownerId,
-    input.client.id,
-    input.type,
-    input.date,
-    input.currency,
-    normalized(input.description),
-    amount,
-  ]);
 }

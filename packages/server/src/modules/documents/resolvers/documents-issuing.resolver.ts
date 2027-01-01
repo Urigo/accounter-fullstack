@@ -1,6 +1,10 @@
 import { GraphQLError } from 'graphql';
 import type { _DOLLAR_defs_Document } from '@accounter/green-invoice-graphql';
-import type { BillingCycle, ResolversTypes } from '../../../__generated__/types.js';
+import type {
+  BillingCycle,
+  ContractBillingStatus,
+  ResolversTypes,
+} from '../../../__generated__/types.js';
 import { Currency, DocumentType } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
 import {
@@ -11,6 +15,7 @@ import {
 } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
+import { createConcurrencyLimit } from '../../app-providers/green-invoice-rate-limit.js';
 import {
   getChargeBusinesses,
   getChargeDocumentsMeta,
@@ -30,10 +35,10 @@ import {
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { getDocumentNameFromType } from '../helpers/common.helper.js';
 import { describeContractsBilling } from '../helpers/contracts-billing.helper.js';
+import { checkDocumentIssue } from '../helpers/issue-check.helper.js';
 import {
   convertContractToDraft,
   deduceVatTypeFromBusiness,
-  executeDocumentIssue,
   filterAndHandleSwiftTransactions,
   getDocumentDateOutOfTransactions,
   getDraftTypeOutOfIssuedDocument,
@@ -46,11 +51,22 @@ import {
   hasOwnInvoice,
   validateDocumentLinkType,
 } from '../helpers/issue-document.helper.js';
-import { issueOnce } from '../helpers/issue-once.helper.js';
+import {
+  issueOnce,
+  isUnanswered,
+  isUnconfirmed,
+  settleAttempts,
+} from '../helpers/issue-once.helper.js';
+import { DocumentIssueAttemptsProvider } from '../providers/document-issue-attempts.provider.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
 import { IssuedDocumentsProvider } from '../providers/issued-documents.provider.js';
 import type { DocumentsModule, IGetIssuedDocumentsByIdsResult } from '../types.js';
 import { normalizeDocumentType } from './common.js';
+
+/** Few enough for Green Invoice, which takes three requests a second. */
+const DOCUMENTS_ISSUED_AT_ONCE = 3;
+
+const NOT_BILLED: ReadonlySet<ContractBillingStatus> = new Set(['TO_ISSUE', 'BLOCKED', 'PENDING']);
 
 export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
   Query: {
@@ -411,12 +427,22 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       };
       return draft;
     },
+    documentIssueChecks: async (_, { documents, sendEmail }, { injector }) => {
+      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      return Promise.all(
+        documents.map(document => checkDocumentIssue(injector, ownerId, document, { sendEmail })),
+      );
+    },
     contractsBilling: async (_, { issueMonth }, { injector }) => {
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       const contracts = (
         await injector.get(ContractsProvider).getContractsByAdminBusinessIdLoader.load(ownerId)
       ).filter(contract => contract.is_active);
       const clientIds = [...new Set(contracts.map(contract => contract.client_id))];
+      // Before the documents: one that was saved meanwhile is then among them
+      const attempts = await injector
+        .get(DocumentIssueAttemptsProvider)
+        .getAttemptsByOwnerIdLoader.load(ownerId);
       const [documents, clients, businesses] = await Promise.all([
         Promise.all(
           clientIds.map(id =>
@@ -442,6 +468,7 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
         contracts: describeContractsBilling(
           contracts,
           documents.flat(),
+          attempts,
           issueMonth,
           contract => contractIssueBlocker(contract, integrations.get(contract.client_id)) !== null,
         ).sort(
@@ -509,46 +536,76 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
   },
   Mutation: {
     issueGreenInvoiceDocuments: async (_, { generateDocumentsInfo }, { injector }) => {
-      const errors: string[] = [];
-
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      const limit = createConcurrencyLimit(DOCUMENTS_ISSUED_AT_ONCE);
+      let isAnswering = true;
+      let unconfirmedCount = 0;
 
-      await Promise.all(
-        generateDocumentsInfo.map(async document =>
-          issueOnce(injector, ownerId, document, () =>
-            executeDocumentIssue(injector, ownerId, document, undefined, true, undefined, true),
-          ).catch(e => {
-            console.error(e);
-            errors.push(`${document.client?.name ?? document.client?.id}: ${e.message}`);
+      const failures = await Promise.all(
+        generateDocumentsInfo.map(input =>
+          limit(async () => {
+            try {
+              if (!isAnswering) {
+                // One document that may or may not be out is enough to sort out
+                throw new GraphQLError('Not sent, as Green Invoice is not answering');
+              }
+              await issueOnce(injector, ownerId, { input, sendEmail: true });
+              return null;
+            } catch (error) {
+              isAnswering &&= !isUnanswered(error);
+              unconfirmedCount += isUnconfirmed(error) ? 1 : 0;
+              const { message } = errorSimplifier('Error issuing document', error);
+              return `${input.client?.name ?? input.client?.id}: ${message}`;
+            }
           }),
         ),
       );
 
       return {
         success: true,
-        errors,
+        errors: failures.filter(failure => failure !== null),
+        unconfirmedCount,
       };
     },
     issueGreenInvoiceDocument: async (
       _,
-      { input: initialInput, emailContent, attachment, chargeId, sendEmail = false },
+      { input, emailContent, attachment, chargeId, sendEmail },
       { injector },
     ) => {
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-      return executeDocumentIssue(
-        injector,
-        ownerId,
-        initialInput,
-        emailContent ?? undefined,
-        attachment ?? undefined,
-        chargeId ?? undefined,
-        sendEmail ?? false,
-      ).then(charge => {
+      try {
+        const document = await issueOnce(injector, ownerId, {
+          input,
+          emailContent,
+          attachment,
+          chargeId,
+          sendEmail: sendEmail ?? false,
+        });
+        const charge =
+          document.charge_id &&
+          (await injector.get(ChargesProvider).getChargeByIdLoader.load(document.charge_id));
         if (!charge) {
-          throw new GraphQLError('Failed to issue document');
+          throw new GraphQLError('The document was issued, but its charge was not found');
         }
         return charge;
-      });
+      } catch (error) {
+        throw errorSimplifier('Error issuing document', error);
+      }
+    },
+    checkUnconfirmedDocuments: async (_, __, { injector }) => {
+      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      const results = await settleAttempts(injector, ownerId);
+      return {
+        saved: results.flatMap(({ settled }) =>
+          settled.status === 'SAVED' ? [settled.document] : [],
+        ),
+        notIssuedCount: results.filter(({ settled }) => settled.status === 'NOT_ISSUED').length,
+        unconfirmed: results.flatMap(({ attempt: { input }, settled }) =>
+          settled.status === 'UNKNOWN'
+            ? [`${input.client?.name ?? input.client?.id}: ${settled.reason}`]
+            : [],
+        ),
+      };
     },
     previewDocument: async (_, { input: initialInput }, { injector }) => {
       validateDocumentLinkType(initialInput);
@@ -599,7 +656,7 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
     issueMonth: ({ issueMonth }) => issueMonth,
     documentsDate: ({ issueMonth }) => addMonthsToTimelessDate(issueMonth, 1),
     outstandingCount: ({ contracts }) =>
-      contracts.filter(({ status }) => status === 'TO_ISSUE' || status === 'BLOCKED').length,
+      contracts.filter(({ status }) => NOT_BILLED.has(status)).length,
     dueCount: ({ contracts }) => contracts.filter(({ status }) => status !== 'NOT_DUE').length,
     contracts: ({ contracts }) => contracts,
   },

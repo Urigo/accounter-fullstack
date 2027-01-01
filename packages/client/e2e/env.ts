@@ -51,6 +51,15 @@ export const SERVER_PORT = Number(process.env.E2E_SERVER_PORT || DEFAULT_SERVER_
 export const SERVER_URL = `http://localhost:${SERVER_PORT}`;
 export const GRAPHQL_URL = `${SERVER_URL}/graphql`;
 
+/**
+ * Where the server under test sends what is meant for Green Invoice: nothing answers there, unless
+ * a test starts the stand-in (`green-invoice/stand-in.ts`).
+ */
+export const GREEN_INVOICE_PORT = Number(process.env.E2E_GREEN_INVOICE_PORT || SERVER_PORT + 1);
+export const GREEN_INVOICE_URL = `http://localhost:${GREEN_INVOICE_PORT}`;
+/** What the server encrypts the credentials of other services with, in the database. */
+export const CREDENTIALS_ENCRYPTION_KEY = '0'.repeat(64);
+
 /** `vite preview`'s port. Not Vite's 4173 default, so a preview left running elsewhere can't be reused. */
 export const CLIENT_PORT = Number(process.env.E2E_CLIENT_PORT || 4183);
 export const CLIENT_URL = `http://localhost:${CLIENT_PORT}`;

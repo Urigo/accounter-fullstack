@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState, type ComponentProps, type ReactElement } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactElement } from 'react';
 import { format, subMonths } from 'date-fns';
 import { Receipt } from 'lucide-react';
 import { graphql } from 'react-relay';
 import { AccounterLoader, type PreviewDocumentInput } from '@/components/common/index.js';
 import { EditIssueDocumentContent } from '@/components/screens/documents/issue-documents/edit-issue-document-content.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
-import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
 import { t } from '../../../i18n/index.js';
 import type { IssueDocumentFromContractButtonQuery } from '../../../relay/__generated__/IssueDocumentFromContractButtonQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
+import { IssueReviewDialog } from '../../common/documents/issue-review/issue-review-dialog.js';
 import { convertNewDocumentDraftFragmentIntoPreviewDocumentInput } from '../../common/forms/issue-document/document-draft.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -35,7 +35,7 @@ type Props = ComponentProps<typeof Button> & {
 export const IssueDocumentFromContractModal = ({ contractId }: Props): ReactElement => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [documentDraft, setDocumentDraft] = useState<PreviewDocumentInput | undefined>(undefined);
-  const { issueDocuments } = useIssueMonthlyDocuments();
+  const [reviewed, setReviewed] = useState<PreviewDocumentInput | null>(null);
   const issueMonth = format(subMonths(new Date(), 1), 'yyyy-MM-dd') as TimelessDateString;
 
   // Opening the dialog fetches the drafts, unless they were fetched in the last 30 seconds.
@@ -59,16 +59,6 @@ export const IssueDocumentFromContractModal = ({ contractId }: Props): ReactElem
     }
   }, [data, setDocumentDraft]);
 
-  const onSubmit = useCallback(
-    async (draft: PreviewDocumentInput) => {
-      await issueDocuments({
-        generateDocumentsInfo: [draft],
-      });
-      setIsDialogOpen(false);
-    },
-    [issueDocuments],
-  );
-
   return (
     <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
       <DialogTrigger asChild>
@@ -91,11 +81,26 @@ export const IssueDocumentFromContractModal = ({ contractId }: Props): ReactElem
         {fetching ? (
           <AccounterLoader />
         ) : documentDraft ? (
-          <EditIssueDocumentContent draft={documentDraft} onApprove={onSubmit} />
+          <EditIssueDocumentContent
+            draft={documentDraft}
+            onApprove={setReviewed}
+            approveLabel={t('Review and issue')}
+            needsPreview
+          />
         ) : (
           <div className="text-center p-4 text-muted-foreground">
             {t('No document draft available to issue for this contract and period.')}
           </div>
+        )}
+        {reviewed && (
+          <IssueReviewDialog
+            documents={[reviewed]}
+            onClose={() => setReviewed(null)}
+            onSent={() => {
+              setReviewed(null);
+              setIsDialogOpen(false);
+            }}
+          />
         )}
       </DialogContent>
     </Dialog>
