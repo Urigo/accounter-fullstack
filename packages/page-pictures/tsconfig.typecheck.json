@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vitest/globals"],
+    "noEmit": true,
+    "rootDir": ".",
+    "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/page-pictures.tsbuildinfo"
+  },
+  "include": ["src", "tests", "vitest.config.ts"]
+}

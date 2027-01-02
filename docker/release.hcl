@@ -30,6 +30,14 @@ target "mcp-server" {
   platforms  = ["linux/amd64"]
 }
 
+# Not part of a release yet. `docker buildx bake -f docker/release.hcl page-pictures` builds it.
+target "page-pictures" {
+  dockerfile = "docker/Dockerfile"
+  target     = "page-pictures"
+  tags       = ["${REGISTRY}/accounter-page-pictures:${RELEASE}"]
+  platforms  = ["linux/amd64"]
+}
+
 target "email-gateway" {
   dockerfile = "packages/email-ingestion-gateway/Dockerfile"
   tags       = ["${REGISTRY}/accounter-email-gateway:${RELEASE}"]

@@ -1,0 +1,48 @@
+name: Page Pictures Tests
+
+on:
+  push:
+    paths:
+      - 'packages/page-pictures/**'
+      - '.github/workflows/page-pictures-test.yml'
+  pull_request:
+    paths:
+      - 'packages/page-pictures/**'
+      - '.github/workflows/page-pictures-test.yml'
+
+# A new push to a pull request cancels the runs of its older commits, so they don't hold runners
+# that the new run waits for. Every other run (a push to main or prod, a manual run) gets a group of
+# its own and is never cancelled.
+concurrency:
+  group:
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request' &&
+    github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: |
+          yarn install --immutable
+
+      - name: Typecheck
+        run: |
+          yarn workspace @accounter/page-pictures typecheck
+
+      # Builds first: the tests start the built service.
+      - name: Run tests
+        run: |
+          yarn workspace @accounter/page-pictures test
