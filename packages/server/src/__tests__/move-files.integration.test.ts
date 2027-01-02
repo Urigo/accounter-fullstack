@@ -519,7 +519,7 @@ describe('a run', () => {
   });
 
   it('ends at once when the server stops, and says nothing of the files on their way', async () => {
-    const files = await putMany(12);
+    const files = await putMany(20);
     const server = new AbortController();
     answers.set(files[6]!.address, () => {
       server.abort();
@@ -527,10 +527,13 @@ describe('a run', () => {
     });
     const result = await move({ signal: server.signal });
     expect(result).toMatchObject({ failed: 0, finished: false });
+    // Whatever was on its way may have been asked for.
+    const begun = files.filter(({ address }) => asked.includes(address));
+    expect(begun.length).toBeLessThanOrEqual(10);
     expect(linesOf('file-not-moved')).toEqual([]);
     expect(linesOf('picture-not-drawn')).toEqual([]);
     expect(result!.moved).toBeLessThanOrEqual(6);
-    expect(result!.left).toBe(12 - result!.moved);
+    expect(result!.left).toBe(20 - result!.moved);
 
     answers.set(files[6]!.address, answerWith(files[6]!.content));
     expect(await move()).toMatchObject({ moved: result!.left, left: 0, finished: true });
