@@ -4,11 +4,13 @@ import type { AddressInfo } from 'node:net';
 import { finished } from 'node:stream';
 import { kindOf, type Kind } from './kind.js';
 import { startProcess, type Answer } from './process.js';
+import { findsNames, reachable } from './reach.js';
 
 const LARGEST_FILE = 50 * 2 ** 20;
 const USUAL_DPI = 200;
 const WAITING_PER_DRAWING = 10;
 const RETRY_AFTER_SECONDS = 5;
+const LOOK_AGAIN_MS = 10 * 60_000;
 
 /** What the caller gets when there is no picture. CRASHED, KILLED and NOT_STARTED are for the log. */
 const ERRORS: Record<string, [status: number, code: string]> = {
@@ -22,6 +24,7 @@ const ERRORS: Record<string, [status: number, code: string]> = {
   TOO_SLOW: [422, 'TOO_SLOW'],
   BUSY: [503, 'BUSY'],
   NOT_STARTED: [503, 'BUSY'],
+  NOT_CLOSED_OFF: [503, 'NOT_CLOSED_OFF'],
 };
 
 /** A word in a font that the file does not bring along, which needs every part of the drawing. */
@@ -36,14 +39,21 @@ endstream endobj
 trailer <</Root 1 0 R>>`);
 
 /**
- * Starts the service. Port 0 takes any free port. `close` lets the drawings that run finish, and is
- * done when no process is left.
+ * Starts the service. Port 0 takes any free port. While it can reach one of the addresses in
+ * `mustNotReach`, it opens no files. `close` lets the drawings that run finish, and is done when no
+ * process is left.
  */
 export async function startPagePictures({
   port = 4010,
   drawingsAtOnce = 2,
   timeLimitMs = 20_000,
-}: { port?: number; drawingsAtOnce?: number; timeLimitMs?: number } = {}): Promise<{
+  mustNotReach = [],
+}: {
+  port?: number;
+  drawingsAtOnce?: number;
+  timeLimitMs?: number;
+  mustNotReach?: string[];
+} = {}): Promise<{
   port: number;
   close: () => Promise<void>;
 }> {
@@ -55,6 +65,20 @@ export async function startPagePictures({
   const waiting = new Set<(hasTurn: boolean) => void>();
   let running = 0;
   let next = startProcess();
+
+  async function lookAround() {
+    if (mustNotReach.length === 0) return null;
+    const [canReach, canFindNames] = await Promise.all([reachable(mustNotReach), findsNames()]);
+    if (canReach.length > 0) console.log(JSON.stringify({ canReach }));
+    return { canReach, canFindNames };
+  }
+  let surroundings = lookAround();
+  /** Until this is over, what the last look found counts. */
+  const lookAgain = () => {
+    const found = lookAround();
+    void found.then(() => (surroundings = found));
+  };
+  const looking = setInterval(lookAgain, LOOK_AGAIN_MS).unref();
 
   function takeProcess() {
     if (next.hasEnded()) next = startProcess();
@@ -100,6 +124,7 @@ export async function startPagePictures({
     async function work(): Promise<Answer> {
       entry.bytes = Number(request.headers['content-length'] ?? 0);
       if (entry.bytes > LARGEST_FILE) return { outcome: 'TOO_LARGE' };
+      if ((await surroundings)?.canReach.length) return { outcome: 'NOT_CLOSED_OFF' };
       // Nothing of a file is read while it waits, so those who wait take no memory.
       if (!(await takeTurn(AbortSignal.any([hungUp.signal, closing.signal])))) {
         return { outcome: 'BUSY' };
@@ -144,9 +169,13 @@ export async function startPagePictures({
   let canDraw: Promise<boolean> | undefined = tryDrawing();
 
   async function health(request: IncomingMessage, response: ServerResponse) {
-    const isHealthy = await (canDraw ??= tryDrawing());
-    if (!isHealthy) canDraw = undefined; // the next question tries again
-    send(request, response, isHealthy ? 200 : 503, { canDraw: isHealthy });
+    const [isDrawing, found] = await Promise.all([(canDraw ??= tryDrawing()), surroundings]);
+    const isClosedOff = !found?.canReach.length;
+    // The next question tries again.
+    if (!isDrawing) canDraw = undefined;
+    if (!isClosedOff) lookAgain();
+    const status = isDrawing && isClosedOff ? 200 : 503;
+    send(request, response, status, { canDraw: isDrawing, ...found });
   }
 
   server.on('request', (request, response) => {
@@ -164,6 +193,7 @@ export async function startPagePictures({
   let closed: Promise<void> | undefined;
   async function close() {
     closing.abort();
+    clearInterval(looking);
     await new Promise(resolve => server.close(resolve));
     await Promise.all([next.end(), canDraw]);
   }

@@ -194,6 +194,21 @@ describe('the program', () => {
     expect(ending).toEqual([1, null]);
   });
 
+  it('takes the addresses that it must not reach from its settings', async () => {
+    const wrong = start({ MUST_NOT_REACH: '127.0.0.1:1 accounter' });
+    expect(await text(wrong.stderr)).toContain(
+      'takes addresses such as 10.0.0.4:5432, not "accounter"',
+    );
+
+    // Nobody listens there, and this machine says so.
+    const service = start({ MUST_NOT_REACH: ' 127.0.0.1:1\n127.0.0.1:2 ' });
+    const [line] = (await once(service.stdout, 'data')) as [Buffer];
+    const { port } = JSON.parse(line.toString()) as { port: number };
+    const response = await fetch(`http://127.0.0.1:${port}/health`);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ canReach: ['127.0.0.1:1', '127.0.0.1:2'] });
+  });
+
   it('is not healthy when it cannot draw', async () => {
     const broken = path('../../../node_modules/.cache/page-pictures-broken');
     cpSync(path('../dist'), broken, { recursive: true });

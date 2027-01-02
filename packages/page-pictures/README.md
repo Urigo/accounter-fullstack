@@ -23,16 +23,17 @@ not a picture is JSON: `{ "error": "<CODE>" }`.
 `POST /pages/<n>?dpi=150` asks for a smaller picture, for a reader that pays for every byte, such as
 an AI assistant. From 50 to 200, which is the usual size.
 
-| Status | Code           | When                                                                                         |
-| ------ | -------------- | -------------------------------------------------------------------------------------------- |
-| `200`  |                | The picture, as `image/jpeg`.                                                                |
-| `404`  | `NO_SUCH_PAGE` | The file has fewer pages.                                                                    |
-| `413`  | `TOO_LARGE`    | The file has more than 50 MB, or it unpacks into more than 1 GB or 268 megapixels.           |
-| `415`  | `UNKNOWN_KIND` | It is none of the kinds below. Only its first bytes count, not what the caller says.         |
-| `422`  | `DAMAGED`      | It cannot be read, or the page is a scan that cannot be read and the picture would be empty. |
-| `422`  | `LOCKED`       | A PDF that asks for a password to be opened.                                                 |
-| `422`  | `TOO_SLOW`     | It took longer than the time limit, counted from when its turn came.                         |
-| `503`  | `BUSY`         | Too many wait already, or no process could be started. `retry-after` says when to ask again. |
+| Status | Code             | When                                                                                         |
+| ------ | ---------------- | -------------------------------------------------------------------------------------------- |
+| `200`  |                  | The picture, as `image/jpeg`.                                                                |
+| `404`  | `NO_SUCH_PAGE`   | The file has fewer pages.                                                                    |
+| `413`  | `TOO_LARGE`      | The file has more than 50 MB, or it unpacks into more than 1 GB or 268 megapixels.           |
+| `415`  | `UNKNOWN_KIND`   | It is none of the kinds below. Only its first bytes count, not what the caller says.         |
+| `422`  | `DAMAGED`        | It cannot be read, or the page is a scan that cannot be read and the picture would be empty. |
+| `422`  | `LOCKED`         | A PDF that asks for a password to be opened.                                                 |
+| `422`  | `TOO_SLOW`       | It took longer than the time limit, counted from when its turn came.                         |
+| `503`  | `BUSY`           | Too many wait already, or no process could be started. `retry-after` says when to ask again. |
+| `503`  | `NOT_CLOSED_OFF` | It can reach an address of `MUST_NOT_REACH`.                                                 |
 
 Only `BUSY` is worth asking again. A client that hangs up ends its drawing, or gives up its place
 among those who wait.
@@ -44,12 +45,13 @@ among those who wait.
 | `PORT`               | `4010`  | `0` takes any free port.                     |
 | `DRAWINGS_AT_ONCE`   | `2`     | Ten more may wait for each of them.          |
 | `TIME_LIMIT_SECONDS` | `20`    | For one drawing. What takes longer is ended. |
+| `MUST_NOT_REACH`     |         | See [below](#closing-it-off).                |
 
 The service listens on every address of the machine and asks nobody who they are. Only Accounter's
 server should be able to reach it.
 
-`startPagePictures({ port, drawingsAtOnce, timeLimitMs })` starts it from code, and resolves to
-`{ port, close }`. Another program can also start `dist/main.js` with `fork` of
+`startPagePictures({ port, drawingsAtOnce, timeLimitMs, mustNotReach })` starts it from code, and
+resolves to `{ port, close }`. Another program can also start `dist/main.js` with `fork` of
 `node:child_process`: then it ends with that program, however that one ends. The first line it
 prints is `{"port":4010}`.
 
@@ -127,11 +129,29 @@ machine by itself):
   shapes, letters and finished pixels reach native code.
 - Even without native code, a process can send signals to other processes of the same user.
 
-What can be gained that way has to be limited from outside. Run the service in a container of its
-own (`docker build -f docker/Dockerfile --target page-pictures .` makes the image): no secrets, no
-way out to the network, a read-only file system, a user without rights, and a memory limit. Where
-Accounter's server starts it on the same machine and as the same user, a file that takes over native
-code can read what that server can read.
+What can be gained that way has to be limited from outside. Where Accounter's server starts it on
+the same machine and as the same user, a file that takes over native code can read what that server
+can read.
+
+### Closing it off
+
+Run the service in a container of its own
+(`docker build -f docker/Dockerfile --target page-pictures .` makes the image): no secrets, no way
+out to the network, a read-only file system, a user without rights, and a memory limit.
+
+The way out is easily left open by mistake, and nothing would show it. So name what it must not
+reach, and it makes sure of that itself:
+
+```bash
+MUST_NOT_REACH="1.1.1.1:443 10.0.0.4:5432"
+```
+
+It tries these addresses when it starts, and every ten minutes. While one of them answers, be it
+with a refusal, the service opens no files, and `/health` answers `503` and names it under
+`canReach`. Take one on the internet, and one that your other servers use, such as the database.
+
+`canFindNames` in the same answer says whether it can look up names. That alone does not stop it.
+But a question for a name can carry something out as well, so better close this way too.
 
 **Memory:** plan 1.3 GB for each drawing at once, and 300 MB for the service and the process that
 waits. Usual files need much less: 180 MB for an invoice, 340 MB for a scanned page.

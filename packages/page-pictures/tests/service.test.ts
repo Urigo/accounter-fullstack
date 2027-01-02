@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { createServer, type AddressInfo } from 'node:net';
 import { deflateSync } from 'node:zlib';
 import sharp from 'sharp';
 import { fixture, pdf, plain, sides, slow } from './files.js';
@@ -231,5 +233,77 @@ describe('with one drawing at once', async () => {
     await first;
     expect(await Promise.all(waiting)).toEqual(Array(10).fill(200));
     expect(order).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 11]);
+  });
+});
+
+describe('with addresses that it must not reach', () => {
+  /** An address for examples in manuals. Nobody has it, and nobody answers there. */
+  const NOBODY = '192.0.2.1:9';
+  const healthOf = async (port: number) => {
+    const response = await fetch(`http://127.0.0.1:${port}/health`);
+    return { status: response.status, ...((await response.json()) as object) };
+  };
+  async function listen() {
+    const listener = createServer().listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    onTestFinished(() => void listener.close());
+    return `127.0.0.1:${(listener.address() as AddressInfo).port}`;
+  }
+  async function start(mustNotReach: string[]) {
+    const { port, close } = await startPagePictures({ port: 0, mustNotReach });
+    onTestFinished(close);
+    return port;
+  }
+
+  it('draws when it reaches none of them', { timeout: 15_000 }, async () => {
+    const port = await start([NOBODY]);
+    expect(await ask(port, RED)).toMatchObject({ status: 200 });
+    expect(await healthOf(port)).toEqual({
+      status: 200,
+      canDraw: true,
+      canReach: [],
+      canFindNames: expect.any(Boolean),
+    });
+  });
+
+  it('opens no file when it reaches one', { timeout: 15_000 }, async () => {
+    const somebody = await listen();
+    const port = await start([NOBODY, somebody]);
+    expect(await ask(port, RED)).toMatchObject({ status: 503, error: 'NOT_CLOSED_OFF' });
+    expect(await healthOf(port)).toMatchObject({
+      status: 503,
+      canDraw: true,
+      canReach: [somebody],
+    });
+    expect(log).toContainEqual({ canReach: [somebody] });
+  });
+
+  it('takes a refusal for an answer too', { timeout: 15_000 }, async () => {
+    const listener = createServer().listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    const closed = `127.0.0.1:${(listener.address() as AddressInfo).port}`;
+    listener.close();
+    await once(listener, 'close');
+    const port = await start([closed]);
+    expect(await healthOf(port)).toMatchObject({ status: 503, canReach: [closed] });
+  });
+
+  it('notices when a way opens, and when it is closed again', { timeout: 30_000 }, async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const somebody = await listen();
+    const addresses = [NOBODY];
+    const port = await start(addresses);
+    expect(await ask(port, RED)).toMatchObject({ status: 200 });
+
+    addresses[0] = somebody;
+    expect(await healthOf(port)).toMatchObject({ status: 200 });
+    vi.advanceTimersByTime(10 * 60_000);
+    await expect.poll(() => healthOf(port), { timeout: 8000 }).toMatchObject({ status: 503 });
+    expect(await ask(port, RED)).toMatchObject({ error: 'NOT_CLOSED_OFF' });
+
+    addresses[0] = NOBODY;
+    await expect.poll(() => healthOf(port), { timeout: 8000 }).toMatchObject({ status: 200 });
+    expect(await ask(port, RED)).toMatchObject({ status: 200 });
   });
 });

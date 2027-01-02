@@ -52,7 +52,9 @@ docker build -f docker/Dockerfile --target page-pictures -t accounter-page-pictu
 - The process runs as an unprivileged user: `node`, or `pwuser` in the email gateway. Apart from the
   gateway's, it cannot change the application's files.
 - **`page-pictures` opens files that strangers sent.** Give it no secrets, no way out to the network
-  and a read-only file system, as the check below does, and let only the API server reach it.
+  and a read-only file system, as the check below does, and let only the API server reach it. With
+  [`MUST_NOT_REACH`](../../packages/page-pictures/README.md#closing-it-off) it makes sure itself
+  that there is no way out.
 - It receives the stop signal directly and finishes open requests before it exits, so give it time:
   Docker ends a container after 10 seconds unless `docker stop -t` says otherwise.
 - **The server applies its migrations only when `MIGRATE_ON_START` is `1`.** It does so before it

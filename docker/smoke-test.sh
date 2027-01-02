@@ -13,7 +13,7 @@ run=accounter-smoke-$$
 
 cleanup() {
   docker rm -f "$run-server" "$run-server-2" "$run-server-failing" "$run-mcp" "$run-gateway" \
-    "$run-pictures" "$run-db" > /dev/null 2>&1 || true
+    "$run-pictures" "$run-pictures-open" "$run-db" > /dev/null 2>&1 || true
   docker network rm "$run" > /dev/null 2>&1 || true
   rm -f "$answer"
 }
@@ -161,7 +161,16 @@ check_stops "$run-server-2"
 echo "page-pictures"
 # As closed off as it is meant to be. It has drawn a page when its health check answers.
 docker run -d --name "$run-pictures" --network none --read-only --cap-drop ALL \
-  --security-opt no-new-privileges "$pictures_image" > /dev/null
+  --security-opt no-new-privileges -e MUST_NOT_REACH=1.1.1.1:443 "$pictures_image" > /dev/null
 wait_for "$run-pictures" http://localhost:4010/health
 check_unprivileged "$run-pictures" node
 check_stops "$run-pictures"
+
+echo "page-pictures that can reach the database"
+docker run -d --name "$run-pictures-open" --network "$run" -e MUST_NOT_REACH="$run-db:5432" \
+  "$pictures_image" > /dev/null
+wait_for "$run-pictures-open" http://localhost:4010/health 503
+expect "says why" \
+  "$(in_node "$run-pictures-open" "console.log((await (await fetch('http://localhost:4010/health')).json()).canReach.join())")" \
+  "$run-db:5432"
+check_stops "$run-pictures-open"
