@@ -137,11 +137,13 @@ export function filesPlugin(
       return refuse('NOT_FOUND');
     }
 
+    // What a browser may have already. A file never changes, but one that has moved can be another
+    // one for it: of some, all that was known at Cloudinary was the address of a picture.
+    const version = `${fileId}-${file.storage}${page === null ? '' : `-${page}-${PICTURES_VERSION}`}`;
     const headers = {
-      // Asked for again each time, as the person may have signed out, or lost their access. A file
-      // never changes, so its id is enough to tell a browser that it has it already.
+      // Asked for again each time, as the person may have signed out, or lost their access.
       'cache-control': 'private, no-cache',
-      etag: `"${page === null ? fileId : `${fileId}-${page}-${PICTURES_VERSION}`}"`,
+      etag: `"${version}"`,
       'referrer-policy': 'no-referrer',
       'cross-origin-resource-policy': 'same-site',
     };
@@ -217,11 +219,12 @@ function signalOf({ signal }: Request): AbortSignal {
  * program writes to a disk.
  */
 function namesOf(
-  { id, name, storageKey }: KeptFile,
+  { id, name, storageKey, movedFrom }: KeptFile,
   page: number | null,
   contentType: string,
 ): string {
-  const address = URL.canParse(storageKey) ? new URL(storageKey).pathname : '';
+  const recorded = movedFrom ?? storageKey;
+  const address = URL.canParse(recorded) ? new URL(recorded).pathname : '';
   const [given, stored] = [name ?? '', address].map(text => {
     const ending = ENDING.exec(text)?.[0] ?? '';
     return DOCUMENT_ENDINGS.has(ending.toLowerCase()) ? ending : '';

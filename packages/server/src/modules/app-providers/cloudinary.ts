@@ -1,10 +1,26 @@
 import { v2 as cloudinary } from 'cloudinary';
 import { Inject, Injectable, Scope } from 'graphql-modules';
+import { withTimeout } from '../../shared/helpers/promises.js';
 import { ENVIRONMENT } from '../../shared/tokens.js';
 import type { Environment } from '../../shared/types/index.js';
 
 /** What Cloudinary stores an upload as (`auto` is only a request option, never a result) */
 export type CloudinaryResourceType = 'image' | 'video' | 'raw';
+
+/** A file of the account, as Cloudinary's own list has it. */
+export type CloudinaryUpload = {
+  resourceType: CloudinaryResourceType;
+  publicId: string;
+  /** Absent for a file that Cloudinary keeps as it is, without looking into it (`raw`). */
+  format?: string;
+  /** The size of the file as it is kept. What is delivered at its address can have another one. */
+  bytes: number;
+  /** Where anybody gets it. */
+  address: string;
+};
+
+/** How long Cloudinary has to answer with a part of its list. */
+const LIST_TIMEOUT_MS = 60_000;
 
 @Injectable({
   scope: Scope.Singleton,
@@ -124,6 +140,52 @@ export class CloudinaryProvider {
           quality: 'auto:good',
         },
       ],
+    });
+  }
+
+  /** Every file that was uploaded to the account. The free plan allows 500 such requests an hour. */
+  public async listUploads(): Promise<CloudinaryUpload[]> {
+    const uploads: CloudinaryUpload[] = [];
+    for (const resourceType of ['image', 'raw', 'video'] as const) {
+      let cursor: string | undefined;
+      do {
+        let page;
+        try {
+          const request = cloudinary.api.resources({
+            resource_type: resourceType,
+            type: 'upload',
+            max_results: 500,
+            ...(cursor ? { next_cursor: cursor } : {}),
+          });
+          // The SDK has a time limit too, but goes on waiting when it is over.
+          page = await withTimeout(request, LIST_TIMEOUT_MS);
+        } catch (e) {
+          // The SDK rejects with a plain object, not an Error.
+          const reason = (e as { error?: { message?: string } })?.error?.message ?? 'no answer';
+          throw new Error(`Cloudinary did not list its files: ${reason}`, { cause: e });
+        }
+        for (const { public_id: publicId, format, bytes, secure_url: address } of page.resources) {
+          // A file that was deleted stays on the list while there is a backup of it, without a size.
+          if (bytes > 0) {
+            uploads.push({ resourceType, publicId, format, bytes, address });
+          }
+        }
+        cursor = page.next_cursor;
+      } while (cursor);
+    }
+    return uploads;
+  }
+
+  /**
+   * Where a file comes exactly as it is kept. At its usual address it may not: an account can be set
+   * to deliver pictures in a lower quality, and without what the camera noted in them.
+   *
+   * The address works for an hour, for whoever has it. Ask for it just before you use it.
+   */
+  public originalAddressOf({ resourceType, publicId, format }: CloudinaryUpload): string {
+    return cloudinary.utils.private_download_url(publicId, format ?? '', {
+      resource_type: resourceType,
+      type: 'upload',
     });
   }
 

@@ -350,12 +350,16 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         if (upload.kind === 'refused') {
           return refused(upload.reason);
         }
-        if (upload.kind === 'own') {
+        if (upload.kind === 'own' && businessId) {
+          const { fileUrl } = upload;
+          const moved = await injector
+            .get(FilesProvider)
+            .findMoved({ ownerId: businessId, address: fileUrl });
           return {
             label: url,
             isUrl: true,
-            load: () => fetchRemoteDocument(upload.fileUrl),
-            inStorage: { storage: 'CLOUDINARY', storageKey: upload.fileUrl },
+            load: moved?.load ?? (() => fetchRemoteDocument(fileUrl)),
+            inStorage: moved ?? { storage: 'CLOUDINARY', storageKey: fileUrl },
           };
         }
         return {

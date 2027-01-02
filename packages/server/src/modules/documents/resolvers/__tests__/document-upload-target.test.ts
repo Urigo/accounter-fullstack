@@ -53,13 +53,18 @@ const ADDRESS = {
   expiresAt: new Date('2027-01-02T01:00:00Z'),
 };
 
-/** `own`: what the server answers that keeps files itself, when asked for an address to send one to. */
+/**
+ * `own`: what the server answers that keeps files itself, when asked for an address to send one to.
+ * `hasMoved`: whether it has the file of `UPLOAD` by now.
+ */
 function injectorWith({
   configured = true,
   own = async () => null,
+  hasMoved = false,
 }: {
   configured?: boolean;
   own?: FilesProvider['addressForUpload'];
+  hasMoved?: boolean;
 } = {}): Injector {
   const cloudinary = {
     cloudName: configured ? CLOUD : undefined,
@@ -76,6 +81,8 @@ function injectorWith({
         return {
           fileIdIn: (address: string) => /^https:\/\/api\.example\.com\/files\/(.+)$/.exec(address)?.[1],
           findForReader: async (fileId: string) => (SHOWN.endsWith(fileId) ? KEPT : null),
+          findMoved: async ({ ownerId, address }: { ownerId: string; address: string }) =>
+            hasMoved && ownerId === BUSINESS && address === UPLOAD ? KEPT : null,
           addressForUpload: own,
         };
       }
@@ -156,7 +163,7 @@ describe('Mutation.createDocumentUploadTarget', () => {
 });
 
 describe('Mutation.batchUploadDocumentsFromUrls with direct uploads', () => {
-  async function sourcesFor(urls: string[], options?: { configured?: boolean }) {
+  async function sourcesFor(urls: string[], options?: Parameters<typeof injectorWith>[0]) {
     await callMutation(
       'batchUploadDocumentsFromUrls',
       { urls, chargeId: CHARGE_ID, isSensitive: false },
@@ -172,6 +179,14 @@ describe('Mutation.batchUploadDocumentsFromUrls with direct uploads', () => {
     expect(source!.inStorage).toEqual({ storage: 'CLOUDINARY', storageKey: UPLOAD });
     await source!.load();
     expect(fetchRemoteDocument).toHaveBeenCalledWith(UPLOAD);
+  });
+
+  it('takes one that has moved to our own storage from there', async () => {
+    const [source] = await sourcesFor([UPLOAD], { hasMoved: true });
+
+    expect(source!.inStorage).toBe(KEPT);
+    expect(await (await source!.load()).text()).toBe('kept');
+    expect(fetchRemoteDocument).not.toHaveBeenCalled();
   });
 
   it("fails the position of another business's upload without fetching it", async () => {

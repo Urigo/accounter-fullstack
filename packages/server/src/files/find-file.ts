@@ -10,6 +10,8 @@ export type KeptFile = {
   storage: 'CLOUDINARY' | 'OWN';
   /** Where the storage has it. */
   storageKey: string;
+  /** Where Cloudinary had it, when it was moved from there. */
+  movedFrom: string | null;
   name: string | null;
   /** Null for a file from before the list of files: then the storage knows. */
   contentType: string | null;
@@ -54,8 +56,8 @@ export async function findFile(
     async client => {
       await limitTo(client, businessIds);
       const { rows } = await client.query<KeptFile>(
-        `SELECT id, owner_id AS "ownerId", storage, storage_key AS "storageKey", name,
-          content_type AS "contentType"
+        `SELECT id, owner_id AS "ownerId", storage, storage_key AS "storageKey",
+          moved_from AS "movedFrom", name, content_type AS "contentType"
         FROM accounter_schema.files
         WHERE id = $1 AND owner_id = ANY ($2::uuid[])`,
         [fileId, businessIds],

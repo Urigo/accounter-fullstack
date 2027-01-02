@@ -59,7 +59,7 @@ export async function openFile(
 }
 
 /** A picture of a page. It is drawn when somebody looks at the page for the first time, and kept. */
-async function openPicture(
+export async function openPicture(
   env: Pick<Environment, 'pagePicturesUrl'>,
   storage: FileStorage,
   { ownerId, storageKey }: Pick<KeptFile, 'ownerId' | 'storageKey'>,

@@ -429,9 +429,27 @@ const FileStorageModel = zod
     FILE_STORAGE_CONTAINER: emptyString(zod.url({ protocol: /^https$/ }).optional()),
     FILE_STORAGE_FOLDER: optionalString,
     PAGE_PICTURES_URL: httpUrl,
+    MOVE_FILES_FROM_CLOUDINARY: emptyString(
+      zod
+        .union([
+          zod.literal('all'),
+          zod
+            .string()
+            // The id is also the name of the business's folder in the storage.
+            .transform(ids =>
+              ids
+                .toLowerCase()
+                .split(',')
+                .map(id => id.trim()),
+            )
+            .pipe(zod.array(zod.guid())),
+        ])
+        .optional(),
+    ),
     // Azure sets both for a server that has an identity.
     IDENTITY_ENDPOINT: optionalString,
     IDENTITY_HEADER: optionalString,
+    CLOUDINARY_API_KEY: optionalString,
   })
   .superRefine((data, ctx) => {
     if (data.FILE_STORAGE_CONTAINER && data.FILE_STORAGE_FOLDER) {
@@ -448,6 +466,15 @@ const FileStorageModel = zod
         path: ['FILE_STORAGE_CONTAINER'],
         message:
           'FILE_STORAGE_CONTAINER needs a server with a managed identity in Azure, which sets IDENTITY_ENDPOINT and IDENTITY_HEADER.',
+      });
+    }
+    const hasOwnStorage = data.FILE_STORAGE_CONTAINER || data.FILE_STORAGE_FOLDER;
+    if (data.MOVE_FILES_FROM_CLOUDINARY && !(hasOwnStorage && data.CLOUDINARY_API_KEY)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MOVE_FILES_FROM_CLOUDINARY'],
+        message:
+          'MOVE_FILES_FROM_CLOUDINARY needs where to move the files, FILE_STORAGE_CONTAINER or FILE_STORAGE_FOLDER, and the CLOUDINARY_ settings of the account that has them.',
       });
     }
   });
@@ -612,6 +639,8 @@ export const env = {
   fileStorage: toFileStorageConfig(fileStorage),
   /** The service that draws the pages of files that the server keeps itself (`packages/page-pictures`). */
   pagePicturesUrl: fileStorage.PAGE_PICTURES_URL ?? null,
+  /** Whose files the server moves from Cloudinary to where it keeps new ones: of these businesses. */
+  moveFilesFromCloudinary: fileStorage.MOVE_FILES_FROM_CLOUDINARY ?? null,
   hive: hive?.HIVE_TOKEN
     ? {
         hiveToken: hive.HIVE_TOKEN!,

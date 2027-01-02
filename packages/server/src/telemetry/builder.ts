@@ -31,7 +31,7 @@ const SECRET_QUERY_PARAMETERS = [
   'X-Amz-Security-Token',
 ];
 
-const CLOUDINARY_ORIGIN = 'https://res.cloudinary.com';
+const CLOUDINARY_ORIGINS = ['https://res.cloudinary.com', 'https://api.cloudinary.com'];
 
 function shouldIgnoreIncomingRequest(url: string | undefined): boolean {
   if (!url) {
@@ -139,7 +139,7 @@ export function buildOtelSdk(): NodeSDK | null {
         },
         '@opentelemetry/instrumentation-undici': {
           // A trace holds the address of each request, and there it opens the file for anybody.
-          ignoreRequestHook: request => request.origin === CLOUDINARY_ORIGIN,
+          ignoreRequestHook: request => CLOUDINARY_ORIGINS.includes(String(request.origin)),
         },
         '@opentelemetry/instrumentation-graphql': {
           enabled: true,

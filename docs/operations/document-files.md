@@ -89,6 +89,61 @@ Without the service, a photo is shown as it is, and so it is while the service d
 PDF has no preview then, and opens as always. AI assistants see the pages of a file only through the
 service.
 
+### Moving the files from Cloudinary
+
+New files go to your storage as soon as it is set. With `MOVE_FILES_FROM_CLOUDINARY` the server also
+moves those that are at Cloudinary, in the background and a few at a time
+(`packages/server/src/files/move-files.ts`). Name one business by its id first, look at some of its
+documents, and then set `all`.
+
+- **Set up the pictures first.** Cloudinary draws the previews of the files that it has. Without
+  `PAGE_PICTURES_URL`, a PDF has no preview once it has moved. With it, its first page is drawn on
+  the way.
+- **The addresses stay.** Each file opens at its address before, while and after it moves.
+- **A file counts as moved** only once it was read back from your storage and is as large as
+  Cloudinary's own list says. Usually it comes from its address. When an account is set to deliver
+  smaller pictures, the server asks for the original.
+- **Stop it whenever you like.** It goes on where it was. One server does it at a time. Whatever did
+  not work is tried again after an hour, behind the files that have not had their turn yet.
+- **Nothing is deleted at Cloudinary.** `files.moved_from` has the former address, so the files can
+  be led back (`2027-01-02T08-00-00.files-moved-from.ts` says how).
+
+The log has a line `files-moving` when it begins and after every 500 files, and a line `files-moved`
+each time it gets to the end:
+
+| Number         | What it says                                                                                                                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `businesses`   | Whose files: `all`, or how many businesses you named.                                                                                                                                  |
+| `moved`        | Files that were moved this time. `withoutPicture` of them have no preview, such as a locked PDF.                                                                                       |
+| `missing`      | Files that Cloudinary does not have, or that are not on its list. They stay where they are.                                                                                            |
+| `failed`       | Files that did not work this time. A line `file-not-moved` says why, for these and the missing ones.                                                                                   |
+| `left`         | Files of the businesses you named that are still at Cloudinary.                                                                                                                        |
+| `notCompared`  | Of all that have ever moved, files that are not on Cloudinary's list. Those of another account have none, and were moved as they came.                                                 |
+| `different`    | Of all that have ever moved, files that have another size than on Cloudinary's list.                                                                                                   |
+| `atCloudinary` | Files on Cloudinary's list, of all businesses.                                                                                                                                         |
+| `notListed`    | Of these, files that Accounter does not know. A line `files-not-listed` says how many are in each `folder`: the id of a business, `none` (files from before December 2026) or `other`. |
+| `withoutFile`  | Documents and receipts that know only an address at Cloudinary. A line `document-without-file` names each.                                                                             |
+
+**At Cloudinary, delete only files that have moved.** `files.moved_from` has their addresses there.
+What is `notListed` is of documents that were deleted or never saved, of a business that nobody
+belongs to any more, or of another program that uses the same account. Accounter cannot tell which.
+
+Before that, have your second copy, and restart the server, as files may have come since the last of
+these lines. Then read the new one:
+
+- `businesses` is `all`, and `different` is 0.
+- `left` is no more than `missing`, and you have opened each missing file in Accounter. When it
+  still opens, only Cloudinary's network has it. Download it, upload it as a new document, and
+  delete the old document, so that nothing is booked twice. The receipt of an expense can simply be
+  replaced. When it does not open and your account has backups, Cloudinary may be able to restore
+  it.
+- `withoutFile` is 0. Otherwise these documents still need their files at Cloudinary. Some were
+  added while the server was being upgraded to the version that has the list. A new migration that
+  calls `listFiles` puts them on it, as `2027-01-01T22-00-00.files-own-storage.ts` does. It leaves
+  out a document whose file is in the folder of another business, which you have to look at
+  yourself.
+- You know the accounts of the `notCompared` files. They may have larger originals of them.
+
 ### Files from a program
 
 `Mutation.createDocumentUploadTarget` gives a program that cannot sign in, such as the shell of an
