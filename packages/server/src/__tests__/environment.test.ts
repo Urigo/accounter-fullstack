@@ -123,17 +123,43 @@ describe('Environment Configuration', () => {
       expect(env.pagePicturesUrl).toBe('http://pictures.internal:4010');
     });
 
+    const account = { CLOUDINARY_NAME: 'a', CLOUDINARY_API_KEY: 'b', CLOUDINARY_API_SECRET: 'c' };
+    const [one, other] = [
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+    ];
+
+    it.each([
+      ['', null],
+      ['all', 'all'],
+      [one, [one]],
+      [`${one}, ${other}`, [one, other]],
+      ['ABCDEF00-0000-4000-8000-000000000003', ['abcdef00-0000-4000-8000-000000000003']],
+    ])('gets the files of Cloudinary that %o names', async (named, businesses) => {
+      const settings = { FILE_STORAGE_FOLDER: '/a', ...account, MOVE_FILES_FROM_CLOUDINARY: named };
+      expect((await envWith(settings)).moveFilesFromCloudinary).toEqual(businesses);
+    });
+
     it.each([
       ['two at once', { FILE_STORAGE_CONTAINER: container, FILE_STORAGE_FOLDER: '/a', ...identity }],
       ['a container without an identity', { FILE_STORAGE_CONTAINER: container }],
       ['no encryption', { FILE_STORAGE_CONTAINER: container.replace('https', 'http'), ...identity }],
       ['no address of the service', { PAGE_PICTURES_URL: 'pictures:4010' }],
+      ['files to move to nowhere', { ...account, MOVE_FILES_FROM_CLOUDINARY: 'all' }],
+      [
+        'files to move from no account',
+        { FILE_STORAGE_FOLDER: '/a', MOVE_FILES_FROM_CLOUDINARY: 'all' },
+      ],
+      [
+        'files to move of something that is no business',
+        { FILE_STORAGE_FOLDER: '/a', ...account, MOVE_FILES_FROM_CLOUDINARY: '1' },
+      ],
     ])('does not start with %s', async (_, settings) => {
       const exit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as never);
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       await envWith(settings).catch(() => {});
       expect(exit).toHaveBeenCalledWith(1);
-      expect(error.mock.calls.join(' ')).toMatch(/FILE_STORAGE_|PAGE_PICTURES_URL/);
+      expect(error.mock.calls.join(' ')).toMatch(/FILE_STORAGE_|PAGE_PICTURES_URL|MOVE_FILES/);
     });
   });
 

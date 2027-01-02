@@ -22,7 +22,7 @@ import type { Environment } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { storedFileAddress } from '../helpers/stored-file-address.helper.js';
-import type { IGetFileQuery, IInsertFileQuery } from '../types.js';
+import type { IFindMovedFileQuery, IGetFileQuery, IInsertFileQuery } from '../types.js';
 
 const { log } = getLogger(import.meta.url);
 
@@ -37,6 +37,13 @@ const insertFile = sql<IInsertFileQuery>`
   )
   ON CONFLICT (owner_id, storage, storage_key) DO UPDATE SET storage_key = EXCLUDED.storage_key
   RETURNING id;`;
+
+const findMovedFile = sql<IFindMovedFileQuery>`
+  SELECT id
+  FROM accounter_schema.files
+  WHERE owner_id = $ownerId! AND moved_from = $address!
+  ORDER BY id
+  LIMIT 1;`;
 
 const getFile = sql<IGetFileQuery>`
   SELECT id, owner_id, storage, storage_key, name, content_type
@@ -84,6 +91,13 @@ export async function addFile(
   { id, ownerId, storage, storageKey, file }: NewFile,
   db: IDatabaseConnection,
 ): Promise<string> {
+  if (storage === 'CLOUDINARY') {
+    // Somebody can attach a file again by its address there, and it may have moved since.
+    const [moved] = await findMovedFile.run({ ownerId, address: storageKey }, db);
+    if (moved) {
+      return moved.id;
+    }
+  }
   const content = file && Buffer.from(await file.arrayBuffer());
   const [added] = await insertFile.run(
     {

@@ -16,6 +16,7 @@ import { env } from './environment.js';
 import { filesPlugin } from './files/files-plugin.js';
 import { cleanUpSignInData } from './jobs/clean-up-sign-in-data.js';
 import { cleanupExpiredInvitations, type Logger } from './jobs/cleanup-expired-invitations.js';
+import { startMovingFiles } from './jobs/move-files.js';
 import { scheduleDailyAtUtc, scheduleEvery } from './jobs/utils.js';
 import { createGraphQLApp } from './modules-app.js';
 import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rates-client.js';
@@ -347,6 +348,10 @@ async function main() {
     timezone: 'UTC',
   });
 
+  const filesMove = env.moveFilesFromCloudinary
+    ? startMovingFiles(env, env.moveFilesFromCloudinary, dbProvider)
+    : null;
+
   const oauthServer = createOAuthServer(env, application.injector);
   // Anyone may start a request to connect an app. What is not answered is over within an hour, and
   // must not pile up until the daily cleanup.
@@ -451,6 +456,7 @@ async function main() {
     priceIndexSchedule?.cancel();
     exchangeRatesSchedule?.cancel();
     securityEodPricesSchedule?.cancel();
+    filesMove?.cancel();
     dbClientWatchdog.stop();
     poolMonitor?.stop();
 

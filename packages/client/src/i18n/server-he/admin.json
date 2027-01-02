@@ -44,6 +44,8 @@
   "Error on uploading file to cloudinary": "שגיאה בהעלאת הקובץ ל-Cloudinary",
   "Cloudinary responded \"{0}\"": "תשובת Cloudinary: \"{0}\"",
   "Cloudinary responded \"no result\"": "תשובת Cloudinary: \"אין תוצאה\"",
+  "Cloudinary did not list its files: {0}": "לא התקבלה מ-Cloudinary רשימת הקבצים: {0}",
+  "Cloudinary did not list its files: no answer": "לא התקבלה מ-Cloudinary רשימת הקבצים: אין תשובה",
   "Error on deleting file [{0}] from cloudinary": "שגיאה במחיקת הקובץ [{0}] מ-Cloudinary",
   "Failed fetching data for ID=\"{0}\"": "טעינת הנתונים עבור מזהה \"{0}\" נכשלה",
   "Unexpected response": "תשובה בלתי צפויה",

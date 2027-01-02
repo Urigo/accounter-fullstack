@@ -327,6 +327,7 @@ import migration_2027_01_01T17_00_00_second_step from './actions/2027-01-01T17-0
 import migration_2027_01_01T18_00_00_document_issue_attempts from './actions/2027-01-01T18-00-00.document-issue-attempts.js';
 import migration_2027_01_01T20_00_00_files from './actions/2027-01-01T20-00-00.files.js';
 import migration_2027_01_01T22_00_00_files_own_storage from './actions/2027-01-01T22-00-00.files-own-storage.js';
+import migration_2027_01_02T08_00_00_files_moved_from from './actions/2027-01-02T08-00-00.files-moved-from.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -658,6 +659,7 @@ export const MIGRATIONS = [
   migration_2027_01_01T18_00_00_document_issue_attempts,
   migration_2027_01_01T20_00_00_files,
   migration_2027_01_01T22_00_00_files_own_storage,
+  migration_2027_01_02T08_00_00_files_moved_from,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

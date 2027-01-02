@@ -185,6 +185,7 @@ describe('buildOtelSdk', () => {
       const isIgnored = config['@opentelemetry/instrumentation-undici']?.ignoreRequestHook;
       const to = (origin: string) => isIgnored?.({ origin } as never);
       expect(to('https://res.cloudinary.com')).toBe(true);
+      expect(to('https://api.cloudinary.com')).toBe(true);
       expect(to('https://api.example.com')).toBe(false);
     });
 

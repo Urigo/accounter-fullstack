@@ -1,8 +1,9 @@
 import { createPool, sql, type DatabasePool } from 'slonik';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import z from 'zod';
-import migration from '../actions/2027-01-01T20-00-00.files.js';
+import migration, { listFiles } from '../actions/2027-01-01T20-00-00.files.js';
 import ownStorage from '../actions/2027-01-01T22-00-00.files-own-storage.js';
+import movedFrom from '../actions/2027-01-02T08-00-00.files-moved-from.js';
 import { createConnectionString } from '../connection-string.js';
 import { env } from '../environment.js';
 import { assertLocalDatabase } from '../local-db-guard.js';
@@ -392,5 +393,102 @@ describe('the list of files', () => {
     });
 
     it('leaves the row rules and the trigger as they were too', expectRulesAsBefore);
+  });
+
+  describe('once files move there from Cloudinary', () => {
+    beforeAll(() => runMigrationAs(testPool, OWNER_ROLE, movedFrom), 60_000);
+
+    const allFiles = () =>
+      testPool.any(sql.type(
+        z.object({ id: z.string(), storage: z.string(), moved_from: z.string().nullable() }),
+      )`SELECT id, storage, moved_from FROM accounter_schema.files ORDER BY id`);
+    const move = (id: string) =>
+      testPool.query(sql.unsafe`
+        UPDATE accounter_schema.files
+        SET storage = 'OWN', storage_key = 'a/' || id, moved_from = storage_key
+        WHERE id = ${id}
+      `);
+    /** Runs what the comment of the migration says, word for word. */
+    async function leadBack() {
+      await testPool.transaction(async connection => {
+        await connection.query(sql.unsafe`SET LOCAL ROLE ${sql.identifier([OWNER_ROLE])}`);
+        await connection.query(sql.unsafe`
+          ALTER TABLE accounter_schema.files NO FORCE ROW LEVEL SECURITY;
+        `);
+        await connection.query(sql.unsafe`
+          UPDATE accounter_schema.files file
+            SET storage = 'CLOUDINARY', storage_key = moved_from, moved_from = NULL
+            WHERE moved_from IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM accounter_schema.files there
+                WHERE there.owner_id = file.owner_id
+                  AND there.storage = 'CLOUDINARY' AND there.storage_key = file.moved_from
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM accounter_schema.files twin
+                WHERE twin.owner_id = file.owner_id
+                  AND twin.moved_from = file.moved_from AND twin.id < file.id
+              );
+        `);
+        await connection.query(sql.unsafe`
+          ALTER TABLE accounter_schema.files FORCE ROW LEVEL SECURITY;
+        `);
+      });
+    }
+
+    it('knows where each of them was, and they can be led back as the migration says', async () => {
+      const [documents, receipts] = [await filesOfDocuments(), await filesOfReceipts()];
+      const ids = [documents.get('uploaded')!.file_id!, receipts.get('ofADraft')!.file_id!];
+      for (const id of ids) {
+        await move(id);
+      }
+      const moved = { file_id: ids[0], storage: 'OWN', storage_key: `a/${ids[0]}` };
+      expect((await filesOfDocuments()).get('uploaded')).toMatchObject(moved);
+
+      // Their addresses are still recorded. That does not put them on the list again.
+      const list = await allFiles();
+      await testPool.transaction(listFiles);
+      expect(await allFiles()).toEqual(list);
+      expect((await filesOfReceipts()).get('ofADraft')).toMatchObject({ storage: 'OWN' });
+
+      await leadBack();
+      expect(await filesOfDocuments()).toEqual(documents);
+      expect(await filesOfReceipts()).toEqual(receipts);
+      await expectRulesAsBefore();
+    });
+
+    it('leads a file back once that is on the list twice', async () => {
+      const again = (address: string) =>
+        testPool.oneFirst(sql.type(z.object({ id: z.string() }))`
+          INSERT INTO accounter_schema.files (owner_id, storage, storage_key)
+          VALUES (${OWNER_A}, 'CLOUDINARY', ${address})
+          RETURNING id
+        `);
+      const files = await filesOfDocuments();
+      const [both, one] = [files.get('uploaded')!, files.get('pictureOnly')!];
+      await move(both.file_id!);
+      const secondOfBoth = await again(both.storage_key!);
+      await move(secondOfBoth);
+      await move(one.file_id!);
+      const secondOfOne = await again(one.storage_key!);
+
+      await leadBack();
+      const list = new Map((await allFiles()).map(file => [file.id, file]));
+      expect(list.get(both.file_id!)).toMatchObject({ storage: 'CLOUDINARY', moved_from: null });
+      expect(list.get(secondOfBoth)).toMatchObject({
+        storage: 'OWN',
+        moved_from: both.storage_key,
+      });
+      expect(list.get(one.file_id!)).toMatchObject({ storage: 'OWN', moved_from: one.storage_key });
+      expect(list.get(secondOfOne)).toMatchObject({ storage: 'CLOUDINARY', moved_from: null });
+    });
+
+    it('knows no former place of a file that has not moved', async () => {
+      await expect(
+        testPool.query(sql.unsafe`
+          UPDATE accounter_schema.files SET moved_from = storage_key WHERE storage = 'CLOUDINARY'
+        `),
+      ).rejects.toMatchObject({ constraint: 'files_moved_from_check' });
+    });
   });
 });

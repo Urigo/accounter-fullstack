@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -519,7 +519,7 @@ describe('what they get', () => {
       'content-length': String(file.content.length),
       'content-type': 'application/pdf',
       'cross-origin-resource-policy': 'same-site',
-      etag: `"${file.id}"`,
+      etag: `"${file.id}-CLOUDINARY"`,
       'referrer-policy': 'no-referrer',
       'x-content-type-options': 'nosniff',
     });
@@ -532,7 +532,7 @@ describe('what they get', () => {
     expect(Object.fromEntries(response.headers)).toMatchObject({
       'content-disposition': `inline; filename="${file.id}-2.jpg"; filename*=UTF-8''Invoice%2017-2.jpg`,
       'content-type': 'image/jpeg',
-      etag: `"${file.id}-2-1"`,
+      etag: `"${file.id}-CLOUDINARY-2-1"`,
     });
     expect(await response.text()).toMatch(/^page 2 of /);
   });
@@ -943,6 +943,31 @@ describe('a server that keeps the files itself', () => {
       ['1', 'Invoice "17".pdf', target.fileId].toSorted(),
     );
   }, 20_000);
+
+  it('opens one that has moved here from Cloudinary anew, with the ending that it had there', async () => {
+    const { cookie } = await signIn({ [OURS]: 'business_owner' });
+    const file = await keep({ name: null });
+    const before = await open(file.path, { cookie });
+    await expectOpened(before, file);
+
+    const key = `${OURS}/${file.id}`;
+    await mkdir(join(folder, OURS), { recursive: true });
+    await writeFile(join(folder, key), 'the table itself');
+    await pool().query(
+      `UPDATE ${qualifyTable('files')}
+      SET storage = 'OWN', storage_key = $2, content_type = 'application/octet-stream',
+        moved_from = replace(storage_key, '.pdf', '.xlsx')
+      WHERE id = $1`,
+      [file.id, key],
+    );
+    const headers = { cookie, 'if-none-match': before.headers.get('etag')! };
+    const after = await keeping.fetch(new URL(file.path, API_URL).href, { method: 'GET', headers });
+    expect(after.status).toBe(200);
+    expect(await after.text()).toBe('the table itself');
+    expect(after.headers.get('content-disposition')).toBe(
+      `attachment; filename="${file.id}.xlsx"; filename*=UTF-8''${file.id}.xlsx`,
+    );
+  });
 
   it('is enough for a document that needs nothing but its file', async () => {
     const { uploadUrl, fileId } = await newTarget();
