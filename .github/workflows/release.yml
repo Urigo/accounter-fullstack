@@ -39,10 +39,10 @@ jobs:
       AZURE_API_APP: ${{ secrets.AZURE_API_APP }}
       AZURE_MCP_APP: ${{ secrets.AZURE_MCP_APP }}
       AZURE_GATEWAY_APP: ${{ secrets.AZURE_GATEWAY_APP }}
+      AZURE_PICTURES_APP: ${{ secrets.AZURE_PICTURES_APP }}
       API_URL: ${{ secrets.API_URL }}
       MCP_URL: ${{ secrets.MCP_URL }}
       GATEWAY_URL: ${{ secrets.GATEWAY_URL }}
-      IMAGES: accounter-server accounter-mcp-server accounter-email-gateway
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,8 +73,14 @@ jobs:
             [ "$commit" = "$head" ] || stop "prod is at ${head::9} by now, so ${commit::9} is not released any more."
           fi
           git merge-base --is-ancestor "$commit" origin/main || stop "${commit::9} is not on main."
+          images="accounter-server accounter-mcp-server accounter-email-gateway"
+          # Going back also has to work to a version from before this one existed.
+          if git cat-file -e "$commit:packages/page-pictures" 2> /dev/null; then
+            images="$images accounter-page-pictures"
+          fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "RELEASE=${commit::9}" >> "$GITHUB_ENV"
+          echo "IMAGES=$images" >> "$GITHUB_ENV"
 
       - name: Sign in to Azure
         id: azure
@@ -104,9 +110,8 @@ jobs:
         run: |
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$COMMIT"
           cd "$RUNNER_TEMP/source"
-          docker buildx bake -f "$GITHUB_WORKSPACE/docker/release.hcl"
-          sh docker/smoke-test.sh "$REGISTRY/accounter-server:$RELEASE" \
-            "$REGISTRY/accounter-mcp-server:$RELEASE" "$REGISTRY/accounter-email-gateway:$RELEASE"
+          docker buildx bake -f "$GITHUB_WORKSPACE/docker/release.hcl" ${IMAGES//accounter-/}
+          sh docker/smoke-test.sh $(printf "$REGISTRY/%s:$RELEASE " $IMAGES)
 
       - name: Upload the images
         if: steps.images.outputs.exist == 'false'

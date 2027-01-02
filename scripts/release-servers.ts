@@ -1,13 +1,14 @@
-// Puts a version of the three servers live without an interruption. `.github/workflows/release.yml`
-// runs it; docs/operations/releases.md explains the whole release.
+// Puts a version of the servers live without an interruption. `.github/workflows/release.yml` runs it;
+// docs/operations/releases.md explains the whole release.
 //
 //   node scripts/release-servers.ts switch <version>
 //   node scripts/release-servers.ts clean-up
 //
 // Every server runs on Azure App Service, with a second slot beside the live one that is stopped
 // between releases. The new version starts in the second slots, where the API server also applies its
-// migrations. Once all of them answer, Azure swaps the slots, the API server first. The version that
-// was live ends up in the second slot, so going back to it is the same release the other way round.
+// migrations. Once all of them answer, Azure swaps the slots, and a server that others call goes before
+// them. The version that was live ends up in the second slot, so going back to it is the same release
+// the other way round.
 //
 // Needs the Azure CLI, signed in, and the settings that `serversFrom` reads. The workflow's log is
 // public: say nothing here that names a server, its address or a setting.
@@ -48,8 +49,8 @@ export type Server = {
   isApi?: boolean;
   /** Its resource id in Azure. */
   app: string;
-  /** Where its users reach it. */
-  publicUrl: string;
+  /** Where its users reach it. Null for one that only the API server reaches. */
+  publicUrl: string | null;
 };
 
 export type Answer = { status: number; body: string; release: string | null };
@@ -77,6 +78,7 @@ export function serversFrom(env: NodeJS.ProcessEnv): { registry: string; servers
     if (!value) throw new Error(`${name} is not set. See docs/operations/releases.md.`);
     return value;
   };
+  const pagePictures = env['AZURE_PICTURES_APP'];
   return {
     registry: setting('AZURE_REGISTRY'),
     servers: [
@@ -102,8 +104,28 @@ export function serversFrom(env: NodeJS.ProcessEnv): { registry: string; servers
         app: setting('AZURE_GATEWAY_APP'),
         publicUrl: setting('GATEWAY_URL'),
       },
+      ...(pagePictures
+        ? [
+            {
+              name: 'Page pictures',
+              image: 'accounter-page-pictures',
+              healthPath: '/health',
+              app: pagePictures,
+              publicUrl: null,
+            },
+          ]
+        : []),
     ],
   };
+}
+
+/** Those that a version has an image of. An older version can lack one, and that server stays as it is. */
+export function serversIn(images: string | undefined, servers: Server[]): Server[] {
+  const found = servers.filter(({ image }) => images?.split(' ').includes(image));
+  if (!found.some(server => server.isApi)) {
+    throw new Error('IMAGES does not name the images of this version.');
+  }
+  return found;
 }
 
 /** What this script needs of Azure's own API. */
@@ -234,6 +256,7 @@ export async function switchTo(
   });
   type State = (typeof states)[number];
   const changing = states.filter(({ live, wanted }) => live !== wanted);
+  // The API server is the first of them.
   const before = changing[0] ? versionOf(changing[0].live) : null;
 
   /** Asks until the answers are good. When the time is up, returns what the last one was. */
@@ -255,6 +278,7 @@ export async function switchTo(
   // After a switch this machine asks the public addresses, and if they turned it away, a version
   // that works would look broken. A live version that is down does not stop its own repair.
   await all(states, async ({ name, publicUrl, healthPath }) => {
+    if (!publicUrl) return;
     const isClear = (status: number) => status < 300 || status >= 500;
     const status = await statusAt(`${publicUrl}${healthPath}`, outside, isClear);
     if (!isClear(status)) {
@@ -368,13 +392,17 @@ export async function switchTo(
       }
     }
 
-    const problem = await problemAt(
-      `${publicUrl}${healthPath}`,
-      PUBLIC_LIMIT,
-      ({ status, release }) =>
-        status === 200 &&
-        (isChanging ? release === releases.get(server) : (release ?? version) === version),
-    );
+    // Nobody can ask one that only the API server reaches. But a swap goes through only once the new
+    // version has started with the live slot's settings.
+    const problem =
+      publicUrl &&
+      (await problemAt(
+        `${publicUrl}${healthPath}`,
+        PUBLIC_LIMIT,
+        ({ status, release }) =>
+          status === 200 &&
+          (isChanging ? release === releases.get(server) : (release ?? version) === version),
+      ));
     if (problem && !isChanging) {
       throw new Error(
         `${name}: its users get no answer now. ${version} is live and does not work (${problem}). Go back to the version before it, ${versionOf(second)}.`,
@@ -390,13 +418,18 @@ export async function switchTo(
     }
     log(`${name}: ${version} is live${isChanging ? '' : ' already'}.`);
   }
-  // The others call the API server, so it goes first.
+  // One that others call goes before them. The API server calls those that only it reaches, and all the
+  // others call the API server.
+  await all(
+    states.filter(server => !server.publicUrl),
+    goLive,
+  );
   await all(
     states.filter(server => server.isApi),
     goLive,
   );
   await all(
-    states.filter(server => !server.isApi),
+    states.filter(server => server.publicUrl && !server.isApi),
     goLive,
   );
   return { version, before };
@@ -407,9 +440,11 @@ export async function liveNow({ servers }: { servers: Server[] }, outside: Outsi
   const { config } = azure(outside);
   const versions = await all(servers, async ({ name, app, publicUrl, healthPath }) => {
     const { linuxFxVersion } = await config(app);
+    const live = `${name} ${versionOf(linuxFxVersion)}`;
+    if (!publicUrl) return live;
     const status = await statusAt(`${publicUrl}${healthPath}`, outside, code => code === 200);
     const trouble = status ? ` (answers ${status})` : ' (does not answer)';
-    return `${name} ${versionOf(linuxFxVersion)}${status === 200 ? '' : trouble}`;
+    return `${live}${status === 200 ? '' : trouble}`;
   });
   return versions.join(', ');
 }
@@ -502,7 +537,8 @@ async function main([command, version]: string[], env: NodeJS.ProcessEnv) {
     if (file) appendFileSync(file, `${text}\n`);
   };
   try {
-    const { before } = await switchTo(version!, settings, outside);
+    const servers = serversIn(env['IMAGES'], settings.servers);
+    const { before } = await switchTo(version!, { ...settings, servers }, outside);
     summarize(
       before
         ? `**${version}** is live. Before it: **${before}**.\n\nTo return to that one, run this workflow on \`prod\` with \`${before}\`. That does not undo migrations.`

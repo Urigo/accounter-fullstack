@@ -6,8 +6,7 @@ any host that runs containers can serve them. One file,
 [`docker/Dockerfile`](../../docker/Dockerfile), has a target for each. The email gateway has
 [its own](../../packages/email-ingestion-gateway/Dockerfile), because it needs Chromium.
 
-A [release](releases.md) builds and starts them by itself, except for `page-pictures`, which nothing
-uses yet.
+A [release](releases.md) builds and starts them by itself.
 
 ## Build
 
@@ -36,8 +35,8 @@ docker build -f docker/Dockerfile --target page-pictures -t accounter-page-pictu
   they start.
 - `RELEASE` is the commit shown as `release` on every server log line, and in the `x-release` header
   of `/ready`.
-- [`docker/release.hcl`](../../docker/release.hcl) builds the three images of a release at once, for
-  the processors that servers have:
+- [`docker/release.hcl`](../../docker/release.hcl) builds the images of a release at once, for the
+  processors that servers have:
   `RELEASE=$(git rev-parse --short=9 HEAD) docker buildx bake -f docker/release.hcl`
 
 ## Run

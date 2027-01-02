@@ -1,4 +1,4 @@
-# The three images of a release, built at the same time. From the repo root:
+# The images of a release, built at the same time. From the repo root:
 #
 #   RELEASE=$(git rev-parse --short=9 HEAD) docker buildx bake -f docker/release.hcl
 
@@ -12,7 +12,7 @@ variable "RELEASE" {
 }
 
 group "default" {
-  targets = ["server", "mcp-server", "email-gateway"]
+  targets = ["server", "mcp-server", "email-gateway", "page-pictures"]
 }
 
 target "server" {
@@ -30,7 +30,6 @@ target "mcp-server" {
   platforms  = ["linux/amd64"]
 }
 
-# Not part of a release yet. `docker buildx bake -f docker/release.hcl page-pictures` builds it.
 target "page-pictures" {
   dockerfile = "docker/Dockerfile"
   target     = "page-pictures"
