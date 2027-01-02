@@ -1,7 +1,9 @@
 import { type ReactElement } from 'react';
+import { FileText } from 'lucide-react';
 import type { ChargeMatchCardFieldsFragment } from '../../gql/graphql.js';
 import { ltr, t } from '../../i18n/index.js';
 import { MatchReasons } from '../charge-matches/match-reasons.js';
+import { FilePicture } from '../common/file-picture.js';
 import { Score } from '../common/index.js';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.js';
@@ -80,10 +82,16 @@ export const ChargeDetailCard = ({
             target="_blank"
             rel="noreferrer"
           >
-            <img
+            <FilePicture
               src={documentWithImage.image.toString()}
               alt={t('Document preview')}
               className="max-h-56 w-auto rounded-md border object-contain"
+              fallback={
+                <span className="flex items-center gap-2 text-sm text-blue-700">
+                  <FileText className="size-5" />
+                  {t('Open File')}
+                </span>
+              }
             />
           </a>
         ) : (

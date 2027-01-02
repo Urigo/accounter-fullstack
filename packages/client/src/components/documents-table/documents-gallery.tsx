@@ -1,7 +1,9 @@
 import { useState, type ReactElement } from 'react';
+import { FileText } from 'lucide-react';
 import { DocumentsGalleryFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { t } from '../../i18n/index.js';
+import { FilePicture } from '../common/file-picture.js';
 import { EditDocumentModal } from '../common/index.js';
 import { Badge } from '../ui/badge.js';
 import {
@@ -62,7 +64,17 @@ export const DocumentsGallery = ({
                         <div className="flex rounded-lg h-full bg-gray-100 p-2 m-2 flex-col">
                           {/* Mantine's `withPlaceholder` drew a grey box for a missing src;
                               the wrapper above is already that grey box. */}
-                          <img alt={t('Document scan')} src={doc.image?.toString()} />
+                          <FilePicture
+                            alt={t('Document scan')}
+                            src={doc.image?.toString()}
+                            fallback={
+                              <FileText
+                                role="img"
+                                aria-label={t('Document scan')}
+                                className="m-12 size-10 text-gray-500"
+                              />
+                            }
+                          />
                         </div>
                       </button>
                     </div>

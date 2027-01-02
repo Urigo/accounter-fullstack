@@ -1,8 +1,9 @@
 import { useState, type ReactElement } from 'react';
-import { ImageOff } from 'lucide-react';
+import { FileText, ImageOff } from 'lucide-react';
 import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { DocumentImageDrawer } from '../../common/document-image-drawer.js';
+import { FilePicture } from '../../common/file-picture.js';
 import type { DocumentsTableRowType } from '../columns.js';
 
 type Props = {
@@ -54,7 +55,13 @@ export const Preview = ({ document, className = 'h-16 w-16' }: Props): ReactElem
         onClick={() => setOpenImage(true)}
         aria-label={t('Open document image')}
       >
-        <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" />
+        <FilePicture
+          src={src}
+          alt=""
+          loading="lazy"
+          className="h-full w-full object-cover"
+          fallback={<FileText className="mx-auto size-5 text-muted-foreground" />}
+        />
       </button>
       <DocumentImageDrawer
         src={document.image}
