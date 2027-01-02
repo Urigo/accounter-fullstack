@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, type ReactElement, type Ref } from 'react';
 import { Camera, FileText } from 'lucide-react';
 import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
+import { FilePicture } from '../../common/file-picture.js';
 import { Spinner } from '../../ui/spinner.js';
 
 /** What the server's reader and the books take. */
@@ -53,12 +54,17 @@ export function ReceiptField({
           !hasReceipt && 'justify-center',
         )}
       >
-        {image ? (
-          <img src={image} alt="" className="h-28 max-w-32 rounded-md border object-contain" />
-        ) : hasReceipt ? (
-          <span className="flex size-20 items-center justify-center rounded-md border bg-gray-50 text-gray-500">
-            <FileText className="size-8" aria-hidden="true" />
-          </span>
+        {hasReceipt ? (
+          <FilePicture
+            src={image}
+            alt=""
+            className="h-28 max-w-32 rounded-md border object-contain"
+            fallback={
+              <span className="flex size-20 items-center justify-center rounded-md border bg-gray-50 text-gray-500">
+                <FileText className="size-8" aria-hidden="true" />
+              </span>
+            }
+          />
         ) : (
           <Camera className="size-6 text-gray-500" aria-hidden="true" />
         )}

@@ -3,6 +3,7 @@ import { ExternalLink, FileX, Maximize2 } from 'lucide-react';
 import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { DocumentImageDrawer } from '../document-image-drawer.js';
+import { FilePicture } from '../file-picture.js';
 
 type Props = {
   image?: string | URL | null;
@@ -46,7 +47,17 @@ export function DocumentScan({ image, file }: Props): ReactElement {
             onClick={() => setEnlarged(true)}
             className="block w-full cursor-zoom-in rounded-md border bg-white"
           >
-            <img alt="" src={image.toString()} className="block h-auto w-full rounded-md" />
+            <FilePicture
+              alt=""
+              src={image.toString()}
+              className="block h-auto w-full rounded-md"
+              fallback={
+                <span className="flex flex-col items-center gap-2 px-4 py-16 text-sm text-gray-600">
+                  <FileX className="size-6" />
+                  {t('This file has no preview')}
+                </span>
+              }
+            />
           </button>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-hc-fg-2">

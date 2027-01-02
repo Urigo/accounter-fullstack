@@ -6,6 +6,7 @@ import { FLIGHT_CLASS_LABELS } from '../../helpers/business-trips.js';
 import { formatTimelessDate, type TimelessDateString } from '../../helpers/dates.js';
 import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
+import { FilePicture } from '../common/file-picture.js';
 import { FormPanel } from '../common/form-panel/index.js';
 import { NetSuiteState } from '../netsuite/netsuite-parts.js';
 import { Alert, AlertDescription } from '../ui/alert.js';
@@ -233,14 +234,17 @@ function Receipt({ expense }: { expense: ExpenseRow }): ReactElement {
       className="flex min-h-48 items-start justify-center overflow-hidden rounded-md border bg-gray-50 hover:border-gray-400"
       aria-label={t('Open the receipt')}
     >
-      {expense.receiptImageUrl ? (
-        <img src={expense.receiptImageUrl} alt="" className="max-h-[70vh] w-full object-contain" />
-      ) : (
-        <span className="flex items-center gap-2 self-center text-blue-700">
-          <FileText className="size-5" aria-hidden="true" />
-          {t('Open the receipt')}
-        </span>
-      )}
+      <FilePicture
+        src={expense.receiptImageUrl}
+        alt=""
+        className="max-h-[70vh] w-full object-contain"
+        fallback={
+          <span className="flex items-center gap-2 self-center text-blue-700">
+            <FileText className="size-5" aria-hidden="true" />
+            {t('Open the receipt')}
+          </span>
+        }
+      />
     </a>
   );
 }

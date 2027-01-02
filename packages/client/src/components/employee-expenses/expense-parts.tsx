@@ -3,6 +3,7 @@ import { FileText, ImageOff } from 'lucide-react';
 import { EmployeeExpenseStatus } from '../../gql/schema-types.js';
 import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
+import { FilePicture } from '../common/file-picture.js';
 import { Badge } from '../ui/badge.js';
 import { statusLabel, type StatusOf } from './labels.js';
 
@@ -55,16 +56,13 @@ export function ReceiptThumbnail({
       aria-label={t('Open the receipt')}
       onClick={event => event.stopPropagation()}
     >
-      {expense.receiptImageUrl ? (
-        <img
-          src={expense.receiptImageUrl}
-          alt=""
-          loading="lazy"
-          className="size-full object-cover"
-        />
-      ) : (
-        <FileText className="size-5" aria-hidden="true" />
-      )}
+      <FilePicture
+        src={expense.receiptImageUrl}
+        alt=""
+        loading="lazy"
+        className="size-full object-cover"
+        fallback={<FileText className="size-5" aria-hidden="true" />}
+      />
     </a>
   );
 }

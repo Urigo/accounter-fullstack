@@ -9,10 +9,11 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { ExternalLink, Maximize2, Minus, Plus, X } from 'lucide-react';
+import { ExternalLink, FileX, Maximize2, Minus, Plus, X } from 'lucide-react';
 import { t } from '../../i18n/index.js';
-import { keptFilePage } from '../../lib/kept-files.js';
+import { keptFileOf, keptFilePage } from '../../lib/kept-files.js';
 import { Button } from '../ui/button.js';
+import { FilePicture } from './file-picture.js';
 import { Tooltip } from './tooltip.js';
 
 type Props = {
@@ -199,6 +200,8 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
   const contentRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<ZoomAnchor | null>(null);
   const { pages, probe } = useDocumentPages(src);
+  // The file itself, when it is known: it has all the pages, and opens also when they have no picture.
+  const file = keptFileOf(src) ?? src;
 
   /**
    * Zooms to `next(current)`, keeping the document's point at (`clientX`, `clientY`) there; with
@@ -387,7 +390,7 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
         </Tooltip>
         <Tooltip content={t('Open in a new tab')} asChild>
           <Button variant="ghost" size="icon" className="size-7" asChild>
-            <a href={src} target="_blank" rel="noreferrer">
+            <a href={file} target="_blank" rel="noreferrer">
               <ExternalLink className="size-4" />
             </a>
           </Button>
@@ -412,7 +415,7 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
           className="mx-auto flex flex-col gap-2"
         >
           {pages.map((page, index) => (
-            <img
+            <FilePicture
               key={page}
               src={page}
               alt={
@@ -422,6 +425,18 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
               }
               draggable={false}
               className="block h-auto w-full max-w-none bg-white shadow"
+              fallback={
+                <div className="flex flex-col items-center gap-3 px-4 py-16 text-sm text-gray-600">
+                  <FileX className="size-8" />
+                  {t('This file has no preview')}
+                  <Button variant="outline" size="sm" asChild>
+                    <a href={file} target="_blank" rel="noreferrer">
+                      <ExternalLink className="size-4" />
+                      {t('Open File')}
+                    </a>
+                  </Button>
+                </div>
+              }
             />
           ))}
           {/* The next page, if there is one: shown once it has loaded. */}

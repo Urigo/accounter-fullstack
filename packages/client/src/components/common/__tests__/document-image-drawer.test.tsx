@@ -226,4 +226,23 @@ describe('DocumentImageDrawer: pages', () => {
     expect(shownPages()).toEqual(['https://example.com/scan.png']);
     expect(probe()).toBeNull();
   });
+
+  it('leads to the file, also when it has no preview', () => {
+    const file = 'https://api.example.com/files/0197f0a0-1111-7000-8000-000000000001';
+    const links = () =>
+      [...document.querySelectorAll('a')].map(link => link.getAttribute('href'));
+    open('https://example.com/scan.png');
+    expect(links()).toEqual(['https://example.com/scan.png']);
+    open(`${file}/pages/1?link=a.b`);
+    expect(links()).toEqual([`${file}?link=a.b`]);
+    open(`${file}/pages/1`);
+    expect(links()).toEqual([file]);
+
+    act(() => {
+      document.querySelector('img:not([aria-hidden])')!.dispatchEvent(new Event('error'));
+    });
+    expect(shownPages()).toEqual([]);
+    expect(document.body.textContent).toContain('This file has no preview');
+    expect(links()).toEqual([file, file]);
+  });
 });
