@@ -173,6 +173,36 @@ export class AnthropicProvider {
     return Buffer.from(buffer).toString('base64');
   }
 
+  /**
+   * Reads a page that is not an invoice into the shape a schema describes. The caller writes the
+   * prompt and the schema, and treats what comes back as a suggestion for a person to review.
+   * Keep the schema small: see the note on the grammar budget above.
+   */
+  async readDocument<T>(fileOrBlob: File | Blob, prompt: string, schema: z.ZodType<T>): Promise<T> {
+    const fileType = fileOrBlob.type.toLowerCase();
+    if (!isSupportedFileType(fileType)) {
+      throw new Error('Unsupported file type. Please provide an image or PDF.');
+    }
+    const fileData = await this.fileToBase64(fileOrBlob);
+    const { output } = await generateText({
+      model: anthropic(MODEL_ID),
+      providerOptions: ANTHROPIC_PROVIDER_OPTIONS,
+      output: Output.object({ schema }),
+      messages: [
+        {
+          role: 'user' as const,
+          content: [
+            { type: 'text' as const, text: prompt },
+            { type: 'file', data: fileData, mediaType: fileType },
+          ],
+        },
+      ],
+    }).catch(err => {
+      throw new Error(`Failed to read the document: ${err.message}`);
+    });
+    return output;
+  }
+
   async extractInvoiceDetails(
     fileOrBlob: File | Blob,
     businesses?: BusinessMatchData[],

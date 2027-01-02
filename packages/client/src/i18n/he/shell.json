@@ -215,5 +215,7 @@
   "Client documents": "מסמכים ללקוחות",
   "{shortTitle} for {periodLabel}: {count} to issue": "{shortTitle} על {periodLabel}: {count} להפקה",
   "{days} days ago": "לפני {days} ימים",
-  "yesterday": "אתמול"
+  "yesterday": "אתמול",
+  "File [authority]": "תיק",
+  "In the books [authority]": "בספרים"
 }

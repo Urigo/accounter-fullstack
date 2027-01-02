@@ -22,6 +22,7 @@ import { TenantAwareDBClient } from './modules/app-providers/tenant-db-client.js
 import { authDirectiveTransformer } from './modules/auth/directives/auth-directives.js';
 import { authModule } from './modules/auth/index.js';
 import { AuthContextProvider } from './modules/auth/providers/auth-context.provider.js';
+import { authorityRecordsModule } from './modules/authority-records/index.js';
 import { bankDepositsModule } from './modules/bank-deposits/index.js';
 import { businessTripsModule } from './modules/business-trips/index.js';
 import { chargesMatcherModule } from './modules/charges-matcher/index.js';
@@ -111,6 +112,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       annualAuditModule,
       financialStatementsModule,
       taxAdjustmentDocumentModule,
+      authorityRecordsModule,
       report1214Module,
       report1322Module,
       report1323Module,

@@ -235,6 +235,12 @@ export const sidelinks: SideLink[] = [
     icon: <Landmark size={18} />,
     sub: [
       {
+        title: t('Authorities'),
+        label: '',
+        href: ROUTES.REPORTS.AUTHORITIES,
+        icon: <Scale size={18} />,
+      },
+      {
         title: t('VAT Monthly Report'),
         label: '',
         href: ROUTES.REPORTS.VAT_MONTHLY,

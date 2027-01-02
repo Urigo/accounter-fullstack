@@ -116,6 +116,7 @@ export const LEFT_OUT: Readonly<Record<string, readonly string[]>> = {
 
 /** Columns that hold a whole file. It is in the backup as a file, and not in its table. */
 export const FILE_COLUMNS: Readonly<Record<string, { content: string; name: string }>> = {
+  authority_snapshot_files: { content: 'content', name: 'file_name' },
   payroll_run_files: { content: 'content', name: 'file_name' },
 };
 
