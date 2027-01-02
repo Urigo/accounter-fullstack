@@ -39,8 +39,9 @@ const isInFolderOfAnother = sql.fragment`
     AND lower(address) !~ ('/upload/(v[0-9]+/)?' || owner_id || '/')`;
 
 /**
- * Puts the files that documents and receipts name by their address on the list, and has them name
- * the files by their id. It does only what is not done yet, so it can run again.
+ * Puts the files that documents and receipts name only by their address on the list, and has them
+ * name the files by their id. What names a file already stays as it is. So this can run again, also
+ * once files have moved to another storage.
  */
 export async function listFiles(
   connection: Parameters<MigrationExecutor['run']>[0]['connection'],
@@ -55,6 +56,7 @@ export async function listFiles(
       UNION ALL
       SELECT owner_id, created_at, ${originalOfReceipt}
       FROM accounter_schema.employee_expenses
+      WHERE receipt_file_id IS NULL
     ) known
     WHERE address IS NOT NULL AND NOT (${isInFolderOfAnother})
     GROUP BY owner_id, address
@@ -77,7 +79,7 @@ export async function listFiles(
     UPDATE accounter_schema.employee_expenses expense
     SET receipt_file_id = file.id
     FROM accounter_schema.files file
-    WHERE expense.receipt_file_id IS DISTINCT FROM file.id
+    WHERE expense.receipt_file_id IS NULL
       AND file.owner_id = expense.owner_id
       AND file.storage_key = ${originalOfReceipt}
   `);
