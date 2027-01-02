@@ -57,8 +57,9 @@ export type FilesMove = {
 type Options = {
   signal?: AbortSignal;
   /**
-   * The files that did not work before. Hand the same set to each run, which keeps it up to date.
-   * They come last: otherwise ten that never work would end every run at the same place.
+   * The files that did not work before, the one that was tried longest ago first. Hand the same set
+   * to each run, which keeps it up to date. They come after the others, and in this order: otherwise
+   * ten that never work would end every run at the same place.
    */
   failedBefore?: Set<string>;
   fetchImpl?: typeof fetch;
@@ -120,8 +121,8 @@ export async function moveFiles(
         const upload = uploads.get(uploadIn(address));
         const original = await readOriginal(cloudinary, address, upload, options);
         if (!original) {
+          // Says nothing about whether the others work, so it does not count as a success.
           counts.missing++;
-          failuresInARow = 0;
           failedBefore.delete(fileId);
           const details = { fileId, businessId: ownerId, error: 'not at Cloudinary' };
           log('warn', 'file-not-moved', details);
@@ -147,13 +148,14 @@ export async function moveFiles(
         }
         counts.failed++;
         failuresInARow++;
+        failedBefore.delete(fileId);
         failedBefore.add(fileId);
         const details = { fileId, businessId: ownerId, error: serializeError(error) };
         log('warn', 'file-not-moved', details);
       }
     };
 
-    const last: (() => Promise<void>)[] = [];
+    const waiting = new Map<string, () => Promise<void>>();
     for (const ownerId of chosen) {
       let files: ListedFile[] = [];
       do {
@@ -161,7 +163,11 @@ export async function moveFiles(
         files = await listFilesAtCloudinary(db, ownerId, { after, before: startedAt });
         const now: (() => Promise<void>)[] = [];
         for (const file of files) {
-          (failedBefore.has(file.id) ? last : now).push(() => move(ownerId, file));
+          if (failedBefore.has(file.id)) {
+            waiting.set(file.id, () => move(ownerId, file));
+          } else {
+            now.push(() => move(ownerId, file));
+          }
         }
         await Promise.all(now.map(inTurn));
         if (files.length > 0) {
@@ -169,6 +175,7 @@ export async function moveFiles(
         }
       } while (files.length === PAGE_SIZE && finished);
     }
+    const last = [...failedBefore].flatMap(fileId => waiting.get(fileId) ?? []);
     await Promise.all(last.map(inTurn));
     return {
       businesses: businesses === 'all' ? 'all' : chosen.length,
@@ -201,6 +208,15 @@ export function uploadIn(address: string): string {
 /** The folder of a file, which is the id of its business. Empty for files from before the folders. */
 function folderOf({ publicId }: CloudinaryUpload): string {
   return publicId.slice(0, Math.max(publicId.indexOf('/'), 0));
+}
+
+/** The same for the log: an id, `none` or `other`. People have named the others. */
+function folderForLog(upload: CloudinaryUpload): string {
+  const folder = folderOf(upload);
+  if (folder === '') {
+    return 'none';
+  }
+  return UUID_REGEX.test(folder) ? folder : 'other';
 }
 
 /**
@@ -378,7 +394,7 @@ async function takeStock(
 
   const listed = new Set(files.map(({ address }) => uploadIn(address)));
   const notListed = [...uploads].filter(([name]) => !listed.has(name)).map(([, upload]) => upload);
-  for (const [folder, inFolder] of Map.groupBy(notListed, folderOf)) {
+  for (const [folder, inFolder] of Map.groupBy(notListed, folderForLog)) {
     log('info', 'files-not-listed', { folder, files: inFolder.length });
   }
   for (const named of withoutFile) {

@@ -445,6 +445,20 @@ describe('a run', () => {
     expect([...failedBefore]).toEqual([]);
   });
 
+  it('gives each that did not work its turn, also among many that never will', async () => {
+    const files = await putMany(15);
+    files.forEach(({ address }) => answers.set(address, refused));
+    const failedBefore = new Set<string>();
+    await move({ failedBefore });
+    await move({ failedBefore });
+    expect(failedBefore.size).toBe(15);
+
+    const { id, address, content } = files.at(-1)!;
+    answers.set(address, answerWith(content));
+    expect(await move({ failedBefore })).toMatchObject({ moved: 1, left: 14 });
+    expect(await onTheList(id)).toMatchObject({ storage: 'OWN' });
+  });
+
   it('says that it got to all of them, also when the last ten did not work', async () => {
     (await putMany(10)).forEach(({ address }) => answers.set(address, refused));
     expect(await move()).toMatchObject({ failed: 10, finished: true });
@@ -458,6 +472,19 @@ describe('a run', () => {
     expect(result).toMatchObject({ moved: 0, finished: false, left: 20 });
     // Those that were on their way when the tenth failed may still fail too.
     expect(result!.failed).toBeGreaterThanOrEqual(10);
+    expect(result!.failed).toBeLessThanOrEqual(13);
+  });
+
+  it('stops as well when some are not on the list, which says nothing about the others', async () => {
+    for (const [i, { address, upload }] of (await putMany(40)).entries()) {
+      if (i % 8 === 0) {
+        uploads.splice(uploads.indexOf(upload), 1);
+      } else {
+        answers.set(address, refused);
+      }
+    }
+    const result = await move();
+    expect(result).toMatchObject({ moved: 0, finished: false, left: 40 });
     expect(result!.failed).toBeLessThanOrEqual(13);
   });
 
@@ -608,18 +635,18 @@ describe('a run', () => {
 });
 
 describe('before anything is deleted at Cloudinary, the run says', () => {
-  it('how many files there are not on our list, and in which folders', async () => {
+  it('how many files there are not on our list, and in which folders by their id', async () => {
     await put();
     const { upload } = await put({ ownerId: THEIRS });
-    for (const publicId of ['older', `${THEIRS}/never-saved`, 'holidays/beach', 'holidays/hotel/pool']) {
+    for (const publicId of ['older', `${THEIRS}/never-saved`, 'holidays/beach', 'work/a/b', 'c/d']) {
       uploads.push({ ...upload, publicId, address: atCloudinary(`v1/${publicId}.pdf`) });
     }
-    expect(await move()).toMatchObject({ atCloudinary: 6, notListed: 4 });
+    expect(await move()).toMatchObject({ atCloudinary: 7, notListed: 5 });
     const folders = () => linesOf('files-not-listed').map(({ folder, files }) => [folder, files]);
-    const expected = [['', 1], [THEIRS, 1], ['holidays', 2]];
+    const expected = [['none', 1], [THEIRS, 1], ['other', 3]];
     expect(folders()).toEqual(expected);
     // What has moved already is known by where it was.
-    expect(await move()).toMatchObject({ moved: 0, atCloudinary: 6, notListed: 4 });
+    expect(await move()).toMatchObject({ moved: 0, atCloudinary: 7, notListed: 5 });
     expect(folders()).toEqual([...expected, ...expected]);
   });
 
