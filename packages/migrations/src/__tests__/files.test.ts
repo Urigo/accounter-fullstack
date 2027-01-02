@@ -342,12 +342,13 @@ describe('the list of files', () => {
             (${OWNER_A}, ${`${AT_CLOUDINARY}/late.pdf`}, ${`${AT_CLOUDINARY}/late.jpg`}, 'late', ${ADDED}),
             (${OWNER_A}, ${`${AT_CLOUDINARY}/invoice.pdf`}, NULL, 'lateAgain', ${ADDED})
         `);
-        await connection.query(sql.unsafe`
-          UPDATE accounter_schema.employee_expenses
-          SET receipt_file_url = ${`${AT_CLOUDINARY}/better-photo.jpg`}
-          WHERE merchant = 'ofADraft'
-        `);
       });
+      // With its triggers, as the expense forgets the former receipt by one of them.
+      await testPool.query(sql.unsafe`
+        UPDATE accounter_schema.employee_expenses
+        SET receipt_file_url = ${`${AT_CLOUDINARY}/better-photo.jpg`}
+        WHERE merchant = 'ofADraft'
+      `);
       receiptsBefore = await filesOfReceipts();
       await runMigrationAs(testPool, OWNER_ROLE, ownStorage);
     }, 60_000);
