@@ -363,6 +363,8 @@ export const ROUTES = {
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
+    /** What each authority holds about the business, next to the books */
+    AUTHORITIES: '/reports/authorities',
     FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
     /** The official form 1214 to sign, filled in from the transmission file */
     FORM_1214_SIGNATURE: (year: number) => `/reports/1214/signature?year=${year}`,

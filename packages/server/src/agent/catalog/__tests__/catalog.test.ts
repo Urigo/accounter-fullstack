@@ -53,6 +53,10 @@ const BOUNDED_WITHOUT_PAGING: Record<string, string> = {
   balanceReport: 'one entry per period between two dates',
   balanceReportBreakdown: 'one entry per counterparty or tag of a report the filters bound',
   securityHoldings: 'one row per security held',
+  listAuthorityFiles: 'one file per account at an authority, five at most',
+  authorityFileDifferences: 'the movements and details of one file at one authority',
+  listAuthorityExportsDue: 'one entry per page of the catalogue, under thirty',
+  listAuthorityViews: 'the fixed catalogue of pages, under thirty',
 };
 
 /**

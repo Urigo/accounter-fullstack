@@ -109,6 +109,11 @@ const config: CodegenConfig = {
           AdminBusiness: '../modules/financial-entities/types.js#IGetAllAdminBusinessesResult',
           AdminContextInfo: '../modules/admin-context/types.js#AdminContext',
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
+          AuthorityAccount: '../modules/authority-records/types.js#AuthorityAccountRecord',
+          AuthorityDifference: '../modules/authority-records/types.js#AuthorityDifferenceProto',
+          AuthorityResolution: '../modules/authority-records/types.js#AuthorityResolutionProto',
+          AuthoritySnapshot: '../modules/authority-records/types.js#AuthoritySnapshotRecord',
+          AuthorityView: '../modules/authority-records/types.js#AuthorityViewDefinition',
           AnnualAuditOpeningBalanceCheck:
             '../modules/annual-audit/types.js#AnnualAuditOpeningBalanceCheckProto',
           AnnualAuditOpeningBalanceDifference:

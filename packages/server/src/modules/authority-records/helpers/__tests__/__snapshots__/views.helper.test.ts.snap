@@ -1,0 +1,15 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the catalogue of views > marks what nobody has seen a real export of 1`] = `
+[
+  "INCOME_TAX_ADVANCES",
+  "INCOME_TAX_PAYMENTS",
+  "INCOME_TAX_ANNUAL_REPORTS",
+  "WITHHOLDING_PERIOD_REPORTS",
+  "WITHHOLDING_REPORTING_CHARACTERISTICS",
+  "WITHHOLDING_ANNUAL_REPORTS",
+  "WITHHOLDING_DIVIDENDS",
+  "NATIONAL_INSURANCE_ACCOUNT_STATUS",
+  "NATIONAL_INSURANCE_PERIOD_REPORTS",
+]
+`;

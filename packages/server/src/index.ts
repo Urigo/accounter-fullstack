@@ -22,8 +22,10 @@ import { CbsPriceIndexClient } from './modules/app-providers/cbs-price-index-cli
 import { DBProvider } from './modules/app-providers/db.provider.js';
 import { EodhdClient } from './modules/app-providers/eodhd-client.js';
 import { listenToConnections } from './modules/app-providers/hold-connection.js';
+import { IsraeliCorporationsRegistryClient } from './modules/app-providers/israeli-corporations-registry.js';
 import { startTenantDbClientWatchdog } from './modules/app-providers/tenant-db-client.js';
 import { OAuthRecordsProvider } from './modules/auth/providers/oauth-records.provider.js';
+import { CompanyRegistrySyncProvider } from './modules/authority-records/providers/company-registry-sync.provider.js';
 import { ExchangeRatesSyncProvider } from './modules/exchange-rates/providers/exchange-rates-sync.provider.js';
 import { SecurityEodPricesSyncProvider } from './modules/foreign-securities/providers/security-eod-prices-sync.provider.js';
 import { PriceIndexSyncProvider } from './modules/price-indexes/providers/price-index-sync.provider.js';
@@ -71,6 +73,10 @@ const CLEANUP_SCHEDULE_MINUTE_UTC = 0;
 // either DST state
 const PRICE_INDEX_SYNC_HOUR_UTC = 17;
 const PRICE_INDEX_SYNC_MINUTE_UTC = 0;
+// The Companies Registrar's open data changes rarely and is read once a day per business, at a
+// quiet hour in Israel.
+const COMPANY_REGISTRY_SYNC_HOUR_UTC = 1;
+const COMPANY_REGISTRY_SYNC_MINUTE_UTC = 20;
 // BOI publishes a business day's representative rates around 15:30 Israel time, and the sync keeps
 // only days before today in Israel (today's rate can still change). Right after midnight in Israel
 // (00:30 in winter, 01:30 in summer) the day that just ended is in.
@@ -260,6 +266,36 @@ async function main() {
     void runPriceIndexSync();
   }
 
+  const companyRegistrySync = new CompanyRegistrySyncProvider(
+    dbProvider,
+    new IsraeliCorporationsRegistryClient(),
+  );
+  const runCompanyRegistrySync = async () => {
+    try {
+      const result = await companyRegistrySync.sync();
+      logger.info('Companies Registrar sync complete', result);
+    } catch (error) {
+      logger.error('Companies Registrar sync failed', { error });
+    }
+  };
+  // No run at startup: a business that is new gets its record at the next daily run, or when
+  // somebody asks for it on the Authorities page.
+  const companyRegistrySchedule = env.companyRegistrySync.enabled
+    ? scheduleDailyAtUtc(
+        COMPANY_REGISTRY_SYNC_HOUR_UTC,
+        COMPANY_REGISTRY_SYNC_MINUTE_UTC,
+        DAY_IN_MS,
+        runCompanyRegistrySync,
+      )
+    : null;
+
+  if (companyRegistrySchedule) {
+    logger.info('Scheduled Companies Registrar sync job', {
+      cron: `${COMPANY_REGISTRY_SYNC_MINUTE_UTC} ${COMPANY_REGISTRY_SYNC_HOUR_UTC} * * *`,
+      timezone: 'UTC',
+    });
+  }
+
   const exchangeRatesSync = new ExchangeRatesSyncProvider(dbProvider, new BoiExchangeRatesClient());
   const runExchangeRatesSync = async () => {
     try {
@@ -447,6 +483,7 @@ async function main() {
     cleanupSchedule.cancel();
     oauthCleanupSchedule?.cancel();
     priceIndexSchedule?.cancel();
+    companyRegistrySchedule?.cancel();
     exchangeRatesSchedule?.cancel();
     securityEodPricesSchedule?.cancel();
     dbClientWatchdog.stop();

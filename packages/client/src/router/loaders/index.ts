@@ -36,6 +36,7 @@ export {
   netSuiteTravelReportLoader,
 } from './netsuite-loaders.js';
 export { travellerReportLoader } from './business-trip-loaders.js';
+export { authoritiesLoader } from './authorities-loader.js';
 export { contractsLoader } from './contracts-loader.js';
 export { issueDocumentsLoader } from './issue-documents-loader.js';
 export { balanceReportLoader, shouldRevalidateBalanceReport } from './balance-report-loader.js';

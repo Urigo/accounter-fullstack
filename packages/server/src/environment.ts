@@ -311,6 +311,15 @@ const DevAuthModel = zod.object({
   ),
 });
 
+const CompanyRegistrySyncModel = zod.object({
+  COMPANY_REGISTRY_SYNC_ENABLED: emptyString(
+    zod
+      .union([zod.literal('1'), zod.literal('0')])
+      .optional()
+      .default('1'),
+  ),
+});
+
 const PriceIndexSyncModel = zod.object({
   PRICE_INDEX_SYNC_ENABLED: emptyString(
     zod
@@ -437,6 +446,7 @@ const models = {
   otel: OtelModel,
   gatewayControlPlane: GatewayControlPlaneModel,
   priceIndexSync: PriceIndexSyncModel,
+  companyRegistrySync: CompanyRegistrySyncModel,
   exchangeRatesSync: ExchangeRatesSyncModel,
   eodhd: EodhdModel,
   logging: LoggingModel,
@@ -475,6 +485,7 @@ const configs = {
   otel: models.otel.safeParse(process.env),
   gatewayControlPlane: models.gatewayControlPlane.safeParse(process.env),
   priceIndexSync: models.priceIndexSync.safeParse(process.env),
+  companyRegistrySync: models.companyRegistrySync.safeParse(process.env),
   exchangeRatesSync: models.exchangeRatesSync.safeParse(process.env),
   eodhd: models.eodhd.safeParse(process.env),
   logging: models.logging.safeParse(process.env),
@@ -523,6 +534,7 @@ const devAuth = extractConfig(configs.devAuth);
 const otel = extractConfig(configs.otel);
 const gatewayControlPlane = extractConfig(configs.gatewayControlPlane);
 const priceIndexSync = extractConfig(configs.priceIndexSync);
+const companyRegistrySync = extractConfig(configs.companyRegistrySync);
 const exchangeRatesSync = extractConfig(configs.exchangeRatesSync);
 const eodhd = extractConfig(configs.eodhd);
 const logging = extractConfig(configs.logging);
@@ -615,6 +627,9 @@ export const env = {
   },
   priceIndexSync: {
     enabled: priceIndexSync.PRICE_INDEX_SYNC_ENABLED === '1',
+  },
+  companyRegistrySync: {
+    enabled: companyRegistrySync.COMPANY_REGISTRY_SYNC_ENABLED === '1',
   },
   exchangeRatesSync: {
     enabled: exchangeRatesSync.EXCHANGE_RATES_SYNC_ENABLED === '1',

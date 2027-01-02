@@ -450,6 +450,7 @@
         "packages/server/src/modules/exchange-rates/providers/exchange-rates-sync.provider.ts",
         "packages/server/src/modules/exchange-rates/providers/fiat-exchange.provider.ts",
         "packages/server/src/modules/price-indexes/providers/price-index-sync.provider.ts",
+        "packages/server/src/modules/authority-records/providers/company-registry-sync.provider.ts",
         "packages/server/src/modules/price-indexes/providers/price-indexes.provider.ts",
         "packages/server/src/modules/foreign-securities/providers/security-eod-prices-sync.provider.ts",
         "packages/server/src/modules/vat/providers/vat.provider.ts",

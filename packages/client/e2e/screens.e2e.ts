@@ -67,6 +67,7 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     '/reports/depreciation',
     '/reports/annual-revenue',
     '/reports/shaam-6111',
+    '/reports/authorities',
     `/reports/1214?year=${year}`,
     `/reports/1322?year=${year}`,
     `/reports/1323?year=${year}`,

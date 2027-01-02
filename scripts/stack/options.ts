@@ -346,6 +346,7 @@ export function serverEnv(
     CREDENTIALS_ENCRYPTION_KEY: '0'.repeat(64),
     EXCHANGE_RATES_SYNC_ENABLED: '0',
     PRICE_INDEX_SYNC_ENABLED: '0',
+    COMPANY_REGISTRY_SYNC_ENABLED: '0',
     NODE_ENV: 'development',
   };
 }

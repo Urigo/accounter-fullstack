@@ -22,6 +22,7 @@ import { RootLayout } from './layouts/root-layout.js';
 import { lazyScreen, ScreenFallbackContext } from './lazy-screen.js';
 import {
   allChargesLoader,
+  authoritiesLoader,
   balanceReportLoader,
   businessLedgerLoader,
   businessLoader,
@@ -229,6 +230,9 @@ const Shaam6111Report = lazyScreen(() =>
   import('../components/screens/reports/shaam-6111-report/index.js').then(m => ({
     default: m.Shaam6111Report,
   })),
+);
+const Authorities = lazyScreen(() =>
+  import('../components/authorities/index.js').then(m => ({ default: m.Authorities })),
 );
 const Form1214Signature = lazyScreen(() =>
   import('../components/screens/reports/form-1214-signature/index.js').then(m => ({
@@ -915,6 +919,15 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: t('Shaam 6111 Report'),
                       breadcrumb: t('Shaam 6111'),
+                    },
+                  },
+                  {
+                    path: 'authorities',
+                    loader: authoritiesLoader,
+                    element: withSuspense(Authorities, <ReportSkeleton />),
+                    handle: {
+                      title: t('Authorities'),
+                      breadcrumb: t('Authorities'),
                     },
                   },
                   {

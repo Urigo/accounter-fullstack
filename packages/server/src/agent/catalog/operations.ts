@@ -1696,6 +1696,149 @@ mutation replyToDiscussion($discussionId: UUID!, $content: String!) {
   },
 
   // ---------------------------------------------------------------------------------------------
+  // What the authorities hold
+  // ---------------------------------------------------------------------------------------------
+  {
+    document: `
+"""
+What the government authorities hold about the business, beside the books: one file per account
+(VAT, income tax, withholding, national insurance, company registry) with the balance the
+authority shows, the ledger balance on the same day, open differences, drafts waiting for a
+person, and exports that are due. Amounts are in ILS, positive when the business owes.
+"""
+query listAuthorityFiles {
+  authorityAccounts {
+    id
+    kind
+    authority
+    reportingFrequency
+    summary {
+      lastSnapshotDate
+      balanceDate
+      authorityBalance
+      booksBalance
+      balanceStatus
+      openDifferences
+      draftSnapshots
+      dueExports
+    }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+Where one file at an authority and the books disagree: the balance, each movement the authority
+registered with the bank transaction that paid it, bank payments the authority does not show, and
+the details on record. $id from listAuthorityFiles. A difference with status OPEN waits for a
+decision, which only a person makes. Add periods(year) for the periodic reports of one year.
+"""
+query authorityFileDifferences($id: UUID!) {
+  authorityAccount(id: $id) {
+    id
+    kind
+    balance {
+      asOfDate
+      authorityBalance
+      booksBalance
+      booksNote
+      difference { subjectKey status difference reopened }
+    }
+    events {
+      coveredFrom
+      coveredTo
+      bankNote
+      rows {
+        valueDate
+        period
+        meaning
+        eventLabel
+        amount
+        matchKind
+        bankMovement { id chargeId date amount }
+        difference { subjectKey status difference }
+      }
+      bankOnly {
+        id
+        chargeId
+        date
+        amount
+        description
+        difference { subjectKey status difference }
+      }
+    }
+    facts {
+      key
+      label
+      authorityValue
+      booksValue
+      difference { subjectKey status }
+    }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+The exports a person still has to make from the sites of the authorities and load into Accounter:
+one entry per page that was never loaded, or whose newest snapshot is too old. view.location says
+where the representative (the accountant) finds the page. The company registry record is fetched
+by Accounter itself and is never listed.
+"""
+query listAuthorityExportsDue {
+  authorityExportRequests {
+    reason
+    lastAsOfDate
+    daysOverdue
+    wholeHistory
+    view { key accountKind title location exportFormat }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+The pages of the authorities that Accounter can hold: key is the viewKey to load a snapshot under,
+targets the kinds of rows the page carries, mode whether a newer export replaces the last (STATE)
+or adds to it (CUMULATIVE), forms the report forms its rows can be of.
+"""
+query listAuthorityViews {
+  authorityViews {
+    key
+    accountKind
+    title
+    targets
+    mode
+    forms
+    automatic
+  }
+}`,
+  },
+  {
+    document: `
+"""
+Load what an authority shows on one exported page as a draft snapshot: input.accountKind,
+input.viewKey (see listAuthorityViews) and input.rows as printed, with the total the page prints.
+Amounts are signed from the side of the business: what it owes is positive, a payment it made is
+negative. check.issues says what does not add up. Nothing is compared until a person confirms the
+draft in the app.
+"""
+mutation loadAuthoritySnapshot($input: AuthoritySnapshotInput!) {
+  loadAuthoritySnapshot(input: $input) {
+    id
+    status
+    asOfDate
+    rowCount
+    view { key }
+    check {
+      passed
+      issues { code message row expected actual }
+    }
+  }
+}`,
+  },
+
+  // ---------------------------------------------------------------------------------------------
   // Feedback
   // ---------------------------------------------------------------------------------------------
   {
