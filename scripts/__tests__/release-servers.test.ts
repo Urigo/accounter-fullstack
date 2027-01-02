@@ -3,6 +3,7 @@ import {
   cleanUp,
   liveNow,
   serversFrom,
+  serversIn,
   switchTo,
   withoutNames,
   type Answer,
@@ -12,11 +13,11 @@ import {
 const OLD = '0ld000000';
 const NEW = 'abc123456';
 const APPS = ['api', 'mcp', 'gateway'] as const;
-type App = (typeof APPS)[number];
+type App = (typeof APPS)[number] | 'pictures';
 
 const id = (app: string) =>
   `/subscriptions/s/resourceGroups/group/providers/Microsoft.Web/sites/${app}`;
-const settings = serversFrom({
+const env = {
   AZURE_REGISTRY: 'registry.test',
   AZURE_API_APP: id('api'),
   AZURE_MCP_APP: id('mcp'),
@@ -24,9 +25,15 @@ const settings = serversFrom({
   API_URL: 'https://api.public.test',
   MCP_URL: 'https://mcp.public.test',
   GATEWAY_URL: 'https://gateway.public.test',
-});
-const image = (app: App, version: string) =>
-  `DOCKER|registry.test/${{ api: 'accounter-server', mcp: 'accounter-mcp-server', gateway: 'accounter-email-gateway' }[app]}:${version}`;
+};
+const settings = serversFrom(env);
+const IMAGES = {
+  api: 'accounter-server',
+  mcp: 'accounter-mcp-server',
+  gateway: 'accounter-email-gateway',
+  pictures: 'accounter-page-pictures',
+};
+const image = (app: App, version: string) => `DOCKER|registry.test/${IMAGES[app]}:${version}`;
 
 type Rule = { name?: string; ipAddress?: unknown };
 type Settings = Record<string, string>;
@@ -59,10 +66,12 @@ class PretendAzure implements Outside {
   time = 0;
   said: string[] = [];
   did: string[] = [];
-  apps = Object.fromEntries(APPS.map(app => [app, this.newApp(app)])) as Record<
-    App,
-    ReturnType<PretendAzure['newApp']>
-  >;
+  apps = {
+    api: this.newApp('api'),
+    mcp: this.newApp('mcp'),
+    gateway: this.newApp('gateway'),
+    pictures: this.newApp('pictures'),
+  };
   stayWithSlot = ['MIGRATE_ON_START'];
   /** The n-th swap of a server fails: for good, or only for Azure's client while it goes through. */
   swapFails: Partial<
@@ -174,7 +183,8 @@ class PretendAzure implements Outside {
   };
 
   ask = async (url: string): Promise<Answer> => {
-    const [, app, kind] = url.match(/^https:\/\/(\w+)\.(next|public)\.test\//)!;
+    const [, app, kind, path] = url.match(/^https:\/\/(\w+)\.(next|public)\.test(.+)$/)!;
+    expect(path, 'its health check').toBe(app === 'api' ? '/ready' : '/health');
     const { live, next, previous } = this.apps[app as App];
     const slot = kind === 'next' ? next : live;
     const age = this.time - slot.startedAt;
@@ -428,6 +438,62 @@ describe('a release', () => {
       expect(azure.did).toEqual([]);
     }
   });
+
+  describe('of the service that draws pages, which only the API server reaches', () => {
+    const all = serversFrom({ ...env, AZURE_PICTURES_APP: id('pictures') });
+    const swapsOf = (azure: PretendAzure) => azure.did.filter(step => step.startsWith('swap'));
+
+    it('switches it before the API server, which calls it', async () => {
+      const azure = new PretendAzure();
+      await expect(switchTo(NEW, all, azure)).resolves.toEqual({ version: NEW, before: OLD });
+      expect(azure.live()).toEqual([NEW, NEW, NEW]);
+      expect(azure.apps.pictures.live.image).toBe(image('pictures', NEW));
+      expect(swapsOf(azure).slice(0, 2)).toEqual(['swap pictures', 'swap api']);
+      await expect(liveNow(all, azure)).resolves.toMatch(/Page pictures abc123456$/);
+
+      await cleanUp(all, azure);
+      expect(azure.apps.pictures.next).toMatchObject({ isRunning: false, rules: [ADMIN] });
+    });
+
+    it('leaves every live server alone when it does not start', async () => {
+      const azure = new PretendAzure(only(NEW, 'pictures', { neverStarts: true }));
+      await expect(switchTo(NEW, all, azure)).rejects.toThrow(
+        'Page pictures: abc123456 did not start, so 0ld000000 stays live',
+      );
+      expect(swapsOf(azure)).toEqual([]);
+    });
+
+    it('leaves the API server alone when it cannot be switched', async () => {
+      const azure = new PretendAzure();
+      azure.swapFails = { 'pictures 1': 'for good' };
+      await expect(switchTo(NEW, all, azure)).rejects.toThrow('Page pictures: could not switch');
+      expect(azure.live()).toEqual([OLD, OLD, OLD]);
+    });
+
+    it('leaves it as it is when it goes back to a version without one', async () => {
+      const images = [IMAGES.api, IMAGES.mcp, IMAGES.gateway].join(' ');
+      const servers = serversIn(images, all.servers);
+      const azure = new PretendAzure();
+      await switchTo(NEW, { ...all, servers }, azure);
+      expect(azure.live()).toEqual([NEW, NEW, NEW]);
+      expect(azure.apps.pictures.live.image).toBe(image('pictures', OLD));
+      expect(azure.did.filter(step => step.endsWith('pictures'))).toEqual([]);
+    });
+
+    it('does without it until there is one', () => {
+      expect(settings.servers.map(server => server.name)).not.toContain('Page pictures');
+      expect(all.servers.map(server => server.name)).toContain('Page pictures');
+      const { servers } = serversFrom({ ...env, AZURE_PICTURES_APP: '' });
+      expect(serversIn(Object.values(IMAGES).join(' '), servers)).toEqual(settings.servers);
+    });
+  });
+
+  it.each([undefined, '', 'accounter-mcp-server', 'accounter-server-2'])(
+    'does not take a version without an API server for one that is live: %j',
+    images => {
+      expect(() => serversIn(images, settings.servers)).toThrow('IMAGES does not name the images');
+    },
+  );
 
   it('says nothing about where the servers are', async () => {
     const azure = new PretendAzure();
