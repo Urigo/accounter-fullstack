@@ -1,8 +1,9 @@
 import { DocumentType } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/index.js';
-import { storedFileAddress } from '../helpers/stored-file-address.helper.js';
+import { isElsewhere } from '../helpers/stored-file-address.helper.js';
 import { getDocumentValidationInfo } from '../helpers/validate-document.helper.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
+import { FilesProvider } from '../providers/files.provider.js';
 import type { document_type, DocumentsModule } from '../types.js';
 
 export const normalizeDocumentType = (type: document_type): DocumentType => {
@@ -28,8 +29,16 @@ export const normalizeDocumentType = (type: document_type): DocumentType => {
 
 export const commonDocumentsFields: DocumentsModule.DocumentResolvers = {
   id: documentRoot => documentRoot.id,
-  image: documentRoot => storedFileAddress(documentRoot.image_url),
-  file: documentRoot => storedFileAddress(documentRoot.file_url),
+  image: ({ file_id, owner_id, image_url }, _, { injector }) =>
+    injector
+      .get(FilesProvider)
+      .addressOf({ fileId: file_id, ownerId: owner_id, recorded: image_url }, 1),
+  file: ({ file_id, owner_id, file_url }, _, { injector }) =>
+    isElsewhere(file_url)
+      ? file_url
+      : injector
+          .get(FilesProvider)
+          .addressOf({ fileId: file_id, ownerId: owner_id, recorded: file_url }),
   isReviewed: documentRoot => documentRoot.is_reviewed,
   documentType: documentRoot => normalizeDocumentType(documentRoot.type),
   description: documentRoot => documentRoot.description,

@@ -7,7 +7,7 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { storedFileAddress } from '../../documents/helpers/stored-file-address.helper.js';
+import { FilesProvider } from '../../documents/providers/files.provider.js';
 import { isOwner } from '../../payroll/helpers/payroll-access.helper.js';
 import {
   assertBooksOpen,
@@ -202,8 +202,14 @@ export const employeeExpensesResolvers: EmployeeExpensesModule.Resolvers = {
       expense.business_class_price_usd === null ? null : Number(expense.business_class_price_usd),
     rentalDays: expense => expense.rental_days,
     isFuel: expense => expense.is_fuel,
-    receiptUrl: expense => storedFileAddress(expense.receipt_file_url),
-    receiptImageUrl: expense => storedFileAddress(expense.receipt_image_url),
+    receiptUrl: ({ receipt_file_id, owner_id, receipt_file_url }, _, { injector }) =>
+      injector
+        .get(FilesProvider)
+        .addressOf({ fileId: receipt_file_id, ownerId: owner_id, recorded: receipt_file_url }),
+    receiptImageUrl: ({ receipt_file_id, owner_id, receipt_image_url }, _, { injector }) =>
+      injector
+        .get(FilesProvider)
+        .addressOf({ fileId: receipt_file_id, ownerId: owner_id, recorded: receipt_image_url }, 1),
     status: expense => expense.current_status,
     source: expense => expense.source,
     submittedAt: expense => expense.submitted_at,

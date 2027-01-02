@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { DocumentType } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
+import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { FilesProvider } from '../providers/files.provider.js';
 import {
   getDocumentFromFile,
   getOcrData,
@@ -171,30 +173,87 @@ describe('getDocumentFromFile', () => {
       fileUrl: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf',
       imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.jpg',
     });
+    const add = vi.fn<FilesProvider['add']>().mockResolvedValue('file-1');
+    const extractInvoiceDetails = vi.fn();
     const injector = {
       get: (token: unknown) => {
         if (token === CloudinaryProvider) return { uploadInvoiceToCloudinary };
+        if (token === FilesProvider) return { add };
         if (token === AdminContextProvider) {
           return { getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }) };
         }
-        return { releaseIdleConnection: vi.fn().mockResolvedValue(undefined) };
+        if (token === BusinessesProvider) return { getAllBusinesses: async () => [] };
+        return {
+          extractInvoiceDetails,
+          releaseIdleConnection: vi.fn().mockResolvedValue(undefined),
+        };
       },
     } as unknown as Injector;
-    return { injector, uploadInvoiceToCloudinary };
+    return { injector, uploadInvoiceToCloudinary, add, extractInvoiceDetails };
   }
-  const pdf = () => new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+  const pdf = () => new File(['%PDF-1.7'], 'Invoice 17.pdf', { type: 'application/pdf' });
 
-  it('stores the file in file storage', async () => {
-    const { injector, uploadInvoiceToCloudinary } = injectorWithStorage();
+  /** What was put on the list of files. */
+  async function listed(add: ReturnType<typeof injectorWithStorage>['add']) {
+    expect(add).toHaveBeenCalledTimes(1);
+    const { file, ...rest } = add.mock.calls[0]![0];
+    const { name, type } = file as File;
+    return { ...rest, name, type, content: await file!.text() };
+  }
+
+  it('stores the file in file storage, and puts it on the list of files', async () => {
+    const { injector, uploadInvoiceToCloudinary, add } = injectorWithStorage();
 
     const document = await getDocumentFromFile(injector, pdf(), null, true);
 
     expect(uploadInvoiceToCloudinary).toHaveBeenCalledTimes(1);
-    expect(document.file).toBe('https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf');
+    expect(document).toMatchObject({
+      ownerId: OWNER_ID,
+      fileId: 'file-1',
+      file: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf',
+      image: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.jpg',
+    });
+    expect(await listed(add)).toEqual({
+      ownerId: OWNER_ID,
+      address: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf',
+      name: 'Invoice 17.pdf',
+      type: 'application/pdf',
+      content: '%PDF-1.7',
+    });
+  });
+
+  it('still lists the file when reading it fails before it is stored', async () => {
+    const { injector, uploadInvoiceToCloudinary, add, extractInvoiceDetails } =
+      injectorWithStorage();
+    const uploaded = await uploadInvoiceToCloudinary();
+    let store!: () => void;
+    uploadInvoiceToCloudinary.mockReturnValue(
+      new Promise(resolve => {
+        store = () => resolve(uploaded);
+      }),
+    );
+    extractInvoiceDetails.mockRejectedValue(new Error('not read'));
+
+    const ended = vi.fn();
+    const reading = getDocumentFromFile(injector, pdf(), null, false).finally(ended);
+    await vi.waitFor(() => expect(extractInvoiceDetails).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(ended).not.toHaveBeenCalled();
+    store();
+    await expect(reading).rejects.toThrow('Error extracting document data from file');
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts no file on the list that the storage did not take', async () => {
+    const { injector, uploadInvoiceToCloudinary, add } = injectorWithStorage();
+    uploadInvoiceToCloudinary.mockRejectedValue(new Error('no storage'));
+
+    await expect(getDocumentFromFile(injector, pdf(), null, true)).rejects.toThrow();
+    expect(add).not.toHaveBeenCalled();
   });
 
   it('records a file already in storage under its own URL, without storing it again', async () => {
-    const { injector, uploadInvoiceToCloudinary } = injectorWithStorage();
+    const { injector, uploadInvoiceToCloudinary, add } = injectorWithStorage();
     const stored = 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf';
 
     const document = await getDocumentFromFile(
@@ -208,9 +267,11 @@ describe('getDocumentFromFile', () => {
     );
 
     expect(uploadInvoiceToCloudinary).not.toHaveBeenCalled();
-    expect(document.file).toBe(stored);
-    expect(document.image).toBe(
-      'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.jpg',
-    );
+    expect(document).toMatchObject({
+      fileId: 'file-1',
+      file: stored,
+      image: 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.jpg',
+    });
+    expect(await listed(add)).toMatchObject({ address: stored, name: 'Invoice 17.pdf' });
   });
 });

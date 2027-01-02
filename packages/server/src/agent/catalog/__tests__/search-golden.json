@@ -905,6 +905,18 @@
       ]
     },
     {
+      "intent": "download the PDF of an invoice to my disk",
+      "first": [
+        "documentFileLink"
+      ]
+    },
+    {
+      "intent": "get the file of a receipt to attach it to an email",
+      "first": [
+        "documentFileLink"
+      ]
+    },
+    {
       "intent": "look at the scan of a receipt",
       "first": [
         "documentFilePages"

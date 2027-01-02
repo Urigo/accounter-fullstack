@@ -58,6 +58,7 @@ const EXPENSE = /* GraphQL */ `
     businessTripId
     nights
     receiptUrl
+    receiptImageUrl
     rejectionReason
     paidAt
     possibleDuplicate
@@ -74,6 +75,7 @@ type Expense = {
   businessTripId: string | null;
   nights: number | null;
   receiptUrl: string | null;
+  receiptImageUrl: string | null;
   rejectionReason: string | null;
   paidAt: string | null;
   possibleDuplicate: boolean;
@@ -287,9 +289,8 @@ const supplies = (over: Record<string, unknown> = {}) => ({
 beforeAll(async () => {
   vi.spyOn(CloudinaryProvider.prototype, 'uploadInvoiceToCloudinary').mockImplementation(
     async (content, ownerId) => ({
-      // Without encryption, as the files uploaded until January 2027 were recorded.
-      fileUrl: `http://res.cloudinary.com/demo/image/upload/${ownerId}/${content.length}.pdf`,
-      imageUrl: `http://res.cloudinary.com/demo/image/upload/${ownerId}/${content.length}.jpg`,
+      fileUrl: `https://res.cloudinary.com/demo/image/upload/${ownerId}/${content.length}.pdf`,
+      imageUrl: `https://res.cloudinary.com/demo/image/upload/${ownerId}/${content.length}.jpg`,
       publicId: 'example',
       resourceType: 'image',
     }),
@@ -571,7 +572,25 @@ describe('an expense of a trip', () => {
       amount: { raw: 900, currency: 'ILS' },
       businessTripId: tripId,
     });
-    expect(expense.receiptUrl).toMatch(/^https:\/\/res\.cloudinary\.com\//);
+    // it opens at this server, and the list of files has it as it was sent
+    const files = await rows<{ id: string }>(
+      `SELECT file.* FROM ${qualifyTable('files')} file
+       JOIN ${qualifyTable('employee_expenses')} expense ON expense.receipt_file_id = file.id
+       WHERE expense.id = $1`,
+      [expense.id],
+    );
+    expect(files).toMatchObject([
+      {
+        owner_id: OWNER_ID,
+        storage_key: expect.stringMatching(/^https:\/\/res\.cloudinary\.com\/.+\.pdf$/),
+        name: 'receipt.pdf',
+        content_type: 'application/pdf',
+        size_bytes: 'hotel bill'.length,
+      },
+    ]);
+    const path = `/files/${files[0]!.id}`;
+    expect(new URL(expense.receiptUrl!).pathname).toBe(path);
+    expect(new URL(expense.receiptImageUrl!).pathname).toBe(`${path}/pages/1`);
   });
 
   it('waits for the manager first', async () => {
@@ -615,7 +634,8 @@ describe('an expense of a trip', () => {
             vat: { raw: 0 },
             creditor: { id: WORKER_A },
             debtor: { id: OWNER_ID },
-            file: expense.receiptUrl,
+            // the same file, without a second copy
+            file: expect.stringContaining(new URL(expense.receiptUrl!).pathname),
           },
         ],
       },
@@ -1026,6 +1046,10 @@ describe('an expense in the office', () => {
       possibleDuplicate: false,
       vat: { raw: 7.63 },
     });
+    // the other receipt is another file
+    const [before, after] = [expense, again].map(({ receiptUrl }) => new URL(receiptUrl!).pathname);
+    expect(after).toMatch(/^\/files\/[\da-f-]{36}$/);
+    expect(after).not.toBe(before);
   });
 
   it('is approved only as it was read', async () => {

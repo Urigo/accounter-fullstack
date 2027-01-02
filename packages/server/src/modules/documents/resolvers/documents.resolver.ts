@@ -31,6 +31,7 @@ import {
   AgentUploadError,
   buildAgentUploadTarget,
   checkAgentUploadUrl,
+  refuseUploadedFiles,
 } from '../helpers/agent-upload.helper.js';
 import {
   DEFAULT_FILE_PAGES,
@@ -45,6 +46,7 @@ import {
 import { primeGreenInvoiceDocumentsOfBusiness } from '../helpers/prime-green-invoice-documents.helper.js';
 import { documentRemovedItemLabel } from '../helpers/removed-item-label.helper.js';
 import { MAX_REPROCESS_OCR_BATCH, reprocessDocumentsOcr } from '../helpers/reprocess-ocr.helper.js';
+import { addressToRecord } from '../helpers/stored-file-address.helper.js';
 import {
   describeUploadError,
   uploadDocumentsToCharge,
@@ -57,6 +59,7 @@ import {
 } from '../helpers/upload.helper.js';
 import { basicDocumentValidation } from '../helpers/validate-document.helper.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
+import { FilesProvider } from '../providers/files.provider.js';
 import { IssuedDocumentsProvider } from '../providers/issued-documents.provider.js';
 import type { DocumentsModule, IInsertDocumentsParams, IUpdateDocumentParams } from '../types.js';
 import {
@@ -186,6 +189,24 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         throw error;
       }
     },
+    documentFileLink: async (_, { documentId }, { injector }) => {
+      const document = await injector
+        .get(DocumentsProvider)
+        .getDocumentsByIdLoader.load(documentId);
+      if (!document) {
+        return null;
+      }
+      if (!document.file_id) {
+        throw new GraphQLError(
+          document.file_url || document.image_url
+            ? "This document's file is not in Accounter's file storage, so there is no link to make. Its address is in the document's file field."
+            : 'This document has no file.',
+        );
+      }
+      return injector
+        .get(FilesProvider)
+        .makeLink({ fileId: document.file_id, ownerId: document.owner_id });
+    },
     recentDocumentsByBusiness: async (_, { businessId, limit }, { injector }) => {
       const businessDocs = await injector
         .get(DocumentsProvider)
@@ -287,37 +308,51 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         ? (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId
         : undefined;
 
+      const sourceOf = async (url: string): Promise<DocumentSource> => {
+        const refused = (reason: string): DocumentSource => ({
+          label: url,
+          isUrl: true,
+          load: () => Promise.reject(new RemoteDocumentError(reason)),
+        });
+        const inStorage = (fileUrl: string): DocumentSource => ({
+          label: url,
+          isUrl: true,
+          load: () => fetchRemoteDocument(fileUrl),
+          storedFileUrl: fileUrl,
+        });
+
+        // The file of another document, by the address that Accounter shows for it.
+        const fileId = injector.get(FilesProvider).fileIdIn(url);
+        if (fileId) {
+          const storedAt = await injector.get(FilesProvider).storedAt(fileId);
+          return storedAt
+            ? inStorage(storedAt)
+            : refused('There is no such file in Accounter, or you may not open it');
+        }
+
+        const upload = businessId
+          ? checkAgentUploadUrl(url, { cloudName, businessId })
+          : { kind: 'other' as const };
+        if (upload.kind === 'refused') {
+          return refused(upload.reason);
+        }
+        if (upload.kind === 'own') {
+          return inStorage(upload.fileUrl);
+        }
+        return {
+          label: url,
+          isUrl: true,
+          // A Drive share link is not a download link — `/file/d/<id>/view`
+          // answers with an HTML page — so those go through the Drive API.
+          load: () =>
+            GoogleDriveProvider.isFileUrl(url)
+              ? injector.get(GoogleDriveProvider).fetchFileFromUrl(url)
+              : fetchRemoteDocument(url),
+        };
+      };
+
       return uploadDocumentsToCharge(injector, {
-        sources: urls.map((url): DocumentSource => {
-          const upload = businessId
-            ? checkAgentUploadUrl(url, { cloudName, businessId })
-            : { kind: 'other' as const };
-          if (upload.kind === 'refused') {
-            return {
-              label: url,
-              isUrl: true,
-              load: () => Promise.reject(new RemoteDocumentError(upload.reason)),
-            };
-          }
-          if (upload.kind === 'own') {
-            return {
-              label: url,
-              isUrl: true,
-              load: () => fetchRemoteDocument(upload.fileUrl),
-              storedFileUrl: upload.fileUrl,
-            };
-          }
-          return {
-            label: url,
-            isUrl: true,
-            // A Drive share link is not a download link — `/file/d/<id>/view`
-            // answers with an HTML page — so those go through the Drive API.
-            load: () =>
-              GoogleDriveProvider.isFileUrl(url)
-                ? injector.get(GoogleDriveProvider).fetchFileFromUrl(url)
-                : fetchRemoteDocument(url),
-          };
-        }),
+        sources: await Promise.all(urls.map(sourceOf)),
         chargeId,
         newCharge,
         isSensitive,
@@ -417,14 +452,23 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           chargeId = charge.id;
         }
 
+        const fileUrl = addressToRecord(fields.file, {
+          fileId: document?.file_id ?? null,
+          recorded: document?.file_url ?? null,
+        });
+        const imageUrl = addressToRecord(fields.image, {
+          fileId: document?.file_id ?? null,
+          recorded: document?.image_url ?? null,
+        });
+        refuseUploadedFiles(injector, [fileUrl, imageUrl]);
         const adjustedFields = {
           documentId,
           currencyCode: fields.amount?.currency ?? null,
           creditorId: fields.creditorId ?? null,
           debtorId: fields.debtorId ?? null,
           date: fields.date ?? null,
-          fileUrl: fields.file ? fields.file.toString() : null,
-          imageUrl: fields.image ? fields.image.toString() : null,
+          fileUrl,
+          imageUrl,
           serialNumber: fields.serialNumber ?? null,
           totalAmount: fields.amount?.raw ?? null,
           type: fields.documentType ?? null,
@@ -541,6 +585,7 @@ export const documentsResolvers: DocumentsModule.Resolvers &
     insertDocument: async (_, { record }, { injector }) => {
       let charge: IGetChargesByIdsResult | undefined;
       try {
+        refuseUploadedFiles(injector, [record.file, record.image]);
         if (record.chargeId) {
           charge = await injector.get(ChargesProvider).getChargeByIdLoader.load(record.chargeId);
 
@@ -553,6 +598,8 @@ export const documentsResolvers: DocumentsModule.Resolvers &
 
         const newDocument: IInsertDocumentsParams['documents']['0'] = {
           ownerId: charge?.owner_id ?? ownerId,
+          // Only an address is given here: see uploadDocument for a file.
+          fileId: null,
           image: record.image ? record.image.toString() : null,
           file: record.file ? record.file.toString() : null,
           documentType: record.documentType ?? DocumentType.Unprocessed,

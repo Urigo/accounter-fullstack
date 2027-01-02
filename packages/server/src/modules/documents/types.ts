@@ -9,6 +9,7 @@ import type {
 export type { NumberOrString, currency, document_type } from './__generated__/documents.types.js';
 export type * from './__generated__/document-issue-attempts.types.js';
 export type * from './__generated__/documents.types.js';
+export type * from './__generated__/files.types.js';
 // both generated files declare `stringArray` (string[]): name the one this module exports
 export type { stringArray } from './__generated__/documents.types.js';
 export type * from './__generated__/issued-documents.types.js';

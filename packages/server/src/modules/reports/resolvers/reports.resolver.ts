@@ -1,6 +1,5 @@
 import { formatFinancialAmount, formatFinancialIntAmount } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { storedFileAddress } from '../../documents/helpers/stored-file-address.helper.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
@@ -61,7 +60,7 @@ export const reportsResolvers: ReportsModule.Resolvers = {
     chargeDate: raw => raw.chargeDate,
     documentDate: raw => raw.documentDate,
     documentSerial: raw => raw.documentSerial,
-    image: raw => storedFileAddress(raw.documentUrl),
+    image: raw => raw.documentUrl,
     localAmount: async (raw, _, { injector }) => {
       const { defaultLocalCurrency } = await injector
         .get(AdminContextProvider)

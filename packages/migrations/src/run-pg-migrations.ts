@@ -325,6 +325,7 @@ import migration_2026_12_31T14_30_00_charge_prior_period_adjustments from './act
 import migration_2027_01_01T16_00_00_index_documents_duplicate_keys from './actions/2027-01-01T16-00-00.index-documents-duplicate-keys.js';
 import migration_2027_01_01T17_00_00_second_step from './actions/2027-01-01T17-00-00.second-step.js';
 import migration_2027_01_01T18_00_00_document_issue_attempts from './actions/2027-01-01T18-00-00.document-issue-attempts.js';
+import migration_2027_01_01T20_00_00_files from './actions/2027-01-01T20-00-00.files.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -654,6 +655,7 @@ export const MIGRATIONS = [
   migration_2027_01_01T16_00_00_index_documents_duplicate_keys,
   migration_2027_01_01T17_00_00_second_step,
   migration_2027_01_01T18_00_00_document_issue_attempts,
+  migration_2027_01_01T20_00_00_files,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

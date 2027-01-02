@@ -176,6 +176,7 @@ export function payrollBusiness(suite: string) {
         'business_trips_attendees',
         'business_trips',
         'documents',
+        'files',
         'salary_reimbursements',
         'salaries',
         'payroll_runs',

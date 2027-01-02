@@ -1,4 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
+import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
+import { FilesProvider } from '../providers/files.provider.js';
 import { MAX_REMOTE_DOCUMENT_BYTES } from './fetch-remote-document.helper.js';
 
 /**
@@ -230,4 +234,27 @@ export function checkAgentUploadUrl(
     kind: 'own',
     fileUrl: deliveryUrl(cloudName, `${owner}/${AGENT_UPLOAD_FOLDER}/${uploadId}`, format!),
   };
+}
+
+/**
+ * Refuses the address of a file that is in Accounter where a document only takes a link. The document
+ * would have no file of its own, and an upload would be on no list of files.
+ */
+export function refuseUploadedFiles(
+  injector: Injector,
+  addresses: ReadonlyArray<URL | string | null | undefined>,
+): void {
+  for (const address of addresses) {
+    if (!address) {
+      continue;
+    }
+    const { cloudName } = injector.get(CloudinaryProvider);
+    // No business has this id, so an upload of any business is refused.
+    const upload = checkAgentUploadUrl(address.toString(), { cloudName, businessId: '' });
+    if (upload.kind !== 'other' || injector.get(FilesProvider).fileIdIn(address.toString())) {
+      throw new GraphQLError(
+        'This is the address of a file in Accounter, not a link to one elsewhere. Upload the file itself, or attach its address with batchUploadDocumentsFromUrls.',
+      );
+    }
+  }
 }

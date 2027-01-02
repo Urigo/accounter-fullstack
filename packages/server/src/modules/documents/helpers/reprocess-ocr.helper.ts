@@ -110,12 +110,15 @@ export async function reprocessDocumentOcr(
   const ocrData = await getOcrData(injector, file, false);
   resolveOwnerSideFromUuids(ocrData, document.owner_id);
 
-  // The URLs are passed back in unchanged only because the signature wants them; the file is
-  // already stored and the returned `file`/`image` fields are discarded below.
+  // The file is passed back in unchanged only because the signature wants it: it is already stored,
+  // and what is returned about it is discarded below.
   const ocrParams = await getDocumentFromUrlsAndOcrData(
     injector,
-    document.file_url ?? '',
-    document.image_url ?? '',
+    {
+      fileId: document.file_id,
+      fileUrl: document.file_url ?? '',
+      imageUrl: document.image_url ?? '',
+    },
     ocrData,
     document.owner_id,
     document.charge_id,

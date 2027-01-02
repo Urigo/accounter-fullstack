@@ -20,7 +20,11 @@ export default gql`
       fromPage: Int = 1
       " How many pages to return, 1 to 5. Fewer come back when the file ends or the pictures are large "
       count: Int = 3
-    ): DocumentFilePages @requiresAuth
+    ): DocumentFilePages @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " A link to download a document's own file (the PDF, scan or photo of an invoice or receipt) without signing in, for the next 10 minutes. Use it when a program or a shell needs the file itself, for example curl -OJ with the url, or to attach the invoice to an email. To read the file, use documentFilePages; a person who is signed in to Accounter opens Document.file. Whoever has the link can open the file until it expires, so give it only to who should have the document. Null when the document does not exist or is outside the read scope; an error when it has no file, or its file is not in Accounter's file storage "
+    documentFileLink(documentId: UUID!): DocumentFileLink
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
     " The latest documents in which the given business is the creditor or the debtor, newest document date first (creation time for an undated document) "
     recentDocumentsByBusiness(
       businessId: UUID!
@@ -122,7 +126,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Attaches documents to a charge by fetching them from URLs server-side, so the bytes never travel through the caller. Google Drive file share links are resolved through the Drive API; every other URL must answer with a PDF or an image. A fileUrl from createDocumentUploadTarget (a file you uploaded yourself) is attached as stored, and only by the business it was uploaded for. Each file is stored in file storage (Cloudinary) and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one document has been processed. A document that is already stored is stored again and not refused: select possibleDuplicates on each returned document, and tell the user when it lists any. Results are positional: one entry per input URL, so a partial failure names the URL that failed. "
+    " Attaches documents to a charge by fetching them from URLs server-side, so the bytes never travel through the caller. Google Drive file share links are resolved through the Drive API; every other URL must answer with a PDF or an image. A fileUrl from createDocumentUploadTarget (a file you uploaded yourself) is attached as stored, and only by the business it was uploaded for. So is a file that is in Accounter already, by the address in Document.file, for whoever may open it. Each file is stored in file storage (Cloudinary) and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one document has been processed. A document that is already stored is stored again and not refused: select possibleDuplicates on each returned document, and tell the user when it lists any. Results are positional: one entry per input URL, so a partial failure names the URL that failed. "
     batchUploadDocumentsFromUrls(
       urls: [String!]!
       " true or omitted: OCR is skipped and the documents are stored UNPROCESSED, with no extracted data. Pass false to run OCR "
@@ -216,6 +220,14 @@ export default gql`
     image: String!
   }
 
+  " A link that opens one file without signing in; see Query.documentFileLink "
+  type DocumentFileLink {
+    " Opens the file for whoever has it "
+    url: URL!
+    " When the link stops working. After that, ask for a new one "
+    expiresAt: DateTime!
+  }
+
   " represent a link to an external file "
   interface Linkable {
     " URL of the original file "
@@ -229,9 +241,9 @@ export default gql`
   " A financial paper attached to a charge: an invoice, receipt, credit invoice or proforma, or a file that is not classified yet. The concrete type follows documentType, except that a document of type OTHER is returned as Unprocessed "
   interface Document implements Linkable {
     id: UUID!
-    " URL of a preview image of the document "
+    " URL of a picture of the document's first page. It opens like file does "
     image: URL
-    " URL of the original file (PDF or image). To look at what is in it, use Query.documentFilePages "
+    " URL of the original file (PDF or image). A file that Accounter keeps opens in the browser of a person who is signed in and may see the document. To look at what is in it, use Query.documentFilePages; to download it, Query.documentFileLink "
     file: URL
     " the specific type of the document"
     documentType: DocumentType
@@ -492,9 +504,9 @@ export default gql`
     " Total amount including VAT. Stored as a positive number whatever the sign; its currency becomes the document's currency "
     amount: FinancialAmountInput
     documentType: DocumentType
-    " URL of the preview image "
+    " Link to a picture of the document that is kept elsewhere, as for file "
     image: URL
-    " URL of the original file "
+    " Link to the original file when it is kept elsewhere. A link cannot replace the document's own file in Accounter: such a change is refused "
     file: URL
     " Moves the document to this existing charge. The all-zero UUID (00000000-0000-0000-0000-000000000000) moves it to a new charge of its own. The invoice of an expense that an employee paid takes the expense along "
     chargeId: UUID
@@ -537,9 +549,9 @@ export default gql`
 
   " input variables for insertDocument "
   input InsertDocumentInput {
-    " URL of the preview image "
+    " Link to a picture of the document that is kept elsewhere, as for file "
     image: URL
-    " URL of the original file "
+    " Link to the original file when it is kept elsewhere. The address of a file in Accounter is refused: attach that with batchUploadDocumentsFromUrls "
     file: URL
     " VAT amount. Only raw is used: the document's currency comes from amount.currency "
     vat: FinancialAmountInput

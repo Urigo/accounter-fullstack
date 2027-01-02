@@ -2,13 +2,11 @@ import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type { RawVatReportRecord } from '../../helpers/vat-report.helper.js';
-import { reportsResolvers } from '../reports.resolver.js';
 import { vatReportRecordMapper } from '../reports/vat-report.resolver.js';
 
 type AnyResolver = (parent: unknown, args: unknown, context: unknown, info: unknown) => unknown;
 const idResolver = vatReportRecordMapper.id as unknown as AnyResolver;
 const chargeResolver = vatReportRecordMapper.charge as unknown as AnyResolver;
-const imageResolver = (reportsResolvers.VatReportRecord as { image: AnyResolver }).image;
 
 function record(overrides: Partial<RawVatReportRecord> = {}): RawVatReportRecord {
   return {
@@ -54,16 +52,6 @@ describe('VatReportRecord', () => {
       expect(idResolver(record({ chargeDate: '2024-02-01' as never }), {}, {}, {})).toBe(
         idResolver(record(), {}, {}, {}),
       );
-    });
-  });
-
-  describe('image', () => {
-    it('is an encrypted address, also when it was recorded without', () => {
-      const documentUrl = 'http://res.cloudinary.com/demo/image/upload/v1/abc.jpg';
-      expect(imageResolver(record({ documentUrl }), {}, {}, {})).toBe(
-        'https://res.cloudinary.com/demo/image/upload/v1/abc.jpg',
-      );
-      expect(imageResolver(record(), {}, {}, {})).toBeNull();
     });
   });
 

@@ -10,6 +10,8 @@
   server and the MCP server.
 - [The backup of a business](business-backup.md): what is in the file that an owner downloads, and
   what to decide when you add a table.
+- [The files of documents](document-files.md): who can open an invoice or a receipt, and where the
+  files are kept.
 
 ## Migration Conflict Guard
 

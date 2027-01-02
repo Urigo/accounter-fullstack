@@ -13,6 +13,7 @@ import {
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { DepreciationProvider } from '../../depreciation/providers/depreciation.provider.js';
 import { isInvoice } from '../../documents/helpers/common.helper.js';
+import { FilesProvider } from '../../documents/providers/files.provider.js';
 import type { IGetDocumentsByFiltersResult } from '../../documents/types.js';
 import { ExchangeRateNotAvailableError } from '../../exchange-rates/helpers/exchange.helper.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
@@ -364,7 +365,9 @@ export async function adjustTaxRecord(
     documentDate: doc.date,
     documentId: doc.id,
     documentSerial: doc.serial_number,
-    documentUrl: doc.image_url,
+    documentUrl: injector
+      .get(FilesProvider)
+      .addressOf({ fileId: doc.file_id, ownerId: doc.owner_id, recorded: doc.image_url }, 1),
     documentAmount: String(creditInvoiceFactor * totalAmount),
     foreignVat: doc.currency_code === defaultLocalCurrency ? null : vatAmount,
     localVat: doc.currency_code === defaultLocalCurrency ? vatAmount : null,

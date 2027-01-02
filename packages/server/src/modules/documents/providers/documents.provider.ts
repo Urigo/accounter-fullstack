@@ -262,6 +262,7 @@ const deleteDocument = sql<IDeleteDocumentQuery>`
 
 const insertDocuments = sql<IInsertDocumentsQuery>`
     INSERT INTO accounter_schema.documents (
+      file_id,
       image_url,
       file_url,
       type,
@@ -283,6 +284,7 @@ const insertDocuments = sql<IInsertDocumentsQuery>`
       owner_id
     )
     VALUES $$documents(
+      fileId,
       image,
       file,
       documentType,
