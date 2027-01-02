@@ -7,7 +7,7 @@ import {
   uploadDocumentsToCharge,
   type DocumentSource,
 } from '../../helpers/upload-to-charge.helper.js';
-import { FilesProvider } from '../../providers/files.provider.js';
+import { FilesProvider, type ListedFile } from '../../providers/files.provider.js';
 import { documentsResolvers } from '../documents.resolver.js';
 
 /**
@@ -39,9 +39,28 @@ const CHARGE_ID = 'cc000000-0000-4000-8000-000000000001';
 const UPLOAD = `https://res.cloudinary.com/${CLOUD}/image/upload/${BUSINESS}/agent-uploads/aa000000-0000-4000-8000-000000000001.pdf`;
 /** The address that Accounter shows for a file of another document, and where the storage has it. */
 const SHOWN = 'https://api.example.com/files/0197f0a0-1111-7000-8000-000000000001';
-const STORED = `https://res.cloudinary.com/${CLOUD}/image/upload/v1/${BUSINESS}/abc.pdf`;
+const KEPT: ListedFile = {
+  id: '0197f0a0-1111-7000-8000-000000000001',
+  ownerId: BUSINESS,
+  storage: 'OWN',
+  storageKey: `${BUSINESS}/0197f0a0-1111-7000-8000-000000000001`,
+  load: async () => new File(['kept'], 'Invoice 17.pdf', { type: 'application/pdf' }),
+  draw: async () => null,
+};
+const ADDRESS = {
+  uploadUrl: `${SHOWN}?upload=signed`,
+  fileUrl: SHOWN,
+  expiresAt: new Date('2027-01-02T01:00:00Z'),
+};
 
-function injectorWith({ configured = true } = {}): Injector {
+/** `own`: what the server answers that keeps files itself, when asked for an address to send one to. */
+function injectorWith({
+  configured = true,
+  own = async () => null,
+}: {
+  configured?: boolean;
+  own?: FilesProvider['addressForUpload'];
+} = {}): Injector {
   const cloudinary = {
     cloudName: configured ? CLOUD : undefined,
     getSignedUploadAccount: () =>
@@ -56,7 +75,8 @@ function injectorWith({ configured = true } = {}): Injector {
       if (token === FilesProvider) {
         return {
           fileIdIn: (address: string) => /^https:\/\/api\.example\.com\/files\/(.+)$/.exec(address)?.[1],
-          storedAt: async (fileId: string) => (SHOWN.endsWith(fileId) ? STORED : null),
+          findForReader: async (fileId: string) => (SHOWN.endsWith(fileId) ? KEPT : null),
+          addressForUpload: own,
         };
       }
       throw new Error(`unexpected provider ${String(token)}`);
@@ -90,17 +110,35 @@ describe('Mutation.createDocumentUploadTarget', () => {
     expect(result.curlCommand).toContain('/tmp/a.pdf');
   });
 
+  it('gives an address of the server itself when that keeps the files', async () => {
+    const own = vi.fn<FilesProvider['addressForUpload']>(async () => ADDRESS);
+    const result = await callMutation(
+      'createDocumentUploadTarget',
+      { contentType: 'image/JPG', filePath: '/tmp/a.jpg' },
+      injectorWith({ configured: false, own }),
+    );
+
+    expect(own).toHaveBeenCalledWith({ ownerId: BUSINESS, contentType: 'image/jpeg' });
+    expect(result).toMatchObject({
+      ...ADDRESS,
+      fields: [],
+      curlCommand: expect.stringContaining('/tmp/a.jpg'),
+    });
+  });
+
   it('answers an unsupported type with a CommonError that lists the accepted ones', async () => {
+    const own = vi.fn<FilesProvider['addressForUpload']>(async () => ADDRESS);
     const result = await callMutation(
       'createDocumentUploadTarget',
       { contentType: 'text/html' },
-      injectorWith(),
+      injectorWith({ own }),
     );
 
     expect(result).toEqual({
       __typename: 'CommonError',
       message: expect.stringContaining('application/pdf'),
     });
+    expect(own).not.toHaveBeenCalled();
   });
 
   it('answers with a CommonError when file storage is not configured', async () => {
@@ -131,7 +169,7 @@ describe('Mutation.batchUploadDocumentsFromUrls with direct uploads', () => {
   it("reuses the business's own upload instead of storing it again", async () => {
     const [source] = await sourcesFor([UPLOAD]);
 
-    expect(source!.storedFileUrl).toBe(UPLOAD);
+    expect(source!.inStorage).toEqual({ storage: 'CLOUDINARY', storageKey: UPLOAD });
     await source!.load();
     expect(fetchRemoteDocument).toHaveBeenCalledWith(UPLOAD);
   });
@@ -139,8 +177,8 @@ describe('Mutation.batchUploadDocumentsFromUrls with direct uploads', () => {
   it("fails the position of another business's upload without fetching it", async () => {
     const [own, foreign] = await sourcesFor([UPLOAD, UPLOAD.replace(BUSINESS, OTHER_BUSINESS)]);
 
-    expect(own!.storedFileUrl).toBe(UPLOAD);
-    expect(foreign!.storedFileUrl).toBeUndefined();
+    expect(own!.inStorage?.storageKey).toBe(UPLOAD);
+    expect(foreign!.inStorage).toBeUndefined();
     await expect(foreign!.load()).rejects.toThrow('uploaded for another business');
     expect(fetchRemoteDocument).not.toHaveBeenCalled();
   });
@@ -148,21 +186,20 @@ describe('Mutation.batchUploadDocumentsFromUrls with direct uploads', () => {
   it('attaches the file of another document by the address that is shown for it', async () => {
     const [shown, notSeen] = await sourcesFor([SHOWN, SHOWN.replace(/1$/, '2')]);
 
-    expect(shown!.storedFileUrl).toBe(STORED);
-    await shown!.load();
-    expect(fetchRemoteDocument).toHaveBeenCalledWith(STORED);
+    expect(shown!.inStorage).toBe(KEPT);
+    expect(await (await shown!.load()).text()).toBe('kept');
 
-    expect(notSeen!.storedFileUrl).toBeUndefined();
+    expect(notSeen!.inStorage).toBeUndefined();
     await expect(notSeen!.load()).rejects.toThrow(
       'There is no such file in Accounter, or you may not open it',
     );
-    expect(fetchRemoteDocument).toHaveBeenCalledTimes(1);
+    expect(fetchRemoteDocument).not.toHaveBeenCalled();
   });
 
   it('fetches and stores any other URL as before', async () => {
     const [source] = await sourcesFor(['https://example.com/invoice.pdf']);
 
-    expect(source!.storedFileUrl).toBeUndefined();
+    expect(source!.inStorage).toBeUndefined();
     await source!.load();
     expect(fetchRemoteDocument).toHaveBeenCalledWith('https://example.com/invoice.pdf');
   });

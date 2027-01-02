@@ -457,6 +457,7 @@ describe('email sender tag rules', () => {
         { pool: db.getPool() } as unknown as DBProvider,
         control,
         {} as never,
+        { fileStorage: null } as never,
       );
       // The write step of performIngest, after upload/OCR: the parts under test here
       // are its SQL and RLS, not the network-bound preparation.

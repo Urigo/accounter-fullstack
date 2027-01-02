@@ -424,9 +424,49 @@ const EmailModel = zod
     }
   });
 
+const FileStorageModel = zod
+  .object({
+    FILE_STORAGE_CONTAINER: emptyString(zod.url({ protocol: /^https$/ }).optional()),
+    FILE_STORAGE_FOLDER: optionalString,
+    PAGE_PICTURES_URL: httpUrl,
+    // Azure sets both for a server that has an identity.
+    IDENTITY_ENDPOINT: optionalString,
+    IDENTITY_HEADER: optionalString,
+  })
+  .superRefine((data, ctx) => {
+    if (data.FILE_STORAGE_CONTAINER && data.FILE_STORAGE_FOLDER) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FILE_STORAGE_FOLDER'],
+        message:
+          'Set FILE_STORAGE_CONTAINER or FILE_STORAGE_FOLDER, not both: files are kept in one place.',
+      });
+    }
+    if (data.FILE_STORAGE_CONTAINER && !(data.IDENTITY_ENDPOINT && data.IDENTITY_HEADER)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FILE_STORAGE_CONTAINER'],
+        message:
+          'FILE_STORAGE_CONTAINER needs a server with a managed identity in Azure, which sets IDENTITY_ENDPOINT and IDENTITY_HEADER.',
+      });
+    }
+  });
+
+type FileStorageConfig =
+  { container: string; identity: { url: string; header: string } } | { folder: string };
+
+function toFileStorageConfig(data: zod.infer<typeof FileStorageModel>): FileStorageConfig | null {
+  if (data.FILE_STORAGE_CONTAINER) {
+    const identity = { url: data.IDENTITY_ENDPOINT!, header: data.IDENTITY_HEADER! };
+    return { container: data.FILE_STORAGE_CONTAINER, identity };
+  }
+  return data.FILE_STORAGE_FOLDER ? { folder: data.FILE_STORAGE_FOLDER } : null;
+}
+
 const models = {
   postgres: PostgresModel,
   cloudinary: CloudinaryModel,
+  fileStorage: FileStorageModel,
   hive: HiveModel,
   googleDrive: GoogleDriveModel,
   credentials: CredentialsModel,
@@ -465,6 +505,7 @@ export const ENV_SCHEMA_KEYS: ReadonlySet<string> = new Set(
 const configs = {
   postgres: models.postgres.safeParse(process.env),
   cloudinary: models.cloudinary.safeParse(process.env),
+  fileStorage: models.fileStorage.safeParse(process.env),
   hive: models.hive.safeParse(process.env),
   googleDrive: models.googleDrive.safeParse(process.env),
   credentials: models.credentials.safeParse(process.env),
@@ -513,6 +554,7 @@ const postgres = extractConfig(configs.postgres);
  */
 const longQueryFloorMs = postgres.POSTGRES_STATEMENT_TIMEOUT_MS + 30_000;
 const cloudinary = extractConfig(configs.cloudinary);
+const fileStorage = extractConfig(configs.fileStorage);
 const hive = extractConfig(configs.hive);
 const googleDrive = extractConfig(configs.googleDrive);
 const credentials = extractConfig(configs.credentials);
@@ -566,6 +608,10 @@ export const env = {
         apiSecret: cloudinary.CLOUDINARY_API_SECRET!,
       }
     : undefined,
+  /** Where the server keeps new files of documents itself; null while Cloudinary gets them. */
+  fileStorage: toFileStorageConfig(fileStorage),
+  /** The service that draws the pages of files that the server keeps itself (`packages/page-pictures`). */
+  pagePicturesUrl: fileStorage.PAGE_PICTURES_URL ?? null,
   hive: hive?.HIVE_TOKEN
     ? {
         hiveToken: hive.HIVE_TOKEN!,

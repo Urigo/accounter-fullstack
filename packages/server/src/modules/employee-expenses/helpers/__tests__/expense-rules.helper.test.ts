@@ -5,6 +5,7 @@ import {
   assertCanApprove,
   assertCanChange,
   assertComplete,
+  hasReceipt,
   tripName,
   waitsForManager,
   type ExpenseState,
@@ -89,6 +90,15 @@ describe('the details of an expense', () => {
     const car = { ...detailsOfInput({ ...input, rentalDays: null }, 'CAR_RENTAL') };
     expect(() => assertComplete({ ...car, hasReceipt: false }, type)).toThrow(/how many days/);
     expect(() => assertComplete({ ...car, isFuel: true, hasReceipt: false }, type)).not.toThrow();
+  });
+});
+
+describe('the receipt of an expense', () => {
+  it('is a file of ours, or an address from before we kept them', () => {
+    const none = { receipt_file_id: null, receipt_file_url: null };
+    expect(hasReceipt(none)).toBe(false);
+    expect(hasReceipt({ ...none, receipt_file_id: 'file' })).toBe(true);
+    expect(hasReceipt({ ...none, receipt_file_url: 'https://files.example.com/a.pdf' })).toBe(true);
   });
 });
 

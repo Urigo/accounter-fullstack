@@ -1,5 +1,9 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { PoolClient } from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { env } from '../environment.js';
 import { CloudinaryProvider } from '../modules/app-providers/cloudinary.js';
 import { TenantAwareDBClient } from '../modules/app-providers/tenant-db-client.js';
 import { ExpenseTypesProvider } from '../modules/employee-expenses/providers/expense-types.provider.js';
@@ -1050,6 +1054,36 @@ describe('an expense in the office', () => {
     const [before, after] = [expense, again].map(({ receiptUrl }) => new URL(receiptUrl!).pathname);
     expect(after).toMatch(/^\/files\/[\da-f-]{36}$/);
     expect(after).not.toBe(before);
+  });
+
+  it('forgets the receipt at Cloudinary for one in our own storage', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'accounter-files-'));
+    const { fileStorage } = env;
+    onTestFinished(async () => {
+      Object.assign(env, { fileStorage });
+      await rm(folder, { recursive: true });
+    });
+    const receiptOf = async (id: string) => {
+      const [kept] = await rows(
+        `SELECT receipt_file_id IS NOT NULL AS listed, receipt_file_url AS file,
+           receipt_image_url AS image
+         FROM ${qualifyTable('employee_expenses')} WHERE id = $1`,
+        [id],
+      );
+      return kept;
+    };
+    const { id } = await saveMine(supplies({ date: '2026-06-19' }), { file: receipt('before') });
+    const atCloudinary = expect.stringContaining('res.cloudinary.com');
+    expect(await receiptOf(id)).toEqual({ listed: true, file: atCloudinary, image: atCloudinary });
+
+    Object.assign(env, { fileStorage: { folder } });
+    await saveMine(supplies({ id, date: '2026-06-19' }), { file: receipt('after') });
+    expect(await receiptOf(id)).toEqual({ listed: true, file: null, image: null });
+
+    // It counts as the receipt, which an expense has to have before it is sent.
+    await execute(EMPLOYEE, `mutation { submitMyExpenses(ids: ["${id}"]) { id } }`);
+    expect(await mine(id)).toMatchObject({ status: 'SUBMITTED' });
+    await execute(EMPLOYEE, `mutation { deleteMyExpense(id: "${id}") }`);
   });
 
   it('is approved only as it was read', async () => {

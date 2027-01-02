@@ -1,23 +1,7 @@
-/** A file, or a picture of a page, on its way out of the storage. */
-export type OpenedFile = {
-  body: ReadableStream<Uint8Array>;
-  contentType: string;
-  /** In bytes, when the storage says so. */
-  size: number | null;
-};
-
-/** The storage did not answer, or not with the file. Trying again may help. */
-export class StorageError extends Error {
-  override name = 'StorageError';
-}
+import { download } from './download.js';
+import { StorageError, type OpenedContent } from './storage.js';
 
 const DELIVERY_ORIGIN = 'https://res.cloudinary.com';
-
-/** How long the storage has to begin its answer. */
-const ANSWER_TIMEOUT_MS = 30_000;
-
-/** How long a download may take, so that a reader who stopped reading does not hold it for ever. */
-const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 
 /** The account and how the file is delivered, then the file, then its ending. */
 const DRAWABLE = /^(\/[^/]+\/(?:image|video)\/upload\/)(.+)\.[^./]+$/i;
@@ -50,34 +34,14 @@ function addressOf(key: string, page: number | null): string | null {
 export async function openAtCloudinary(
   key: string,
   page: number | null,
-  { signal, fetchImpl = fetch }: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
-): Promise<OpenedFile | null> {
+  options: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+): Promise<OpenedContent | null> {
   const address = addressOf(key, page);
   if (!address) {
     return null;
   }
-
-  const download = new AbortController();
-  const end = () => download.abort();
-  const timer = setTimeout(end, ANSWER_TIMEOUT_MS);
-  // Not `AbortSignal.any`: it takes no signal of a request that came in through Yoga, which has a
-  // class of its own for them.
-  signal?.addEventListener('abort', end, { once: true });
-  if (signal?.aborted) {
-    end();
-  }
-  let response: Response;
-  try {
-    response = await fetchImpl(address, { redirect: 'error', signal: download.signal });
-  } catch (cause) {
-    throw new StorageError('The file storage did not answer', { cause });
-  } finally {
-    clearTimeout(timer);
-  }
-
+  const response = await download(address, options);
   if (response.ok && response.body) {
-    // By then it is over, or stuck.
-    setTimeout(end, DOWNLOAD_TIMEOUT_MS).unref();
     const size = Number(response.headers.get('content-length') ?? Number.NaN);
     return {
       body: response.body,

@@ -2,6 +2,7 @@ import { createPool, sql, type DatabasePool } from 'slonik';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import z from 'zod';
 import migration from '../actions/2027-01-01T20-00-00.files.js';
+import ownStorage from '../actions/2027-01-01T22-00-00.files-own-storage.js';
 import { createConnectionString } from '../connection-string.js';
 import { env } from '../environment.js';
 import { assertLocalDatabase } from '../local-db-guard.js';
@@ -223,7 +224,7 @@ describe('the list of files', () => {
     }
   });
 
-  it('leaves the row rules and the trigger of the changed tables as they were', async () => {
+  async function expectRulesAsBefore() {
     const forced = await testPool.anyFirst(sql.type(z.object({ relforcerowsecurity: z.boolean() }))`
       SELECT relforcerowsecurity FROM pg_class
       WHERE relnamespace = 'accounter_schema'::REGNAMESPACE
@@ -235,7 +236,9 @@ describe('the list of files', () => {
       WHERE tgrelid = 'accounter_schema.employee_expenses'::REGCLASS AND tgname = 'set_updated_at'
     `);
     expect(enabled).toBe('O');
-  });
+  }
+
+  it('leaves the row rules and the trigger of the changed tables as they were', expectRulesAsBefore);
 
   describe('for a server that is subject to the row rules', () => {
     async function asServerOf(business: string, statement: ReturnType<typeof sql.unsafe>) {
@@ -314,5 +317,79 @@ describe('the list of files', () => {
         ),
       ).rejects.toThrow();
     });
+  });
+
+  describe('once Accounter keeps files itself', () => {
+    const ADDED = '2027-01-01T21:00:00.000Z';
+    const own = (owner: string, key: string) =>
+      testPool.oneFirst(sql.type(z.object({ id: z.string() }))`
+        INSERT INTO accounter_schema.files (owner_id, storage, storage_key)
+        VALUES (${owner}, 'OWN', ${key})
+        RETURNING id
+      `);
+    let filesBefore: Awaited<ReturnType<typeof filesOfDocuments>>;
+    let receiptsBefore: Awaited<ReturnType<typeof filesOfReceipts>>;
+
+    beforeAll(async () => {
+      await expect(own(OWNER_A, 'a/1')).rejects.toThrow();
+      filesBefore = await filesOfDocuments();
+      await testPool.transaction(async connection => {
+        await connection.query(sql.unsafe`SET LOCAL session_replication_role = replica`);
+        // What the version without the list did while the version with it was being released.
+        await connection.query(sql.unsafe`
+          INSERT INTO accounter_schema.documents (owner_id, file_url, image_url, remarks, created_at)
+          VALUES
+            (${OWNER_A}, ${`${AT_CLOUDINARY}/late.pdf`}, ${`${AT_CLOUDINARY}/late.jpg`}, 'late', ${ADDED}),
+            (${OWNER_A}, ${`${AT_CLOUDINARY}/invoice.pdf`}, NULL, 'lateAgain', ${ADDED})
+        `);
+        await connection.query(sql.unsafe`
+          UPDATE accounter_schema.employee_expenses
+          SET receipt_file_url = ${`${AT_CLOUDINARY}/better-photo.jpg`}
+          WHERE merchant = 'ofADraft'
+        `);
+      });
+      receiptsBefore = await filesOfReceipts();
+      await runMigrationAs(testPool, OWNER_ROLE, ownStorage);
+    }, 60_000);
+
+    it('takes files that are in its own storage, and no others', async () => {
+      const id = await own(OWNER_A, 'a/1');
+      expect(id).toBeTruthy();
+      await expect(
+        testPool.query(sql.unsafe`
+          INSERT INTO accounter_schema.files (owner_id, storage, storage_key)
+          VALUES (${OWNER_A}, 'ELSEWHERE', 'a/2')
+        `),
+      ).rejects.toMatchObject({ constraint: 'files_storage_check' });
+    });
+
+    it('lists what was added without the list, and leaves the rest as it is', async () => {
+      const files = await filesOfDocuments();
+      expect(files.get('late' as DocumentName)).toMatchObject({
+        storage: 'CLOUDINARY',
+        storage_key: `${AT_CLOUDINARY}/late.pdf`,
+        owner_id: OWNER_A,
+        created_at: Date.parse(ADDED) / 1000,
+      });
+      const first = files.get('uploaded')?.file_id;
+      expect(files.get('lateAgain' as DocumentName)?.file_id).toBe(first);
+      for (const name of Object.keys(DOCUMENTS) as DocumentName[]) {
+        // A test above deletes the documents of the other business.
+        if (DOCUMENTS[name][0] === OWNER_A) {
+          expect(files.get(name), name).toEqual(filesBefore.get(name));
+        }
+      }
+    });
+
+    it('names the receipt that replaced another, and does not say that the expense was changed', async () => {
+      const receipts = await filesOfReceipts();
+      expect(receipts.get('ofADraft')?.storage_key).toBe(`${AT_CLOUDINARY}/better-photo.jpg`);
+      expect(receipts.get('ofABookedExpense')?.storage_key).toBe(`${AT_CLOUDINARY}/invoice.pdf`);
+      for (const [name, { created_at: updatedAt }] of receipts) {
+        expect(updatedAt, name).toBe(receiptsBefore.get(name)?.created_at);
+      }
+    });
+
+    it('leaves the row rules and the trigger as they were too', expectRulesAsBefore);
   });
 });

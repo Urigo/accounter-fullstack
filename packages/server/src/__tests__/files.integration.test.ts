@@ -1,14 +1,23 @@
-import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer, type RequestListener, type Server } from 'node:http';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer, request as httpRequest, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
+import { promisify } from 'node:util';
 import { createYoga } from 'graphql-yoga';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { openAtCloudinary } from '../files/cloudinary-files.js';
 import { FileLinks } from '../files/file-address.js';
 import { filesPlugin } from '../files/files-plugin.js';
 import { fileAccessOf, findFile } from '../files/find-file.js';
+import { FolderStorage } from '../files/folder-storage.js';
+import { openFile } from '../files/open-file.js';
+import { receiveFile } from '../files/receive-file.js';
+import { adminContextRow } from '../modules/admin-context/__tests__/admin-context-row.js';
 import { DBProvider } from '../modules/app-providers/db.provider.js';
 import { UserAccountsProvider } from '../modules/auth/providers/user-accounts.provider.js';
 import { setLogWriter } from '../observability/log.js';
@@ -45,6 +54,9 @@ const THEIRS = randomUUID();
 /** Tables that a test adds rows to, and the column with the business. */
 const TABLES = {
   documents: 'owner_id',
+  charges: 'owner_id',
+  charge_tags: 'owner_id',
+  tags: 'owner_id',
   employee_expenses: 'owner_id',
   files: 'owner_id',
   employees: 'owner_id',
@@ -63,8 +75,8 @@ let lines: Record<string, unknown>[];
 const stored = new Map<string, () => Response>();
 const asked: string[] = [];
 
-const openStored: typeof openAtCloudinary = (key, page, options) =>
-  openAtCloudinary(key, page, {
+const openStored: typeof openFile = (env, file, page, options) =>
+  openFile(env, file, page, {
     ...options,
     fetchImpl: async address => {
       asked.push(String(address));
@@ -122,6 +134,16 @@ async function signIn(roles: Record<string, string> = {}) {
   return { userId, browser, cookie: cookiesOf(browser) };
 }
 
+async function listen(listener: RequestListener): Promise<{ server: Server; origin: string }> {
+  const server = createServer(listener);
+  await once(server.listen(0), 'listening');
+  onTestFinished(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return { server, origin: `http://localhost:${(server.address() as AddressInfo).port}` };
+}
+
 /** Opens an address as a browser does for a picture on a page, or for a link: without `Origin`. */
 const open = async (address: string, headers: Record<string, string> = {}): Promise<Response> =>
   app.fetch(new URL(address, API_URL).href, { method: 'GET', headers, redirect: 'manual' });
@@ -154,7 +176,7 @@ beforeAll(async () => {
   for (const id of [OURS, THEIRS]) {
     await rows.add('financial_entities', { id, name: 'Example', type: 'business' });
     await rows.add('businesses', { id, owner_id: id });
-    await rows.add('businesses_admin', { id, owner_id: id });
+    await rows.add('businesses_admin', { ...adminContextRow({ id }), id });
   }
   app = await createSignInApp(pool(), {}, { openStored });
 }, 60_000);
@@ -510,7 +532,7 @@ describe('what they get', () => {
     expect(Object.fromEntries(response.headers)).toMatchObject({
       'content-disposition': `inline; filename="${file.id}-2.jpg"; filename*=UTF-8''Invoice%2017-2.jpg`,
       'content-type': 'image/jpeg',
-      etag: `"${file.id}-2"`,
+      etag: `"${file.id}-2-1"`,
     });
     expect(await response.text()).toMatch(/^page 2 of /);
   });
@@ -632,24 +654,14 @@ describe('over a real connection', () => {
     ({ cookie } = await signIn({ [OURS]: 'business_owner' }));
   });
 
-  async function listen(listener: RequestListener): Promise<{ server: Server; origin: string }> {
-    const server = createServer(listener);
-    await once(server.listen(0), 'listening');
-    onTestFinished(() => {
-      server.closeAllConnections();
-      server.close();
-    });
-    return { server, origin: `http://localhost:${(server.address() as AddressInfo).port}` };
-  }
-
   /** The server in front of a storage that answers like this. */
   async function startServer(storage: RequestListener): Promise<string> {
     const { origin } = await listen(storage);
     const atStorage: typeof fetch = (address, init) =>
       fetch(new URL(new URL(String(address)).pathname, origin), init);
     const plugin = filesPlugin(signInEnv, new DBProvider(pool()), {
-      open: (key, page, options) =>
-        openAtCloudinary(key, page, { ...options, fetchImpl: atStorage }),
+      open: (env, file, page, options) =>
+        openFile(env, file, page, { ...options, fetchImpl: atStorage }),
     });
     return (await listen(createYoga({ logging: false, plugins: [plugin] }))).origin;
   }
@@ -806,4 +818,354 @@ describe('the addresses in the API', () => {
       /^This document's file is not in Accounter's file storage/,
     );
   });
+});
+
+describe('a server that keeps the files itself', () => {
+  const PDF = '%PDF-1.7 made up';
+  const PICTURE = Buffer.from('ffd8ffe0', 'hex');
+  let folder: string;
+  let keeping: SignInApp;
+  let origin: string;
+  let browser: TestBrowser;
+  let userId: string;
+  let drawings: string[];
+
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'accounter-files-'));
+    onTestFinished(() => rm(folder, { recursive: true }));
+    drawings = [];
+    const pictures = await listen(async (req, res) => {
+      drawings.push(`${req.url} of ${await buffer(req)}`);
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'x-page-count': '1' }).end(PICTURE);
+    });
+    const settings = { fileStorage: { folder }, pagePicturesUrl: pictures.origin };
+    keeping = await createSignInApp(pool(), settings);
+    ({ origin } = await listen(keeping.listener));
+    const person = await signIn({ [OURS]: 'business_owner' });
+    userId = person.userId;
+    browser = keeping.openBrowser();
+    for (const [name, cookie] of person.browser.cookies) {
+      browser.cookies.set(name, cookie);
+    }
+  });
+
+  const TARGET = `mutation ($contentType: String!, $filePath: String) {
+    createDocumentUploadTarget(contentType: $contentType, filePath: $filePath) {
+      ... on DocumentUploadTarget { uploadUrl fields { name } fileUrl maxBytes curlCommand }
+      ... on CommonError { message }
+    }
+  }`;
+  /** What an assistant is given to send a file, with the address at which this server listens. */
+  async function newTarget(contentType = 'application/pdf', filePath?: string) {
+    const { data, errors } = await browser.graphql(TARGET, { contentType, filePath });
+    expect(errors).toBeUndefined();
+    const target = data!.createDocumentUploadTarget;
+    const here = (text: string) => text.replace(API_URL, origin);
+    return {
+      ...target,
+      uploadUrl: here(target.uploadUrl),
+      curlCommand: here(target.curlCommand),
+      fileId: target.fileUrl.split('/').pop() as string,
+    };
+  }
+
+  const send = async (address: string, file: Blob | string = new Blob([PDF]), name = 'a.pdf') => {
+    const form = new FormData();
+    if (typeof file === 'string') {
+      form.set('file', file);
+    } else {
+      form.set('file', file, name);
+    }
+    const response = await fetch(address, { method: 'POST', body: form });
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    return { status: response.status, body: await response.json() };
+  };
+  const filesOf = async () =>
+    (await readdir(folder, { recursive: true, withFileTypes: true })).filter(f => f.isFile());
+  const onTheList = async (fileId: string) =>
+    (await pool().query(`SELECT * FROM ${qualifyTable('files')} WHERE id = $1`, [fileId])).rows;
+
+  it('takes one from a shell, and a document gets it', async () => {
+    const path = join(folder, 'Invoice "17".pdf');
+    await writeFile(path, PDF);
+    const target = await newTarget('application/pdf', path);
+    expect(target).toMatchObject({ fields: [], maxBytes: 25 * 1024 * 1024 });
+    const { stdout } = await promisify(execFile)('sh', ['-c', target.curlCommand]);
+    expect(JSON.parse(stdout)).toEqual({ contentType: 'application/pdf', bytes: PDF.length });
+
+    const storageKey = `${OURS}/${target.fileId}`;
+    expect(await readFile(join(folder, storageKey), 'utf8')).toBe(PDF);
+    expect(await onTheList(target.fileId)).toEqual([
+      expect.objectContaining({
+        owner_id: OURS,
+        storage: 'OWN',
+        storage_key: storageKey,
+        name: 'Invoice "17".pdf',
+        content_type: 'application/pdf',
+        size_bytes: PDF.length,
+        sha256: createHash('sha256').update(PDF).digest('hex'),
+      }),
+    ]);
+    expect(linesOf('file-uploaded')).toEqual([
+      expect.objectContaining({ fileId: target.fileId, businessId: OURS, userId, bytes: 16 }),
+    ]);
+
+    const charge = await rows.add('charges', { owner_id: OURS });
+    const { data, errors } = await browser.graphql(
+      `mutation ($urls: [String!]!, $chargeId: UUID) {
+        batchUploadDocumentsFromUrls(urls: $urls, chargeId: $chargeId) {
+          ... on UploadDocumentSuccessfulResult { document { file image } }
+          ... on CommonError { message }
+        }
+      }`,
+      { urls: [target.fileUrl], chargeId: charge.id },
+    );
+    expect(errors).toBeUndefined();
+    expect(data?.batchUploadDocumentsFromUrls).toEqual([
+      { document: { file: target.fileUrl, image: `${target.fileUrl}/pages/1` } },
+    ]);
+
+    const opened = async (address: string) => {
+      const response = await browser.request(address);
+      expect(response.status).toBe(200);
+      return [
+        response.headers.get('content-type'),
+        Buffer.from(await response.arrayBuffer()).toString('latin1'),
+      ];
+    };
+    expect(await opened(target.fileUrl)).toEqual(['application/pdf', PDF]);
+    // The file is not stored again, and its picture is drawn once.
+    const picture = ['image/jpeg', PICTURE.toString('latin1')];
+    expect(await opened(`${target.fileUrl}/pages/1`)).toEqual(picture);
+    expect(await opened(`${target.fileUrl}/pages/1`)).toEqual(picture);
+    expect(drawings).toEqual([`/pages/1 of ${PDF}`]);
+    expect((await filesOf()).map(({ name }) => name).toSorted()).toEqual(
+      ['1', 'Invoice "17".pdf', target.fileId].toSorted(),
+    );
+  }, 20_000);
+
+  it('is enough for a document that needs nothing but its file', async () => {
+    const { uploadUrl, fileId } = await newTarget();
+    expect((await send(uploadUrl)).status).toBe(201);
+    const tag = await rows.add('tags', { name: 'Made up', owner_id: OURS });
+    const chargeWith = async (document: object) => {
+      const charge = await rows.add('charges', { owner_id: OURS, user_description: 'Made up' });
+      await rows.add('charge_tags', { charge_id: charge.id, tag_id: tag.id, owner_id: OURS });
+      await rows.add('documents', { ...document, type: 'OTHER', charge_id: charge.id, owner_id: OURS });
+      return charge.id;
+    };
+    const complete = await chargeWith({ file_id: fileId });
+    const incomplete = await chargeWith({});
+    const { data, errors } = await browser.graphql(
+      '{ chargesWithMissingRequiredInfo { nodes { id } } }',
+    );
+    expect(errors).toBeUndefined();
+    const found = data!.chargesWithMissingRequiredInfo.nodes.map(({ id }: { id: string }) => id);
+    expect(found).toContain(incomplete);
+    expect(found).not.toContain(complete);
+  });
+
+  it('takes only one at an address, and keeps the first', async () => {
+    const { uploadUrl, fileId } = await newTarget();
+    expect((await send(uploadUrl)).status).toBe(201);
+    expect(await send(uploadUrl, new Blob(['%PDF-another']))).toEqual({
+      status: 409,
+      body: { error: { message: expect.stringContaining('Another file was sent') } },
+    });
+    expect(await readFile(join(folder, OURS, fileId), 'utf8')).toBe(PDF);
+    // The same one may come again, for a program that did not get the answer.
+    expect(await send(uploadUrl)).toEqual({
+      status: 201,
+      body: { contentType: 'application/pdf', bytes: PDF.length },
+    });
+    expect(await onTheList(fileId)).toHaveLength(1);
+  });
+
+  it('puts one on the list that was stored before, when the database had trouble', async () => {
+    const { uploadUrl, fileId } = await newTarget();
+    const transaction = vi.spyOn(DBProvider.prototype, 'transaction');
+    onTestFinished(() => transaction.mockRestore());
+    transaction.mockRejectedValueOnce(new Error('the database is away'));
+    expect((await send(uploadUrl)).status).toBe(503);
+    expect(await onTheList(fileId)).toEqual([]);
+    expect((await send(uploadUrl)).status).toBe(201);
+    expect(await onTheList(fileId)).toHaveLength(1);
+  });
+
+  it('holds no more than one at a time for an address', async () => {
+    const { uploadUrl } = await newTarget();
+    const begun = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const original = FolderStorage.prototype.store;
+    const store = vi.spyOn(FolderStorage.prototype, 'store');
+    onTestFinished(() => store.mockRestore());
+    store.mockImplementationOnce(async function (this: FolderStorage, ...args) {
+      begun.resolve();
+      await gate.promise;
+      return original.apply(this, args);
+    });
+    const first = send(uploadUrl);
+    await begun.promise;
+    expect(await send(uploadUrl)).toEqual({
+      status: 409,
+      body: { error: { message: expect.stringContaining('is being sent') } },
+    });
+    gate.resolve();
+    expect((await first).status).toBe(201);
+    expect((await send(uploadUrl)).status).toBe(201);
+  });
+
+  it('takes only what the address was made for', async () => {
+    const { uploadUrl } = await newTarget('image/png');
+    for (const file of [PDF, '<script>alert(1)</script>']) {
+      expect(await send(uploadUrl, new Blob([file], { type: 'image/png' }), 'a.png')).toEqual({
+        status: 415,
+        body: { error: { message: 'This is not a file of the type image/png.' } },
+      });
+    }
+    expect(await filesOf()).toEqual([]);
+  });
+
+  it('takes a PDF that begins a little later, as viewers do', async () => {
+    const pdfAfter = (bytes: number) => new Blob([new Uint8Array(bytes), PDF]);
+    const { uploadUrl, fileId } = await newTarget();
+    expect((await send(uploadUrl, pdfAfter(1024))).status).toBe(415);
+    expect((await send(uploadUrl, pdfAfter(3))).status).toBe(201);
+    expect(await onTheList(fileId)).toEqual([
+      expect.objectContaining({ content_type: 'application/pdf', size_bytes: PDF.length + 3 }),
+    ]);
+  });
+
+  it('takes a HEIC photo under either of its names', async () => {
+    const photo = (brand: string) => new Blob([new Uint8Array([0, 0, 0, 24]), `ftyp${brand}`]);
+    for (const brand of ['heic', 'mif1']) {
+      const { uploadUrl } = await newTarget('image/heic');
+      expect((await send(uploadUrl, photo(brand), 'a.heic')).status).toBe(201);
+    }
+  });
+
+  it('takes nothing at an address that it did not make, or not any more', async () => {
+    const { uploadUrl, fileUrl, fileId } = await newTarget();
+    const other = await newTarget();
+    const token = (purpose: 'link' | 'upload', minutes: number, contentType?: string) =>
+      new FileLinks(signInEnv.credentialsEncryptionKey, purpose).tokenOf({
+        fileId,
+        businessId: OURS,
+        userId,
+        expiresAt: new Date(Date.now() + minutes * 60_000),
+        contentType,
+      });
+    const here = fileUrl.replace(API_URL, origin);
+    for (const address of [
+      here,
+      `${here}?upload=`,
+      `${here}?upload=${token('upload', -1, 'application/pdf')}`,
+      `${here}?upload=${token('upload', 5)}`,
+      `${here}?upload=${token('link', 5, 'application/pdf')}`,
+      `${here}?link=${token('link', 5)}`,
+      `${here}?${new URL(other.uploadUrl).searchParams}`,
+    ]) {
+      expect(await send(address), address).toEqual({
+        status: 403,
+        body: { error: { message: expect.stringContaining('Ask for a new one') } },
+      });
+    }
+    expect(await filesOf()).toEqual([]);
+    // Nor does the address open anything for somebody who is not signed in.
+    expect((await send(uploadUrl)).status).toBe(201);
+    expect((await fetch(uploadUrl)).status).toBe(401);
+  });
+
+  it('reads nothing that is too large, or does not say how large it is', async () => {
+    const { uploadUrl, maxBytes } = await newTarget();
+    const statusFor = async (headers: Record<string, string>) => {
+      const request = httpRequest(uploadUrl, { method: 'POST', headers });
+      request.on('error', () => {});
+      request.flushHeaders();
+      const [response] = await once(request, 'response');
+      request.destroy();
+      return response.statusCode;
+    };
+    const type = { 'content-type': 'multipart/form-data; boundary=x' };
+    expect(await statusFor({ ...type, 'transfer-encoding': 'chunked' })).toBe(411);
+    expect(await statusFor({ ...type, 'content-length': String(maxBytes + 2 ** 20) })).toBe(413);
+    // The form around a file adds a little, so the file itself is measured, too.
+    const large = new Blob([PDF, new Uint8Array(maxBytes)]);
+    expect(await send(uploadUrl, large)).toEqual({
+      status: 413,
+      body: { error: { message: `The file can be up to ${maxBytes} bytes.` } },
+    });
+    expect(await filesOf()).toEqual([]);
+  });
+
+  it('says what is missing', async () => {
+    const { uploadUrl } = await newTarget();
+    const wanted = {
+      status: 400,
+      body: { error: { message: expect.stringContaining('in a part named "file"') } },
+    };
+    expect(await send(uploadUrl, 'only text')).toEqual(wanted);
+    expect(await send(uploadUrl, new Blob([]))).toEqual(wanted);
+    const notAForm = await fetch(uploadUrl, { method: 'POST', body: PDF });
+    expect(notAForm.status).toBe(400);
+  });
+
+  it('says so when a file could not be stored', async () => {
+    const { uploadUrl, fileId } = await newTarget();
+    const store = vi.spyOn(FolderStorage.prototype, 'store');
+    onTestFinished(() => store.mockRestore());
+    store.mockRejectedValueOnce(new Error('the disk is full'));
+    expect(await send(uploadUrl)).toEqual({
+      status: 503,
+      body: { error: { message: expect.stringContaining('Send it again') } },
+    });
+    expect(linesOf('file-not-received')).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        fileId,
+        businessId: OURS,
+        error: expect.objectContaining({ message: 'the disk is full' }),
+      }),
+    ]);
+    expect(linesOf('file-uploaded')).toEqual([]);
+    expect(await onTheList(fileId)).toEqual([]);
+  });
+
+  it('takes none while Cloudinary gets the files', async () => {
+    const { uploadUrl } = await newTarget();
+    const other = await listen(app.listener);
+    expect((await send(uploadUrl.replace(origin, other.origin))).status).toBe(403);
+  });
+
+  it('puts one on the list also when row-level security limits the login, as in production', async () => {
+    await ensureRlsRole(pool(), {
+      grants: [{ table: 'files', privileges: 'SELECT, INSERT, UPDATE' }],
+    });
+    const limitedPool = new Pool({ ...testDbConfig, options: `-c role=${RLS_TEST_ROLE}` });
+    try {
+      const { uploadUrl, fileId } = await newTarget();
+      const form = new FormData();
+      form.set('file', new Blob([PDF]), 'a.pdf');
+      const content = await new Response(form).arrayBuffer();
+      const headers = {
+        'content-type': new Response(form).headers.get('content-type')!,
+        'content-length': String(content.byteLength),
+      };
+      const boundary = Buffer.from(content).toString().split('\r\n')[0]!.slice(2);
+      headers['content-type'] = `multipart/form-data; boundary=${boundary}`;
+      const response = await receiveFile(
+        { fileStorage: { folder } },
+        new DBProvider(limitedPool),
+        new FileLinks(signInEnv.credentialsEncryptionKey, 'upload'),
+        new Request(uploadUrl, { method: 'POST', headers, body: content }),
+        {},
+        fileId,
+      );
+      expect(response.status).toBe(201);
+      expect(await onTheList(fileId)).toHaveLength(1);
+    } finally {
+      await limitedPool.end();
+      await dropRlsRole(pool());
+    }
+  }, 30_000);
 });

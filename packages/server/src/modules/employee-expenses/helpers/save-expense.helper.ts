@@ -15,6 +15,7 @@ import {
   assertCanChange,
   assertComplete,
   assertValidDetails,
+  hasReceipt,
   type ExpenseDetails,
   type ExpenseScope,
   type ExpenseTypeRules,
@@ -70,7 +71,7 @@ export function detailsOfRow(expense: EmployeeExpenseRow): ExpenseDetails & {
       expense.business_class_price_usd === null ? null : Number(expense.business_class_price_usd),
     rentalDays: expense.rental_days,
     isFuel: expense.is_fuel,
-    hasReceipt: !!expense.receipt_file_url,
+    hasReceipt: hasReceipt(expense),
   };
 }
 
@@ -138,7 +139,7 @@ export async function saveExpense(
   }
   if (submit) {
     assertComplete(
-      { ...details, hasReceipt: !!receipt || !!current?.receipt_file_url },
+      { ...details, hasReceipt: !!receipt || (!!current && hasReceipt(current)) },
       { ...rules, needsReceipt: rules.needsReceipt && byEmployee },
     );
   }

@@ -12,8 +12,8 @@ import { createOAuthServer } from '../../auth/oauth/server.js';
 import { signInPlugin } from '../../auth/sign-in-plugin.js';
 import { backupPlugin } from '../../backup/backup-plugin.js';
 import { env } from '../../environment.js';
-import type { openAtCloudinary } from '../../files/cloudinary-files.js';
 import { filesPlugin } from '../../files/files-plugin.js';
+import type { openFile } from '../../files/open-file.js';
 import { createGraphQLApp } from '../../modules-app.js';
 import { DBProvider } from '../../modules/app-providers/db.provider.js';
 import { EmailProvider } from '../../modules/auth/providers/email.provider.js';
@@ -134,7 +134,7 @@ const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`);
 export async function createSignInApp(
   pool: Pool,
   overrides: Partial<Environment> = {},
-  { agents = false, openStored }: { agents?: boolean; openStored?: typeof openAtCloudinary } = {},
+  { agents = false, openStored }: { agents?: boolean; openStored?: typeof openFile } = {},
 ) {
   const appEnv: Environment = { ...signInEnv, ...overrides };
   const { application, transformedSchema } = await createGraphQLApp(appEnv, pool);

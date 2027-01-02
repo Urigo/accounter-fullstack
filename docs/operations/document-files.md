@@ -28,9 +28,10 @@ what it was called when it was uploaded, its type, size and SHA-256. `documents.
 `employee_expenses.receipt_file_id` name a file by its id. Only the server knows where a file is, so
 files can move to another storage without a change to any document.
 
-- **The storage is Cloudinary for now.** It also draws the pictures of the pages. An address there
-  asks nobody who they are, so Accounter shows it nowhere but in the backup that a business
-  downloads.
+- **New files go to a storage of your own, or to Cloudinary.** The server's settings decide, see
+  [below](#keeping-the-files-yourself). A file stays where it was stored, whatever they say later.
+- **Cloudinary** also draws the pictures of the pages of its files. An address there asks nobody who
+  they are, so Accounter shows it nowhere but in the backup that a business downloads.
 - **A file is never deleted**, not even with its document: books are kept for seven years. The
   database refuses to delete a row of `files`.
 - **Files from before this table** have no name, size or SHA-256 in it.
@@ -40,6 +41,63 @@ files can move to another storage without a change to any document.
   this table show such a link beside a picture of ours. Their link can still be changed.
 - **A document issued through Green Invoice** has its original there, which is what `Document.file`
   opens. The file in `files` is our copy, and the pictures are of the copy.
+
+## Keeping the files yourself
+
+Set one of these for the server. Without either, new files go to Cloudinary.
+
+| Setting                  | Where new files go                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `FILE_STORAGE_CONTAINER` | A container in Azure Blob Storage, by its address. The server shows who it is with its managed identity, so there is no key. |
+| `FILE_STORAGE_FOLDER`    | A folder of the machine that the server runs on: for development, and for a single server whose folder somebody backs up.    |
+
+- **Set it when you would no longer go back** to a version from before this setting. Such a version
+  shows an expense without its receipt, and books it like that.
+- **The setting has to stay** once files are there. A server without it cannot open them.
+- **Make a second copy.** Accounter does not. A file is at `<business>/<file>`. What is under
+  `pictures/` can be drawn again, and needs no copy.
+
+For a container:
+
+- **Give the server's identity two rights on it, and no more**:
+  `Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read` and `…/blobs/add/action`.
+  With the second it adds files, and can neither replace nor delete one. The ready-made roles that
+  write allow all of it. A new right can take hours to work, so give them before the server starts.
+- **It is the system-assigned identity** that counts. Each deployment slot has one of its own, and
+  needs the rights too.
+
+For a folder:
+
+- **Make it yourself.** When it is missing, the server says so, and starts no empty one in its
+  place. On a disk of its own, name a folder on the disk and not the disk: then the server notices
+  when the disk is not there.
+- **Its disk has to know hard links**, as the usual ones do. A network share may not, and then no
+  file can be stored in it.
+
+### Pictures of pages
+
+`PAGE_PICTURES_URL` is the address of the
+[service that draws pages](../../packages/page-pictures/README.md). The server has a page drawn when
+somebody looks at it for the first time, and keeps the picture in the same storage. When pages are
+to be drawn in another way, raise `PICTURES_VERSION` in `packages/server/src/files/open-file.ts`.
+
+What cannot be drawn, such as a locked PDF, is tried again after an hour. Files that take long hold
+up only the business that has them: at most two of the four that the server has drawn at a time are
+of the same one.
+
+Without the service, a photo is shown as it is, and so it is while the service does not answer. A
+PDF has no preview then, and opens as always. AI assistants see the pages of a file only through the
+service.
+
+### Files from a program
+
+`Mutation.createDocumentUploadTarget` gives a program that cannot sign in, such as the shell of an
+AI assistant, an address for one new file: `POST /files/<id>?upload=…`. It works for an hour, for a
+file of the type that was asked for and of up to 25 MB, and takes no other one after it
+(`packages/server/src/files/receive-file.ts`). The file is then on the list. Nobody sees it until a
+document gets it.
+
+With Cloudinary, the address is one of Cloudinary's.
 
 ## When you store a new kind of file
 

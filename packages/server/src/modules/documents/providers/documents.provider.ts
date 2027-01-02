@@ -146,7 +146,7 @@ const getDocumentsByMissingRequiredInfo = sql<IGetDocumentsByMissingRequiredInfo
   SELECT *
   FROM accounter_schema.documents
   WHERE charge_id IS NOT NULL
-  AND (image_url IS NULL AND file_url IS NULL) -- missing link
+  AND (file_id IS NULL AND image_url IS NULL AND file_url IS NULL) -- missing file
   OR (type <> 'OTHER'
       AND (serial_number IS NULL
           OR date IS NULL

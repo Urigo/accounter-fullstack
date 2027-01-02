@@ -94,7 +94,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Uploads one file to file storage (Cloudinary) and stores it as an UNPROCESSED document. OCR does not run here, so type, amounts and parties stay empty until updateDocument or reprocessDocumentOcr fills them. Prefer batchUploadDocuments, which can run OCR and create the charge. A file that is already stored as a document is stored again, not refused: the returned document lists the earlier one in possibleDuplicates. Any failure comes back as a CommonError with a generic message. "
+    " Uploads one file to file storage and stores it as an UNPROCESSED document. OCR does not run here, so type, amounts and parties stay empty until updateDocument or reprocessDocumentOcr fills them. Prefer batchUploadDocuments, which can run OCR and create the charge. A file that is already stored as a document is stored again, not refused: the returned document lists the earlier one in possibleDuplicates. Any failure comes back as a CommonError with a generic message. "
     uploadDocument(
       file: FileScalar!
       " The charge to attach the document to. Omitted: the document is stored with no charge "
@@ -103,7 +103,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(external: true)
-    " Uploads files and attaches them to a charge as documents (invoices, receipts). Each file goes to file storage (Cloudinary); with isSensitive false it is also read by OCR (Anthropic), which fills the document type, serial number, date, amount, currency, VAT, allocation number, description and parties. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one file has been processed, so a batch that fails entirely leaves no empty charge. An existing charge drops from APPROVED to PENDING accountant status. A file that is already stored as a document, or an invoice that is already booked from another file, is stored again and not refused: select possibleDuplicates on each returned document, and tell the user when it lists any. Results are positional: one entry per input file, a CommonError for a file that failed. "
+    " Uploads files and attaches them to a charge as documents (invoices, receipts). Each file goes to file storage; with isSensitive false it is also read by OCR (Anthropic), which fills the document type, serial number, date, amount, currency, VAT, allocation number, description and parties. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one file has been processed, so a batch that fails entirely leaves no empty charge. An existing charge drops from APPROVED to PENDING accountant status. A file that is already stored as a document, or an invoice that is already booked from another file, is stored again and not refused: select possibleDuplicates on each returned document, and tell the user when it lists any. Results are positional: one entry per input file, a CommonError for a file that failed. "
     batchUploadDocuments(
       documents: [FileScalar!]!
       " true or omitted: OCR is skipped and the documents are stored UNPROCESSED, with no extracted data. Pass false to run OCR "
@@ -116,7 +116,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(external: true)
-    " Starts an upload of a file from your own computer or shell, so the bytes go straight to file storage and never through GraphQL or an agent's tool arguments. Use it for a local PDF or image (an invoice or receipt on disk) instead of sending the file inline. Three steps: (1) call this with the file's contentType (and its local filePath, to get a ready command); (2) run curlCommand, or POST the file as multipart/form-data to uploadUrl with every entry of fields as a form field and the file in a part named file, within the hour before expiresAt; (3) pass fileUrl, unchanged, in urls of batchUploadDocumentsFromUrls with a chargeId (and isSensitive false for OCR). That attaches the stored file without storing it again. Each target takes one file: call it once per file. The upload is refused for a file of another type than contentType. Nothing is saved by this call, and an upload that is never attached is not a document "
+    " Starts an upload of a file from your own computer or shell, so the bytes go straight to file storage and never through GraphQL or an agent's tool arguments. Use it for a local PDF or image (an invoice or receipt on disk) instead of sending the file inline. Three steps: (1) call this with the file's contentType (and its local filePath, to get a ready command); (2) run curlCommand, or POST the file as multipart/form-data to uploadUrl with every entry of fields (there may be none) as a form field and the file in a part named file, within the hour before expiresAt; (3) pass fileUrl, unchanged, in urls of batchUploadDocumentsFromUrls with a chargeId (and isSensitive false for OCR). That attaches the stored file without storing it again. Each target takes one file: call it once per file. The upload is refused for a file of another type than contentType. Nothing is saved by this call, and an upload that is never attached is not a document "
     createDocumentUploadTarget(
       " MIME type of the file: application/pdf, image/png, image/jpeg, image/webp, image/heic or image/tiff "
       contentType: String!
@@ -126,7 +126,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Attaches documents to a charge by fetching them from URLs server-side, so the bytes never travel through the caller. Google Drive file share links are resolved through the Drive API; every other URL must answer with a PDF or an image. A fileUrl from createDocumentUploadTarget (a file you uploaded yourself) is attached as stored, and only by the business it was uploaded for. So is a file that is in Accounter already, by the address in Document.file, for whoever may open it. Each file is stored in file storage (Cloudinary) and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one document has been processed. A document that is already stored is stored again and not refused: select possibleDuplicates on each returned document, and tell the user when it lists any. Results are positional: one entry per input URL, so a partial failure names the URL that failed. "
+    " Attaches documents to a charge by fetching them from URLs server-side, so the bytes never travel through the caller. Google Drive file share links are resolved through the Drive API; every other URL must answer with a PDF or an image. A fileUrl from createDocumentUploadTarget (a file you uploaded yourself) is attached as stored, and only by the business it was uploaded for. So is a file that is in Accounter already, by the address in Document.file, for whoever may open it. Each file is stored in file storage and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one document has been processed. A document that is already stored is stored again and not refused: select possibleDuplicates on each returned document, and tell the user when it lists any. Results are positional: one entry per input URL, so a partial failure names the URL that failed. "
     batchUploadDocumentsFromUrls(
       urls: [String!]!
       " true or omitted: OCR is skipped and the documents are stored UNPROCESSED, with no extracted data. Pass false to run OCR "
@@ -139,7 +139,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(external: true)
-    " Attaches every file of a shared Google Drive folder to a charge as documents. Each file is downloaded, stored in file storage (Cloudinary) and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one file has been processed. Results are positional: one entry per file of the folder. "
+    " Attaches every file of a shared Google Drive folder to a charge as documents. Each file is downloaded, stored in file storage and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one file has been processed. Results are positional: one entry per file of the folder. "
     batchUploadDocumentsFromGoogleDrive(
       " Link to the shared folder: a drive.google.com URL whose path contains /folders/. Anything else is an error "
       sharedFolderUrl: String!
@@ -608,7 +608,7 @@ export default gql`
   type DocumentUploadTarget {
     " the address to POST the file to, as multipart/form-data "
     uploadUrl: String!
-    " form fields to send with the file, each unchanged. They carry the signature that allows this one upload "
+    " form fields to send with the file, each unchanged. They carry the signature that allows this one upload. Empty when uploadUrl itself carries it "
     fields: [DocumentUploadField!]!
     " where the file is stored once uploaded. After the upload, pass it in urls of batchUploadDocumentsFromUrls to attach it to a charge "
     fileUrl: String!
@@ -616,7 +616,7 @@ export default gql`
     expiresAt: DateTime!
     " the largest file, in bytes, that can be attached afterwards "
     maxBytes: Int!
-    " a shell command that uploads the file with curl, with every field filled in. Replace the path when filePath was not given. It prints the storage service's JSON answer; an error in it means the upload was refused "
+    " a shell command that uploads the file with curl, with every field filled in. Replace the path when filePath was not given. It prints the answer as JSON; an error in it means the upload was refused "
     curlCommand: String!
   }
 

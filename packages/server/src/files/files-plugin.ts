@@ -6,9 +6,10 @@ import { AuthContextProvider } from '../modules/auth/providers/auth-context.prov
 import { getLogger, serializeError } from '../observability/log.js';
 import { findCredentials } from '../plugins/auth-plugin.js';
 import type { Environment } from '../shared/types/index.js';
-import { openAtCloudinary } from './cloudinary-files.js';
 import { FileLinks, LINK_PARAMETER, pathOf, readPath, type FileAddress } from './file-address.js';
 import { fileAccessOf, findFile, type FileAccess, type KeptFile } from './find-file.js';
+import { openFile, PICTURES_VERSION } from './open-file.js';
+import { receiveFile } from './receive-file.js';
 
 const { log } = getLogger(import.meta.url);
 
@@ -83,13 +84,16 @@ const DOCUMENT_ENDINGS: ReadonlySet<string> = new Set([
  * That is who is signed in, or has an access token, and reads the books of the file's business or
  * sees the receipt as an employee (`findFile`); and whoever has a link that was made for this file a
  * few minutes ago (`FileLinks`).
+ *
+ * `POST /files/<id>` takes a new file, from whoever has a link that was made for that.
  */
 export function filesPlugin(
   env: Environment,
   db: DBProvider,
-  { open = openAtCloudinary }: { open?: typeof openAtCloudinary } = {},
+  { open = openFile }: { open?: typeof openFile } = {},
 ): Plugin {
   const links = new FileLinks(env.credentialsEncryptionKey);
+  const uploads = new FileLinks(env.credentialsEncryptionKey, 'upload');
 
   async function accessOf(
     request: Request,
@@ -137,7 +141,7 @@ export function filesPlugin(
       // Asked for again each time, as the person may have signed out, or lost their access. A file
       // never changes, so its id is enough to tell a browser that it has it already.
       'cache-control': 'private, no-cache',
-      etag: `"${page === null ? fileId : `${fileId}-${page}`}"`,
+      etag: `"${page === null ? fileId : `${fileId}-${page}-${PICTURES_VERSION}`}"`,
       'referrer-policy': 'no-referrer',
       'cross-origin-resource-policy': 'same-site',
     };
@@ -146,7 +150,7 @@ export function filesPlugin(
       log('info', 'file-opened', opened);
       return new Response(null, { status: 304, headers });
     }
-    const content = await open(file.storageKey, page, { signal: request.signal });
+    const content = await open(env, file, page, { signal: signalOf(request) });
     if (!content) {
       // A file may have fewer pages than somebody asks for, but the file itself has to be there.
       if (page === null) {
@@ -169,8 +173,13 @@ export function filesPlugin(
 
   return {
     async onRequest({ request, url, serverContext, endResponse }) {
-      const address = request.method === 'GET' ? readPath(url.pathname) : null;
-      if (!address) {
+      const address = readPath(url.pathname);
+      const isUpload = request.method === 'POST' && address?.page === null;
+      if (!address || (request.method !== 'GET' && !isUpload)) {
+        return;
+      }
+      if (isUpload) {
+        endResponse(await receiveFile(env, db, uploads, request, serverContext, address.fileId));
         return;
       }
       endResponse(
@@ -192,6 +201,16 @@ export function filesPlugin(
   };
 }
 
+/** Ends with the request. Its own signal is of a class of Yoga's, which `AbortSignal.any` refuses. */
+function signalOf({ signal }: Request): AbortSignal {
+  const ended = new AbortController();
+  signal.addEventListener('abort', () => ended.abort(), { once: true });
+  if (signal.aborted) {
+    ended.abort();
+  }
+  return ended.signal;
+}
+
 /**
  * What to call the file when it is saved. A browser takes its own name. Programs such as curl read
  * only `filename`, which is its id: somebody outside chose the name, and would choose with it what a
@@ -202,7 +221,8 @@ function namesOf(
   page: number | null,
   contentType: string,
 ): string {
-  const [given, stored] = [name ?? '', new URL(storageKey).pathname].map(text => {
+  const address = URL.canParse(storageKey) ? new URL(storageKey).pathname : '';
+  const [given, stored] = [name ?? '', address].map(text => {
     const ending = ENDING.exec(text)?.[0] ?? '';
     return DOCUMENT_ENDINGS.has(ending.toLowerCase()) ? ending : '';
   }) as [string, string];

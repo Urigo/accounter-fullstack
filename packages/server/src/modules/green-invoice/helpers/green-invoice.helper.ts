@@ -35,7 +35,6 @@ import {
   hashStringToInt,
 } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
 import {
   GreenInvoiceClientProvider,
   upstreamErrorDetails,
@@ -43,8 +42,9 @@ import {
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { IGenerateChargeResult } from '../../charges/types.js';
+import { FETCH_TIMEOUT_MS } from '../../documents/helpers/fetch-remote-document.helper.js';
+import { storeFile } from '../../documents/helpers/upload.helper.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
-import { FilesProvider } from '../../documents/providers/files.provider.js';
 import { IssuedDocumentsProvider } from '../../documents/providers/issued-documents.provider.js';
 import type { document_status, IInsertDocumentsParams } from '../../documents/types.js';
 import { parseStoredClientIntegrations } from '../../financial-entities/helpers/clients.helper.js';
@@ -820,6 +820,17 @@ function newChargeDescription({ income, description }: _DOLLAR_defs_Document): s
   return description || 'Green Invoice generated charge';
 }
 
+/** A document as the invoicing provider has it. */
+async function fetchIssuedFile(address: string): Promise<File> {
+  const response = await fetch(address, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Failed to fetch file from GreenInvoice: HTTP ${response.status}`);
+  }
+  const contentType = response.headers.get('content-type')?.split(';')[0]?.trim();
+  return new File([await response.arrayBuffer()], '', { type: contentType || 'application/pdf' });
+}
+
 export async function insertNewDocumentFromGreenInvoice(
   injector: Injector,
   greenInvoiceDoc: _DOLLAR_defs_Document,
@@ -837,14 +848,10 @@ export async function insertNewDocumentFromGreenInvoice(
   const fileUrl = links.en ?? links.origin;
 
   try {
-    // A copy of our own. The storage fetches the document itself.
-    const copyPromise = injector
-      .get(CloudinaryProvider)
-      .uploadInvoiceToCloudinary(fileUrl, ownerId)
-      .then(async copy => ({
-        imageUrl: copy.imageUrl,
-        fileId: await injector.get(FilesProvider).add({ ownerId, address: copy.fileUrl }),
-      }));
+    // A copy of our own, the same to the byte: the document is signed.
+    const file = await fetchIssuedFile(fileUrl);
+    const fileHash = hashStringToInt(await file.text()).toString();
+    const copyPromise = storeFile(injector, file, ownerId);
 
     // Get matching business
     const clientPromise = greenInvoiceDoc.client.id
@@ -855,28 +862,10 @@ export async function insertNewDocumentFromGreenInvoice(
 
     const linkedDocumentsPromise = getLinkedDocuments(injector, greenInvoiceDoc.id);
 
-    const fileHashPromise = async () => {
-      try {
-        // Before creating rawDocument
-        const fileResponse = await fetch(fileUrl);
-        if (!fileResponse.ok) {
-          // Handle error, maybe log and continue with null hash
-          throw new Error(`Failed to fetch file from GreenInvoice: ${fileUrl}`);
-        }
-        const fileContent = await fileResponse.text();
-        const fileHash = hashStringToInt(fileContent).toString();
-        return fileHash;
-      } catch (error) {
-        console.error('Error fetching file for hash calculation:', error);
-        return null;
-      }
-    };
-
-    const [{ fileId, imageUrl }, client, linkedDocumentIds, fileHash] = await Promise.all([
+    const [{ fileId, imageUrl }, client, linkedDocumentIds] = await Promise.all([
       copyPromise,
       clientPromise,
       linkedDocumentsPromise,
-      fileHashPromise(),
     ]);
 
     let chargeId: string | null = preDictatedChargeId || null;

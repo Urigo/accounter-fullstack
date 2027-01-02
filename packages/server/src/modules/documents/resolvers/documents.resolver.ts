@@ -30,14 +30,19 @@ import { EmployeeExpensesProvider } from '../../employee-expenses/providers/empl
 import {
   AgentUploadError,
   buildAgentUploadTarget,
+  buildOwnUploadTarget,
   checkAgentUploadUrl,
   refuseUploadedFiles,
+  uploadTypeOf,
 } from '../helpers/agent-upload.helper.js';
 import {
   DEFAULT_FILE_PAGES,
   DocumentFileError,
+  pagesAtCloudinary,
+  pagesDrawn,
   readDocumentFilePages,
   storedFileOf,
+  type PageReader,
 } from '../helpers/document-file-pages.helper.js';
 import {
   fetchRemoteDocument,
@@ -164,23 +169,32 @@ export const documentsResolvers: DocumentsModule.Resolvers &
       if (!document) {
         return null;
       }
-      if (!document.file_url && !document.image_url) {
+      if (!document.file_id && !document.file_url && !document.image_url) {
         throw new GraphQLError('This document has no file.');
       }
-      const storage = injector.get(CloudinaryProvider);
-      // An issued document's file is at the invoicing provider; its image is the stored copy of it.
-      const stored = storedFileOf([document.file_url, document.image_url], storage.cloudName);
-      if (!stored) {
-        throw new GraphQLError(
-          "This document's file is not in Accounter's file storage, so its pages cannot be shown. Its address is in the document's file field.",
-        );
+      const file = document.file_id
+        ? await injector.get(FilesProvider).find(document.file_id)
+        : null;
+      let reader: PageReader;
+      if (file?.storage === 'OWN') {
+        reader = pagesDrawn(file);
+      } else {
+        const storage = injector.get(CloudinaryProvider);
+        // An issued document's file is at the invoicing provider; its image is the stored copy of it.
+        const stored = storedFileOf([document.file_url, document.image_url], storage.cloudName);
+        if (!stored) {
+          throw new GraphQLError(
+            "This document's file is not in Accounter's file storage, so its pages cannot be shown. Its address is in the document's file field.",
+          );
+        }
+        reader = pagesAtCloudinary(page => storage.pageImageUrl(stored, page));
       }
       await releaseDbConnectionForExternalWork(injector);
       try {
         return await readDocumentFilePages({
           fromPage: fromPage ?? 1,
           count: count ?? DEFAULT_FILE_PAGES,
-          pageUrl: page => storage.pageImageUrl(stored, page),
+          reader,
         });
       } catch (error) {
         if (error instanceof DocumentFileError) {
@@ -279,15 +293,21 @@ export const documentsResolvers: DocumentsModule.Resolvers &
       });
     },
     createDocumentUploadTarget: async (_, { contentType, filePath }, { injector }) => {
-      const account = injector.get(CloudinaryProvider).getSignedUploadAccount();
-      if (!account) {
-        return {
-          __typename: 'CommonError',
-          message: 'File storage is not configured on this server, so files cannot be uploaded',
-        };
-      }
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       try {
+        const address = await injector
+          .get(FilesProvider)
+          .addressForUpload({ ownerId, contentType: uploadTypeOf(contentType).type });
+        if (address) {
+          return buildOwnUploadTarget({ address, contentType, filePath });
+        }
+        const account = injector.get(CloudinaryProvider).getSignedUploadAccount();
+        if (!account) {
+          return {
+            __typename: 'CommonError',
+            message: 'File storage is not configured on this server, so files cannot be uploaded',
+          };
+        }
         return buildAgentUploadTarget({ account, businessId: ownerId, contentType, filePath });
       } catch (error) {
         if (error instanceof AgentUploadError) {
@@ -314,19 +334,13 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           isUrl: true,
           load: () => Promise.reject(new RemoteDocumentError(reason)),
         });
-        const inStorage = (fileUrl: string): DocumentSource => ({
-          label: url,
-          isUrl: true,
-          load: () => fetchRemoteDocument(fileUrl),
-          storedFileUrl: fileUrl,
-        });
 
         // The file of another document, by the address that Accounter shows for it.
         const fileId = injector.get(FilesProvider).fileIdIn(url);
         if (fileId) {
-          const storedAt = await injector.get(FilesProvider).storedAt(fileId);
-          return storedAt
-            ? inStorage(storedAt)
+          const file = await injector.get(FilesProvider).findForReader(fileId);
+          return file
+            ? { label: url, isUrl: true, load: file.load, inStorage: file }
             : refused('There is no such file in Accounter, or you may not open it');
         }
 
@@ -337,7 +351,12 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           return refused(upload.reason);
         }
         if (upload.kind === 'own') {
-          return inStorage(upload.fileUrl);
+          return {
+            label: url,
+            isUrl: true,
+            load: () => fetchRemoteDocument(upload.fileUrl),
+            inStorage: { storage: 'CLOUDINARY', storageKey: upload.fileUrl },
+          };
         }
         return {
           label: url,

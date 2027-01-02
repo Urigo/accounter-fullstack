@@ -2,6 +2,7 @@ import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Currency, DocumentType } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { ListedFile } from '../providers/files.provider.js';
 import type { IGetAllDocumentsResult, IInsertDocumentsParams } from '../types.js';
 
 const fetchRemoteDocument = vi.fn();
@@ -31,6 +32,7 @@ vi.mock('../../accountant-approval/helpers/degrade-charges.helper.js', () => ({
 
 const { ReprocessOcrError, reprocessDocumentOcr, reprocessDocumentsOcr } =
   await import('./reprocess-ocr.helper.js');
+const { FilesProvider } = await import('../providers/files.provider.js');
 
 const OWNER_ID = '00000000-0000-0000-0000-000000000001';
 const OTHER_OWNER_ID = '00000000-0000-0000-0000-00000000000f';
@@ -115,7 +117,7 @@ function filledRow(overrides: Partial<IGetAllDocumentsResult> = {}): IGetAllDocu
 function makeInjector(
   document: IGetAllDocumentsResult | undefined,
   filled: IGetAllDocumentsResult | undefined = document,
-  { ownerId = OWNER_ID }: { ownerId?: string } = {},
+  { ownerId = OWNER_ID, file = null }: { ownerId?: string; file?: Partial<ListedFile> | null } = {},
 ) {
   const fillDocumentFromOcr = vi.fn().mockResolvedValue(filled ? [filled] : []);
   const documentsProvider = {
@@ -125,9 +127,12 @@ function makeInjector(
   const adminContextProvider = {
     getVerifiedAdminContext: vi.fn().mockResolvedValue({ ownerId, locality: 'IL' }),
   };
+  const providers = new Map<unknown, unknown>([
+    [AdminContextProvider, adminContextProvider],
+    [FilesProvider, { find: async () => file }],
+  ]);
   const injector = {
-    get: (token: unknown) =>
-      token === AdminContextProvider ? adminContextProvider : documentsProvider,
+    get: (token: unknown) => providers.get(token) ?? documentsProvider,
   } as unknown as Injector;
   return { injector, fillDocumentFromOcr };
 }
@@ -284,6 +289,47 @@ describe('reprocessDocumentOcr', () => {
     await expect(reprocessDocumentOcr(injector, DOCUMENT_ID)).rejects.toThrow(
       /no stored file to re-process/,
     );
+  });
+
+  describe('of a file that the server keeps itself', () => {
+    const document = unprocessedRow({ file_id: 'file-1', file_url: null, image_url: null });
+    const keeping = (file: Partial<ListedFile>) =>
+      makeInjector(document, filledRow(document), { file: { storage: 'OWN', ...file } }).injector;
+    const heic = async () => new File(['photo'], 'receipt.heic', { type: 'image/heic' });
+
+    it('reads it from there', async () => {
+      const draw = vi.fn();
+      await reprocessDocumentOcr(keeping({ load: async () => pdf(), draw }), DOCUMENT_ID);
+      expect(getOcrData.mock.calls[0]![1]).toMatchObject({ type: 'application/pdf' });
+      expect(draw).not.toHaveBeenCalled();
+      expect(fetchRemoteDocument).not.toHaveBeenCalled();
+    });
+
+    it('reads a picture of its first page when the model does not take the file', async () => {
+      const picture = new Uint8Array(Buffer.from('picture'));
+      const draw = vi.fn(async () => ({ picture, pages: 1 }));
+      await reprocessDocumentOcr(keeping({ load: heic, draw }), DOCUMENT_ID);
+      const sent = getOcrData.mock.calls[0]![1] as File;
+      expect([sent.type, await sent.text()]).toEqual(['image/jpeg', 'picture']);
+      expect(draw.mock.calls).toEqual([[1]]);
+    });
+
+    it('says so when there is no picture of it either', async () => {
+      const draw = async () => ({ picture: null, reason: 'NOT_SET_UP', pages: null }) as const;
+      await expect(
+        reprocessDocumentOcr(keeping({ load: heic, draw }), DOCUMENT_ID),
+      ).rejects.toThrow('is stored as "image/heic", which cannot be sent to OCR');
+    });
+
+    it('says so when the storage does not answer', async () => {
+      const silent = () => Promise.reject(new Error('The file storage did not answer'));
+      const message = 'could not be read back for OCR: The file storage did not answer';
+      for (const file of [{ load: silent }, { load: heic, draw: silent }]) {
+        const reading = reprocessDocumentOcr(keeping(file), DOCUMENT_ID);
+        await expect(reading).rejects.toThrow(message);
+        await expect(reading).rejects.toBeInstanceOf(ReprocessOcrError);
+      }
+    });
   });
 
   it('falls back to the image derivative when the original fetches but is not OCR-able', async () => {

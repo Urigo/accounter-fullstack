@@ -18,14 +18,11 @@ import {
   wasLogged,
   type LogFields,
 } from '../../observability/log.js';
+import { createConcurrencyLimit } from '../../shared/helpers/concurrency-limit.js';
 import { todayTimelessDate, withTimeout } from '../../shared/helpers/index.js';
 import { AdminContextProvider } from '../admin-context/providers/admin-context.provider.js';
 import { ProviderCredentialsProvider } from '../provider-credentials/providers/provider-credentials.provider.js';
-import {
-  createConcurrencyLimit,
-  GREEN_INVOICE_READ_CONCURRENCY,
-  retryOnRateLimit,
-} from './green-invoice-rate-limit.js';
+import { GREEN_INVOICE_READ_CONCURRENCY, retryOnRateLimit } from './green-invoice-rate-limit.js';
 import { GreenInvoiceTokenCacheProvider } from './green-invoice-token-cache.js';
 
 const { log } = getLogger(import.meta.url);

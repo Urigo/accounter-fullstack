@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, Scope, type Injector } from 'graphql-modules';
+import { Inject, Injectable, Scope, type Injector } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { storeContent } from '../../../files/store-file.js';
 import { DocumentType } from '../../../shared/enums.js';
 import { hashStringToInt } from '../../../shared/helpers/index.js';
+import { ENVIRONMENT } from '../../../shared/tokens.js';
+import type { Environment } from '../../../shared/types/index.js';
 import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
@@ -292,6 +295,7 @@ export class EmailIngestionIngestProvider {
     private dbProvider: DBProvider,
     private controlProvider: EmailIngestionControlProvider,
     private cloudinaryProvider: CloudinaryProvider,
+    @Inject(ENVIRONMENT) private env: Environment,
   ) {}
 
   async performIngest(input: IngestInput, injector: Injector): Promise<IngestResult> {
@@ -658,17 +662,16 @@ export class EmailIngestionIngestProvider {
           const file = new File([Buffer.from(doc.content, 'base64')], doc.filename ?? 'document', {
             type: doc.mimeType,
           });
-          const dataUri = `data:${doc.mimeType};base64,${doc.content}`;
           const [stored, ocrData] = await Promise.all([
-            this.cloudinaryProvider
-              .uploadInvoiceToCloudinary(dataUri, tenantId)
-              .then(async ({ fileUrl, imageUrl }) => ({
+            storeContent(this.env, () => this.cloudinaryProvider, { file, ownerId: tenantId }).then(
+              async content => ({
                 fileId: await withTenantContext(this.dbProvider.pool, tenantId, client =>
-                  addFile({ ownerId: tenantId, address: fileUrl, file }, client),
+                  addFile({ ...content, ownerId: tenantId, file }, client),
                 ),
-                fileUrl,
-                imageUrl,
-              })),
+                fileUrl: content.fileUrl,
+                imageUrl: content.imageUrl,
+              }),
+            ),
             // isSensitive=false → run OCR (Anthropic), as the legacy path does.
             // The pre-resolved businesses/owner enable the OCR business matcher in
             // this control-plane context (see the read block above).

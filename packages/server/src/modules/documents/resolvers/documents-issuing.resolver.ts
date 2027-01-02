@@ -7,6 +7,7 @@ import type {
 } from '../../../__generated__/types.js';
 import { Currency, DocumentType } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
+import { createConcurrencyLimit } from '../../../shared/helpers/concurrency-limit.js';
 import {
   addMonthsToTimelessDate,
   endOfTimelessMonth,
@@ -15,7 +16,6 @@ import {
 } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
-import { createConcurrencyLimit } from '../../app-providers/green-invoice-rate-limit.js';
 import {
   getChargeBusinesses,
   getChargeDocumentsMeta,

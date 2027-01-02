@@ -195,10 +195,13 @@ describe('uploadDocumentsToCharge', () => {
 
     it('records a file already in storage under its URL instead of storing it again', async () => {
       const { injector } = setup();
-      const storedFileUrl = 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf';
+      const inStorage = {
+        storage: 'CLOUDINARY' as const,
+        storageKey: 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf',
+      };
 
       const results = await uploadDocumentsToCharge(injector, {
-        sources: [{ ...source('one'), storedFileUrl }],
+        sources: [{ ...source('one'), inStorage }],
         chargeId: EXISTING_CHARGE_ID,
         isSensitive: false,
       });
@@ -210,7 +213,7 @@ describe('uploadDocumentsToCharge', () => {
         false,
         undefined,
         undefined,
-        storedFileUrl,
+        inStorage,
       );
       expect(results).toEqual([{ document: { id: 'doc-one', charge_id: EXISTING_CHARGE_ID } }]);
       expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [EXISTING_CHARGE_ID]);

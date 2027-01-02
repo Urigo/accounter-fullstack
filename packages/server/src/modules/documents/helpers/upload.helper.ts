@@ -1,7 +1,9 @@
 import type { Injector } from 'graphql-modules';
+import { storeContent } from '../../../files/store-file.js';
 import { TIMELESS_DATE_REGEX } from '../../../shared/constants.js';
 import { Currency, DocumentType } from '../../../shared/enums.js';
 import { allSettledOrThrow, hashStringToInt } from '../../../shared/helpers/index.js';
+import { ENVIRONMENT } from '../../../shared/tokens.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { AnthropicProvider } from '../../app-providers/anthropic.js';
@@ -13,21 +15,16 @@ import type {
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { suggestionDataSchema } from '../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
-import { FilesProvider } from '../providers/files.provider.js';
+import { FilesProvider, type ListedFile } from '../providers/files.provider.js';
 import type { IInsertDocumentsParams } from '../types.js';
-
-const toBase64 = async (file: File | Blob): Promise<string> => {
-  const base64string = Buffer.from(await file.arrayBuffer()).toString('base64');
-  return 'data:' + file.type + ';base64,' + base64string;
-};
 
 /** A file that Accounter keeps. */
 export type StoredFile = {
   /** Null only for a document from before the list of files, or that has no file of ours. */
   fileId: string | null;
-  /** Where the storage has the file, and a picture of its first page. Only the server uses them. */
-  fileUrl: string;
-  imageUrl: string;
+  /** Where Cloudinary has the file, and a picture of its first page. Only the server uses them. */
+  fileUrl: string | null;
+  imageUrl: string | null;
 };
 
 /** Puts a file in the storage and on the list of files of its owner. */
@@ -36,23 +33,42 @@ export async function storeFile(
   file: File | Blob,
   ownerId: string,
 ): Promise<StoredFile> {
-  const base64string = await toBase64(file).catch(err => {
-    throw new Error(`Failed to convert file to base64: ${err.message}`);
-  });
-  const { fileUrl, imageUrl } = await injector
-    .get(CloudinaryProvider)
-    .uploadInvoiceToCloudinary(base64string, ownerId);
-  return { fileId: await listFile(injector, file, ownerId, fileUrl), fileUrl, imageUrl };
+  const stored = await storeContent(
+    injector.get(ENVIRONMENT),
+    () => injector.get(CloudinaryProvider),
+    { file, ownerId },
+  );
+  const { fileUrl, imageUrl } = stored;
+  return { fileId: await listFile(injector, { ...stored, file, ownerId }), fileUrl, imageUrl };
+}
+
+/** What the storage has of a file that is not to be stored again. */
+export type FileInStorage = Pick<ListedFile, 'storage' | 'storageKey'> &
+  Partial<Pick<ListedFile, 'id' | 'ownerId'>>;
+
+/** Puts a file that the storage has on the list of `ownerId`, where it may be already. */
+async function takeStoredFile(
+  injector: Injector,
+  file: File,
+  ownerId: string,
+  { id, ownerId: ownerOfFile, storage, storageKey }: FileInStorage,
+): Promise<StoredFile> {
+  if (storage === 'OWN') {
+    // Each business has its files in a folder of its own.
+    return id && ownerOfFile === ownerId
+      ? { fileId: id, fileUrl: null, imageUrl: null }
+      : storeFile(injector, file, ownerId);
+  }
+  const fileId = await listFile(injector, { id: null, ownerId, storage, storageKey, file });
+  return { fileId, fileUrl: storageKey, imageUrl: imageUrlOf(storageKey) };
 }
 
 /** Puts a file that the storage has on the list. Others may still be uploading, or read by OCR. */
 async function listFile(
   injector: Injector,
-  file: File | Blob,
-  ownerId: string,
-  address: string,
+  file: Parameters<FilesProvider['add']>[0],
 ): Promise<string> {
-  const fileId = await injector.get(FilesProvider).add({ ownerId, address, file });
+  const fileId = await injector.get(FilesProvider).add(file);
   await releaseDbConnectionForExternalWork(injector);
   return fileId;
 }
@@ -373,10 +389,10 @@ export async function getDocumentFromFile(
   counterPartyId?: string,
   hash?: number,
   /**
-   * The file is already in file storage at this URL (a direct upload the caller made, see
-   * `agent-upload.helper.ts`): it is read and recorded, not stored a second time.
+   * The file is in the storage already (a direct upload the caller made, see
+   * `agent-upload.helper.ts`, or the file of another document): it is read, not stored again.
    */
-  storedFileUrl?: string,
+  inStorage?: FileInStorage,
 ): Promise<IInsertDocumentsParams['documents'][number]> {
   try {
     const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
@@ -394,12 +410,8 @@ export async function getDocumentFromFile(
     // Not `Promise.all`: reading the file can fail while it is still being stored, and then it would
     // be in the storage and on no list.
     const [stored, ocrData, fileHash] = await allSettledOrThrow([
-      storedFileUrl
-        ? listFile(injector, multiReadableFile, ownerId, storedFileUrl).then(fileId => ({
-            fileId,
-            fileUrl: storedFileUrl,
-            imageUrl: imageUrlOf(storedFileUrl),
-          }))
+      inStorage
+        ? takeStoredFile(injector, multiReadableFile, ownerId, inStorage)
         : storeFile(injector, multiReadableFile, ownerId),
       getOcrData(injector, multiReadableFile, isSensitive),
       hash ? Promise.resolve(hash) : getHashFromFile(multiReadableFile),

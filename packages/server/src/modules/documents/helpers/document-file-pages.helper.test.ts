@@ -1,10 +1,14 @@
 import { v2 as cloudinary } from 'cloudinary';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { DrawnPage } from '../../../files/page-pictures.js';
+import { setLogWriter } from '../../../observability/log.js';
 import type { Environment } from '../../../shared/types/index.js';
 import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
 import {
   DocumentFileError,
   MAX_FILE_PAGES_BASE64,
+  pagesAtCloudinary,
+  pagesDrawn,
   readDocumentFilePages,
   storedFileOf,
 } from './document-file-pages.helper.js';
@@ -128,8 +132,10 @@ function storage(total: number, { size = 3, broken = [] as number[] } = {}) {
     readDocumentFilePages({
       fromPage,
       count,
-      pageUrl: page => `https://storage.test/${page}`,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      reader: pagesAtCloudinary(
+        page => `https://storage.test/${page}`,
+        fetchImpl as unknown as typeof fetch,
+      ),
     });
   return { asked, read };
 }
@@ -194,5 +200,94 @@ describe('readDocumentFilePages', () => {
     const file = storage(3);
     await expect(file.read(fromPage, count)).rejects.toThrow(DocumentFileError);
     expect(file.asked).toEqual([]);
+  });
+});
+
+describe('the pages of a file that the server keeps itself', () => {
+  /** A file of some pages, drawn by the service. */
+  function file(total: number, answers: Record<number, DrawnPage | null | Error> = {}) {
+    const asked: number[] = [];
+    const draw = async (page: number): Promise<DrawnPage | null> => {
+      asked.push(page);
+      const answer = answers[page];
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      if (answer !== undefined) {
+        return answer;
+      }
+      return page > total
+        ? { picture: null, reason: 'NO_SUCH_PAGE', pages: total }
+        : { picture: new Uint8Array([page]), pages: total };
+    };
+    const read = (fromPage: number, count: number) =>
+      readDocumentFilePages({ fromPage, count, reader: pagesDrawn({ id: 'file-1', draw }) });
+    return { asked, read };
+  }
+
+  it('say how many there are, without a drawing for that alone', async () => {
+    const { asked, read } = file(9);
+    expect(await read(4, 2)).toEqual({
+      pages: [
+        { page: 4, image: 'data:image/jpeg;base64,BA==' },
+        { page: 5, image: 'data:image/jpeg;base64,BQ==' },
+      ],
+      nextPage: 6,
+      totalPages: 9,
+    });
+    expect(asked).toEqual([4, 5]);
+  });
+
+  it('end with the last one', async () => {
+    expect(await file(2).read(1, 2)).toMatchObject({ nextPage: null, totalPages: 2 });
+    const more = await file(2).read(2, 3);
+    expect(more.pages.map(({ page }) => page)).toEqual([2]);
+    expect(more).toMatchObject({ nextPage: null, totalPages: 2 });
+    expect(await file(2).read(7, 1)).toEqual({ pages: [], nextPage: null, totalPages: 2 });
+  });
+
+  it('go on without a number of pages when the service gave none', async () => {
+    const page = { picture: new Uint8Array([1]), pages: null };
+    expect(await file(1, { 1: page }).read(1, 1)).toMatchObject({ nextPage: 2, totalPages: null });
+  });
+
+  it.each([
+    ['LOCKED', 'the file is locked with a password'],
+    ['DAMAGED', 'the file is damaged'],
+    ['UNKNOWN_KIND', 'the file is not a PDF or a picture'],
+    ['TOO_LARGE', 'it is too large to be drawn'],
+    ['TOO_SLOW', 'drawing it takes too long'],
+    [
+      'NOT_SET_UP',
+      'this server draws no pictures of pages, so open the file itself with documentFileLink',
+    ],
+  ] as const)('say why there is no picture: %s', async (reason, text) => {
+    await expect(file(1, { 1: { picture: null, reason, pages: null } }).read(1, 3)).rejects.toThrow(
+      new DocumentFileError(`Page 1 of the document's file could not be read: ${text}.`),
+    );
+  });
+
+  it('say so when there was no answer, and so does the log', async () => {
+    const lines: Record<string, unknown>[] = [];
+    setLogWriter(line => void lines.push(JSON.parse(line)));
+    onTestFinished(() => setLogWriter());
+    await expect(file(2, { 2: new Error('no connection') }).read(2, 1)).rejects.toThrow(
+      "Page 2 of the document's file could not be read: the file storage or the service that draws pages did not answer.",
+    );
+    expect(lines).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        msg: 'page-not-drawn',
+        fileId: 'file-1',
+        page: 2,
+        error: expect.objectContaining({ message: 'no connection' }),
+      }),
+    ]);
+  });
+
+  it('say so when the storage lost the file', async () => {
+    await expect(file(1, { 1: null }).read(1, 1)).rejects.toThrow(
+      "Page 1 of the document's file could not be read: the file is missing from the file storage.",
+    );
   });
 });

@@ -22,8 +22,8 @@ It is not what a deployment is restored from: that is a backup of the whole data
 - Excel runs a text that begins with `=`, `+`, `-` or `@` as a formula, and others write some of the
   texts, such as the name on an invoice. Those have a `'` before them, and so have texts that begin
   with a `'`. Whoever takes one off always has the original.
-- Not in it: the files of invoices and receipts, which are not in the database (the links to them
-  are), and everything in `LEFT_OUT` of `packages/server/src/backup/tables.ts`, such as who may come
+- Not in it: the files of invoices and receipts, which are not in the database (the list of them
+  is), and everything in `LEFT_OUT` of `packages/server/src/backup/tables.ts`, such as who may come
   in, passwords and keys.
 
 ## When you add a table

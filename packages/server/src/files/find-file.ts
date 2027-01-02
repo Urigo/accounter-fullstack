@@ -7,9 +7,12 @@ import type { BusinessMembership } from '../shared/types/auth.js';
 export type KeptFile = {
   id: string;
   ownerId: string;
+  storage: 'CLOUDINARY' | 'OWN';
   /** Where the storage has it. */
   storageKey: string;
   name: string | null;
+  /** Null for a file from before the list of files: then the storage knows. */
+  contentType: string | null;
 };
 
 /** Whose files somebody may open. */
@@ -51,7 +54,8 @@ export async function findFile(
     async client => {
       await limitTo(client, businessIds);
       const { rows } = await client.query<KeptFile>(
-        `SELECT id, owner_id AS "ownerId", storage_key AS "storageKey", name
+        `SELECT id, owner_id AS "ownerId", storage, storage_key AS "storageKey", name,
+          content_type AS "contentType"
         FROM accounter_schema.files
         WHERE id = $1 AND owner_id = ANY ($2::uuid[])`,
         [fileId, businessIds],
@@ -68,8 +72,8 @@ export async function findFile(
   );
 }
 
-/** From here on the transaction sees these businesses alone. */
-async function limitTo(client: PoolClient, businessIds: string[]): Promise<void> {
+/** From here on the transaction sees these businesses alone, and writes to the first. */
+export async function limitTo(client: PoolClient, businessIds: string[]): Promise<void> {
   await client.query(
     `SELECT
       set_config('app.current_business_id', $1, true),
