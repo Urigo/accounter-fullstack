@@ -4,6 +4,7 @@ import { degradeChargesAccountantApproval } from '../../accountant-approval/help
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { isSupportedFileType } from '../../app-providers/anthropic.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
+import { FilesProvider, type ListedFile } from '../providers/files.provider.js';
 import type {
   IFillDocumentFromOcrParams,
   IGetAllDocumentsResult,
@@ -93,8 +94,10 @@ export async function reprocessDocumentOcr(
     );
   }
 
+  const file = document.file_id ? await injector.get(FilesProvider).find(document.file_id) : null;
+  const own = file?.storage === 'OWN' ? file : null;
   const source = storedFileAddress(document.file_url ?? document.image_url);
-  if (!source) {
+  if (!own && !source) {
     throw new ReprocessOcrError(`Document ID="${documentId}" has no stored file to re-process`);
   }
 
@@ -103,11 +106,13 @@ export async function reprocessDocumentOcr(
   // avoid (see the comment on `releaseDbConnectionForExternalWork`); this path has the same shape.
   await releaseDbConnectionForExternalWork(injector);
 
-  const file = await fetchOcrableFile(source, document);
+  const content = await (own
+    ? ownOcrableFile(own, document.id)
+    : fetchOcrableFile(source!, document));
 
   // `getOcrData` defaults its third argument to "sensitive", which returns UNPROCESSED without
   // calling the model at all. Passing `false` explicitly is what makes this function do anything.
-  const ocrData = await getOcrData(injector, file, false);
+  const ocrData = await getOcrData(injector, content, false);
   resolveOwnerSideFromUuids(ocrData, document.owner_id);
 
   // The file is passed back in unchanged only because the signature wants it: it is already stored,
@@ -116,8 +121,8 @@ export async function reprocessDocumentOcr(
     injector,
     {
       fileId: document.file_id,
-      fileUrl: document.file_url ?? '',
-      imageUrl: document.image_url ?? '',
+      fileUrl: document.file_url,
+      imageUrl: document.image_url,
     },
     ocrData,
     document.owner_id,
@@ -143,6 +148,31 @@ export async function reprocessDocumentOcr(
   }
 
   return { document: updated, updatedFields: changedFields(document, updated) };
+}
+
+/** The file in our own storage, or a picture of its first page when the OCR model takes only that. */
+async function ownOcrableFile(
+  { load, draw }: Pick<ListedFile, 'load' | 'draw'>,
+  documentId: string,
+): Promise<File> {
+  const unreadable = (cause: unknown) => {
+    throw new ReprocessOcrError(
+      `Document ID="${documentId}" could not be read back for OCR: ${
+        cause instanceof Error ? cause.message : String(cause)
+      }`,
+    );
+  };
+  const file = await load().catch(unreadable);
+  if (isSupportedFileType(file.type.toLowerCase())) {
+    return file;
+  }
+  const drawn = await draw(1).catch(unreadable);
+  if (!drawn?.picture) {
+    throw new ReprocessOcrError(
+      `Document ID="${documentId}" is stored as "${file.type}", which cannot be sent to OCR`,
+    );
+  }
+  return new File([drawn.picture], file.name, { type: 'image/jpeg' });
 }
 
 /**

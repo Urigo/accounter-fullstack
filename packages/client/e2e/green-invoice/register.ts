@@ -30,8 +30,7 @@ const serverRequire = createRequire(new URL('../../../server/package.json', impo
 serverRequire('cloudinary').v2.uploader.upload = async (source: string) => {
   const publicId = randomUUID();
   const address = `${STORED}/${publicId}.png`;
-  // Green Invoice's documents come as links, and the stand-in for it has no files.
-  files.set(address, source.startsWith('data:') ? await fetch(source) : new Response('a file'));
+  files.set(address, await fetch(source));
   return { secure_url: address, public_id: publicId, resource_type: 'image' };
 };
 

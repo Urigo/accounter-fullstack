@@ -5,7 +5,9 @@ import {
   AGENT_UPLOAD_TAG,
   AgentUploadError,
   buildAgentUploadTarget,
+  buildOwnUploadTarget,
   checkAgentUploadUrl,
+  uploadTypeOf,
   type AgentUploadAccount,
 } from './agent-upload.helper.js';
 
@@ -36,6 +38,47 @@ const target = (overrides: Partial<Parameters<typeof buildAgentUploadTarget>[0]>
 
 const fieldsOf = (result: ReturnType<typeof target>) =>
   Object.fromEntries(result.fields.map(({ name, value }) => [name, value]));
+
+describe('buildOwnUploadTarget', () => {
+  const address = {
+    uploadUrl: 'https://api.example.com/files/1?upload=a.b',
+    fileUrl: 'https://api.example.com/files/1',
+    expiresAt: NOW,
+  };
+
+  it('posts the file to the address of this server, which carries the signature', () => {
+    const contentType = 'application/pdf';
+    expect(buildOwnUploadTarget({ address, contentType, filePath: '/tmp/a "b".pdf' })).toEqual({
+      ...address,
+      fields: [],
+      maxBytes: 25 * 1024 * 1024,
+      curlCommand: [
+        "curl -sS -X POST 'https://api.example.com/files/1?upload=a.b' \\",
+        `  -F 'file=@"/tmp/a \\"b\\".pdf"'`,
+      ].join('\n'),
+    });
+  });
+
+  it('writes a command that only needs the path when it was not given', () => {
+    const { curlCommand } = buildOwnUploadTarget({ address, contentType: 'image/JPG' });
+    expect(curlCommand).toContain('/path/to/document.jpg');
+  });
+});
+
+describe('uploadTypeOf', () => {
+  it.each([
+    ['image/jpg', 'image/jpeg'],
+    ['IMAGE/JPEG', 'image/jpeg'],
+    ['application/pdf; charset=binary', 'application/pdf'],
+    ['image/heic', 'image/heic'],
+  ])('is the one name of %s', (contentType, type) => {
+    expect(uploadTypeOf(contentType).type).toBe(type);
+  });
+
+  it('takes nothing but PDF and pictures', () => {
+    expect(() => uploadTypeOf('text/html')).toThrow(AgentUploadError);
+  });
+});
 
 describe('buildAgentUploadTarget', () => {
   it('signs an upload of one file to a path under the business folder', () => {

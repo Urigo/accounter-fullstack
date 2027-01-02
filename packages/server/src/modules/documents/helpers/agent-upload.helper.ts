@@ -6,16 +6,16 @@ import { FilesProvider } from '../providers/files.provider.js';
 import { MAX_REMOTE_DOCUMENT_BYTES } from './fetch-remote-document.helper.js';
 
 /**
- * Direct uploads to file storage (Cloudinary) for callers that hold a file on their own disk, such
- * as an agent with a shell.
+ * Direct uploads to file storage for callers that hold a file on their own disk, such as an agent
+ * with a shell.
  *
  * Sending a file through GraphQL means a multipart request, or for an agent, base64 inside its
- * tool arguments, which costs its context and is capped small. Instead the server signs a
- * Cloudinary upload for one fixed storage path, the caller posts the file there itself, and then
- * attaches it with `batchUploadDocumentsFromUrls`, which recognises the path and reuses the stored
- * file instead of storing it a second time.
+ * tool arguments, which costs its context and is capped small. Instead the server signs an address
+ * for one new file, the caller posts the file there itself, and then attaches it with
+ * `batchUploadDocumentsFromUrls`, which reuses the stored file instead of storing it a second time.
  *
- * The signature is what scopes the upload:
+ * Where the server keeps files itself, the address is one of its own (`src/files/receive-file.ts`).
+ * Otherwise it is Cloudinary's, and the signature is what scopes the upload:
  * - `public_id` is fixed to `<business id>/agent-uploads/<random id>`, so the file can only land
  *   there, and only the server can sign a path under a business's folder. It starts with the
  *   business id like every other upload (`CloudinaryProvider.uploadInvoiceToCloudinary`).
@@ -92,6 +92,18 @@ export type AgentUploadTarget = {
   curlCommand: string;
 };
 
+/** The type a file is uploaded as, and its format. Throws for one that cannot be uploaded. */
+export function uploadTypeOf(contentType: string): { type: string } & UploadFormat {
+  const type = contentType.split(';')[0]!.trim().toLowerCase();
+  const format = UPLOAD_FORMATS[type];
+  if (!format) {
+    throw new AgentUploadError(
+      `Unsupported content type "${contentType}". Upload a PDF or an image: ${AGENT_UPLOAD_CONTENT_TYPES.join(', ')}`,
+    );
+  }
+  return { type: type.replace('jpg', 'jpeg'), ...format };
+}
+
 /** The stored file's address: fixed by the signed path and format, so known before the upload. */
 function deliveryUrl(cloudName: string, publicId: string, format: string): string {
   return `https://${CLOUDINARY_DELIVERY_HOST}/${cloudName}/image/upload/${publicId}.${format}`;
@@ -100,6 +112,43 @@ function deliveryUrl(cloudName: string, publicId: string, format: string): strin
 /** Quote a value for a POSIX shell: single quotes, each inner `'` closed, escaped and reopened. */
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/** What the caller needs to know to send the file, with a command that does it. */
+function targetOf({
+  format,
+  filePath,
+  ...target
+}: Pick<AgentUploadTarget, 'uploadUrl' | 'fields' | 'fileUrl' | 'expiresAt'> & {
+  format: string;
+  /** Local path of the file, used only to fill in the curl command. */
+  filePath?: string | null;
+}): AgentUploadTarget {
+  // curl reads `file=@"…"` with the name in double quotes, so a `;` or `,` in it stays part of
+  // the name; inside them `"` and `\` are escaped.
+  const path = filePath?.trim() || `/path/to/document.${format}`;
+  const curlPath = path.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+  const curlCommand = [
+    `curl -sS -X POST ${shellQuote(target.uploadUrl)}`,
+    `-F ${shellQuote(`file=@"${curlPath}"`)}`,
+    ...target.fields.map(({ name, value }) => `--form-string ${shellQuote(`${name}=${value}`)}`),
+  ].join(' \\\n  ');
+  return { ...target, maxBytes: AGENT_UPLOAD_MAX_BYTES, curlCommand };
+}
+
+/** An upload to this server itself. The address carries the signature, so the form has no fields. */
+export function buildOwnUploadTarget({
+  address,
+  contentType,
+  filePath,
+}: {
+  /** From `FilesProvider.addressForUpload`. */
+  address: Pick<AgentUploadTarget, 'uploadUrl' | 'fileUrl' | 'expiresAt'>;
+  contentType: string;
+  filePath?: string | null;
+}): AgentUploadTarget {
+  const { format } = uploadTypeOf(contentType);
+  return targetOf({ ...address, fields: [], format, filePath });
 }
 
 export function buildAgentUploadTarget({
@@ -119,13 +168,7 @@ export function buildAgentUploadTarget({
   now?: Date;
   uploadId?: string;
 }): AgentUploadTarget {
-  const normalizedType = contentType.split(';')[0]!.trim().toLowerCase();
-  const uploadFormat = UPLOAD_FORMATS[normalizedType];
-  if (!uploadFormat) {
-    throw new AgentUploadError(
-      `Unsupported content type "${contentType}". Upload a PDF or an image: ${AGENT_UPLOAD_CONTENT_TYPES.join(', ')}`,
-    );
-  }
+  const uploadFormat = uploadTypeOf(contentType);
   if (!new RegExp(`^${UUID}$`).test(businessId)) {
     throw new Error('Upload target needs a business id');
   }
@@ -146,26 +189,14 @@ export function buildAgentUploadTarget({
     ...Object.entries(signed).map(([name, value]) => ({ name, value: String(value) })),
     { name: 'signature', value: signature },
   ];
-  const uploadUrl = `${CLOUDINARY_API_ORIGIN}/v1_1/${account.cloudName}/image/upload`;
-
-  // curl reads `file=@"…"` with the name in double quotes, so a `;` or `,` in it stays part of
-  // the name; inside them `"` and `\` are escaped.
-  const path = filePath?.trim() || `/path/to/document.${uploadFormat.format}`;
-  const curlPath = path.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
-  const curlCommand = [
-    `curl -sS -X POST ${shellQuote(uploadUrl)}`,
-    `-F ${shellQuote(`file=@"${curlPath}"`)}`,
-    ...fields.map(({ name, value }) => `--form-string ${shellQuote(`${name}=${value}`)}`),
-  ].join(' \\\n  ');
-
-  return {
-    uploadUrl,
+  return targetOf({
+    uploadUrl: `${CLOUDINARY_API_ORIGIN}/v1_1/${account.cloudName}/image/upload`,
     fields,
     fileUrl: deliveryUrl(account.cloudName, publicId, uploadFormat.format),
     expiresAt: new Date((timestamp + AGENT_UPLOAD_TTL_SECONDS) * 1000),
-    maxBytes: AGENT_UPLOAD_MAX_BYTES,
-    curlCommand,
-  };
+    format: uploadFormat.format,
+    filePath,
+  });
 }
 
 export type AgentUploadUrlCheck =

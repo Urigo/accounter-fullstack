@@ -186,10 +186,13 @@ const updateEmployeeExpense = sql<IUpdateEmployeeExpenseQuery>`
     business_class_price_usd = $businessClassPriceUsd,
     rental_days = $rentalDays,
     is_fuel = $isFuel!,
-    receipt_file_id = COALESCE($receiptFileId, receipt_file_id),
-    receipt_file_url = COALESCE($receiptFileUrl, receipt_file_url),
+    receipt_file_id = COALESCE($receiptFileId::UUID, receipt_file_id),
+    receipt_file_url = CASE
+      WHEN $receiptFileId::UUID IS NULL THEN receipt_file_url
+      ELSE $receiptFileUrl::TEXT
+    END,
     receipt_image_url = CASE
-      WHEN $receiptFileUrl::TEXT IS NULL THEN receipt_image_url
+      WHEN $receiptFileId::UUID IS NULL THEN receipt_image_url
       ELSE $receiptImageUrl::TEXT
     END,
     receipt_hash = COALESCE($receiptHash, receipt_hash),

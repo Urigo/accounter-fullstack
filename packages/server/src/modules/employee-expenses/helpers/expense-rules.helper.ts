@@ -207,3 +207,11 @@ export function tripName(params: {
   }
   return name;
 }
+
+/** Older receipts have an address of their own; the newer ones are on the list of files. */
+export function hasReceipt(expense: {
+  receipt_file_id: string | null;
+  receipt_file_url: string | null;
+}): boolean {
+  return !!(expense.receipt_file_id ?? expense.receipt_file_url);
+}

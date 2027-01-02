@@ -8,7 +8,11 @@ import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js
 import { TagsProvider } from '../../tags/providers/tags.provider.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
 import type { IGetAllDocumentsResult, IInsertDocumentsParams } from '../types.js';
-import { getDocumentFromFile, releaseDbConnectionForExternalWork } from './upload.helper.js';
+import {
+  getDocumentFromFile,
+  releaseDbConnectionForExternalWork,
+  type FileInStorage,
+} from './upload.helper.js';
 
 /** Description given to a charge created by an upload that did not name one. */
 export const DEFAULT_NEW_UPLOAD_CHARGE_DESCRIPTION = 'New uploaded documents';
@@ -30,10 +34,10 @@ export type DocumentSource = {
   isUrl?: boolean;
   load: () => Promise<File | Blob>;
   /**
-   * The file is already in file storage at this URL (the caller's own direct upload): it is read
-   * for OCR and recorded under this URL instead of being stored again.
+   * The file is in the storage already (the caller's own direct upload, or the file of another
+   * document): it is read for OCR, and not stored again.
    */
-  storedFileUrl?: string;
+  inStorage?: FileInStorage;
 };
 
 export type UploadToChargeResult =
@@ -194,7 +198,7 @@ export async function uploadDocumentsToCharge(
     sources.map(async (source, index) => {
       try {
         const file = await source.load();
-        const document = source.storedFileUrl
+        const document = source.inStorage
           ? await getDocumentFromFile(
               injector,
               file,
@@ -202,7 +206,7 @@ export async function uploadDocumentsToCharge(
               isSensitive,
               undefined,
               undefined,
-              source.storedFileUrl,
+              source.inStorage,
             )
           : await getDocumentFromFile(injector, file, chargeId ?? null, isSensitive);
         return { index, document };

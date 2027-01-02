@@ -176,7 +176,7 @@ export function BackupScreen(): ReactElement {
                 'A README that explains the tables, also how to open them in Excel without losing digits.',
               )}
               {t(
-                'Not in it: the files of invoices and receipts themselves. The documents table has the links to them.',
+                'Not in it: the files of invoices and receipts themselves. They stay in Accounter.',
               )}
             </Points>
           </CardContent>

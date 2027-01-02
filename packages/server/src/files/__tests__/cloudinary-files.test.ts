@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openAtCloudinary, StorageError } from '../cloudinary-files.js';
+import { openAtCloudinary } from '../cloudinary-files.js';
+import { StorageError } from '../storage.js';
 
 const ORIGINAL = 'https://res.cloudinary.com/demo/image/upload/v17/owner-1/abc.pdf';
 

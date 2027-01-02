@@ -12,7 +12,11 @@ import {
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { BusinessTripAttendeesProvider } from '../../business-trips/providers/business-trips-attendees.provider.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
-import { expenseTitle, tripName } from '../../employee-expenses/helpers/expense-rules.helper.js';
+import {
+  expenseTitle,
+  hasReceipt,
+  tripName,
+} from '../../employee-expenses/helpers/expense-rules.helper.js';
 import {
   EmployeeExpensesProvider,
   type EmployeeExpenseRow,
@@ -417,7 +421,7 @@ async function documentLine(
     accountId: mapping.accountId,
     taxCodeId: taxCodeOf(expense, mapping, settings),
     travelRecordId,
-    hasReceipt: !!expense.receipt_file_url,
+    hasReceipt: hasReceipt(expense),
     spent: { amount, currencyId: requireCurrency(currencyIds, spentIn) },
     rate,
     vat: rate === 1 ? Number(expense.vat_amount ?? 0) : 0,

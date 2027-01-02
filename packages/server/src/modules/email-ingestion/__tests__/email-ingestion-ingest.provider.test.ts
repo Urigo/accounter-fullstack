@@ -216,7 +216,9 @@ function makeProvider(
   const dbProvider = { pool } as never;
 
   return {
-    provider: new EmailIngestionIngestProvider(dbProvider, controlProvider, cloudinaryProvider),
+    provider: new EmailIngestionIngestProvider(dbProvider, controlProvider, cloudinaryProvider, {
+      fileStorage: null,
+    } as never),
     validateGrant,
     validateAndConsumeGrant,
     uploadInvoiceToCloudinary,

@@ -1,11 +1,20 @@
 import { Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUIDv7 } from 'node:crypto';
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import { clientInfoOf } from '../../../auth/client-info.js';
-import { FileLinks, LINK_PARAMETER, pathOf, readPath } from '../../../files/file-address.js';
+import {
+  FileLinks,
+  LINK_PARAMETER,
+  pathOf,
+  readPath,
+  UPLOAD_PARAMETER,
+} from '../../../files/file-address.js';
 import { fileAccessOf } from '../../../files/find-file.js';
+import { openFile } from '../../../files/open-file.js';
+import { drawPage, type DrawnPage } from '../../../files/page-pictures.js';
+import { kindOf, type StoredContent } from '../../../files/store-file.js';
 import { getLogger } from '../../../observability/log.js';
 import type { RawAuth } from '../../../plugins/auth-plugin.js';
 import { ENVIRONMENT, RAW_AUTH } from '../../../shared/tokens.js';
@@ -20,16 +29,17 @@ const { log } = getLogger(import.meta.url);
 // A file can be stored once and attached twice, which is then the same file.
 const insertFile = sql<IInsertFileQuery>`
   INSERT INTO accounter_schema.files (
-    owner_id, storage, storage_key, name, content_type, size_bytes, sha256
+    id, owner_id, storage, storage_key, name, content_type, size_bytes, sha256
   )
   VALUES (
-    $ownerId!, 'CLOUDINARY', $storageKey!, $name, $contentType, $sizeBytes, $sha256
+    COALESCE($id, uuidv7()), $ownerId!, $storage!, $storageKey!, $name, $contentType, $sizeBytes,
+    $sha256
   )
   ON CONFLICT (owner_id, storage, storage_key) DO UPDATE SET storage_key = EXCLUDED.storage_key
   RETURNING id;`;
 
 const getFile = sql<IGetFileQuery>`
-  SELECT owner_id, storage_key
+  SELECT id, owner_id, storage, storage_key, name, content_type
   FROM accounter_schema.files
   WHERE id = $fileId!;`;
 
@@ -37,34 +47,52 @@ const getFile = sql<IGetFileQuery>`
 const LINK_LIFETIME_MS = 10 * 60_000;
 const DEV_LINK_LIFETIME_MS = 24 * 60 * 60_000;
 
-type NewFile = {
+/** How long an address takes a file, as long as Cloudinary's do. */
+const UPLOAD_LIFETIME_MS = 60 * 60_000;
+
+type NewFile = Pick<StoredContent, 'id' | 'storage' | 'storageKey'> & {
   ownerId: string;
-  /** Where the storage has it. */
-  address: string;
   /** The file itself, as it was stored; absent when only the storage has read it. */
   file?: File | Blob;
 };
+
+/** A file that is on the list already. */
+export type ListedFile = Pick<StoredContent, 'storage' | 'storageKey'> & {
+  id: string;
+  ownerId: string;
+  /** Reads it from the storage. That needs no database, and can take a while. */
+  load: () => Promise<File>;
+  /** A picture of one of its pages, for the server itself to read. As slow, and needs none either. */
+  draw: (page: number) => Promise<DrawnPage | null>;
+};
+
+/** Enough to read an A4 page. A picture for people is larger. */
+const READING_DPI = 150;
 
 const LONGEST_NAME = 150;
 
 /** What somebody called the file, as it can be stored and put in a header. */
 function nameOf(file: File | Blob | undefined): string | null {
-  const name = file && 'name' in file ? file.name.replace(/\p{Cc}/gu, '').trim() : '';
-  return name.slice(0, LONGEST_NAME).toWellFormed() || null;
+  const given = file && 'name' in file ? file.name : '';
+  // A form sends a quotation mark and a line break like this, and its reader does not turn them back.
+  const name = given.replace(/%(22|0A|0D)/g, decodeURIComponent).replace(/\p{Cc}/gu, '');
+  return name.trim().slice(0, LONGEST_NAME).toWellFormed() || null;
 }
 
 /** Puts a file that is in the storage on the list of its business, and returns its id. */
 export async function addFile(
-  { ownerId, address, file }: NewFile,
+  { id, ownerId, storage, storageKey, file }: NewFile,
   db: IDatabaseConnection,
 ): Promise<string> {
   const content = file && Buffer.from(await file.arrayBuffer());
   const [added] = await insertFile.run(
     {
+      id,
       ownerId,
-      storageKey: address,
+      storage,
+      storageKey,
       name: nameOf(file),
-      contentType: file?.type || null,
+      contentType: content ? kindOf(content, file.type) : null,
       sizeBytes: content?.length ?? null,
       sha256: content ? createHash('sha256').update(content).digest('hex') : null,
     },
@@ -86,6 +114,7 @@ export async function addFile(
 })
 export class FilesProvider {
   private readonly links: FileLinks;
+  private readonly uploads: FileLinks;
 
   constructor(
     private db: TenantAwareDBClient,
@@ -98,6 +127,7 @@ export class FilesProvider {
     private context?: GraphQLModules.GlobalContext & { request?: Request },
   ) {
     this.links = new FileLinks(env.credentialsEncryptionKey);
+    this.uploads = new FileLinks(env.credentialsEncryptionKey, 'upload');
   }
 
   /**
@@ -116,15 +146,46 @@ export class FilesProvider {
       : null;
   }
 
-  /** Where the storage has a file. Null when there is none that the caller may open. */
-  public async storedAt(fileId: string): Promise<string | null> {
-    const [[file], caller] = await Promise.all([
-      getFile.run({ fileId }, this.db),
-      this.auth.getAuthContext(),
-    ]);
+  /** A file on the list, for the server itself to read. Null when the caller's businesses have none. */
+  public async find(fileId: string): Promise<ListedFile | null> {
+    const [file] = await getFile.run({ fileId }, this.db);
+    if (!file) {
+      return null;
+    }
+    const { owner_id: ownerId, storage_key: storageKey, content_type: contentType } = file;
+    const storage = file.storage as ListedFile['storage'];
+    const open = async (signal?: AbortSignal) => {
+      const kept = { ownerId, storage, storageKey, contentType };
+      const opened = await openFile(this.env, kept, null, { signal });
+      if (!opened) {
+        log('error', 'file-missing', { fileId, businessId: ownerId });
+      }
+      return opened;
+    };
+    return {
+      id: file.id,
+      ownerId,
+      storage,
+      storageKey,
+      load: async () => {
+        const opened = await open();
+        if (!opened) {
+          throw new Error('The file is not in the storage');
+        }
+        const content = await new Response(opened.body).arrayBuffer();
+        return new File([content], file.name ?? fileId, { type: opened.contentType });
+      },
+      draw: page =>
+        drawPage(this.env, { ownerId, key: storageKey, open }, page, { dpi: READING_DPI }),
+    };
+  }
+
+  /** The same, and null as well when the caller may not open the file (`findFile`). */
+  public async findForReader(fileId: string): Promise<ListedFile | null> {
+    const [file, caller] = await Promise.all([this.find(fileId), this.auth.getAuthContext()]);
     const userId = caller?.user?.userId;
-    return file && userId && fileAccessOf(userId, caller.memberships).books.includes(file.owner_id)
-      ? file.storage_key
+    return file && userId && fileAccessOf(userId, caller.memberships).books.includes(file.ownerId)
+      ? file
       : null;
   }
 
@@ -181,6 +242,38 @@ export class FilesProvider {
     const ipAddress = request ? clientInfoOf(request, this.context).ipAddress : null;
     log('info', 'file-link-made', { fileId, businessId: ownerId, userId, ipAddress });
     return { url, expiresAt };
+  }
+
+  /**
+   * Where a program that cannot sign in sends one new file of the business, within an hour
+   * (`receiveFile`), and where the file is then. Null while Cloudinary gets the files.
+   */
+  public async addressForUpload({
+    ownerId,
+    contentType,
+  }: {
+    ownerId: string;
+    contentType: string;
+  }): Promise<{ uploadUrl: string; fileUrl: string; expiresAt: Date } | null> {
+    if (!this.env.fileStorage) {
+      return null;
+    }
+    const caller = await this.auth.getAuthContext();
+    const userId = caller?.user?.userId;
+    if (!userId) {
+      throw new GraphQLError('Sign in to upload a file.', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+    const fileId = randomUUIDv7();
+    const expiresAt = new Date(Date.now() + UPLOAD_LIFETIME_MS);
+    const fileUrl = this.urlOf(fileId, null).href;
+    const uploadUrl = new URL(fileUrl);
+    uploadUrl.searchParams.set(
+      UPLOAD_PARAMETER,
+      this.uploads.tokenOf({ fileId, businessId: ownerId, userId, expiresAt, contentType }),
+    );
+    return { uploadUrl: uploadUrl.href, fileUrl, expiresAt };
   }
 
   /** Of this server, and of the web app, which leads on to it. */

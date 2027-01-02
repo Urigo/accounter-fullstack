@@ -1,7 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createConcurrencyLimit,
   isRateLimitError,
   rateLimitDelayMs,
   retryOnRateLimit,
@@ -19,58 +18,6 @@ function upstreamHttpError(status: number, headers: Record<string, string> = {})
     },
   );
 }
-
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>(r => {
-    resolve = r;
-  });
-  return { promise, resolve };
-};
-
-describe('createConcurrencyLimit', () => {
-  it('runs at most the given number of tasks at once, in queue order', async () => {
-    const limit = createConcurrencyLimit(2);
-    const gates = Array.from({ length: 5 }, deferred);
-    const started: number[] = [];
-    let active = 0;
-    let maxActive = 0;
-
-    const runs = gates.map((gate, i) =>
-      limit(async () => {
-        started.push(i);
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        await gate.promise;
-        active -= 1;
-        return i;
-      }),
-    );
-
-    await Promise.resolve();
-    expect(started).toEqual([0, 1]);
-
-    for (const gate of gates) {
-      gate.resolve();
-      await new Promise(r => setTimeout(r, 0));
-    }
-
-    await expect(Promise.all(runs)).resolves.toEqual([0, 1, 2, 3, 4]);
-    expect(started).toEqual([0, 1, 2, 3, 4]);
-    expect(maxActive).toBe(2);
-  });
-
-  it('frees the slot of a failed task', async () => {
-    const limit = createConcurrencyLimit(1);
-
-    await expect(limit(async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
-    await expect(limit(async () => 'next')).resolves.toBe('next');
-  });
-
-  it('rejects a concurrency below one', () => {
-    expect(() => createConcurrencyLimit(0)).toThrow();
-  });
-});
 
 describe('isRateLimitError', () => {
   it('is true for an upstream 429, also inside an AggregateError or a cause', () => {

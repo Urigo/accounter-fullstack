@@ -4,11 +4,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // or picking up a real .env file that might confuse things
 vi.mock('../shared/helpers/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
-const SIGN_IN = [
+const SETTINGS = [
   'AUTH_PUBLIC_URL',
   'FRONTEND_URL',
   'GOOGLE_SIGN_IN_CLIENT_ID',
   'SECOND_STEP_REQUIRED_FROM',
+  'FILE_STORAGE_CONTAINER',
+  'FILE_STORAGE_FOLDER',
+  'IDENTITY_ENDPOINT',
+  'IDENTITY_HEADER',
+  'PAGE_PICTURES_URL',
 ];
 
 describe('Environment Configuration', () => {
@@ -17,7 +22,7 @@ describe('Environment Configuration', () => {
   beforeEach(() => {
     vi.resetModules();
     process.env = { ...originalEnv };
-    for (const name of SIGN_IN) {
+    for (const name of SETTINGS) {
       delete process.env[name];
     }
 
@@ -84,6 +89,52 @@ describe('Environment Configuration', () => {
       expect.stringContaining('❌ Invalid environment variables:'),
       expect.stringContaining('GOOGLE_SIGN_IN_CLIENT_ID'),
     );
+  });
+
+  describe('the storage of files', () => {
+    const container = 'https://example.blob.core.windows.net/files';
+    const identity = { IDENTITY_ENDPOINT: 'http://localhost:41/token', IDENTITY_HEADER: 'who' };
+
+    async function envWith(settings: Record<string, string>) {
+      Object.assign(process.env, settings);
+      return (await import('../environment.js')).env;
+    }
+
+    it('is Cloudinary when nothing says otherwise', async () => {
+      const env = await envWith({ FILE_STORAGE_CONTAINER: '', FILE_STORAGE_FOLDER: '' });
+      expect(env).toMatchObject({ fileStorage: null, pagePicturesUrl: null });
+    });
+
+    it('is a folder, or a container that the identity of the server opens', async () => {
+      expect((await envWith({ FILE_STORAGE_FOLDER: '/var/files' })).fileStorage).toEqual({
+        folder: '/var/files',
+      });
+      vi.resetModules();
+      delete process.env.FILE_STORAGE_FOLDER;
+      const env = await envWith({
+        FILE_STORAGE_CONTAINER: container,
+        ...identity,
+        PAGE_PICTURES_URL: 'http://pictures.internal:4010',
+      });
+      expect(env.fileStorage).toEqual({
+        container,
+        identity: { url: identity.IDENTITY_ENDPOINT, header: identity.IDENTITY_HEADER },
+      });
+      expect(env.pagePicturesUrl).toBe('http://pictures.internal:4010');
+    });
+
+    it.each([
+      ['two at once', { FILE_STORAGE_CONTAINER: container, FILE_STORAGE_FOLDER: '/a', ...identity }],
+      ['a container without an identity', { FILE_STORAGE_CONTAINER: container }],
+      ['no encryption', { FILE_STORAGE_CONTAINER: container.replace('https', 'http'), ...identity }],
+      ['no address of the service', { PAGE_PICTURES_URL: 'pictures:4010' }],
+    ])('does not start with %s', async (_, settings) => {
+      const exit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as never);
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await envWith(settings).catch(() => {});
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(error.mock.calls.join(' ')).toMatch(/FILE_STORAGE_|PAGE_PICTURES_URL/);
+    });
   });
 
   it('does not mind settings of Auth0 that a deployment still has', async () => {

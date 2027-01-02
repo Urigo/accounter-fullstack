@@ -19,30 +19,44 @@ export function readPath(pathname: string): FileAddress | null {
   return fileId ? { fileId: fileId.toLowerCase(), page: page ? Number(page) : null } : null;
 }
 
-/** The query parameter that holds a link's token. */
+/** The query parameters that hold a token: of a link that opens a file, and of one that takes it. */
 export const LINK_PARAMETER = 'link';
+export const UPLOAD_PARAMETER = 'upload';
 
 /** What a link is made from: one file, for whom it was made, and until when it works. */
-export type FileLink = { fileId: string; businessId: string; userId: string; expiresAt: Date };
+export type FileLink = {
+  fileId: string;
+  businessId: string;
+  userId: string;
+  expiresAt: Date;
+  /** What the file has to be, for a link that takes it. */
+  contentType?: string;
+};
 
 /**
- * Tokens that open one file, and the pictures of its pages, for whoever has them. They are for
- * programs that cannot sign in, such as the shell of an AI assistant, so they expire soon.
+ * Tokens for one file that work for whoever has them: to open it and the pictures of its pages, or
+ * to send it in. They are for programs that cannot sign in, such as the shell of an AI assistant, so
+ * they expire soon.
  *
- * A token is a MAC and not a stored record, so any instance of the server can check it. It opens the
- * file until it expires, whatever happens to the access of the person it was made for.
+ * A token is a MAC and not a stored record, so any instance of the server can check it. It works
+ * until it expires, whatever happens to the access of the person it was made for.
  */
 export class FileLinks {
   readonly #key: Buffer;
 
-  /** `secret` has other uses too, so the key is derived from it. */
-  constructor(secret: string | Uint8Array) {
-    this.#key = Buffer.from(hkdfSync('sha256', secret, '', 'accounter/file-link/v1', 32));
+  /** `secret` has other uses too, so the key is derived from it, and another one for each purpose. */
+  constructor(secret: string | Uint8Array, purpose: 'link' | 'upload' = 'link') {
+    this.#key = Buffer.from(hkdfSync('sha256', secret, '', `accounter/file-${purpose}/v1`, 32));
   }
 
-  public tokenOf({ fileId, businessId, userId, expiresAt }: FileLink): string {
+  public tokenOf({ fileId, businessId, userId, expiresAt, contentType }: FileLink): string {
     const claims = Buffer.from(
-      JSON.stringify([Math.floor(expiresAt.getTime() / 1000), businessId, userId]),
+      JSON.stringify([
+        Math.floor(expiresAt.getTime() / 1000),
+        businessId,
+        userId,
+        ...(contentType ? [contentType] : []),
+      ]),
     ).toString('base64url');
     return `${claims}.${this.#sign(fileId, claims)}`;
   }
@@ -53,11 +67,13 @@ export class FileLinks {
     if (rest.length > 0 || !isSameSecret(signature, this.#sign(fileId, claims))) {
       return null;
     }
-    const [expires, businessId, userId] = JSON.parse(
+    const [expires, businessId, userId, contentType] = JSON.parse(
       Buffer.from(claims, 'base64url').toString('utf8'),
-    ) as [number, string, string];
+    ) as [number, string, string, string?];
     const expiresAt = new Date(expires * 1000);
-    return expiresAt.getTime() > now ? { fileId, businessId, userId, expiresAt } : null;
+    return expiresAt.getTime() > now
+      ? { fileId, businessId, userId, expiresAt, ...(contentType ? { contentType } : {}) }
+      : null;
   }
 
   #sign(fileId: string, claims: string): string {

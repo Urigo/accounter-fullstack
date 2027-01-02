@@ -69,6 +69,14 @@ describe('a link that opens a file without signing in', () => {
     expect(links.read(token, OTHER_FILE, NOW)).toBeNull();
   });
 
+  it('is made for one purpose: a link that opens a file does not take one', () => {
+    const uploads = new FileLinks('the key of this server', 'upload');
+    expect(uploads.read(token, FILE, NOW)).toBeNull();
+    const upload = { ...link, contentType: 'application/pdf' };
+    expect(links.read(uploads.tokenOf(upload), FILE, NOW)).toBeNull();
+    expect(uploads.read(uploads.tokenOf(upload), FILE, NOW)).toEqual(upload);
+  });
+
   it('is of no use at a server with another key', () => {
     expect(new FileLinks('another key').read(token, FILE, NOW)).toBeNull();
   });

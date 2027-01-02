@@ -108,7 +108,7 @@ const TRIP_YEAR = 2024;
 const TRIP_YEAR_REVENUE = 60_000;
 const TRIP_ID = makeUUID('business-trip', 'annual-tax-scope-trip');
 const TRIP_EXPENSE_ID = makeUUID('business-trip', 'annual-tax-scope-trip-expense');
-/** The date of the global rows (ILS per USD, trip expense limits) the trips are computed with */
+/** The date of the global rows (ILS per USD, trip expense limits) the trip is computed with */
 const TRIP_RATES_DATE = `${TRIP_YEAR}-05-31`;
 /**
  * The excess of the trip, in shekels: 1,000 USD of travel and subsistence at 4 ILS per USD, less
@@ -124,8 +124,11 @@ const TRIP_EXCESS = 3200;
 const SECOND_TRIP_YEAR = 2025;
 const SECOND_TRIP_ID = makeUUID('business-trip', 'annual-tax-scope-second-trip');
 const SECOND_TRIP_EXCESS = 1600;
-/** The limits are given for each year, as the migrations know the real ones of both */
-const TRIP_LIMITS_DATES = [TRIP_RATES_DATE, `${SECOND_TRIP_YEAR}-05-31`];
+/**
+ * Each trip has global rows of its own, from the day before it, so that no rate that another test
+ * file stores meanwhile is closer
+ */
+const TRIP_RATES_DATES = [TRIP_RATES_DATE, `${SECOND_TRIP_YEAR}-05-31`];
 
 /**
  * BETA's asset: 1,000 USD, activated in 2024 at 4 ILS per USD (4,000 ILS) with no local cost set.
@@ -524,12 +527,13 @@ async function createOwner(owner: Owner) {
 
 /** Removes the rows of `insertTripRates`; safe to run when there are none */
 async function removeTripRates(client: PoolClient) {
-  await client.query(`DELETE FROM ${qualifyTable('exchange_rates')} WHERE exchange_date = $1`, [
-    TRIP_RATES_DATE,
-  ]);
+  await client.query(
+    `DELETE FROM ${qualifyTable('exchange_rates')} WHERE exchange_date = ANY($1::DATE[])`,
+    [TRIP_RATES_DATES],
+  );
   await client.query(
     `DELETE FROM ${qualifyTable('business_trips_tax_variables')} WHERE date = ANY($1::DATE[])`,
-    [TRIP_LIMITS_DATES],
+    [TRIP_RATES_DATES],
   );
 }
 
@@ -537,8 +541,9 @@ async function removeTripRates(client: PoolClient) {
 async function insertTripRates(client: PoolClient) {
   await removeTripRates(client);
   await client.query(
-    `INSERT INTO ${qualifyTable('exchange_rates')} (exchange_date, usd) VALUES ($1, 4)`,
-    [TRIP_RATES_DATE],
+    `INSERT INTO ${qualifyTable('exchange_rates')} (exchange_date, usd)
+       SELECT date, 4 FROM UNNEST($1::DATE[]) AS date`,
+    [TRIP_RATES_DATES],
   );
   await client.query(
     `INSERT INTO ${qualifyTable('business_trips_tax_variables')}
@@ -546,7 +551,7 @@ async function insertTripRates(client: PoolClient) {
           max_accommodation_per_night_nights_8_to_90, max_car_rental_per_day,
           max_tns_with_accommodation, max_tns_without_accommodation)
        SELECT date, 100, 100, 50, 60, 100 FROM UNNEST($1::DATE[]) AS date`,
-    [TRIP_LIMITS_DATES],
+    [TRIP_RATES_DATES],
   );
 }
 

@@ -81,6 +81,7 @@ async function ingest({ owner, supplier }: Tenant, files: File[]) {
         imageUrl: 'https://cdn.test/file.jpg',
       }),
     } as unknown as CloudinaryProvider,
+    { fileStorage: null } as never,
   );
   const injector = {
     get: (token: unknown) =>

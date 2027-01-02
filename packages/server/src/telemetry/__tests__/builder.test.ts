@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
-import { LINK_PARAMETER } from '../../files/file-address.js';
+import { LINK_PARAMETER, UPLOAD_PARAMETER } from '../../files/file-address.js';
 import { buildOtelSdk } from '../builder.js';
 
 // Prevent the env-file loader from reading any .env file during tests
@@ -178,7 +178,9 @@ describe('buildOtelSdk', () => {
 
       const config = vi.mocked(getNodeAutoInstrumentations).mock.calls[0]![0]!;
       const hidden = config['@opentelemetry/instrumentation-http']?.redactedQueryParamsServer;
-      expect(hidden).toEqual(expect.arrayContaining([LINK_PARAMETER, 'sig', 'X-Amz-Signature']));
+      expect(hidden).toEqual(
+        expect.arrayContaining([LINK_PARAMETER, UPLOAD_PARAMETER, 'sig', 'X-Amz-Signature']),
+      );
 
       const isIgnored = config['@opentelemetry/instrumentation-undici']?.ignoreRequestHook;
       const to = (origin: string) => isIgnored?.({ origin } as never);

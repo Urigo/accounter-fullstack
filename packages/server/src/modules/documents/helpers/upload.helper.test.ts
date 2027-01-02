@@ -1,6 +1,12 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Injector } from 'graphql-modules';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ownStorageOf } from '../../../files/own-storage.js';
 import { DocumentType } from '../../../shared/enums.js';
+import { ENVIRONMENT } from '../../../shared/tokens.js';
+import type { Environment } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
@@ -168,7 +174,7 @@ describe('getOcrData', () => {
 });
 
 describe('getDocumentFromFile', () => {
-  function injectorWithStorage() {
+  function injectorWithStorage(fileStorage: Environment['fileStorage'] = null) {
     const uploadInvoiceToCloudinary = vi.fn().mockResolvedValue({
       fileUrl: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf',
       imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.jpg',
@@ -178,6 +184,7 @@ describe('getDocumentFromFile', () => {
     const injector = {
       get: (token: unknown) => {
         if (token === CloudinaryProvider) return { uploadInvoiceToCloudinary };
+        if (token === ENVIRONMENT) return { fileStorage };
         if (token === FilesProvider) return { add };
         if (token === AdminContextProvider) {
           return { getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }) };
@@ -213,9 +220,11 @@ describe('getDocumentFromFile', () => {
       file: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf',
       image: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.jpg',
     });
-    expect(await listed(add)).toEqual({
+    expect(await listed(add)).toMatchObject({
+      id: null,
       ownerId: OWNER_ID,
-      address: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf',
+      storage: 'CLOUDINARY',
+      storageKey: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf',
       name: 'Invoice 17.pdf',
       type: 'application/pdf',
       content: '%PDF-1.7',
@@ -256,15 +265,10 @@ describe('getDocumentFromFile', () => {
     const { injector, uploadInvoiceToCloudinary, add } = injectorWithStorage();
     const stored = 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf';
 
-    const document = await getDocumentFromFile(
-      injector,
-      pdf(),
-      null,
-      true,
-      undefined,
-      undefined,
-      stored,
-    );
+    const document = await getDocumentFromFile(injector, pdf(), null, true, undefined, undefined, {
+      storage: 'CLOUDINARY',
+      storageKey: stored,
+    });
 
     expect(uploadInvoiceToCloudinary).not.toHaveBeenCalled();
     expect(document).toMatchObject({
@@ -272,6 +276,52 @@ describe('getDocumentFromFile', () => {
       file: stored,
       image: 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.jpg',
     });
-    expect(await listed(add)).toMatchObject({ address: stored, name: 'Invoice 17.pdf' });
+    expect(await listed(add)).toMatchObject({
+      storage: 'CLOUDINARY',
+      storageKey: stored,
+      name: 'Invoice 17.pdf',
+    });
+  });
+
+  describe('with a storage of our own', () => {
+    const folders: string[] = [];
+    async function ownStorage() {
+      const folder = await mkdtemp(join(tmpdir(), 'accounter-files-'));
+      folders.push(folder);
+      return { folder };
+    }
+    afterEach(async () => {
+      await Promise.all(folders.splice(0).map(folder => rm(folder, { recursive: true })));
+    });
+    const attach = (injector: Injector, ownerId: string) => {
+      const kept = { id: 'file-0', storage: 'OWN' as const, storageKey: 'kept', ownerId };
+      return getDocumentFromFile(injector, pdf(), null, true, undefined, undefined, kept);
+    };
+
+    it('stores the file there, and records no address', async () => {
+      const fileStorage = await ownStorage();
+      const { injector, uploadInvoiceToCloudinary, add } = injectorWithStorage(fileStorage);
+
+      const document = await getDocumentFromFile(injector, pdf(), null, true);
+
+      expect(uploadInvoiceToCloudinary).not.toHaveBeenCalled();
+      expect(document).toMatchObject({ fileId: 'file-1', file: null, image: null });
+      const { id, storage, storageKey } = await listed(add);
+      expect([storage, storageKey]).toEqual(['OWN', `${OWNER_ID}/${id}`]);
+      const stored = await ownStorageOf({ fileStorage })!.open(storageKey);
+      expect(await new Response(stored!.body).text()).toBe('%PDF-1.7');
+    });
+
+    it('takes the file of another document of the same business as it is', async () => {
+      const { injector, add } = injectorWithStorage(await ownStorage());
+      expect(await attach(injector, OWNER_ID)).toMatchObject({ fileId: 'file-0', file: null });
+      expect(add).not.toHaveBeenCalled();
+    });
+
+    it('stores the file of another business again, as its own', async () => {
+      const { injector, add } = injectorWithStorage(await ownStorage());
+      expect(await attach(injector, ISSUER_ID)).toMatchObject({ fileId: 'file-1', file: null });
+      expect(await listed(add)).toMatchObject({ ownerId: OWNER_ID, storage: 'OWN' });
+    });
   });
 });

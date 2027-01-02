@@ -15,12 +15,13 @@ const ATTR_DEPLOYMENT_ENVIRONMENT_NAME = 'deployment.environment.name';
 const HEALTH_CHECK_PATHS = new Set(['/health', '/ready', '/readiness']);
 
 /**
- * Query parameters whose value opens something for whoever reads a trace. `link` opens a file
- * (`LINK_PARAMETER`). The others are those that the library hides by itself: this list replaces its
- * own.
+ * Query parameters whose value opens something for whoever reads a trace. `link` opens a file, and
+ * `upload` takes one (`LINK_PARAMETER`, `UPLOAD_PARAMETER`). The others are those that the library
+ * hides by itself: this list replaces its own.
  */
 const SECRET_QUERY_PARAMETERS = [
   'link',
+  'upload',
   'sig',
   'Signature',
   'AWSAccessKeyId',
