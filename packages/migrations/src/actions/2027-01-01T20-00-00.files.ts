@@ -102,10 +102,11 @@ export async function listFiles(
  *
  * `documents.file_id` and `employee_expenses.receipt_file_id` name the file. The addresses beside
  * them stay, and are still written: the version before this one reads them. What that version adds
- * while this one is being released has an address and no file, and a receipt that it replaces still
- * names the former one. So the next migration of this table calls `listFiles` once more.
+ * while this one is being released has an address and no file. So the next migration of this table
+ * calls `listFiles` once more.
  *
  * The migrator runs forward only. To roll back by hand:
+ * `DROP FUNCTION accounter_schema.forget_former_receipt() CASCADE;`
  * `ALTER TABLE accounter_schema.documents DROP COLUMN file_id;`
  * `ALTER TABLE accounter_schema.employee_expenses DROP COLUMN receipt_file_id;`
  * `DROP TABLE accounter_schema.files;`
@@ -161,6 +162,24 @@ export default {
         'The file of the document. NULL when it has none, or one that Accounter does not keep: see file_url';
       COMMENT ON COLUMN accounter_schema.employee_expenses.receipt_file_id IS
         'The receipt of the expense';
+
+      -- The version before this one replaces a receipt by its address, and knows nothing of the file.
+      -- The expense would go on naming the former receipt, and be booked with it.
+      CREATE FUNCTION accounter_schema.forget_former_receipt() RETURNS TRIGGER
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        NEW.receipt_file_id := NULL;
+        RETURN NEW;
+      END;
+      $$;
+      CREATE TRIGGER forget_former_receipt
+        BEFORE UPDATE OF receipt_file_url ON accounter_schema.employee_expenses
+        FOR EACH ROW
+        WHEN (
+          NEW.receipt_file_url IS DISTINCT FROM OLD.receipt_file_url
+          AND NEW.receipt_file_id IS NOT DISTINCT FROM OLD.receipt_file_id
+        )
+        EXECUTE FUNCTION accounter_schema.forget_former_receipt();
     `);
 
     await listFiles(connection);

@@ -268,6 +268,33 @@ describe('the list of files', () => {
       expect(added.rows).toEqual([{ file_id: null }]);
     });
 
+    it('forgets the former receipt when the version before replaces it', async () => {
+      const receipts = await filesOfReceipts();
+      const [former, other] = [receipts.get('ofADraft')!, receipts.get('ofABookedExpense')!];
+      const update = async (assignments: ReturnType<typeof sql.unsafe>) => {
+        const { rows } = await asServerOf(
+          OWNER_A,
+          sql.unsafe`
+            UPDATE accounter_schema.employee_expenses SET ${assignments}
+            WHERE merchant = 'ofADraft' RETURNING receipt_file_id`,
+        );
+        return rows;
+      };
+      // It writes the address each time, also when it stays the same.
+      expect(
+        await update(sql.unsafe`amount = 60, receipt_file_url = COALESCE(NULL, receipt_file_url)`),
+      ).toEqual([{ receipt_file_id: former.file_id }]);
+      // This version says which file it is.
+      expect(
+        await update(
+          sql.unsafe`receipt_file_url = ${other.storage_key}, receipt_file_id = ${other.file_id}`,
+        ),
+      ).toEqual([{ receipt_file_id: other.file_id }]);
+      expect(await update(sql.unsafe`receipt_file_url = ${`${AT_CLOUDINARY}/new.jpg`}`)).toEqual([
+        { receipt_file_id: null },
+      ]);
+    });
+
     it('deletes no file, not even for its own business', async () => {
       const deleted = await asServerOf(OWNER_B, sql.unsafe`DELETE FROM accounter_schema.files`);
       expect(deleted.rowCount).toBe(0);
