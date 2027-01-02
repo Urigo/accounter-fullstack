@@ -8,7 +8,6 @@ import { listBusinesses, moveFiles } from '../files/move-files.js';
 import { openFile } from '../files/open-file.js';
 import type { CloudinaryUpload } from '../modules/app-providers/cloudinary.js';
 import { DBProvider } from '../modules/app-providers/db.provider.js';
-import { addFile } from '../modules/documents/providers/files.provider.js';
 import { setLogWriter } from '../observability/log.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { MadeUpRows } from './helpers/made-up-rows.js';
@@ -351,22 +350,6 @@ describe('moving the files that are at Cloudinary', () => {
     expect(await move()).toMatchObject({ moved: 20, withoutPicture: 20, failed: 0 });
     expect(attempts).toBeGreaterThanOrEqual(10);
     expect(attempts).toBeLessThanOrEqual(13);
-  });
-});
-
-describe('a file that has moved', () => {
-  it('is the same one when somebody attaches it again by its former address', async () => {
-    const invoice = await put();
-    await move();
-    const attachTo = (ownerId: string) =>
-      addFile({ id: null, ownerId, storage: 'CLOUDINARY', storageKey: invoice.address }, triggerless);
-    expect(await attachTo(OURS)).toBe(invoice.id);
-    expect(await move()).toMatchObject({ moved: 0, left: 0 });
-
-    // Another business that has the same file has its own.
-    const theirs = await attachTo(THEIRS);
-    expect(theirs).not.toBe(invoice.id);
-    expect(await onTheList(theirs)).toMatchObject({ storage: 'CLOUDINARY', moved_from: null });
   });
 });
 

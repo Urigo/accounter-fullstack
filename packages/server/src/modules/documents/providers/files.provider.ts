@@ -91,13 +91,6 @@ export async function addFile(
   { id, ownerId, storage, storageKey, file }: NewFile,
   db: IDatabaseConnection,
 ): Promise<string> {
-  if (storage === 'CLOUDINARY') {
-    // Somebody can attach a file again by its address there, and it may have moved since.
-    const [moved] = await findMovedFile.run({ ownerId, address: storageKey }, db);
-    if (moved) {
-      return moved.id;
-    }
-  }
   const content = file && Buffer.from(await file.arrayBuffer());
   const [added] = await insertFile.run(
     {
@@ -192,6 +185,15 @@ export class FilesProvider {
       draw: page =>
         drawPage(this.env, { ownerId, key: storageKey, open }, page, { dpi: READING_DPI }),
     };
+  }
+
+  /**
+   * The file of a business that was at this address of Cloudinary until it moved to our own storage
+   * (`files/move-files.ts`). Null when none has moved from there.
+   */
+  public async findMoved(from: { ownerId: string; address: string }): Promise<ListedFile | null> {
+    const [moved] = await findMovedFile.run(from, this.db);
+    return moved ? this.find(moved.id) : null;
   }
 
   /** The same, and null as well when the caller may not open the file (`findFile`). */

@@ -838,7 +838,12 @@ describe('a server that keeps the files itself', () => {
       drawings.push(`${req.url} of ${await buffer(req)}`);
       res.writeHead(200, { 'content-type': 'image/jpeg', 'x-page-count': '1' }).end(PICTURE);
     });
-    const settings = { fileStorage: { folder }, pagePicturesUrl: pictures.origin };
+    const settings = {
+      fileStorage: { folder },
+      pagePicturesUrl: pictures.origin,
+      // It still has the files from before.
+      cloudinary: { name: 'demo', apiKey: 'made up', apiSecret: 'made up' },
+    };
     keeping = await createSignInApp(pool(), settings);
     ({ origin } = await listen(keeping.listener));
     const person = await signIn({ [OURS]: 'business_owner' });
@@ -867,6 +872,20 @@ describe('a server that keeps the files itself', () => {
       curlCommand: here(target.curlCommand),
       fileId: target.fileUrl.split('/').pop() as string,
     };
+  }
+
+  const ATTACH = `mutation ($urls: [String!]!, $chargeId: UUID) {
+    batchUploadDocumentsFromUrls(urls: $urls, chargeId: $chargeId) {
+      ... on UploadDocumentSuccessfulResult { document { file image } }
+      ... on CommonError { message }
+    }
+  }`;
+  /** What comes of it when somebody attaches these addresses to a charge. */
+  async function attach(...urls: string[]) {
+    const charge = await rows.add('charges', { owner_id: OURS });
+    const { data, errors } = await browser.graphql(ATTACH, { urls, chargeId: charge.id });
+    expect(errors).toBeUndefined();
+    return data?.batchUploadDocumentsFromUrls;
   }
 
   const send = async (address: string, file: Blob | string = new Blob([PDF]), name = 'a.pdf') => {
@@ -910,18 +929,7 @@ describe('a server that keeps the files itself', () => {
       expect.objectContaining({ fileId: target.fileId, businessId: OURS, userId, bytes: 16 }),
     ]);
 
-    const charge = await rows.add('charges', { owner_id: OURS });
-    const { data, errors } = await browser.graphql(
-      `mutation ($urls: [String!]!, $chargeId: UUID) {
-        batchUploadDocumentsFromUrls(urls: $urls, chargeId: $chargeId) {
-          ... on UploadDocumentSuccessfulResult { document { file image } }
-          ... on CommonError { message }
-        }
-      }`,
-      { urls: [target.fileUrl], chargeId: charge.id },
-    );
-    expect(errors).toBeUndefined();
-    expect(data?.batchUploadDocumentsFromUrls).toEqual([
+    expect(await attach(target.fileUrl)).toEqual([
       { document: { file: target.fileUrl, image: `${target.fileUrl}/pages/1` } },
     ]);
 
@@ -967,6 +975,26 @@ describe('a server that keeps the files itself', () => {
     expect(after.headers.get('content-disposition')).toBe(
       `attachment; filename="${file.id}.xlsx"; filename*=UTF-8''${file.id}.xlsx`,
     );
+  });
+
+  it('attaches one that has moved here from Cloudinary by its address there, as it is', async () => {
+    const address = `https://res.cloudinary.com/demo/image/upload/${OURS}/agent-uploads/${randomUUID()}.pdf`;
+    const moved = { storage: 'OWN', content_type: 'application/pdf', moved_from: address };
+    // Another business can have had the same file.
+    await rows.add('files', { ...moved, owner_id: THEIRS, storage_key: `${THEIRS}/moved` });
+    const storageKey = `${OURS}/${randomUUID()}`;
+    await mkdir(join(folder, OURS), { recursive: true });
+    await writeFile(join(folder, storageKey), PDF);
+    const { id } = await rows.add('files', { ...moved, owner_id: OURS, storage_key: storageKey });
+
+    const shown = `${API_URL}/files/${id}`;
+    expect(await attach(address)).toEqual([{ document: { file: shown, image: `${shown}/pages/1` } }]);
+    expect((await filesOf()).length).toBe(1);
+    const { rows: again } = await pool().query(
+      `SELECT id FROM ${qualifyTable('files')} WHERE storage_key = $1`,
+      [address],
+    );
+    expect(again).toEqual([]);
   });
 
   it('is enough for a document that needs nothing but its file', async () => {
